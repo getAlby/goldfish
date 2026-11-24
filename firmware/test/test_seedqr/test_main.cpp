@@ -77,6 +77,14 @@ void test_bad_index() {
     TEST_ASSERT_EQUAL(SEEDQR_BAD_WORD_INDEX, seedqr_decode((const uint8_t *)s, 48, false, &e));
 }
 
+// A passphrase card of 16 or 32 characters isn't taken for Compact entropy.
+void test_text_is_not_compact() {
+    SeedEntropy e;
+    TEST_ASSERT_EQUAL(SEEDQR_TEXT, seedqr_decode((const uint8_t *)"correct horse ba", 16, true, &e));
+    TEST_ASSERT_EQUAL(0, e.len);
+    TEST_ASSERT_EQUAL(SEEDQR_TEXT, seedqr_decode((const uint8_t *)"0123456789012345", 16, true, &e));
+}
+
 void test_not_seedqr() {
     const char *url = "https://example.com";
     SeedEntropy e;
@@ -99,8 +107,13 @@ void test_compact_needs_byte_mode() {
         TEST_ASSERT_EQUAL_MESSAGE(SEEDQR_NOT_SEEDQR, seedqr_decode((const uint8_t *)t, strlen(t), false, &e), t);
         TEST_ASSERT_EQUAL(0, e.len);
     }
+    // In byte mode the same length is Compact, unless it is all printable
+    // ASCII: that is a passphrase card (test_text_is_not_compact).
+    uint8_t raw[16];
+    memcpy(raw, texts[0], 16);
+    raw[0] = 0x01;
     SeedEntropy e;
-    TEST_ASSERT_EQUAL(SEEDQR_OK, seedqr_decode((const uint8_t *)texts[0], 16, true, &e));
+    TEST_ASSERT_EQUAL(SEEDQR_OK, seedqr_decode(raw, 16, true, &e));
     TEST_ASSERT_EQUAL(16, e.len);
 }
 
@@ -115,5 +128,6 @@ int main() {
     RUN_TEST(test_not_seedqr);
     RUN_TEST(test_standard_in_byte_mode);
     RUN_TEST(test_compact_needs_byte_mode);
+    RUN_TEST(test_text_is_not_compact);
     return UNITY_END();
 }

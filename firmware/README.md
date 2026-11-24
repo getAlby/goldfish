@@ -264,8 +264,19 @@ An empty passphrase removes it, also once confirmed. Back with something typed a
 device keeps only the derived key, not the passphrase; both go with Forget seed
 or unplugging. Signing, Verify address, Connect wallet and Child seed
 then all use the passphrase wallet. Back up still writes the seed alone:
-the passphrase is never part of a backup. Characters outside ASCII and a
-passphrase QR aren't supported.
+the passphrase is never part of a backup. Characters outside ASCII aren't
+supported.
+
+The keyboard's QR key makes a passphrase card the way a seed's card is made:
+with up to 32 characters typed, it shows them as a byte-mode QR (ECC L, 21×21
+up to 17 characters, 25×25 up to 32, the same blank cards as a SeedQR), one
+5×5 part at a time, and the card check is required: the passphrase only applies
+once the card scans back the same. With the field empty, the QR key scans a
+passphrase card (any QR of printable ASCII, up to 64 characters) into the
+field, to check and confirm with OK. Scan seed tells a passphrase card apart
+from a Compact SeedQR of the same length (16 or 32 bytes) by it being all
+printable ASCII, which random entropy is only about once in 10⁷; such a seed
+still loads from its words or a Standard SeedQR.
 
 New seed makes a 12-word seed (Seed words 12 | 24 in the menu under the three dots for 24;
 12 again when opened from Home) and its backup. Seed ready offers Test backup, which
@@ -705,7 +716,9 @@ before finalizing the transaction. Coins are made up; nothing is broadcast.
   a passphrase typed on the keyboard giving the key and signatures embit
   derives from the same words and passphrase, and removed again; Enter words
   and Passphrase turned on their side and back, the letters kept, loading the
-  same wallet; a BIP-85
+  same wallet; a passphrase card
+  made, refused with another passphrase, checked and applied, then scanned into the
+  field; a 16-character passphrase card at Scan seed; a BIP-85
   child from the keypad signing with Use it (with a passphrase on, the child
   of seed plus passphrase, and both child screens name the passphrase), and its Export: the Standard and
   Compact SeedQRs read off the screen give embit's child, Cancel on the warning

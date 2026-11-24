@@ -53,8 +53,12 @@ SeedQrResult seedqr_decode(const uint8_t *data, size_t len, bool byte_mode, Seed
     }
     // Compact SeedQR is raw bytes in a byte-mode QR, as SeedSigner reads it. Any
     // 16/32 bytes would pass for one: a numeric or alphanumeric QR of that
-    // length is not taken as a seed anyone could guess.
+    // length is not taken as a seed anyone could guess. One that is all
+    // printable ASCII is a passphrase card, not a seed.
     if (byte_mode && (len == 16 || len == 32)) {
+        bool text = true;
+        for (size_t i = 0; i < len; i++) text &= data[i] >= 0x20 && data[i] <= 0x7E;
+        if (text) return SEEDQR_TEXT;
         memcpy(out->bytes, data, len);
         out->len = len;
         return SEEDQR_OK;
