@@ -6,8 +6,9 @@
 // fitted to the 2x picture (480x360, as src/sim/fit.h), the 240x180 still
 // shrunk from it. Words are found on the still, then cut from the 2x picture
 // in bands as page_band does: page_band_shift, page_band_refine (kept only if
-// it doesn't leave the band), page_strip_band. No hand movement between the
-// two pictures. Guessed rows (gaps in a column) are listed only when words
+// it doesn't leave the band), page_strip_band, kept in the still's memory
+// (page_store: a strip past its 2x240x180 bytes is lost, read as blank
+// paper). No hand movement between the two pictures. Guessed rows (gaps in a column) are listed only when words
 // are missing, as page_find_words does. Same JSON lines as page_cli, the
 // words the device lists, corners in the original image's pixels; "zoom" is
 // the 2x picture's pixels per image pixel. An empty window (0 0 0 0) is the
@@ -76,6 +77,7 @@ int main(int argc, char **argv) {
         for (int i = 0; i < nc; i++) need = cands[i].y1 - cands[i].y0 > need ? cands[i].y1 - cands[i].y0 : need;
         int band_rows = 96 * 1024 / ZW > need ? 96 * 1024 / ZW : need;
         if (band_rows > ZH) band_rows = ZH;
+        size_t store_used = 0;
         // page_band, until every word is cut
         for (;;) {
             int start = -1;
@@ -98,7 +100,9 @@ int main(int argc, char **argv) {
                 int out = outside();
                 page_band_refine(band, b0, band_rows, CAM_ZOOM, dx, dy, &page, c.piece);
                 if (outside() > out) page.words[c.piece] = was;
-                page_strip_band(band, b0, band_rows, CAM_ZOOM, dx, dy, &page, c.piece, strip);
+                int sw = page_strip_band(band, b0, band_rows, CAM_ZOOM, dx, dy, &page, c.piece, strip);
+                if (store_used + (size_t)WR_H * sw > 2 * SW * SH) memset(strip, 230, sizeof(strip));   // page_store full
+                else store_used += (size_t)WR_H * sw;
                 ok[c.piece] = word_reader_read(strip, nullptr, &res[c.piece]);
                 c.cut = true;
             }

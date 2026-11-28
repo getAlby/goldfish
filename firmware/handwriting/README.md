@@ -92,17 +92,21 @@ End to end on the board's path, the 16 real photos in `data/seedimgs`
 
 | room around the words, per side | real photos | `val` boxed words |
 |---|---|---|
-| none | 197 (57%), 2 wrong | 1,361 (72%), 6 wrong |
-| 0.1 (default) | 162 (47%), 2 wrong | 1,300 (69%), 1 wrong |
-| 0.25 | 123 (35%), 2 wrong | 1,128 (60%), 4 wrong |
+| none | 149 (43%), 2 wrong | 1,229 (65%), 5 wrong |
+| 0.1 (default) | 113 (32%), 1 wrong | 1,178 (62%), 2 wrong |
+| 0.25 | 95 (27%), 1 wrong | 1,041 (55%), 2 wrong |
 
-At 0.1, of `val`'s 2,232 listed words 1,429 are offered, and 24 offered words
+Pages where some listed words have no box (29 in `val`) are framed whole.
+At 0.1, of `val`'s 2,232 listed words 1,292 are offered, and 26 offered words
 aren't on the page (titles, fingerprints). On `val`, finding the words loses
-more than reading them: 380 boxed words (20%) are never found, since the
-240x180 still gives a word about 10 pixels of height, and 86% of those found
-are read. The real photos lose 51 words to finding and read 55% of the rest
-(many are small photos, enlarged to fill the view). The closer
-the page is held, the more is read.
+more than reading them: 414 boxed words (22%) are never found, since the
+240x180 still gives a word about 10 pixels of height. The real photos lose
+51 words to finding and read 38% of the rest (many are small photos,
+enlarged to fill the view). The closer the page is held, the more is read.
+
+The strips wait in the still's memory (2x240x180 bytes) until all are read,
+and on a 24-word page they often don't fit: the last ones are lost and left
+to type. Without that limit the same runs read 162 real and 1,284 `val`.
 
 The same photos shrunk to at most 1000 pixels (`--side 1000`, words found at about
 twice the still's resolution) read 222 real (4 wrong) and 1,608

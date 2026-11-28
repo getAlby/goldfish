@@ -21,7 +21,7 @@ are then scored against that list too, without boxes or order:
 
 Pages go through the board's path (board_cli): the camera frames the
 labelled words with --margin of their extent on each side (4:3, the board's
-view), the words are found on its 240x180 still and cut from its 480x360
+view; the whole photo if some listed words have no box), the words are found on its 240x180 still and cut from its 480x360
 picture in bands, as on the device held close to the page. With --side N
 (page_cli), each photo is instead shrunk by a whole factor to at most N
 pixels and the words are found and cut on that one picture: what a sharper
@@ -43,10 +43,11 @@ CLI, BOARD_CLI = os.path.join(OUT, "page_cli"), os.path.join(OUT, "board_cli")
 
 def framing(e, margin):
     """The board's view of a page held close: the labelled words' extent plus
-    margin of it on each side, grown to 4:3 about its centre. No boxes: the
-    whole photo (board_cli takes an empty window as that)."""
-    bs = [w["box"] for w in e["words"]]
-    if not bs:
+    margin of it on each side, grown to 4:3 about its centre. The whole photo
+    (board_cli takes an empty window as that) when some of the page's listed
+    words have no box: a window around the others could leave them out."""
+    bs = [w["box"] for w in e.get("words", [])]
+    if not bs or len(bs) < len(e.get("seed", [])):
         return [0, 0, 0, 0]
     x0, y0 = min(b[0] for b in bs), min(b[1] for b in bs)
     x1, y1 = max(b[2] for b in bs), max(b[3] for b in bs)

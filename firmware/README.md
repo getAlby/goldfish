@@ -145,8 +145,9 @@ read) while all other words are known, its screen offers the word that does
 fit, read again from its picture among only those. Scan seed has a "Written
 words instead?" link for anyone who points the QR scanner at paper. The
 reader's own test (`handwriting/`, 348 words in 16 web photos of demo seeds,
-put through the board's steps with the words filling the view) reads 47%,
-2 wrong, the rest left to fix; real text that isn't a seed word is sometimes
+put through the board's steps with the words filling the view) reads 32%,
+1 wrong, the rest left to fix (on 24-word pages the last strips often don't
+fit in memory); real text that isn't a seed word is sometimes
 read as one. The simulator, which does as the board does (the image file fitted into
 240x180 and 480x360), reads 15 of the 24 words on its demo page. The board finds them on what its
 preview shows (the middle 240x180 of each frame; the rows above and below were
