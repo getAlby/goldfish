@@ -7,9 +7,11 @@
 // shrunk from it. Words are found on the still, then cut from the 2x picture
 // in bands as page_band does: page_band_shift, page_band_refine (kept only if
 // it doesn't leave the band), page_strip_band. No hand movement between the
-// two pictures. Same JSON lines as page_cli, corners in the original image's
-// pixels; "zoom" is the 2x picture's pixels per image pixel. An empty
-// window (0 0 0 0) is the whole image, grown to 4:3 about its centre.
+// two pictures. Guessed rows (gaps in a column) are listed only when words
+// are missing, as page_find_words does. Same JSON lines as page_cli, the
+// words the device lists, corners in the original image's pixels; "zoom" is
+// the 2x picture's pixels per image pixel. An empty window (0 0 0 0) is the
+// whole image, grown to 4:3 about its centre.
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,7 +34,7 @@ int main(int argc, char **argv) {
     static Page page;
     static Cand cands[PAGE_MAX_WORDS];
     static WordResult res[PAGE_MAX_WORDS];
-    static bool ok[PAGE_MAX_WORDS];
+    static bool ok[PAGE_MAX_WORDS], listed[PAGE_MAX_WORDS];
     for (int a = 1; a + 4 < argc; a += 5) {
         int w, h, n;
         uint8_t *img = stbi_load(argv[a], &w, &h, &n, 1);
@@ -57,14 +59,17 @@ int main(int argc, char **argv) {
         float s = fminf((float)ZW / cw, (float)ZH / ch);
         float ox = (ZW - int(cw * s)) / 2, oy = (ZH - int(ch * s)) / 2;
 
-        // page_find_words: every piece but guessed rows (the eval leaves those out)
-        int nc = 0;
+        // page_find_words: guessed rows (a gap in a column) only if words are missing
+        int nc = 0, sure = 0;
         bool found = page_find(still, SW, SH, &page);
+        for (int i = 0; found && i < page.n; i++) sure += !page.words[i].guessed && !page.words[i].unsure;
+        int want = sure > 16 ? 24 : 12;
         for (int i = 0; found && i < page.n; i++) {
-            ok[i] = false;
+            ok[i] = listed[i] = false;
             res[i].word = -1;
             res[i].margin = 0;
-            if (page.words[i].guessed) continue;
+            if (page.words[i].guessed && sure >= want) continue;
+            listed[i] = true;
             Cand &c = cands[nc++];
             c.piece = i;
             c.cut = false;
@@ -104,10 +109,13 @@ int main(int argc, char **argv) {
         }
 
         printf("{\"file\": \"%s\", \"zoom\": %.4f, \"words\": [", argv[a], s);
+        bool first = true;
         for (int i = 0; found && i < page.n; i++) {
+            if (!listed[i]) continue;
             float xy[8];
             page_corners(&page, i, xy);   // still pixels -> 2x picture -> image
-            printf("%s{\"corners\": [", i ? ", " : "");
+            printf("%s{\"corners\": [", first ? "" : ", ");
+            first = false;
             for (int k = 0; k < 8; k++)
                 printf("%s%.1f", k ? ", " : "", k % 2 ? (xy[k] * CAM_ZOOM - oy) / s + y0 : (xy[k] * CAM_ZOOM - ox) / s + x0);
             printf("], \"column\": %d, \"row\": %d, \"guessed\": %s, \"word\": \"%s\", \"margin\": %.2f, \"ok\": %s}",
