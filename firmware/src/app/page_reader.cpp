@@ -108,9 +108,9 @@ static bool find_page() {
 
 // How much darker than its paper ink must be, in 256ths of the paper's
 // brightness, per block: a fifth (51), or less where the darkest strokes
-// nearby (the block and the 8 around it) are faint, so pale pencil counts as
-// ink even on a page with darker print: 35% of how dark those strokes are,
-// but at least 20 (8%).
+// nearby (the block and the 8 around it) are faint, so pale pencil or a thin
+// pen counts as ink even on a page with darker print: a quarter of how dark
+// those strokes are, but never less than the paper's own noise, nor 12 (5%).
 static uint8_t *ink_frac;
 
 static bool ink_contrast() {
@@ -127,13 +127,14 @@ static bool ink_contrast() {
             int c = (p - img[y * W + x]) * 256 / p;
             if (c > strong[b]) strong[b] = uint8_t(c > 255 ? 255 : c);
         }
-    // the paper's own noise: most blocks hold no writing, so their median
+    // the paper's own noise: the blocks with the least in them (the 10th
+    // percentile), as a full page has writing in most of its blocks
     static uint16_t hist[256];   // not on the stack: the board's is small
     memset(hist, 0, sizeof(hist));
     int np = 0;
     for (int i = 0; i < n; i++) if (on_page[i]) hist[strong[i]]++, np++;
     int noise = 0;
-    for (int seen = 0; noise < 255 && (seen += hist[noise]) <= np / 2; noise++) {}
+    for (int seen = 0; noise < 255 && (seen += hist[noise]) <= np / 10; noise++) {}
     for (int by = 0; by < gh; by++)
         for (int bx = 0; bx < gw; bx++) {
             int m = 0;
@@ -141,8 +142,9 @@ static bool ink_contrast() {
                 for (int x = bx - 1; x <= bx + 1; x++)
                     if (x >= 0 && y >= 0 && x < gw && y < gh && strong[y * gw + x] > m) m = strong[y * gw + x];
             // strokes that don't stand out from the paper's noise keep the strict bar
-            int f = m >= 3 * noise + 24 && m >= 48 ? m * 35 / 100 : 51;
-            ink_frac[by * gw + bx] = uint8_t(f > 51 ? 51 : f < 20 ? 20 : f);
+            int f = m >= noise * 3 / 2 + 8 && m >= 24 ? m / 4 : 51;
+            if (f < noise) f = noise;
+            ink_frac[by * gw + bx] = uint8_t(f > 51 ? 51 : f < 12 ? 12 : f);
         }
     free(strong);
     return true;

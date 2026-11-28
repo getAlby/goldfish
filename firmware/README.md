@@ -102,8 +102,8 @@ takes one picture. While it waits, a "Hold still" pill under the preview fills
 from the left; moving starts it over, and a pill that fills on no words says
 so until the view changes. It
 then takes one picture and finds the words (`src/app/page_reader.cpp`: the paper's
-brightness, how dark the page's darkest strokes are (so a hard pencil still
-counts as ink), the photo's tilt, ruled and margin lines erased, blobs of ink
+brightness, how dark the page's darkest strokes are (so a hard pencil or a thin pen
+still counts as ink, in a washed-out picture too), the photo's tilt, ruled and margin lines erased, blobs of ink
 grouped into words, a row number joined to its word, the corners of a card or
 page on a dark table and a heading over the list (a printed card's
 "FINGERPRINT" label, a title) left out, reading order by columns then rows), takes a second picture twice as sharp while you hold still (about

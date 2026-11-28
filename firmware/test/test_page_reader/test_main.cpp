@@ -221,6 +221,27 @@ static void test_dim_page() {
     free(hi);
 }
 
+// Pale ink: the same board-sized page with its writing a third as dark (a
+// thin pen or pencil in a washed-out picture; the darkest strokes then only
+// about a quarter darker than the paper). The darkness bar drops with the
+// page's strokes, so the words are still found.
+static void test_faint_ink() {
+    const int lw = 200, lh = lw * 1800 / 1400, Z = 2;
+    uint8_t *low = load_resized(lw, lh), *hi = load_resized(lw * Z, lh * Z);
+    const int paper = 225;
+    for (int i = 0; i < lw * lh; i++) if (low[i] < paper) low[i] = uint8_t(paper - (paper - low[i]) / 3);
+    for (int i = 0; i < lw * lh * Z * Z; i++) if (hi[i] < paper) hi[i] = uint8_t(paper - (paper - hi[i]) / 3);
+    TEST_ASSERT_TRUE(page_find(low, lw, lh, &page));
+    static uint8_t strips[PAGE_MAX_WORDS][WR_H * WR_W];
+    for (int i = 0; i < page.n; i++) page_strip_band(hi, 0, lh * Z, Z, 0, 0, &page, i, strips[i]);
+    int offered = read_in_order(&strips[0][0], page.n);
+    printf("faint ink: %d words found, %d read\n", page.n, offered);
+    TEST_ASSERT_GREATER_OR_EQUAL(24, page.n);
+    TEST_ASSERT_GREATER_OR_EQUAL(18, offered);
+    free(low);
+    free(hi);
+}
+
 static void test_blank_page() {
     memset(gray, 210, (size_t)gw * gh);
     TEST_ASSERT_FALSE(page_find(gray, gw, gh, &page));
@@ -233,6 +254,7 @@ int main() {
     RUN_TEST(test_band_shift);
     RUN_TEST(test_band_refine);
     RUN_TEST(test_dim_page);
+    RUN_TEST(test_faint_ink);
     RUN_TEST(test_blank_page);
     return UNITY_END();
 }
