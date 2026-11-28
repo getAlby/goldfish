@@ -19,8 +19,16 @@ are then scored against that list too, without boxes or order:
   not in list  offered, not one of them (a misread, or a title read as a word)
   whole page   every word of the list offered, nothing else offered
 
+Pages go through the board's path (board_cli): the camera frames the
+labelled words with --margin of their extent on each side (4:3, the board's
+view), the words are found on its 240x180 still and cut from its 480x360
+picture in bands, as on the device held close to the page. With --side N
+(page_cli), each photo is instead shrunk by a whole factor to at most N
+pixels and the words are found and cut on that one picture: what a sharper
+camera would read, not the board.
+
 Usage (from firmware/, after handwriting/build.sh):
-  python3 handwriting/eval_pages.py <dir> [<dir> ...] [--side 640] [--jobs 8] [--show]
+  python3 handwriting/eval_pages.py <dir> [<dir> ...] [--margin 0.1 | --side N] [--jobs 8] [--show]
 """
 import argparse
 import json
@@ -29,7 +37,23 @@ import subprocess
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
-CLI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out", "page_cli")
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")
+CLI, BOARD_CLI = os.path.join(OUT, "page_cli"), os.path.join(OUT, "board_cli")
+
+
+def framing(e, margin):
+    """The board's view of a page held close: the labelled words' extent plus
+    margin of it on each side, grown to 4:3 about its centre. No boxes: the
+    whole photo (board_cli takes an empty window as that)."""
+    bs = [w["box"] for w in e["words"]]
+    if not bs:
+        return [0, 0, 0, 0]
+    x0, y0 = min(b[0] for b in bs), min(b[1] for b in bs)
+    x1, y1 = max(b[2] for b in bs), max(b[3] for b in bs)
+    w, h = (x1 - x0) * (1 + 2 * margin), (y1 - y0) * (1 + 2 * margin)
+    w, h = max(w, h * 4 / 3), max(h, w * 3 / 4)
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    return [round(cx - w / 2), round(cy - h / 2), round(cx + w / 2), round(cy + h / 2)]
 
 
 def bbox(corners):
@@ -52,7 +76,8 @@ def right_word(text, word):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("dirs", nargs="+")
-    ap.add_argument("--side", type=int, default=640, help="longer image side the reader sees")
+    ap.add_argument("--margin", type=float, default=0.1, help="room around the words, per side, of their extent")
+    ap.add_argument("--side", type=int, help="not the board's path: the whole photo shrunk to this longer side (page_cli)")
     ap.add_argument("--jobs", type=int, default=max(1, os.cpu_count() // 3))
     ap.add_argument("--show", action="store_true")
     args = ap.parse_args()
@@ -60,8 +85,13 @@ def main():
     for d in args.dirs:
         labels = json.load(open(os.path.join(d, "labels.json")))
         files = [os.path.join(d, e["file"]) for e in labels]
-        chunks = [files[i::args.jobs] for i in range(args.jobs) if files[i::args.jobs]]
-        run = lambda c: subprocess.run([CLI, str(args.side)] + c, capture_output=True, text=True, check=True).stdout
+        if args.side:
+            jobs = files
+            run = lambda c: subprocess.run([CLI, str(args.side)] + c, capture_output=True, text=True, check=True).stdout
+        else:
+            jobs = [[f] + [str(v) for v in framing(e, args.margin)] for e, f in zip(labels, files)]
+            run = lambda c: subprocess.run([BOARD_CLI] + sum(c, []), capture_output=True, text=True, check=True).stdout
+        chunks = [jobs[i::args.jobs] for i in range(args.jobs) if jobs[i::args.jobs]]
         with ThreadPoolExecutor(len(chunks)) as pool:
             out = "".join(pool.map(run, chunks))
         results = {json.loads(l)["file"]: json.loads(l) for l in out.splitlines()}
