@@ -11,7 +11,7 @@
 // are missing, as page_find_words does. Same JSON lines as page_cli, the
 // words the device lists, corners in the original image's pixels; "zoom" is
 // the 2x picture's pixels per image pixel. An empty window (0 0 0 0) is the
-// whole image, grown to 4:3 about its centre.
+// whole image, fitted as the simulator does.
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,11 +40,7 @@ int main(int argc, char **argv) {
         uint8_t *img = stbi_load(argv[a], &w, &h, &n, 1);
         if (!img) { printf("{\"file\": \"%s\", \"error\": true}\n", argv[a]); continue; }
         int x0 = atoi(argv[a + 1]), y0 = atoi(argv[a + 2]), cw = atoi(argv[a + 3]) - x0, ch = atoi(argv[a + 4]) - y0;
-        if (cw <= 0 || ch <= 0) {
-            cw = w * 3 > h * 4 ? w : (h * 4 + 2) / 3;
-            ch = w * 3 > h * 4 ? (w * 3 + 3) / 4 : h;
-            x0 = (w - cw) / 2, y0 = (h - ch) / 2;
-        }
+        if (cw <= 0 || ch <= 0) x0 = y0 = 0, cw = w, ch = h;   // as the simulator: fit() adds the grey border
         uint8_t *win = (uint8_t *)malloc((size_t)cw * ch);
         for (int y = 0; y < ch; y++)
             for (int x = 0; x < cw; x++) {
