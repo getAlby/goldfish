@@ -100,6 +100,7 @@
   .cardlist li { display: grid; grid-template-columns: 9ch 1fr auto; gap: 12px; align-items: center; }
   .cardlist b { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 15px; }
   .cardlist span { color: var(--text-3); font-size: 14px; }
+  .cardlist select { width: 100%; }
 
   /* ---- step 4: shooting */
   .shoot { display: grid; grid-template-columns: 220px 1fr; gap: 24px; align-items: start; margin-top: 16px; }
@@ -439,7 +440,7 @@ function drawStyles() {
 
 // ---- step 4: the board, over Web Serial (camdump's protocol, firmware/src/camdump/main.cpp)
 const link = {
-  port: null, rx: new Uint8Array(0), wake: null, busy: false, last: 0, pending: null,
+  port: null, rx: new Uint8Array(0), wake: null, busy: false, last: 0, pending: null, rebooting: false,
   push(chunk) {
     const n = new Uint8Array(this.rx.length + chunk.length);
     n.set(this.rx); n.set(chunk, this.rx.length);
@@ -492,6 +493,7 @@ async function connect(port) {
     return;
   }
   link.port = port;
+  link.rebooting = false;
   link.rx = new Uint8Array(0);
   link.last = performance.now();
   (async () => {
@@ -522,7 +524,8 @@ function disconnected() {
   if (link.wake) link.wake();
   $('connect').hidden = false;
   $('shoot').disabled = true;
-  note('link-status', 'warn', 'The board is not connected. Plug it in and connect again.');
+  if (link.rebooting) note('link-status', '', '');   // sent away on purpose (step 6)
+  else note('link-status', 'warn', 'The board is not connected. Plug it in and connect again.');
 }
 
 // Every shot comes through here, asked for with Shoot or a tap on the board.
@@ -895,6 +898,7 @@ async function start() {
       note('signer-status', 'warn', 'Connect to the board in step 4 first, or unplug it, hold BOOT and plug it in again.');
       return;
     }
+    link.rebooting = true;
     await link.send('b');
     note('signer-status', 'ok', 'Restarting: the RP2350 drive appears in a few seconds.');
   };
