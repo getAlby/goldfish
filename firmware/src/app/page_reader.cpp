@@ -541,7 +541,7 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
         // Unsure pieces (mostly strays) and pieces on the page's edge don't
         // make columns; one left of them all is dropped.
         float *st = sz;   // sz is free again: the left edges go there
-        static float cs[PAGE_MAX_WORDS];
+        static float cs[16], cr[16];   // column starts and their words' usual right edge
         int ns = 0;
         for (int i = 0; i < page->n; i++)
             if (!page->words[i].unsure && !page->words[i].edge) st[ns++] = page->words[i].u0;
@@ -558,10 +558,25 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
         for (int i = 0; i < ns;) {
             int j = i + 1;
             while (j < ns && st[j] - st[j - 1] <= tol) j++;
-            if (j - i >= 2 && 3 * (j - i) >= busiest) cs[nc++] = st[i];
+            if (j - i >= 2 && 3 * (j - i) >= busiest && nc < 16) cs[nc++] = st[i];
             i = j;
         }
-        // each word belongs to the last column starting at or before it
+        // where a column's words usually end: the median right edge of those
+        // that start at its start
+        for (int c = 0; c < nc; c++) {
+            int n = 0;
+            for (int i = 0; i < page->n; i++) {
+                const PageWord &pw = page->words[i];
+                if (!pw.unsure && !pw.edge && pw.u0 >= cs[c] - tol && pw.u0 <= cs[c] + tol) st[n++] = pw.u1;
+            }
+            qsort(st, n, sizeof(float), cmp_float);
+            cr[c] = n ? st[n / 2] : cs[c];
+        }
+        // each word belongs to the last column starting at or before it. One
+        // that starts further in, is centred past the column's words and
+        // shares no row with them (a title over the list) isn't one of its rows: it
+        // gets a column of its own, after the others, so it moves no word
+        // out of its slot.
         int kept = 0;
         for (int i = 0; i < page->n; i++) {
             PageWord pw = page->words[i];
@@ -569,6 +584,16 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
             pw.column = 0;
             for (int c = 0; c < nc; c++)
                 if (cs[c] <= pw.u0 + tol) pw.column = c;
+            if (nc && pw.u0 > cs[pw.column] + tol && (pw.u0 + pw.u1) / 2 > cr[pw.column]) {
+                // a word after its number ("22.  CERTAIN") shares a row with a piece at the start
+                bool on_row = false;
+                for (int j = 0; j < page->n && !on_row; j++) {
+                    const PageWord &q = page->words[j];
+                    on_row = j != i && q.u0 <= cs[pw.column] + tol && q.u0 >= cs[pw.column] - tol &&
+                             fminf(q.v1, pw.v1) - fmaxf(q.v0, pw.v0) > 0.4f * fminf(q.v1 - q.v0, pw.v1 - pw.v0);
+                }
+                if (!on_row) pw.column = nc + i;
+            }
             page->words[kept++] = pw;
         }
         page->n = kept;
