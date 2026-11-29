@@ -211,7 +211,7 @@ def main():
     ap.add_argument("--ckpt", required=True)
     ap.add_argument("--data", required=True, help="gen_strips.py output, for calibration and test strips")
     ap.add_argument("--eval", nargs="*", default=[])
-    ap.add_argument("--margin", type=float, default=5.0)
+    ap.add_argument("--margin", type=float, default=4.0)
     args = ap.parse_args()
     net = Net()
     net.load_state_dict(torch.load(args.ckpt, map_location="cpu"))

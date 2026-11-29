@@ -219,7 +219,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--eval", nargs="*", default=[])
     ap.add_argument("--steps", type=int, default=20000)
-    ap.add_argument("--margin", type=float, default=5.0)
+    ap.add_argument("--margin", type=float, default=4.0)
     ap.add_argument("--eval-only", action="store_true")
     ap.add_argument("--show", action="store_true")
     ap.add_argument("--viterbi", action="store_true", help="best-path word scores, as in the firmware")
