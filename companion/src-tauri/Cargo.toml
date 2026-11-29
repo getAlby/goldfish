@@ -1,6 +1,6 @@
 [package]
 name = "goldfish-companion"
-version = "0.0.1"
+version = "0.1.0"
 edition = "2021"
 default-run = "goldfish-companion"
 publish = false
@@ -13,9 +13,15 @@ path = "src/lib.rs"
 name = "goldfish-companion"
 path = "src/main.rs"
 
+# The e2e tests' stand-in for the window; behind a feature so the release
+# bundles don't ship it.
 [[bin]]
 name = "companion-cli"
 path = "src/bin/cli.rs"
+required-features = ["cli"]
+
+[features]
+cli = []
 
 [build-dependencies]
 tauri-build = { version = "2.7", features = [] }
@@ -34,6 +40,13 @@ base64 = "0.22"
 bdk_electrum = "0.24"
 tauri-plugin-opener = "2.7"
 age = { version = "0.11", default-features = false }
+minreq = { version = "2.14", features = ["https-rustls", "proxy"] }
+bdk_kyoto = "0.19"
+arti-client = { version = "0.48", default-features = false, features = ["tokio", "rustls", "compression", "static-sqlite", "onion-service-client"] }
+tokio = { version = "1", features = ["net", "io-util", "rt-multi-thread", "sync", "time"] }
+tor-rtcompat = { version = "0.48", default-features = false, features = ["tokio", "rustls"] }
+tor-proto = { version = "0.48", default-features = false, features = ["stream-ctrl"] }
+tauri-plugin-dialog = "2.8"
 
 [dev-dependencies]
 bdk_wallet = { version = "3.2", features = ["keys-bip39"] }
