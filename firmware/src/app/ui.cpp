@@ -1421,7 +1421,13 @@ static void entropy_undo_cb(lv_event_t *) {
     entropy_refresh();
 }
 
-// A keypad key: dice, coins and the child number keypad.
+// A keypad key: dice, coins and the child number keypad. Its pressed colour
+// stays for a moment after the finger lifts, which until then covers the key:
+// the colour goes on at once and comes off late.
+constexpr uint32_t KEY_LINGER_MS = 500, KEY_FADE_MS = 100;
+static const lv_style_prop_t key_tr_props[] = {LV_STYLE_BG_COLOR, 0};
+static const lv_style_transition_dsc_t key_tr_on = {key_tr_props, nullptr, lv_anim_path_linear, 0, 0};
+static const lv_style_transition_dsc_t key_tr_off = {key_tr_props, nullptr, lv_anim_path_linear, KEY_FADE_MS, KEY_LINGER_MS};
 static lv_obj_t *key_button(lv_obj_t *scr, int x, int y, int w, int h, lv_event_cb_t cb, intptr_t v) {
     lv_obj_t *b = lv_button_create(scr);
     lv_obj_remove_style_all(b);
@@ -1433,6 +1439,8 @@ static lv_obj_t *key_button(lv_obj_t *scr, int x, int y, int w, int h, lv_event_
     lv_obj_set_style_border_color(b, BORDER, 0);
     lv_obj_set_style_border_width(b, 1, 0);
     lv_obj_set_style_bg_color(b, ACCENT_DIM, LV_STATE_PRESSED);
+    lv_obj_set_style_transition(b, &key_tr_on, LV_STATE_PRESSED);
+    lv_obj_set_style_transition(b, &key_tr_off, 0);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void *)v);
     return b;
 }
@@ -1798,6 +1806,20 @@ static bool page_band() {
         // is filling up with strips)
         int dx, dy;
         page_band_shift(preview_buf, PREV_W, PREV_H, band_buf, b0, band_rows, CAM_ZOOM, &page, c.piece, &dx, &dy);
+        // the letters the photo missed: the box (here and on Words found) grows to them
+        // On a tilted page the grown end can leave the band (its rows were picked
+        // for the box as found): then the box stays as it was.
+        auto outside = [&]() {
+            int r0, r1;
+            page_strip_rows(&page, c.piece, CAM_ZOOM, 0, &r0, &r1);
+            return (b0 > r0 + dy ? b0 - r0 - dy : 0) + (r1 + dy > b0 + band_rows ? r1 + dy - b0 - band_rows : 0);
+        };
+        PageWord was = page.words[c.piece];
+        int out = outside();
+        page_band_refine(band_buf, b0, band_rows, CAM_ZOOM, dx, dy, &page, c.piece);
+        if (outside() > out) page.words[c.piece] = was;
+        lv_obj_delete(page_boxes[i]);
+        page_boxes[i] = word_box(lv_obj_get_screen(preview_img), i);
         page_store(c.piece, page_strip_band(band_buf, b0, band_rows, CAM_ZOOM, dx, dy, &page, c.piece, page_strip_buf));
         c.cut = true;
         if (!page.words[c.piece].guessed) lv_obj_set_style_border_color(page_boxes[i], ACCENT, 0);
@@ -2289,11 +2311,13 @@ static uint8_t page_last_ok[256];   // bitmap: last words that fit the other wor
 
 static bool page_last_allowed(int i) { return (page_last_ok[i >> 3] >> (i & 7)) & 1; }
 
-// The last word, when it's unread or doesn't fit the checksum but every other
-// word is known: its picture read again among only the words that fit (8 for
-// 24 words, 128 for 12). Offered, never put in by itself.
+// The last word, when it's unread but every other word is known: its picture
+// read again among only the words that fit the checksum (8 for 24 words, 128
+// for 12), offered only if one leads clearly; never put in by itself. A last
+// word read for sure (or typed) gets no offer: then a misread sits elsewhere,
+// and a word that fits would turn one wrong word into a valid seed with two.
 static int page_last_suggestion(const Slot &sl) {
-    if (open_slot != new_words - 1 || nslots != new_words || sl.piece < 0) return -1;
+    if (open_slot != new_words - 1 || nslots != new_words || sl.piece < 0 || sl.word >= 0) return -1;
     for (int i = 0; i < nslots - 1; i++) if (slots[i].word < 0) return -1;
     uint16_t idx[24], last[128];
     for (int i = 0; i < nslots; i++) idx[i] = uint16_t(slots[i].word < 0 ? 0 : slots[i].word);
@@ -2302,12 +2326,10 @@ static int page_last_suggestion(const Slot &sl) {
     for (int i = 0; i < n; i++) page_last_ok[last[i] >> 3] |= 1 << (last[i] & 7);
     secure_zero(idx, sizeof(idx));
     secure_zero(last, sizeof(last));
-    if (sl.word >= 0 && page_last_allowed(sl.word)) return -1;   // it fits already
     WordResult r;
     int w = -1;
     if (word_reader_init(preview_buf)) {   // idle here: no screen shows it
-        word_reader_read(page_strip_buf, page_last_allowed, &r);
-        w = r.word;
+        if (word_reader_read(page_strip_buf, page_last_allowed, &r)) w = r.word;
         word_reader_free();
     }
     secure_zero(page_last_ok, sizeof(page_last_ok));

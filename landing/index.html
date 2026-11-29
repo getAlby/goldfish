@@ -40,8 +40,21 @@
 
   /* ---- nav */
   nav { display: flex; align-items: center; gap: 4px; height: 64px; }
-  .brand { display: flex; align-items: center; gap: 10px; font-size: 22px; letter-spacing: -0.01em; text-decoration: none; margin-right: auto; }
+  .brand { display: flex; align-items: center; gap: 10px; font-size: 22px; letter-spacing: -0.01em; text-decoration: none; }
   .brand svg { width: 40px; height: 23px; }
+  /* "What's new?": a thought from the fish in the logo, as on the screensaver (ui.cpp) and /changelog/ */
+  .thought { display: flex; align-items: center; gap: 3px; margin: 0 auto 0 6px; text-decoration: none; color: var(--text);
+             animation: thought-bob 4s ease-in-out infinite; }
+  .thought i { flex: none; border: 1.5px solid #B9C4CA; border-radius: 50%; }
+  .thought i:nth-of-type(1) { width: 5px; height: 5px; translate: 0 5px; }
+  .thought i:nth-of-type(2) { width: 8px; height: 8px; translate: 0 1px; }
+  .thought span { margin-left: 2px; padding: 5px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg);
+                  font-size: 14px; font-weight: 500; white-space: nowrap; box-shadow: 0 2px 10px rgba(20, 34, 43, .06);
+                  transition: border-color .15s, box-shadow .15s; }
+  .thought:hover span { border-color: #B9C4CA; box-shadow: 0 4px 14px rgba(20, 34, 43, .12); }
+  @keyframes thought-bob { 50% { translate: 0 -3px; } }
+  @media (prefers-reduced-motion: reduce) { .thought { animation: none; } }
+  @media (max-width: 520px) { .thought { display: none; } }
   nav a.link { color: var(--muted); font-size: 15px; font-weight: 500; text-decoration: none; padding: 8px 12px; border-radius: 8px; }
   nav a.link:hover { color: var(--text); background: var(--raised); }
   nav a.link.try { background: var(--text); color: var(--bg); font-weight: 600; margin-left: 8px; }
@@ -257,6 +270,14 @@
   .also { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px 40px; margin-top: 40px; }
   .also p { color: var(--muted); font-size: 16px; margin-top: 4px; }
 
+  .companion { display: grid; grid-template-columns: auto 1fr auto; gap: 28px; align-items: center; background: var(--raised);
+          border-radius: 22px; padding: 32px; margin-top: 48px; }
+  .companion .pair { display: flex; gap: 12px; }
+  .companion .pair img { width: 72px; height: 72px; }
+  .companion p { color: var(--muted); font-size: 16px; margin-top: 4px; }
+  .companion .cta { margin: 0; white-space: nowrap; }
+  @media (max-width: 760px) { .companion { grid-template-columns: 1fr; } .companion .cta { justify-self: start; } }
+
   /* ---- build */
   .build { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 40px; }
   .build div { padding: 22px; border-radius: 16px; background: var(--raised); }
@@ -347,8 +368,10 @@
       </svg>
       goldfish
     </a>
+    <a class="thought" href="changelog/"><i></i><i></i><span>What's new?</span></a>
     <a class="link wide" href="#how">How it works</a>
     <a class="link wide" href="#build">Build one</a>
+    <a class="link wide" href="wallet/">Wallet</a>
     <a class="link try" href="#plug">Try it</a>
     <a class="link" href="https://github.com/reneaaron/goldfish" aria-label="GitHub">
       <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.73.5.1.68-.22.68-.49l-.01-1.9c-2.78.62-3.37-1.21-3.37-1.21-.46-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.62.07-.62 1 .07 1.53 1.06 1.53 1.06.9 1.56 2.34 1.11 2.91.85.09-.66.35-1.11.63-1.37-2.22-.26-4.56-1.14-4.56-5.07 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.36 9.36 0 0 1 12 6.96c.85 0 1.71.12 2.51.34 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.94-2.34 4.81-4.57 5.06.36.32.68.94.68 1.9l-.01 2.82c0 .27.18.59.69.49A10.03 10.03 0 0 0 22 12.25C22 6.58 17.52 2 12 2z"/></svg>
@@ -408,7 +431,7 @@
           <li class="head" aria-hidden="true"><small>Camera sees</small></li>
           <li><span class="n">1</span><div><h3>Load a seed</h3><p>Tap Scan, then show it</p></div>
             <div class="pics">
-              <button type="button" aria-pressed="false" data-src="sim/samples/handwritten_page_demo.png">Paper backup</button>
+              <button type="button" aria-pressed="false" data-src="sim/samples/handwritten_page_demo.png">Backup card</button>
             </div></li>
           <li><span class="n">2</span><div><h3>Sign a transaction</h3><p>Tap Scan QR, check it, slide to sign</p></div>
             <div class="pics">
@@ -534,6 +557,11 @@
         <div><h3>Connect a wallet</h3><p>Show your xpub as a QR so a wallet app can watch your balance and build transactions.</p></div>
         <div><h3>Native segwit only</h3><p>Single-sig and sorted multisig, on mainnet and testnet.</p></div>
       </div>
+      <div class="companion">
+        <div class="pair"><img src="wallet/goldfish-icon.svg" alt=""><img src="wallet/dove-icon.svg" alt=""></div>
+        <div><h3>Pair it with Dove</h3><p>The wallet app made for Goldfish: it watches, builds and broadcasts. Goldfish signs. An early preview for Linux.</p></div>
+        <a class="cta" href="wallet/">Meet Dove</a>
+      </div>
     </div>
   </section>
 
@@ -599,7 +627,7 @@
 <footer>
   <div class="wrap">
     <span>Goldfish is open source. Early, and not for real funds yet.</span>
-    <span><a href="https://github.com/reneaaron/goldfish">GitHub</a></span>
+    <span><a href="changelog/">What's new</a> · <a href="https://github.com/reneaaron/goldfish">GitHub</a></span>
   </div>
 </footer>
 
