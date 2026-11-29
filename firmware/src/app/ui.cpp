@@ -33,7 +33,8 @@ static bool fresh_backup;                // Seed loaded screen follows a checked
 static void show(lv_obj_t *scr) { lv_screen_load_anim(scr, LV_SCR_LOAD_ANIM_FADE_IN, 120, 0, true); }
 
 // Before a step that holds the screen (deriving a key from a seed): "Loading…"
-// over everything, drawn now. The next ui_goto, or loading_hide, takes it away.
+// over everything, drawn now. The next ui_goto (once its screen is built), or
+// loading_hide, takes it away.
 static lv_obj_t *loading;
 static void loading_hide();
 static void loading_show() {
@@ -3726,7 +3727,6 @@ static void idle_tick(lv_timer_t *) {
 }
 
 void ui_goto(UiScreen s) {
-    loading_hide();
     ui_screensaver(false);
     if (ui_current() == UI_PAGE_REVIEW) page_review_y = lv_obj_get_scroll_y(page_review_list);
     // (Words found shows preview_buf: the photo, kept there; scanning stopped before it)
@@ -3786,6 +3786,7 @@ void ui_goto(UiScreen s) {
         case UI_UPDATE: build_update(); break;
     }
     apply_backlight();
+    loading_hide();   // after the build: Seed ready's PBKDF2 would otherwise count as the cover's fade time
 }
 
 UiScreen ui_current() { return current; }
