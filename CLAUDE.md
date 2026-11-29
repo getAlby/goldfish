@@ -56,6 +56,7 @@ Three PlatformIO environments share one source tree, split by `build_src_filter`
 | `rp2350_touch_lcd_2` (default) | `src/app` + `src/board` | Arduino core (earlephilhower), SPI display, I2C touch, PIO camera |
 | `sim` | `src/app` + `src/sim` | Linux X11 window, mouse input, image-file camera |
 | `test` | an explicit list of `src/app/*.cpp` | native Unity tests, no LVGL |
+| `camdump` | `src/board` camera/display/touch + `src/camdump` | test firmware, not the signer: camera pictures over USB serial for `handwriting/capture.py` |
 
 Not a PlatformIO env: `web/Makefile` builds `src/app` + `src/web` with Emscripten (`pio pkg install -e sim` first for LVGL and libwally, then `make -C web -j`); `src/web` implements the same platform hooks as `src/sim` against a canvas and a picture the page hands over.
 

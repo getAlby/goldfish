@@ -22,6 +22,8 @@ device; it needs Python with PyTorch (a GPU helps, a CPU works).
 | `fetch_evalset.py`, `fetch_fonts.sh` | Download those photos and the fonts into `data/` |
 | `page_strips.py` | Cuts training strips from labelled page photos (e.g. `data/gptimage2/train`), several crops per word |
 | `device_strips.py` | The same, but cut by the firmware's own page reader (`out/page_cli`), matched to the labelled boxes |
+| `make_sheets.py` | Printable test cards (`data/sheets/sheets.pdf` + `key.json`): test seeds in handwriting fonts, styles varied per card, and blank cards to fill in yourself |
+| `capture.py` | Shoots those cards with the board's own camera (the `camdump` test firmware), one folder per light setup, and scores them with `eval_pages.py` |
 | `fetch_gptimage2.py` | Downloads Haller's gptimage2-v2 set (1,444 AI-generated photos of handwritten test seeds, MIT) into `data/gptimage2/`: `train/` and `val/` (Haller's split, ~90/10), and by style `caps/`, `lower/`, `cursive/` |
 | `support_pages.py` | Board-like test pages: a random test seed written onto Haller's photos of blank paper, cards and sticky notes (phone and SeedSigner camera), through the sheet's perspective and under the hand in the picture; `labels.json` for `eval_pages.py`, split by ink, camera, support and seed length |
 
@@ -81,6 +83,33 @@ read, not the device.
 Train only on `data/gptimage2/train`; `val` is the test set.
 
 Copy a checkpoint you keep over `model/words.pt`, next to the `word_model.h` it produced.
+
+## Testing on the board's camera
+
+`camdump` (`src/camdump/main.cpp`, env `camdump`) is a separate test
+firmware, not the signer: it links only `src/board`'s camera, display and
+touch, no app code, and turns USB serial on so the PC gets the camera's real
+pictures: the 240x180 still `page_find` sees and the 480x360 picture strips
+are cut from, taken in bands from later frames like the signer does.
+
+```bash
+./fetch_fonts.sh
+uv run --with pillow --with numpy python make_sheets.py --fonts data/fonts --out data/sheets   # print at 100%
+```
+
+Write the `F` cards' words from the sheet's last page by hand. Then, from `firmware/`:
+
+```bash
+pio run -e camdump      # copy .pio/build/camdump/firmware.uf2 onto the BOOT drive
+uv run --with pyserial --with pillow python handwriting/capture.py --light desk-lamp
+```
+
+Hold each card under the camera as you would a backup, then press Enter (or
+tap the board). Run it once per light setup (e.g. `daylight`, `desk-lamp`,
+`dim`, `side-shadow`, `glare`). Each setup gets its own folder under
+`data/board/still/` and `data/board/zoom/`, with the sensor's exposure and gain
+per shot in `labels.json`, so `capture.py --score` prints one line per setup.
+`capture.py --boot` reboots the board to its BOOT drive, to flash the signer back.
 
 ## Where it stands
 
