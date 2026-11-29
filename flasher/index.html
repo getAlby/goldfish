@@ -428,13 +428,18 @@ async function load() {
     $('version').textContent = $('commit').textContent = 'unknown';
   }
 
-  if (!window.showDirectoryPicker) {
+  // Chrome on Linux refuses the RP2350 drive in its folder picker (mounted under
+  // /run/media, which it treats as system files), so there the copy is by hand too.
+  const linux = /Linux/.test(navigator.userAgentData?.platform || navigator.platform) && !/Android|CrOS/.test(navigator.userAgent);
+  if (!window.showDirectoryPicker || linux) {
     // No way to write from here: the same three steps, with the copy done by hand.
     setState('unsupported');
     button.hidden = true;
     $('download').hidden = false;
     $('drive-title').textContent = 'Copy the firmware onto the RP2350 drive';
-    $('drive-text').textContent = 'This browser cannot write to a drive, so download the file and drag it onto the drive. Chrome and Edge on a computer can do it for you.';
+    $('drive-text').textContent = linux
+      ? 'Chrome on Linux can\'t open the drive itself, so download the file and drag it onto the drive.'
+      : 'This browser cannot write to a drive, so download the file and drag it onto the drive. Chrome and Edge on a computer can do it for you.';
     return;
   }
   setState('ready');

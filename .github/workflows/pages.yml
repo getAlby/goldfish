@@ -11,18 +11,21 @@ name: Website
 #   /parts/    parts/ (what to buy, and the case files from case/exports to print)
 #   /assemble/ assemble/ (connecting the camera, closing the case)
 #   /start/    start/ (first use: a seed, then a wallet app; screens from firmware/docs/screens)
+#   /contribute/  contribute/index.html plus camdump.uf2 and camdump.json: handwriting
+#              test shots with the board's camera (camdump is a test firmware, not the signer)
 #   /sim/      the firmware built for the browser (firmware/web) that the landing hero runs,
 #              from the commit being deployed, not the release tag
 # The flasher offers the latest GitHub release's firmware.uf2 (release.yml),
 # checked here against its SHA256SUMS and build attestation; until the first
-# release exists it offers the commit being deployed. Runs on pushes to main
-# that touch the site and after each Release run. Needs, once, in the repo
-# settings: Pages > Source: GitHub Actions.
+# release exists it offers the commit being deployed. The same for camdump.uf2
+# on /contribute/ (releases from before it have none: then this commit's).
+# Runs on pushes to main that touch the site and after each Release run.
+# Needs, once, in the repo settings: Pages > Source: GitHub Actions.
 
 on:
   push:
     branches: [main]
-    paths: ['landing/**', 'flasher/**', 'cards/**', 'metal/**', 'changelog/**', 'wallet/**', 'marketing/companion/*.svg', 'marketing/mascot/*.svg', 'parts/**', 'assemble/**', 'start/**', 'case/exports/**', 'firmware/src/**', 'firmware/web/**', 'firmware/platformio.ini', 'firmware/include/**', 'firmware/lib/**', 'firmware/sim/samples/**', 'firmware/docs/screens/**', 'marketing/renders/out/**', '.github/workflows/pages.yml']
+    paths: ['landing/**', 'flasher/**', 'contribute/**', 'cards/**', 'metal/**', 'changelog/**', 'wallet/**', 'marketing/companion/*.svg', 'marketing/mascot/*.svg', 'parts/**', 'assemble/**', 'start/**', 'case/exports/**', 'firmware/src/**', 'firmware/web/**', 'firmware/platformio.ini', 'firmware/include/**', 'firmware/lib/**', 'firmware/sim/samples/**', 'firmware/docs/screens/**', 'marketing/renders/out/**', '.github/workflows/pages.yml']
   workflow_run:
     workflows: [Release]
     types: [completed]
@@ -68,9 +71,14 @@ jobs:
             --limit 50 --json tagName -q '[.[] | select(.tagName | startswith("v"))][0].tagName // empty')
           if [ -n "$tag" ]; then
             gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern firmware.uf2 --pattern SHA256SUMS --dir "$fw"
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | grep -qx camdump.uf2; then
+              gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern camdump.uf2 --dir "$fw"
+            fi
             (cd "$fw" && sha256sum -c SHA256SUMS)
-            gh attestation verify "$fw/firmware.uf2" --repo "$GITHUB_REPOSITORY" \
-              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-ref "refs/tags/$tag"
+            for f in "$fw"/*.uf2; do
+              gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-ref "refs/tags/$tag"
+            done
             version=$tag commit=$(git rev-list -n1 "$tag")
             echo "tag=$tag" >> "$GITHUB_OUTPUT"
           else
@@ -80,6 +88,13 @@ jobs:
             version=$(sed -n 's/#define FW_VERSION "\(.*\)"/\1/p' firmware/include/version.h) commit=$GITHUB_SHA
           fi
           jq -n --arg version "$version" --arg commit "$commit" '{$version, $commit}' > "$fw/firmware.json"
+          if [ -f "$fw/camdump.uf2" ]; then
+            jq -n --arg version "$version" --arg commit "$commit" '{$version, $commit}' > "$fw/camdump.json"
+          else
+            (cd firmware && pio run -e camdump)
+            cp firmware/.pio/build/camdump/firmware.uf2 "$fw/camdump.uf2"
+            jq -n --arg version "$(git describe --tags --always)" --arg commit "$GITHUB_SHA" '{$version, $commit}' > "$fw/camdump.json"
+          fi
       # The landing page's screens, taken from the release on offer, so the home
       # screen shows its tag (version.py) rather than the commit the PNGs in the
       # repo were made at. Only screens the repo already has are replaced.
@@ -108,12 +123,13 @@ jobs:
           EOF
       - name: Assemble site
         run: |
-          mkdir -p site/flasher site/cards
+          mkdir -p site/flasher site/cards site/contribute
           # landing/img/{screens,renders} are symlinks into the repo: copy what they point to
           cp -rL landing/. site/
           if [ -d "$RUNNER_TEMP/screens" ]; then cp "$RUNNER_TEMP/screens/"* site/img/screens/; fi
           cp flasher/index.html site/flasher/
           cp cards/index.html site/cards/
+          cp contribute/index.html "$RUNNER_TEMP/fw/camdump.uf2" "$RUNNER_TEMP/fw/camdump.json" site/contribute/
           # parts/files is a symlink too (case/exports); start/ uses the landing page's img/screens
           cp -rL parts assemble start metal wallet changelog site/
           cp -r "$RUNNER_TEMP/sim" site/sim && rm -rf site/sim/obj
