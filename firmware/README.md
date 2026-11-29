@@ -404,7 +404,9 @@ pio test -e test
   wide, each box widened to the ink in the sharp picture (only along its row,
   never overlapping the next piece) reads at least 5 more words in all, none
   wrong; at 30% brightness (a dim
-  room) every word is still found and as many read; a blank page has no words
+  room) every word is still found and as many read; with the writing a third
+  as dark and a camera's grain (pale ink) every word is still found and at
+  least 18 read; a blank page has no words
 
 ## Fuzzing
 

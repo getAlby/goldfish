@@ -107,10 +107,11 @@ static bool find_page() {
 }
 
 // How much darker than its paper ink must be, in 256ths of the paper's
-// brightness, per block: a fifth (51), or less where the darkest strokes
-// nearby (the block and the 8 around it) are faint, so pale pencil or a thin
-// pen counts as ink even on a page with darker print: a quarter of how dark
-// those strokes are, but never less than the paper's own noise, nor 12 (5%).
+// brightness, per block: a quarter of how dark the darkest strokes nearby
+// (the block and the 8 around it) are, so pale pencil or a thin pen counts as
+// ink even on a page with darker print. At most a fifth (51), never less than
+// the paper's own noise, nor 12 (5%); a fifth where the strokes don't stand
+// out from that noise.
 static uint8_t *ink_frac;
 
 static bool ink_contrast() {

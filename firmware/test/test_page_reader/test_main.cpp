@@ -223,14 +223,23 @@ static void test_dim_page() {
 
 // Pale ink: the same board-sized page with its writing a third as dark (a
 // thin pen or pencil in a washed-out picture; the darkest strokes then only
-// about a quarter darker than the paper). The darkness bar drops with the
-// page's strokes, so the words are still found.
+// about a quarter darker than the paper), plus a camera's grain (+-5). The
+// darkness bar drops with the page's strokes but stays above the grain, so
+// the words are still found.
+static void faint(uint8_t *g, int n) {
+    const int paper = 225;
+    for (int i = 0; i < n; i++) {
+        int v = g[i] < paper ? paper - (paper - g[i]) / 3 : g[i];
+        v += int(((uint32_t)i * 2654435761u >> 24) % 11) - 5;
+        g[i] = uint8_t(v < 0 ? 0 : v > 255 ? 255 : v);
+    }
+}
+
 static void test_faint_ink() {
     const int lw = 200, lh = lw * 1800 / 1400, Z = 2;
     uint8_t *low = load_resized(lw, lh), *hi = load_resized(lw * Z, lh * Z);
-    const int paper = 225;
-    for (int i = 0; i < lw * lh; i++) if (low[i] < paper) low[i] = uint8_t(paper - (paper - low[i]) / 3);
-    for (int i = 0; i < lw * lh * Z * Z; i++) if (hi[i] < paper) hi[i] = uint8_t(paper - (paper - hi[i]) / 3);
+    faint(low, lw * lh);
+    faint(hi, lw * lh * Z * Z);
     TEST_ASSERT_TRUE(page_find(low, lw, lh, &page));
     static uint8_t strips[PAGE_MAX_WORDS][WR_H * WR_W];
     for (int i = 0; i < page.n; i++) page_strip_band(hi, 0, lh * Z, Z, 0, 0, &page, i, strips[i]);
