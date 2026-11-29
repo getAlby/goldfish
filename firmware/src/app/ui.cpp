@@ -2670,7 +2670,13 @@ static void build_backup_block() {
 // scrolled to its end, so no word is skipped.
 static lv_obj_t *words_done_btn;
 
-static void words_done_cb(lv_event_t *) { ui_goto(UI_SEED_READY); }
+// Seed ready works out the fingerprint before it shows (seconds on the board),
+// so the button says so first.
+static void words_done_cb(lv_event_t *) {
+    lv_label_set_text(lv_obj_get_child(words_done_btn, 0), "Loading" "\xE2\x80\xA6");
+    lv_refr_now(nullptr);
+    ui_goto(UI_SEED_READY);
+}
 static void backup_words_back_cb(lv_event_t *) { ui_goto(UI_BACKUP_WARNING); }
 
 static void words_scroll_cb(lv_event_t *e) {
@@ -2715,37 +2721,19 @@ static void build_backup_words() {
 
 // ---------------------------------------------------------------- seed ready
 // The end of New seed. The seed isn't loaded: Done wipes it from the device.
-// The fingerprint takes seconds on the board (PBKDF2). Until it is there the
-// screen says so and nothing else: "Seed ready" with the fingerprint still to
-// come would say ready too early. A one-shot timer works it out once that is
-// on screen, then the screen is built again with it.
-static lv_timer_t *ready_timer;
-static char ready_fp[12];                // "xxxx xxxx" once worked out; empty: not yet
-static void ready_tick(lv_timer_t *) {
-    ready_timer = nullptr;
-    char fp[9];
-    seed_fingerprint_hex(pending, fp);
-    snprintf(ready_fp, sizeof(ready_fp), "%.4s %.4s", fp, fp + 4);
-    if (ui_current() == UI_SEED_READY) ui_goto(UI_SEED_READY);
-}
-
+// The fingerprint takes seconds on the board (PBKDF2) and is worked out before
+// the screen is built, so "Seed ready" never shows without it.
 static void build_seed_ready() {
+    char fp[9], spaced[12];
+    seed_fingerprint_hex(pending, fp);
+    snprintf(spaced, sizeof(spaced), "%.4s %.4s", fp, fp + 4);
     lv_obj_t *scr = screen();
-    if (!ready_fp[0]) {
-        lv_obj_align(text(scr, "One moment" "\xE2\x80\xA6", &rethink_24, TEXT), LV_ALIGN_TOP_MID, 0, 118);
-        lv_obj_align(para(scr, "Preparing your seed.\nThis takes a few seconds."), LV_ALIGN_TOP_MID, 0, 154);
-        show(scr);
-        ready_timer = lv_timer_create(ready_tick, 200, nullptr);   // after the fade-in
-        lv_timer_set_repeat_count(ready_timer, 1);
-        return;
-    }
     lv_obj_align(icon_badge(scr, ICON_CHECK, GREEN, GREEN_DIM, 52), LV_ALIGN_TOP_MID, 0, 28);
     char title[32];
     if (child_seed) snprintf(title, sizeof(title), "Child #%s ready", child_num);
     else snprintf(title, sizeof(title), "Seed ready");
     lv_obj_align(text(scr, title, &rethink_24, TEXT), LV_ALIGN_TOP_MID, 0, 92);
-    lv_obj_align(fingerprint_pill(scr, ready_fp), LV_ALIGN_TOP_MID, 0, 136);
-    ready_fp[0] = 0;                         // the next seed's is worked out again
+    lv_obj_align(fingerprint_pill(scr, spaced), LV_ALIGN_TOP_MID, 0, 136);
     char note[96];
     if (child_seed) snprintf(note, sizeof(note), "Note #%s and this fingerprint with your main seed's backup.", child_num);
     else snprintf(note, sizeof(note), "Write this fingerprint on your backup. The seed is forgotten when you tap Done.");
@@ -3743,8 +3731,6 @@ void ui_goto(UiScreen s) {
     if (s != UI_VERIFY_RESULT && verify_timer) { lv_timer_delete(verify_timer); verify_timer = nullptr; }
     if (s != UI_PAGE_READING && page_timer) { lv_timer_delete(page_timer); page_timer = nullptr; }
     if (s != UI_PSBT_SIGNED && anim_timer) { lv_timer_delete(anim_timer); anim_timer = nullptr; }
-    if (ready_timer) { lv_timer_delete(ready_timer); ready_timer = nullptr; }
-    if (s != UI_SEED_READY) ready_fp[0] = 0;
     bool no_seed_yet = s == UI_HOME || s == UI_UPDATE || s == UI_SCAN_SEED || seed_entry_screen(s);
     if (!no_seed_yet && !backup_screen(s) && !wallet_has_seed()) s = UI_HOME;
     if (no_seed_yet && wallet_has_seed()) { new_seed_wipe(); s = UI_WALLET; }
