@@ -18,6 +18,11 @@ are then scored against that list too, without boxes or order:
   in list      offered, one of the page's words (each counts once)
   not in list  offered, not one of them (a misread, or a title read as a word)
   whole page   every word of the list offered, nothing else offered
+  in place     offered in the right slot: the device's Check words list is the
+               words in reading order, guessed rows included, so slot i is
+               the i-th word found; a word of the list in another slot is
+               "wrong slot" (column or row order mixed up)
+  count off    pages where the number of slots differs from the list's
 
 Pages go through the board's path (board_cli): the camera frames the
 labelled words with --margin of their extent on each side (4:3, the board's
@@ -116,6 +121,15 @@ def main():
                 img_t["list"] = len(e["seed"])
                 img_t["pages"] = 1
                 img_t["whole page"] = img_t["in list"] == len(e["seed"]) and not img_t["not in list"]
+                slots = results[f].get("words", [])
+                for i, w in enumerate(slots):
+                    if not w["ok"]:
+                        continue
+                    if i < len(e["seed"]) and right_word(e["seed"][i], w["word"]):
+                        img_t["in place"] += 1
+                    elif any(right_word(t, w["word"]) for t in e["seed"]):
+                        img_t["wrong slot"] += 1
+                img_t["count off"] += len(slots) != len(e["seed"])
             for lw in e.get("words", []):
                 cov = [covered(lw["box"], b) for b in boxes]
                 k = max(range(len(cov)), key=cov.__getitem__) if cov else -1
@@ -145,6 +159,8 @@ def main():
         if t["pages"]:
             print(f"{'':10} {t['list']:4} listed: in list {t['in list']} ({100 * t['in list'] / t['list']:.0f}%), "
                   f"not in list {t['not in list']}, whole page {t['whole page']} of {t['pages']}")
+            print(f"{'':10} {'':4}         in place {t['in place']} ({100 * t['in place'] / t['list']:.0f}%), "
+                  f"wrong slot {t['wrong slot']}, slot count off on {t['count off']} of {t['pages']} pages")
 
 
 if __name__ == "__main__":

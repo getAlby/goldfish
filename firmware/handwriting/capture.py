@@ -12,6 +12,9 @@ Run from firmware/ (page_cli: handwriting/build.sh):
   uv run --with pyserial --with pillow python handwriting/capture.py --light desk-lamp
       Enter: shoot, or tap the board's screen;  s: skip card;  r: redo last;  q: quit
       --cards P01,P05,F02   only these;  --shots 2   shots per card
+      --angles straight,rotated,tilted,far   one shot per angle and card, named in
+                      the prompt and saved as "angle" (instead of --shots)
+      --note pen=pencil   saved with every shot of this run (e.g. the pen used)
       --max-exp 868   let auto exposure go to 868 lines (40ms) instead of 217 (10ms),
                       in whole 10ms bands of 217 lines; saved as <light>-exp868, scored
                       apart. Going up only seems to work from a fresh boot (the sensor
@@ -80,7 +83,7 @@ def read_shot(ser):
             return shot
 
 
-def save(out, light, cid, n, shot, seed):
+def save(out, light, cid, n, shot, seed, extra=None):
     for kind in ("still", "zoom"):
         d = os.path.join(out, kind, light)
         os.makedirs(d, exist_ok=True)
@@ -90,7 +93,7 @@ def save(out, light, cid, n, shot, seed):
         labels = json.load(open(lp)) if os.path.exists(lp) else []
         labels = [e for e in labels if e["file"] != name]
         labels.append({"file": name, "seed": seed, "exp": shot.get("exp"), "gain": shot.get("gain"),
-                       "max_exp": shot.get("max_exp"),
+                       "max_exp": shot.get("max_exp"), **(extra or {}),
                        "mean": round(ImageStat.Stat(shot["still"]).mean[0])})
         json.dump(sorted(labels, key=lambda e: e["file"]), open(lp, "w"), indent=1)
 
@@ -151,6 +154,8 @@ def main():
     ap.add_argument("--light", help="name of this light setup, e.g. daylight, desk-lamp, dim, side-shadow, glare")
     ap.add_argument("--cards", help="comma-separated ids (default: all in the key)")
     ap.add_argument("--shots", type=int, default=1)
+    ap.add_argument("--angles", help="comma-separated: one shot per angle and card, e.g. straight,rotated,tilted,far")
+    ap.add_argument("--note", help="key=value saved with every shot, e.g. pen=pencil")
     ap.add_argument("--max-exp", type=int, help="longest exposure in lines, whole bands of 217 (10ms), at most 868")
     ap.add_argument("--sweep-focus", help="comma-separated lens positions, 0..1023")
     ap.add_argument("--port")
@@ -179,11 +184,15 @@ def main():
     if args.sweep_focus:
         return sweep(ser, args, key, cards[0], light)
 
+    angles = args.angles.split(",") if args.angles else None
+    shots = len(angles) if angles else args.shots
+    extra = dict([args.note.split("=", 1)]) if args.note else {}
     i, n, last = 0, 1, None
     while i < len(cards):
         cid = cards[i]
-        ser.write(f"id {cid} {n}/{args.shots}  {light}\n".encode())
-        print(f"{cid} shot {n}/{args.shots} [{light}]: hold the card under the camera, Enter or tap to shoot ",
+        how = f" {angles[n - 1].upper()}" if angles else ""
+        ser.write(f"id {cid} {n}/{shots}{how}  {light}\n".encode())
+        print(f"{cid} shot {n}/{shots}{how} [{light}]: hold the card under the camera, Enter or tap to shoot ",
               end="", flush=True)
         r, _, _ = select.select([sys.stdin, ser], [], [])
         cmd = ""
@@ -206,14 +215,14 @@ def main():
         if "still" not in shot:
             print(f"  no picture: {shot['error']}, try again")
             continue
-        save(args.out, light, cid, n, shot, key[cid]["seed"])
+        save(args.out, light, cid, n, shot, key[cid]["seed"], dict(extra, **({"angle": angles[n - 1]} if angles else {})))
         print(f"  saved (exp {shot.get('exp')}, gain {shot.get('gain', 0) / 16:.1f}x)" +
               (f", zoom failed: {shot['error']}" if shot["error"] else ""))
         if moved(shot) > 15:
             print(f"  MOVED during the shot (difference {moved(shot):.0f}): hold still until 'saved', r to redo")
         last = (i, n)
         n += 1
-        if n > args.shots:
+        if n > shots:
             i, n = i + 1, 1
     ser.write(b"id done\n")
     score(args.out)
