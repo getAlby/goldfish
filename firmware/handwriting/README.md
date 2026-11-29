@@ -23,6 +23,7 @@ device; it needs Python with PyTorch (a GPU helps, a CPU works).
 | `page_strips.py` | Cuts training strips from labelled page photos (e.g. `data/gptimage2/train`), several crops per word |
 | `device_strips.py` | The same, but cut by the firmware's own page reader (`out/page_cli`), matched to the labelled boxes |
 | `fetch_gptimage2.py` | Downloads Haller's gptimage2-v2 set (1,444 AI-generated photos of handwritten test seeds, MIT) into `data/gptimage2/`: `train/` and `val/` (Haller's split, ~90/10), and by style `caps/`, `lower/`, `cursive/` |
+| `support_pages.py` | Board-like test pages: a random test seed written onto Haller's photos of blank paper, cards and sticky notes (phone and SeedSigner camera), through the sheet's perspective and under the hand in the picture; `labels.json` for `eval_pages.py`, split by ink, camera, support and seed length |
 
 `data/` is not in git: downloads, generated strips, checkpoints and private photos go there.
 
@@ -122,3 +123,81 @@ wasn't kept.
 
 Test only on the real photos and on `data/gptimage2/val`: the other gptimage2
 pages are training data.
+
+## Board-like test pages (blank supports)
+
+The photos above are sharp and well lit; the board isn't. `support_pages.py`
+writes test seeds onto real photos of blank writing supports from Haller-1
+(`haller-blank-supports.tar`, MIT: 144 photos of lined, squared and plain
+paper, notebooks, sticky notes and cards, 15 of them taken with SeedSigner's
+camera, with each sheet's corners, its printed lines and a mask of the hand
+over it). Each page gets a valid 12- or 24-word test seed (never a real one),
+one or two columns, with or without row numbers, capitals, lowercase or mixed,
+in pen, pencil or faint ink, drawn with the training strips' glyphs on the
+sheet's lines and through its perspective, turned upright with up to 8 degrees
+of tilt as the board is held. The photos stay in `data/`.
+
+```bash
+mkdir -p data/haller-blank && cd data/haller-blank
+gh release download haller-1 --repo haller-project/haller -p haller-blank-supports.tar -p DATASETS.sha256
+grep haller-blank-supports.tar DATASETS.sha256 | sha256sum -c
+cd .. && tar xf haller-blank/haller-blank-supports.tar && (cd haller-blank-supports && sha256sum --quiet -c SHA256SUMS)
+cd .. && uv run --with numpy --with pillow python support_pages.py --supports data/haller-blank-supports \
+    --emnist data/emnist_byclass_train.npz --fonts data/fonts --out data/supports-pages
+```
+
+Then from `firmware/` (after `handwriting/build.sh`), the whole set and its groups:
+
+```bash
+D=handwriting/data/supports-pages
+python3 handwriting/eval_pages.py $D $D/ink-* $D/phone $D/seedsigner $D/words-* $D/support-*
+```
+
+With `--seed 1` and 2 pages per photo: 269 pages (19 photos leave too little
+room for a seed), 3,790 boxed words, a median 12 pixels high on the board's
+still for 12 words and 9 for 24 (`val`: 9 and 8). On the board's path, against
+`val` and the 9 real photos measured again on the same commit:
+
+| | words | right | wrong | found, not read | never found |
+|---|---|---|---|---|---|
+| supports, all | 3,790 | 1,829 (48%) | 25 | 1,210 (32%) | 726 (19%) |
+| pen | 1,968 | 59% | 12 | 32% | 9% |
+| pencil | 875 | 37% | 6 | 31% | 31% |
+| faint | 947 | 37% | 7 | 33% | 30% |
+| phone | 3,454 | 47% | 25 | 32% | 20% |
+| SeedSigner camera | 336 | 59% | 0 | 31% | 10% |
+| 12 words | 2,662 | 55% | 19 | 29% | 15% |
+| 24 words | 1,128 | 31% | 6 | 39% | 29% |
+| `val` | 1,894 | 1,335 (70%) | 5 | 419 (22%) | 135 (7%) |
+| real photos | 175 | 88 (50%) | 1 | 79 (45%) | 7 (4%) |
+
+By support, right: sticky notes 69%, plain 67%, coloured 63%, notebooks 55%,
+folded or crumpled 50%, small squares 41%, lined 38%, large squares (Seyès) 33%,
+graph paper 1% (3 of 300). None of the 15 SeedSigner photos is graph paper.
+
+Where words are lost (share of boxed words, supports / `val`):
+
+- never found 19% / 7%: no box at all 12% / 6% (three quarters of them pencil
+  and faint ink), a box over less than
+  half the word 5% / 1%, no rows on the page 2% / 0%.
+- found, not read 32% / 22%: a box more than 1.6 times the word's width 13% /
+  6%, one box over two words 7% / 5%, a box about right 10% / 4%, the strip
+  store full (24 words) 2% / 6%.
+
+The wide boxes come mostly from `page_band_refine`: it widens a word to the ink
+along its row in the 2x band and drops only window rows that are mostly ink,
+so a ruled or grid line a few degrees off the word's tilt (any page seen at an
+angle) runs it on to the next word or the edge of the picture. On graph paper
+the grid also survives `page_find`'s line eraser, which erases only straight
+runs of 24 to 40 pixels: the grid's lines come out dashed and bent. Two
+changes measured on these pages (requiring a column of ink to hold a stroke of
+a quarter of the row height in refine; tracing thin, dashed, slightly bent lines
+in `page_find`) read 1,932 supports, 1,426 `val` and 100 real words (from 1,829,
+1,335 and 88) with 26, 5 and 0 wrong (from 25, 5 and 1), but the wrong words
+aren't the same ones: some boxes that `page_find` had joined across two words
+become readable, as the wrong one. Graph paper stays near 4%: its strips are
+covered in grid. Not in the firmware yet.
+
+Like the generated `val` pages these are simulated: the ink is drawn, not
+photographed. Tune on them, but check against the real photos and a board.
+
