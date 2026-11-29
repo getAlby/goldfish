@@ -35,9 +35,12 @@ static void show(lv_obj_t *scr) { lv_screen_load_anim(scr, LV_SCR_LOAD_ANIM_FADE
 // Before a step that holds the screen (deriving a key from a seed): "Loading…"
 // over everything, drawn now. The next ui_goto, or loading_hide, takes it away.
 static lv_obj_t *loading;
+static void loading_hide();
 static void loading_show() {
+    loading_hide();
     loading = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(loading);
+    lv_obj_remove_flag(loading, LV_OBJ_FLAG_CLICKABLE);   // taps reach the next screen while it fades
     lv_obj_set_size(loading, W, H);
     lv_obj_set_style_bg_opa(loading, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(loading, BG, 0);
