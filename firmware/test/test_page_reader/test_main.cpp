@@ -251,6 +251,137 @@ static void test_faint_ink() {
     free(hi);
 }
 
+// The sample page held over a dark table (60, a little grainy) in the board's
+// 4:3 view, 3 degrees turned, 80% as wide as the view, its top edge a tenth of
+// the way down: the frame's top shows the table, darker still along the
+// frame's edge (the table further off), in the block the page finder adds
+// round the page. Drawn at w x (w * 3 / 4), each pixel the mean of 4x4
+// samples of the full-size sample.
+static uint8_t *page_on_table(const uint8_t *src, int sw, int sh, int w) {
+    const int h = w * 3 / 4;
+    const float sc = w * 0.8f / sw, a = -3 * (float)M_PI / 180, c = cosf(a), s = sinf(a);
+    const float cx = w / 2.0f, cy = 0.1f * h + sh * sc / 2;
+    uint8_t *out = (uint8_t *)malloc((size_t)w * h);
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            float dx = x + 0.5f - cx, dy = y + 0.5f - cy;
+            float u = (dx * c - dy * s) / sc + sw / 2.0f, v = (dx * s + dy * c) / sc + sh / 2.0f;
+            if (u < 0 || v < 0 || u >= sw || v >= sh) {
+                uint32_t grain = (uint32_t(x) * 73856093u) ^ (uint32_t(y) * 19349663u);
+                out[y * w + x] = uint8_t((y < h / 20 ? 42 : 60) + int(grain % 11) - 5);
+                continue;
+            }
+            int sum = 0;
+            for (int j = 0; j < 4; j++)
+                for (int i = 0; i < 4; i++) {
+                    float ex = dx + (i - 1.5f) / 4, ey = dy + (j - 1.5f) / 4;
+                    int su = int((ex * c - ey * s) / sc + sw / 2.0f), sv = int((ex * s + ey * c) / sc + sh / 2.0f);
+                    su = su < 0 ? 0 : su >= sw ? sw - 1 : su;
+                    sv = sv < 0 ? 0 : sv >= sh ? sh - 1 : sv;
+                    sum += src[sv * sw + su];
+                }
+            out[y * w + x] = uint8_t(sum / 16);
+        }
+    return out;
+}
+
+// No box on the table above the page (the darker band along the frame's top
+// once came out as a wide, thin word there), and the words are still found and read.
+static void test_page_on_dark_table() {
+    const int W = 240, H = 180, Z = 2;
+    int sw, sh, n;
+    uint8_t *src = stbi_load("sim/samples/handwritten_page.png", &sw, &sh, &n, 1);
+    TEST_ASSERT_NOT_NULL(src);
+    uint8_t *low = page_on_table(src, sw, sh, W), *hi = page_on_table(src, sw, sh, W * Z);
+    stbi_image_free(src);
+    TEST_ASSERT_TRUE(page_find(low, W, H, &page));
+    static uint8_t strips[PAGE_MAX_WORDS][WR_H * WR_W];
+    int on_table = 0;
+    for (int i = 0; i < page.n; i++) {
+        float xy[8];
+        page_corners(&page, i, xy);
+        on_table += fminf(fminf(xy[1], xy[3]), fminf(xy[5], xy[7])) < H / 20;   // reaches into the band
+        page_strip_band(hi, 0, H * Z, Z, 0, 0, &page, i, strips[i]);
+    }
+    int offered = read_in_order(&strips[0][0], page.n);
+    printf("page on a dark table: %d words found, %d on the table, %d read\n", page.n, on_table, offered);
+    TEST_ASSERT_EQUAL(0, on_table);
+    TEST_ASSERT_GREATER_OR_EQUAL(19, offered);
+    free(low);
+    free(hi);
+}
+
+// Is there a found (not guessed) word whose box holds the point (x, y)?
+static bool word_at(float x, float y) {
+    for (int i = 0; i < page.n; i++) {
+        if (page.words[i].guessed) continue;
+        float xy[8], x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+        page_corners(&page, i, xy);
+        for (int k = 0; k < 4; k++) {
+            x0 = fminf(x0, xy[2 * k]); x1 = fmaxf(x1, xy[2 * k]);
+            y0 = fminf(y0, xy[2 * k + 1]); y1 = fmaxf(y1, xy[2 * k + 1]);
+        }
+        if (x >= x0 && x <= x1 && y >= y0 && y <= y1) return true;
+    }
+    return false;
+}
+
+// The demo word card on its dark table, cut off a few pixels under its last
+// row (a tight margin): those words touch the table, but they're words, not
+// the card's edge, so they're still found.
+static void test_last_row_at_card_edge() {
+    int w, h, n;
+    uint8_t *img = stbi_load("sim/samples/handwritten_page_demo.png", &w, &h, &n, 1);
+    TEST_ASSERT_NOT_NULL(img);
+    for (int y = 0; y < h; y++)
+        for (int x = 150; x < 1180; x++)   // the table up to 12 pixels under the last row's letters
+            if (y > 750 + 0.026f * (x - 345)) img[y * w + x] = uint8_t(58 + (x * 7 + y * 13) % 5);
+    const int lw = 240, lh = lw * h / w;
+    uint8_t *low = (uint8_t *)malloc((size_t)lw * lh);
+    for (int y = 0; y < lh; y++)
+        for (int x = 0; x < lw; x++) {
+            int xa = x * w / lw, xb = (x + 1) * w / lw, ya = y * h / lh, yb = (y + 1) * h / lh, sum = 0;
+            for (int yy = ya; yy < yb; yy++)
+                for (int xx = xa; xx < xb; xx++) sum += img[yy * w + xx];
+            low[y * lw + x] = uint8_t(sum / ((xb - xa) * (yb - ya)));
+        }
+    stbi_image_free(img);
+    TEST_ASSERT_TRUE(page_find(low, lw, lh, &page));
+    const float k = float(lw) / w;
+    bool lion = word_at(345 * k, 718 * k), enroll = word_at(880 * k, 733 * k);   // the last row, both columns
+    printf("card cut under its last row: %d words found, LION %s, ENROLL %s\n", page.n, lion ? "found" : "missed",
+           enroll ? "found" : "missed");
+    TEST_ASSERT_TRUE(lion);
+    TEST_ASSERT_TRUE(enroll);
+    free(low);
+}
+
+// Bold writing seen big: the sample page 400 pixels wide (a page close to
+// the camera, or the sharp picture), its strokes thickened to a marker's.
+// Black strokes are as dark as a table, but they're on the page: none of
+// them is taken for the table.
+static void test_bold_writing_big() {
+    const int lw = 400, lh = lw * 1800 / 1400;
+    uint8_t *img = load_resized(lw, lh), *bold = (uint8_t *)malloc((size_t)lw * lh);
+    for (int y = 0; y < lh; y++)
+        for (int x = 0; x < lw; x++) {
+            int m = 255;
+            for (int j = -2; j <= 2; j++)
+                for (int i = -2; i <= 2; i++) {
+                    int xx = x + i < 0 ? 0 : x + i >= lw ? lw - 1 : x + i, yy = y + j < 0 ? 0 : y + j >= lh ? lh - 1 : y + j;
+                    if (img[yy * lw + xx] < m) m = img[yy * lw + xx];
+                }
+            bold[y * lw + x] = uint8_t(m < 140 ? m / 3 : img[y * lw + x]);   // strokes: thick and black
+        }
+    TEST_ASSERT_TRUE(page_find(bold, lw, lh, &page));
+    int found = 0;
+    for (int i = 0; i < page.n; i++) found += !page.words[i].guessed;
+    printf("bold writing at 400 px: %d words found\n", found);
+    TEST_ASSERT_GREATER_OR_EQUAL(20, found);   // as many as before the table checks
+    free(img);
+    free(bold);
+}
+
 static void test_blank_page() {
     memset(gray, 210, (size_t)gw * gh);
     TEST_ASSERT_FALSE(page_find(gray, gw, gh, &page));
@@ -264,6 +395,9 @@ int main() {
     RUN_TEST(test_band_refine);
     RUN_TEST(test_dim_page);
     RUN_TEST(test_faint_ink);
+    RUN_TEST(test_page_on_dark_table);
+    RUN_TEST(test_last_row_at_card_edge);
+    RUN_TEST(test_bold_writing_big);
     RUN_TEST(test_blank_page);
     return UNITY_END();
 }

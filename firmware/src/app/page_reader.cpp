@@ -106,6 +106,18 @@ static bool find_page() {
     return true;
 }
 
+// A block of the table round the page: not paper, and next to what isn't
+// page (or the picture's border). A block of black writing, too dark to be
+// paper, is page all round.
+static bool table_block(int bx, int by) {
+    if (bx < 0 || by < 0 || bx >= gw || by >= gh) return true;
+    if (on_core[by * gw + bx]) return false;
+    for (int y = by - 1; y <= by + 1; y++)
+        for (int x = bx - 1; x <= bx + 1; x++)
+            if (x < 0 || y < 0 || x >= gw || y >= gh || !on_page[y * gw + x]) return true;
+    return false;
+}
+
 // How much darker than its paper ink must be, in 256ths of the paper's
 // brightness, per block: a quarter of how dark the darkest strokes nearby
 // (the block and the 8 around it) are, so pale pencil or a thin pen counts as
@@ -283,11 +295,16 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
     if (!map) goto done;
 #define MAP_GET(u, v) ((map[(size_t)(v) * stride + ((u) >> 3)] >> ((u) & 7)) & 1)
 #define MAP_CLR(u, v) (map[(size_t)(v) * stride + ((u) >> 3)] &= uint8_t(~(1 << ((u) & 7))))
+    // Not in the block added round the page where that's on the table: its
+    // paper level is the table's, and a darker band on the table isn't a word
+    // (the tilt keeps it: a page's edges and their shadows run with the rows).
     for (int v = 0; v < nv; v++)
         for (int u = 0; u < nu; u++) {
             float fu = u + umin, fv = v + vmin;
             int x = int(fu * c - fv * s), y = int(fu * s + fv * c);
-            if (x >= 0 && x < w && y >= 0 && y < h && ink(x, y)) map[(size_t)v * stride + (u >> 3)] |= uint8_t(1 << (u & 7));
+            if (x < 0 || x >= w || y < 0 || y >= h || !ink(x, y)) continue;
+            if (table_block(x / BLK, y / BLK) && paper_at(x, y) < paper_ref / 2) continue;
+            map[(size_t)v * stride + (u >> 3)] |= uint8_t(1 << (u & 7));
         }
     {
         // Lines are not words: erase runs of ink far longer than a letter.
@@ -391,22 +408,42 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
                 int mh = (p.v1 - p.v0) < (q.v1 - q.v0) ? (p.v1 - p.v0) : (q.v1 - q.v0);
                 if (ov * 5 >= mh * 2) lunite(i, j);
             }
-        // A letter next to the table round the page (see the corners, below).
-        auto at_edge = [&](const Blob &q) {
-            const int pad = BLK / 2;   // the corner's shadow reaches past the block
+        // A letter next to the table round the page (see the corners, below),
+        // or (frame) next to the picture's border; pad: how far round it to look.
+        auto at_edge = [&](const Blob &q, bool frame, int pad) {
+            const int dx[5] = {0, pad / 2, -pad / 2, 0, 0}, dy[5] = {0, 0, 0, pad / 2, -pad / 2};
             for (int k = 0; k < 4; k++) {
                 float fu = (k & 1 ? q.u1 + pad : q.u0 - pad) + umin, fv = (k & 2 ? q.v1 + pad : q.v0 - pad) + vmin;
                 int x = int(fu * c - fv * s), y = int(fu * s + fv * c);
-                if (x < 0 || y < 0 || x >= W || y >= H) return true;
-                int b = (y / BLK) * gw + x / BLK;
-                if (!on_core[b] && bg[b] < paper_ref / 2) return true;   // a dark table, not a shadow on the paper
+                if (x < 0 || y < 0 || x >= W || y >= H) {
+                    if (frame) return true;
+                    continue;
+                }
+                int bx = x / BLK, by = y / BLK, b = by * gw + bx;
+                if (table_block(bx, by) && bg[b] < paper_ref / 2) return true;   // a dark table, not a shadow on the paper
+                // The table in a block the page's edge crosses (the block counts
+                // as paper): dark here and all round, or past the border. Only at
+                // the page's edge (a block next to the table, not just the picture's
+                // border): inside the page, that's a black or marker stroke.
+                bool rim = false;
+                for (int j = by - 1; j <= by + 1 && !rim; j++)
+                    for (int i = bx - 1; i <= bx + 1 && !rim; i++)
+                        rim = i >= 0 && j >= 0 && i < gw && j < gh && table_block(i, j);
+                bool dark = rim;
+                for (int j = 0; j < 5 && dark; j++) {
+                    int tx = x + dx[j], ty = y + dy[j];
+                    dark = tx < 0 || ty < 0 || tx >= W || ty >= H || img[ty * W + tx] < paper_ref / 2;
+                }
+                if (dark) return true;
             }
             return false;
         };
         for (int i = 0; i < nl && page->n < PAGE_MAX_WORDS; i++) {
             if (lfind(i) != i) continue;
             Blob wb = letters[i];
-            bool inside = !at_edge(letters[i]);
+            // on the table: closer than for the corners below, as a word near the
+            // page's edge still has some paper round it, its edge has none
+            bool inside = !at_edge(letters[i], true, BLK / 2), off_table = !at_edge(letters[i], false, BLK / 4);
             for (int j = 0; j < nl; j++)
                 if (j != i && lfind(j) == i) {
                     const Blob &q = letters[j];
@@ -414,8 +451,12 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
                     if (q.u1 > wb.u1) wb.u1 = q.u1;
                     if (q.v0 < wb.v0) wb.v0 = q.v0;
                     if (q.v1 > wb.v1) wb.v1 = q.v1;
-                    inside |= !at_edge(q);
+                    inside |= !at_edge(q, true, BLK / 2);
+                    off_table |= !at_edge(q, false, BLK / 4);
                 }
+            // every letter next to the dark table: the page's edge or a shadow
+            // along it (not straight along the rows, so not erased as a line)
+            if (!off_table) continue;
             int ww = wb.u1 - wb.u0 + 1, wh = wb.v1 - wb.v0 + 1;
             if (ww < lh * 8 / 10 || wh < lh / 2) continue;   // a lone speck or dash
             PageWord &pw = page->words[page->n++];

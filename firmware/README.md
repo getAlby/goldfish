@@ -104,8 +104,9 @@ so until the view changes. It
 then takes one picture and finds the words (`src/app/page_reader.cpp`: the paper's
 brightness, how dark the page's darkest strokes are (so a hard pencil or a thin pen
 still counts as ink, in a washed-out picture too), the photo's tilt, ruled and margin lines erased, blobs of ink
-grouped into words, a row number joined to its word, the corners of a card or
-page on a dark table and a heading over the list (a printed card's
+grouped into words, a row number joined to its word, the corners and edges of
+a card or page on a dark table (and the table itself, darker bands on it
+included) and a heading over the list (a printed card's
 "FINGERPRINT" label, a title) left out, reading order by columns then rows), takes a second picture twice as sharp while you hold still (about
 a second) and cuts each word's strip from it, where the word really is in that
 later frame: around each word it is slid against the first picture, up to 6
@@ -406,7 +407,12 @@ pio test -e test
   wrong; at 30% brightness (a dim
   room) every word is still found and as many read; with the writing a third
   as dark and a camera's grain (pale ink) every word is still found and at
-  least 18 read; a blank page has no words
+  least 18 read; the page turned 3 degrees
+  over a dark table in the board's 240x180 view, its top edge in view and the
+  frame's top darker still, gives no box on the table and at least 19 read; the
+  demo word card cut off just under its last row still has both of that row's
+  words; the page 400 pixels wide with marker-thick black strokes loses no word
+  to the table checks (20 found); a blank page has no words
 
 ## Fuzzing
 
