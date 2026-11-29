@@ -129,13 +129,13 @@ pages are training data.
 The photos above are sharp and well lit; the board isn't. `support_pages.py`
 writes test seeds onto real photos of blank writing supports from Haller-1
 (`haller-blank-supports.tar`, MIT: 144 photos of lined, squared and plain
-paper, notebooks, sticky notes and cards, 15 of them taken with SeedSigner's
+paper, notebooks, sticky notes and cards, 14 of them taken with SeedSigner's
 camera, with each sheet's corners, its printed lines and a mask of the hand
 over it). Each page gets a valid 12- or 24-word test seed (never a real one),
 one or two columns, with or without row numbers, capitals, lowercase or mixed,
 in pen, pencil or faint ink, drawn with the training strips' glyphs on the
 sheet's lines and through its perspective, turned upright with up to 8 degrees
-of tilt as the board is held. The photos stay in `data/`.
+of tilt as the board is held. The photos stay in `data/`. From `firmware/handwriting`:
 
 ```bash
 mkdir -p data/haller-blank && cd data/haller-blank
@@ -173,7 +173,7 @@ still for 12 words and 9 for 24 (`val`: 9 and 8). On the board's path, against
 
 By support, right: sticky notes 69%, plain 67%, coloured 63%, notebooks 55%,
 folded or crumpled 50%, small squares 41%, lined 38%, large squares (Seyès) 33%,
-graph paper 1% (3 of 300). None of the 15 SeedSigner photos is graph paper.
+graph paper 1% (3 of 300). None of the 14 SeedSigner photos is graph paper.
 
 Where words are lost (share of boxed words, supports / `val`):
 
