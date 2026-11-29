@@ -10,8 +10,11 @@
 //   2. tilt: the angle (within +-15 degrees) at which ink rows line up best
 //   3. rows: where ink lies along that angle; ruled lines are too thin to count
 //   4. words: within a row, ink separated by a gap wider than the row height
-//   5. order: columns left to right (where words sit across rows), then rows
-//      top to bottom
+//   5. order: columns left to right, then rows top to bottom. A column starts
+//      where several words start (columns are left-aligned; a long word may
+//      reach under the next one); specks far smaller than the page's words
+//      are dropped, pieces of one word in a column's row joined, and two
+//      words run together across a column's start cut apart
 //   6. not words: a short piece on the dark table's edge (a card's corner),
 //      and a heading over a column (a card's printed "FINGERPRINT", a title)
 //   7. gaps: where a column skips a row (a word too faint to find), a guessed
