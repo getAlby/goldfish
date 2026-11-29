@@ -24,6 +24,13 @@ Run from firmware/ (page_cli: handwriting/build.sh):
                       neither moves. Prints a sharpness per position; folders <light>-f<code>
   uv run --with pyserial --with pillow python handwriting/capture.py --score
       scores every light setup shot so far, still and zoom
+  uv run --with pyserial --with pillow python handwriting/capture.py --issues
+      collects shots that go wrong: type a card id (optional) and a note, Enter
+      shoots (or tap the board). Each shot goes through the board's reader
+      (out/board_cli) at once and is saved to <out>/issues/<day>/ with the
+      boxes drawn as the board shows them: green right slot, orange right word
+      in the wrong slot, red a wrong word, grey not read, blue a guessed row.
+      issues.jsonl there lists every shot with its note and counts.
   uv run --with pyserial python handwriting/capture.py --boot
       reboots the board to its BOOT drive, to flash the signer back
 """
@@ -35,9 +42,10 @@ import select
 import subprocess
 import sys
 import time
+from datetime import datetime
 
 import serial
-from PIL import Image, ImageChops, ImageFilter, ImageStat
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -147,6 +155,95 @@ def sweep(ser, args, key, cid, light):
     score(args.out)
 
 
+def right_word(text, word):
+    return word == text or (len(text) == 4 and word.startswith(text))
+
+
+def board_read(path):
+    """The board's reader on a 480x360 picture: the words it lists, in order."""
+    cli = os.path.join(HERE, "out", "board_cli")
+    if not os.path.exists(cli):
+        subprocess.run([os.path.join(HERE, "build.sh")], check=True)
+    out = subprocess.run([cli, path, "0", "0", "0", "0"], capture_output=True, text=True, check=True).stdout
+    return json.loads(out.splitlines()[0]).get("words", [])
+
+
+def draw_issue(zoom, words, seed, path):
+    """The picture with the board's boxes, slot numbers and words, scaled 2x for reading."""
+    im = zoom.convert("RGB").resize((zoom.width * 2, zoom.height * 2), Image.BICUBIC)
+    d = ImageDraw.Draw(im)
+    counts = {"read": 0, "in slot": 0, "wrong slot": 0, "wrong": 0}
+    for i, w in enumerate(words):
+        if not w["ok"]:
+            kind = "guessed" if w.get("guessed") else "unread"
+        elif seed is None:
+            kind = "read"
+        elif i < len(seed) and right_word(seed[i], w["word"]):
+            kind = "in slot"
+        elif any(right_word(t, w["word"]) for t in seed):
+            kind = "wrong slot"
+        else:
+            kind = "wrong"
+        col = {"guessed": (60, 110, 230), "unread": (150, 150, 150), "read": (40, 170, 80), "in slot": (40, 170, 80),
+               "wrong slot": (240, 140, 20), "wrong": (220, 40, 40)}[kind]
+        counts["read"] += w["ok"]
+        if kind in ("in slot", "wrong slot", "wrong"):
+            counts[kind] += 1
+        c = [v * 2 for v in w["corners"]]
+        d.polygon([(c[0], c[1]), (c[2], c[3]), (c[4], c[5]), (c[6], c[7])], outline=col, width=3)
+        label = f"{i + 1} {w['word'] if w['ok'] else '?'}"
+        d.rectangle([c[0], c[1] - 18, c[0] + 9 * len(label), c[1] - 2], fill=col)
+        d.text((c[0] + 3, c[1] - 17), label, fill=(255, 255, 255))
+    im.save(path)
+    return counts
+
+
+def issues(ser, args, key):
+    day = datetime.now().strftime("%Y-%m-%d")
+    d = os.path.join(args.out, "issues", day)
+    os.makedirs(d, exist_ok=True)
+    log = os.path.join(d, "issues.jsonl")
+    ser.write(b"id issues: tap or Enter\n")
+    print(f"saving to {d}")
+    while True:
+        print("card id (optional) and a note, Enter to shoot, q to quit: ", end="", flush=True)
+        r, _, _ = select.select([sys.stdin, ser], [], [])
+        line = ""
+        if sys.stdin in r:
+            line = sys.stdin.readline().strip()
+            if line.lower() == "q":
+                break
+            drain(ser)
+            ser.write(b"c\n")
+        else:
+            print()   # tapped on the board
+        shot = read_shot(ser)
+        if "still" not in shot:
+            print(f"  no picture: {shot['error']}, try again")
+            continue
+        first = line.split(" ", 1)[0].upper() if line else ""
+        card = first if first in key else None
+        note = line.split(" ", 1)[1] if card and " " in line else ("" if card else line)
+        name = datetime.now().strftime("%H%M%S") + (f"_{card}" if card else "")
+        while os.path.exists(os.path.join(d, f"{name}_zoom.png")):
+            name += "b"
+        for kind in ("still", "zoom"):
+            shot[kind].save(os.path.join(d, f"{name}_{kind}.png"))
+        words = board_read(os.path.join(d, f"{name}_zoom.png"))
+        seed = key[card]["seed"] if card else None
+        counts = draw_issue(shot["zoom"], words, seed, os.path.join(d, f"{name}_boxes.png"))
+        entry = {"file": f"{name}_zoom.png", "card": card, "note": note, "slots": len(words), **counts,
+                 "exp": shot.get("exp"), "gain": shot.get("gain"), "moved": round(moved(shot), 1)}
+        if seed:
+            entry["seed"] = seed
+        with open(log, "a") as f:
+            f.write(json.dumps(entry) + "\n")
+        print(f"  {name}: {len(words)} slots, {counts['read']} read" +
+              (f", {counts['in slot']} in slot, {counts['wrong slot']} wrong slot, {counts['wrong']} wrong" if seed else "") +
+              (", MOVED" if moved(shot) > 15 else ""))
+    ser.write(b"id done\n")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--key", default=os.path.join(HERE, "data", "sheets", "key.json"))
@@ -161,6 +258,7 @@ def main():
     ap.add_argument("--port")
     ap.add_argument("--score", action="store_true")
     ap.add_argument("--boot", action="store_true")
+    ap.add_argument("--issues", action="store_true", help="collect shots that go wrong, with the board's boxes drawn")
     args = ap.parse_args()
 
     if args.score:
@@ -170,9 +268,13 @@ def main():
         ser.write(b"b\n")
         print("rebooting to the BOOT drive: copy the signer's firmware.uf2 onto it")
         return
+    key = json.load(open(args.key)) if os.path.exists(args.key) else {}
+    if args.issues:
+        drain(ser)
+        ser.write(f"e {args.max_exp or 217}\n".encode())
+        return issues(ser, args, key)
     if not args.light:
         raise SystemExit("--light <name>: one folder per light setup, so each is scored apart")
-    key = json.load(open(args.key))
     cards = args.cards.split(",") if args.cards else list(key)
     drain(ser)
     light = args.light
