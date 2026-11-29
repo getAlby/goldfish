@@ -132,7 +132,7 @@ static void shot() {
         info("Not sent: is capture.py running?");
         return;
     }
-    Serial.printf(ok ? "GFD done\n" : "GFD done error=%s\n", platform_camera_error());
+    Serial.printf(ok ? "GFD done\n" : "GFD done error=%s\n", platform_camera_error() ? platform_camera_error() : "zoom failed");
     Serial.flush();
     platform_camera_still_free();
     char s[48];

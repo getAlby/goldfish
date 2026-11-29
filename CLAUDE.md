@@ -49,7 +49,7 @@ cd companion && uv run --with-requirements ../firmware/e2e/requirements.txt pyte
 
 ## Firmware architecture
 
-Three PlatformIO environments share one source tree, split by `build_src_filter`:
+Four PlatformIO environments share one source tree, split by `build_src_filter`:
 
 | Env | Sources | Purpose |
 |---|---|---|
