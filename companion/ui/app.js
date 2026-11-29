@@ -30,6 +30,7 @@ function layout() {
 wide.addEventListener("change", layout);
 $("backdrop").onclick = () => show("wallet");
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("sign-menu").hidden) return menu(false);
   if (e.key === "Escape" && document.body.classList.contains("dialog-open")) show("wallet");
 });
 
@@ -359,10 +360,10 @@ async function showBackup() {
 // for multisig, the wallet for each Goldfish to scan.
 async function showDone() {
   const ms = !!current?.multisig;
-  $("done-title").textContent = ms ? "Connect your signers" : "Check your first address";
+  $("done-title").textContent = ms ? "Connect your signers" : "Make sure it's yours";
   $("done-hint").innerHTML = ms
     ? "Scan this with each Goldfish, then tap <b>Use wallet</b> if the details match."
-    : "On Goldfish, tap <b>Scan QR</b> and scan this. It tells you if the address is yours.";
+    : "On Goldfish, tap <b>Scan QR</b> and scan this. It should say <b>Address verified</b>.";
   $("done-addr").hidden = ms;
   $("done-kv").hidden = !ms;
   $("done-qr").innerHTML = "";
@@ -507,6 +508,8 @@ async function sync() {
     const o = await call("sync");
     syncState = "ok";
     renderOverview(o);
+    // payments just found may move Receive on, or allow more new addresses
+    if (currentView === "receive") call("receive_address").then(showReceive, () => {});
   } catch (_) {
     syncState = "failed";
     // with nothing to list, the Activity card says it; otherwise the error line does
@@ -518,12 +521,27 @@ async function sync() {
 }
 $("w-sync").onclick = sync;
 $("w-receive").onclick = async () => {
-  const r = await call("receive_address");
+  showReceive(await call("receive_address"));
   show("receive");
+};
+// a fresh address for each payer, so two payments can't be linked by it
+$("r-new").onclick = async () => {
+  button($("r-new"), "Making one…", true);
+  try {
+    showReceive(await call("new_receive_address"));
+  } catch (_) {
+    $("r-new").disabled = false;
+  } finally {
+    $("r-new").querySelector("span").textContent = "New address";
+  }
+};
+function showReceive(r) {
   $("r-label").textContent = `Address #${r.index}`;
   renderAddress(r, "r-qr", "r-addr");
   $("r-copy").dataset.text = r.address;
-};
+  $("r-new").disabled = !r.more;
+  $("r-full").hidden = r.more;
+}
 function renderAddress(r, qr, addr) {
   $(qr).innerHTML = r.qr; // SVG made by the qrcode crate from our own address
   // groups of four, every other one lighter, to compare against Goldfish's screen
@@ -546,8 +564,10 @@ $("w-settings").onclick = () => {
   $("set-proxy").value = server.proxy;
   $("set-url").placeholder = "Public server (default)";
   $("set-ok").hidden = true;
+  $("set-backup").hidden = !current?.multisig;
   passwordSection();
 };
+window.__TAURI__.app.getVersion().then((v) => { $("set-version").textContent = `Dove ${v}`; }, () => {});
 
 // ---- fee suggestions: chips that fill the fee field
 async function loadRates(chips, input) {
@@ -713,12 +733,12 @@ function showReview(r) {
   $("rv-amount").textContent = btc(paying);
   $("rv-btc").textContent = inBtc(paying);
   const rows = [
-    ...r.recipients.map((x) => [r.recipients.length > 1 ? btc(x.sat) : "To", groups(x.address), x.yours]),
+    ...r.recipients.map((x) => [r.recipients.length > 1 ? btc(x.sat) : "To", groups(x.address), x.yours, x.reused]),
     ["Fee", btc(r.fee_sat)],
     ["Change", r.change_sat ? btc(r.change_sat) : "None"],
   ];
   $("review").replaceChildren(
-    ...rows.flatMap(([k, v, yours]) => {
+    ...rows.flatMap(([k, v, yours, reused]) => {
       const dt = document.createElement("dt");
       const dd = document.createElement("dd");
       dt.textContent = k;
@@ -731,11 +751,21 @@ function showReview(r) {
         tag.textContent = "This wallet";
         dd.append(tag);
       }
+      if (reused) {
+        // paid before: allowed, but say what it costs
+        const tag = document.createElement("span");
+        tag.className = "reused";
+        tag.textContent = "Used before";
+        tag.title = "Paying it again links these payments together.";
+        dd.append(tag);
+      }
       return [dt, dd];
     }),
   );
   $("sign-progress").hidden = true;
   $("sign-paste").hidden = true;
+  menu(false);
+  signTxid = r.txid;
   button($("sign-scan"), "Scan signed QR", false);
   $("sign-who").textContent = "Scan with Goldfish";
   $("sign-fish").hidden = false;
@@ -802,23 +832,85 @@ $("sign-scan").onclick = async () => {
   await startScan("psbt");
   button($("sign-scan"), "Reading the QR…", true);
 };
-$("sign-paste-toggle").onclick = () => ($("sign-paste").hidden = !$("sign-paste").hidden);
 $("sign-use").onclick = async () => {
   for (const line of $("sign-text").value.split(/\s+/).filter(Boolean)) onScan(await call("scan_text", { text: line }));
 };
 listen("scan", (e) => onScan(e.payload));
+
+// Another signer (Sparrow with a Trezor or Ledger, a Coldcard's SD card), from
+// the ⋮ menu: the PSBT with the signatures so far as text or a .psbt file, and
+// the signed one back as a file or pasted
+let signTxid = "";
+function menu(open) {
+  $("sign-menu").hidden = !open;
+  $("sign-more").setAttribute("aria-expanded", open);
+}
+$("sign-more").onclick = (e) => {
+  e.stopPropagation();
+  menu($("sign-menu").hidden);
+};
+document.addEventListener("click", (e) => {
+  if (!$("sign-menu").hidden && !$("sign-menu").contains(e.target)) menu(false);
+});
+const psbtFilter = [{ name: "PSBT", extensions: ["psbt", "txn", "txt"] }];
+$("sign-copy").onclick = async () => {
+  const label = $("sign-copy").querySelector("span");
+  try {
+    label.textContent = (await copyText(await call("psbt_text"))) ? "Copied" : "Couldn't copy";
+    await new Promise((r) => setTimeout(r, 700));
+  } catch (_) {
+    // shown in the error line
+  } finally {
+    menu(false);
+    label.textContent = "Copy transaction";
+  }
+};
+$("sign-save").onclick = async () => {
+  menu(false);
+  try {
+    const path = await window.__TAURI__.dialog.save({ defaultPath: `dove-${signTxid.slice(0, 8)}.psbt`, filters: psbtFilter });
+    if (path) await call("save_psbt", { path });
+  } catch (e) {
+    error(e);
+  }
+};
+$("sign-open").onclick = async () => {
+  menu(false);
+  try {
+    const path = await window.__TAURI__.dialog.open({ filters: psbtFilter });
+    if (path) onScan(await call("open_psbt", { path }));
+  } catch (e) {
+    error(e);
+  }
+};
+$("sign-paste-item").onclick = () => {
+  menu(false);
+  $("sign-paste").hidden = !$("sign-paste").hidden;
+  if (!$("sign-paste").hidden) $("sign-text").focus();
+};
 
 // ---- broadcast
 function openReady() {
   show("ready");
   $("ready-txid").textContent = shortId(waiting);
   $("ready-txid").title = waiting;
+  $("ready-server").hidden = true;
 }
 $("w-waiting").onclick = openReady;
-$("ready-send").onclick = async () => {
-  $("ready-send").disabled = true;
+// viaServer: after Tor or its peers failed, through the wallet's server after all
+async function broadcast(viaServer) {
+  const buttons = [$("ready-send"), $("ready-server")];
+  buttons.forEach((b) => (b.disabled = true));
+  const status = $("ready-sending");
+  status.hidden = false;
+  let tor = false;
   try {
-    const txid = await call("broadcast_signed");
+    if (!viaServer) {
+      status.textContent = "Connecting to Tor…";
+      tor = await call("tor_ready");
+    }
+    status.textContent = tor ? "Sending over Tor. This can take a minute or two." : "Sending…";
+    const txid = await call("broadcast_signed", { viaServer });
     waiting = null;
     show("sent");
     $("sent-txid").textContent = groups(txid);
@@ -827,11 +919,15 @@ $("ready-send").onclick = async () => {
     $("sent-explorer").onclick = () => window.__TAURI__.opener.openUrl(base + txid).catch(error);
     sync();
   } catch (_) {
-    // shown in the error line
+    // shown in the error line; Tor may be blocked here, so offer the server
+    if (!viaServer) $("ready-server").hidden = false;
   } finally {
-    $("ready-send").disabled = false;
+    buttons.forEach((b) => (b.disabled = false));
+    status.hidden = true;
   }
-};
+}
+$("ready-send").onclick = () => broadcast(false);
+$("ready-server").onclick = () => broadcast(true);
 
 async function copyText(text) {
   try {
@@ -953,6 +1049,30 @@ $("unlock-reset").onclick = async () => {
   show("link");
   step("welcome");
 };
+
+// ---- multisig backup: the descriptor as a .txt, or the sheet to print (it opens in the browser)
+for (const b of document.querySelectorAll("button[data-backup]")) {
+  b.onclick = async () => {
+    const sheet = b.dataset.backup === "sheet";
+    const d = new Date();
+    const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; // local day
+    try {
+      const path = await window.__TAURI__.dialog.save(
+        sheet
+          ? { defaultPath: `wallet-backup-${date}.html`, filters: [{ name: "Web page", extensions: ["html"] }] }
+          : { defaultPath: "wallet-descriptor.txt", filters: [{ name: "Text", extensions: ["txt"] }] },
+      );
+      if (!path) return;
+      await call(sheet ? "save_backup_sheet" : "save_descriptor", sheet ? { path, date } : { path });
+      const label = b.querySelector("span");
+      const was = label.dataset.was || (label.dataset.was = label.textContent);
+      label.textContent = sheet ? "Saved: print it from your browser" : "Saved";
+      setTimeout(() => (label.textContent = was), 2400);
+    } catch (e) {
+      error(e); // the dialog's own errors; call() has shown its already
+    }
+  };
+}
 
 // ---- start: reopen the saved wallet, if any
 invoke("startup")

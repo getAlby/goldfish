@@ -32,8 +32,21 @@
 
   nav { display: flex; align-items: center; gap: 4px; height: 64px; }
   .brand { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 700; letter-spacing: -0.01em;
-           color: inherit; text-decoration: none; margin-right: auto; }
+           color: inherit; text-decoration: none; }
   .brand svg { width: 40px; height: 23px; }
+  /* "What's new?": a thought from the fish in the logo, as on the screensaver (ui.cpp) and /changelog/ */
+  .thought { display: flex; align-items: center; gap: 3px; margin: 0 auto 0 6px; text-decoration: none; color: var(--text);
+             animation: thought-bob 4s ease-in-out infinite; }
+  .thought i { flex: none; border: 1.5px solid #B9C4CA; border-radius: 50%; }
+  .thought i:nth-of-type(1) { width: 5px; height: 5px; translate: 0 5px; }
+  .thought i:nth-of-type(2) { width: 8px; height: 8px; translate: 0 1px; }
+  .thought span { margin-left: 2px; padding: 5px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg);
+                  font-size: 14px; font-weight: 500; white-space: nowrap; box-shadow: 0 2px 10px rgba(20, 34, 43, .06);
+                  transition: border-color .15s, box-shadow .15s; }
+  .thought:hover span { border-color: #B9C4CA; box-shadow: 0 4px 14px rgba(20, 34, 43, .12); }
+  @keyframes thought-bob { 50% { translate: 0 -3px; } }
+  @media (prefers-reduced-motion: reduce) { .thought { animation: none; } }
+  @media (max-width: 520px) { .thought { display: none; } }
   nav a.link { color: var(--muted); font-size: 15px; font-weight: 500; text-decoration: none; padding: 8px 12px; border-radius: 8px; }
   nav a.link:hover, nav a.link.here { color: var(--text); background: var(--raised); }
   nav a.link.try { background: var(--text); color: var(--bg); font-weight: 600; margin-left: 8px; }
@@ -62,21 +75,23 @@
   section { padding: 72px 0; border-top: 1px solid var(--line); }
   .hero + section { border-top: 0; }
 
-  /* the round trip */
-  .trip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 32px; }
-  .step { background: var(--raised); border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 12px; }
+  /* the round trip: one row per step, a line through the numbers */
+  .trip { margin-top: 40px; position: relative; }
+  .trip::before { content: ""; position: absolute; left: 17px; top: 18px; bottom: 18px; width: 2px; background: var(--line); }
+  .step { display: grid; grid-template-columns: 36px 1fr 1fr; gap: 0 28px; align-items: center; padding: 20px 0; }
+  .step .n { position: relative; width: 36px; height: 36px; border-radius: 50%; background: var(--text); color: var(--bg); display: grid; place-items: center; font-weight: 700; font-size: 15px; }
+  .step .txt { display: flex; flex-direction: column; gap: 10px; }
   .step .who { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; }
   /* same module size for both marks (marketing/companion/index.html): 1 SVG unit = --u; the fish is 94 units wide, the dove 93 */
   .step .who { --u: .34px; }
   .step .who img { width: calc(93 * var(--u)); height: auto; }
   .step .who img.fish { width: calc(94 * var(--u)); }
-  .step p { color: var(--muted); font-size: 16px; }
-  .step .n { font-size: 13px; font-weight: 600; color: var(--faint); }
-  .step .shot { margin-top: auto; padding-top: 8px; }
+  .step p { color: var(--muted); font-size: 17px; max-width: 34ch; }
+  .step .shot { background: var(--raised); border-radius: 18px; padding: 24px; display: grid; place-items: center; min-height: 260px; }
   /* the dialogs come with their own rounded, transparent corners */
-  .step .shot img { filter: drop-shadow(0 4px 12px rgba(20,34,43,.08)); }
-  .step .shot img.gf { width: 150px; margin: 0 auto; border: 6px solid var(--text); border-radius: 14px; }
-  @media (max-width: 760px) { .trip { grid-template-columns: 1fr; } }
+  .step .shot img { max-width: 340px; width: 100%; filter: drop-shadow(0 4px 12px rgba(20,34,43,.08)); }
+  .step .shot img.gf { width: 170px; border: 6px solid var(--text); border-radius: 14px; }
+  @media (max-width: 760px) { .step { grid-template-columns: 36px 1fr; gap: 16px; } .step .shot { grid-column: 2; min-height: 0; } }
 
   /* more screens */
   .shots { display: grid; grid-template-columns: repeat(2, 1fr); gap: 24px; margin-top: 32px; }
@@ -129,6 +144,7 @@
       </svg>
       goldfish
     </a>
+    <a class="thought" href="../changelog/"><i></i><i></i><span>What's new?</span></a>
     <a class="link wide" href="../#how">How it works</a>
     <a class="link wide" href="../#build">Build one</a>
     <a class="link wide here" href="./" aria-current="page">Wallet</a>
@@ -153,11 +169,13 @@
       <h2>One round trip, all by QR</h2>
       <p class="lede">Goldfish stays offline. Dove does everything that needs the internet.</p>
       <div class="trip">
-        <div class="step"><span class="n">1</span><div class="who"><img src="dove-mark.svg" alt="">dove</div><h3>Builds the transaction</h3><p>Pick the amount and the address. Dove shows the unsigned transaction as a moving QR code.</p>
+        <div class="step"><span class="n">1</span><div class="txt"><div class="who"><img src="dove-mark.svg" alt="">dove</div><h3>Builds the transaction</h3><p>Pick the amount and the address. Dove shows the unsigned transaction as a moving QR code.</p></div>
           <div class="shot"><img src="img/sign_dialog.webp" width="1600" height="1036" alt="Dove's review screen: the amount, fee and change next to a QR code to scan with Goldfish" loading="lazy"></div></div>
-        <div class="step"><span class="n">2</span><div class="who"><img class="fish" src="goldfish-mark.svg" alt="">goldfish</div><h3>You check it and sign</h3><p>Goldfish scans it, shows where the money goes, and signs when you swipe. Then it forgets.</p>
+        <div class="step"><span class="n">2</span><div class="txt"><div class="who"><img class="fish" src="goldfish-mark.svg" alt="">goldfish</div><h3>You check it and sign</h3><p>Goldfish scans it, shows where the money goes, and signs when you swipe.</p></div>
           <div class="shot"><img class="gf" src="img/goldfish_review.png" width="240" height="320" alt="Goldfish's screen reviewing the same transaction: ₿30,000 to one recipient, fee ₿281" loading="lazy"></div></div>
-        <div class="step"><span class="n">3</span><div class="who"><img src="dove-mark.svg" alt="">dove</div><h3>Carries it out</h3><p>Hold Goldfish's screen up to the webcam. Dove reads the signed transaction and broadcasts it.</p>
+        <div class="step"><span class="n">3</span><div class="txt"><div class="who"><img class="fish" src="goldfish-mark.svg" alt="">goldfish</div><h3>Shows it back</h3><p>The signed transaction comes back as a moving QR code. Then Goldfish forgets it.</p></div>
+          <div class="shot"><img class="gf" src="img/goldfish_signed.png" width="240" height="320" alt="Goldfish's Signed screen: the signed transaction as a moving QR code" loading="lazy"></div></div>
+        <div class="step"><span class="n">4</span><div class="txt"><div class="who"><img src="dove-mark.svg" alt="">dove</div><h3>Scans it and sends it</h3><p>Hold Goldfish's screen up to the webcam. Dove reads the signed transaction and broadcasts it.</p></div>
           <div class="shot"><img src="img/ready_dialog.webp" width="960" height="796" alt="Dove's Signed screen: the transaction ID and a Broadcast button" loading="lazy"></div></div>
       </div>
     </div>

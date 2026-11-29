@@ -11,6 +11,7 @@ static const uint8_t *img;
 static int W, H, gw, gh;
 static uint8_t *bg;   // paper brightness per BLK x BLK block
 static uint8_t *on_page;   // per block: 1 where the page is (not the desk or table around it)
+static uint8_t *on_core;   // per block: 1 where the page is, without the block added round its edge
 static int paper_ref;  // the picture's paper brightness: what "dark" and "much darker" are relative to
 
 static void paper_levels() {
@@ -59,9 +60,10 @@ static void paper_reference() {
 static bool find_page() {
     int n = gw * gh;
     on_page = (uint8_t *)calloc(n, 1);
+    on_core = (uint8_t *)calloc(n, 1);
     int16_t *queue = (int16_t *)malloc(sizeof(int16_t) * 2 * n);
     uint8_t *comp = (uint8_t *)calloc(n, 1);   // 0 unseen, 1 seen, 2 the best area so far
-    if (!on_page || !queue || !comp) { free(queue); free(comp); return false; }
+    if (!on_page || !on_core || !queue || !comp) { free(queue); free(comp); return false; }
     int bright_min = paper_ref * 7 / 10, best = 0, bright = 0;
     for (int i = 0; i < n; i++) bright += bg[i] >= bright_min;
     for (int start = 0; start < n; start++) {
@@ -88,6 +90,7 @@ static bool find_page() {
         if (size > best) best = size;
     }
     bool whole = best * 5 < bright;   // no single area: keep every bright block
+    for (int i = 0; i < n; i++) on_core[i] = whole ? bg[i] >= bright_min : comp[i] == 2;
     for (int by = 0; by < gh; by++)
         for (int bx = 0; bx < gw; bx++) {
             bool in = false;
@@ -103,11 +106,24 @@ static bool find_page() {
     return true;
 }
 
+// A block of the table round the page: not paper, and next to what isn't
+// page (or the picture's border). A block of black writing, too dark to be
+// paper, is page all round.
+static bool table_block(int bx, int by) {
+    if (bx < 0 || by < 0 || bx >= gw || by >= gh) return true;
+    if (on_core[by * gw + bx]) return false;
+    for (int y = by - 1; y <= by + 1; y++)
+        for (int x = bx - 1; x <= bx + 1; x++)
+            if (x < 0 || y < 0 || x >= gw || y >= gh || !on_page[y * gw + x]) return true;
+    return false;
+}
+
 // How much darker than its paper ink must be, in 256ths of the paper's
-// brightness, per block: a fifth (51), or less where the darkest strokes
-// nearby (the block and the 8 around it) are faint, so pale pencil counts as
-// ink even on a page with darker print: 35% of how dark those strokes are,
-// but at least 20 (8%).
+// brightness, per block: a quarter of how dark the darkest strokes nearby
+// (the block and the 8 around it) are, so pale pencil or a thin pen counts as
+// ink even on a page with darker print. At most a fifth (51), never less than
+// the paper's own noise, nor 12 (5%); a fifth where the strokes don't stand
+// out from that noise.
 static uint8_t *ink_frac;
 
 static bool ink_contrast() {
@@ -124,13 +140,14 @@ static bool ink_contrast() {
             int c = (p - img[y * W + x]) * 256 / p;
             if (c > strong[b]) strong[b] = uint8_t(c > 255 ? 255 : c);
         }
-    // the paper's own noise: most blocks hold no writing, so their median
+    // the paper's own noise: the blocks with the least in them (the 10th
+    // percentile), as a full page has writing in most of its blocks
     static uint16_t hist[256];   // not on the stack: the board's is small
     memset(hist, 0, sizeof(hist));
     int np = 0;
     for (int i = 0; i < n; i++) if (on_page[i]) hist[strong[i]]++, np++;
     int noise = 0;
-    for (int seen = 0; noise < 255 && (seen += hist[noise]) <= np / 2; noise++) {}
+    for (int seen = 0; noise < 255 && (seen += hist[noise]) <= np / 10; noise++) {}
     for (int by = 0; by < gh; by++)
         for (int bx = 0; bx < gw; bx++) {
             int m = 0;
@@ -138,8 +155,9 @@ static bool ink_contrast() {
                 for (int x = bx - 1; x <= bx + 1; x++)
                     if (x >= 0 && y >= 0 && x < gw && y < gh && strong[y * gw + x] > m) m = strong[y * gw + x];
             // strokes that don't stand out from the paper's noise keep the strict bar
-            int f = m >= 3 * noise + 24 && m >= 48 ? m * 35 / 100 : 51;
-            ink_frac[by * gw + bx] = uint8_t(f > 51 ? 51 : f < 20 ? 20 : f);
+            int f = m >= noise * 3 / 2 + 8 && m >= 24 ? m / 4 : 51;
+            if (f < noise) f = noise;
+            ink_frac[by * gw + bx] = uint8_t(f > 51 ? 51 : f < 12 ? 12 : f);
         }
     free(strong);
     return true;
@@ -256,6 +274,7 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
     paper_reference();
     if (!find_page() || !ink_contrast()) {
         free(on_page); on_page = nullptr;
+        free(on_core); on_core = nullptr;
         free(ink_frac); ink_frac = nullptr;
         secure_zero(bg, gw * gh); free(bg); bg = nullptr;
         return false;
@@ -276,11 +295,16 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
     if (!map) goto done;
 #define MAP_GET(u, v) ((map[(size_t)(v) * stride + ((u) >> 3)] >> ((u) & 7)) & 1)
 #define MAP_CLR(u, v) (map[(size_t)(v) * stride + ((u) >> 3)] &= uint8_t(~(1 << ((u) & 7))))
+    // Not in the block added round the page where that's on the table: its
+    // paper level is the table's, and a darker band on the table isn't a word
+    // (the tilt keeps it: a page's edges and their shadows run with the rows).
     for (int v = 0; v < nv; v++)
         for (int u = 0; u < nu; u++) {
             float fu = u + umin, fv = v + vmin;
             int x = int(fu * c - fv * s), y = int(fu * s + fv * c);
-            if (x >= 0 && x < w && y >= 0 && y < h && ink(x, y)) map[(size_t)v * stride + (u >> 3)] |= uint8_t(1 << (u & 7));
+            if (x < 0 || x >= w || y < 0 || y >= h || !ink(x, y)) continue;
+            if (table_block(x / BLK, y / BLK) && paper_at(x, y) < paper_ref / 2) continue;
+            map[(size_t)v * stride + (u >> 3)] |= uint8_t(1 << (u & 7));
         }
     {
         // Lines are not words: erase runs of ink far longer than a letter.
@@ -384,9 +408,42 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
                 int mh = (p.v1 - p.v0) < (q.v1 - q.v0) ? (p.v1 - p.v0) : (q.v1 - q.v0);
                 if (ov * 5 >= mh * 2) lunite(i, j);
             }
+        // A letter next to the table round the page (see the corners, below),
+        // or (frame) next to the picture's border; pad: how far round it to look.
+        auto at_edge = [&](const Blob &q, bool frame, int pad) {
+            const int dx[5] = {0, pad / 2, -pad / 2, 0, 0}, dy[5] = {0, 0, 0, pad / 2, -pad / 2};
+            for (int k = 0; k < 4; k++) {
+                float fu = (k & 1 ? q.u1 + pad : q.u0 - pad) + umin, fv = (k & 2 ? q.v1 + pad : q.v0 - pad) + vmin;
+                int x = int(fu * c - fv * s), y = int(fu * s + fv * c);
+                if (x < 0 || y < 0 || x >= W || y >= H) {
+                    if (frame) return true;
+                    continue;
+                }
+                int bx = x / BLK, by = y / BLK, b = by * gw + bx;
+                if (table_block(bx, by) && bg[b] < paper_ref / 2) return true;   // a dark table, not a shadow on the paper
+                // The table in a block the page's edge crosses (the block counts
+                // as paper): dark here and all round, or past the border. Only at
+                // the page's edge (a block next to the table, not just the picture's
+                // border): inside the page, that's a black or marker stroke.
+                bool rim = false;
+                for (int j = by - 1; j <= by + 1 && !rim; j++)
+                    for (int i = bx - 1; i <= bx + 1 && !rim; i++)
+                        rim = i >= 0 && j >= 0 && i < gw && j < gh && table_block(i, j);
+                bool dark = rim;
+                for (int j = 0; j < 5 && dark; j++) {
+                    int tx = x + dx[j], ty = y + dy[j];
+                    dark = tx < 0 || ty < 0 || tx >= W || ty >= H || img[ty * W + tx] < paper_ref / 2;
+                }
+                if (dark) return true;
+            }
+            return false;
+        };
         for (int i = 0; i < nl && page->n < PAGE_MAX_WORDS; i++) {
             if (lfind(i) != i) continue;
             Blob wb = letters[i];
+            // on the table: closer than for the corners below, as a word near the
+            // page's edge still has some paper round it, its edge has none
+            bool inside = !at_edge(letters[i], true, BLK / 2), off_table = !at_edge(letters[i], false, BLK / 4);
             for (int j = 0; j < nl; j++)
                 if (j != i && lfind(j) == i) {
                     const Blob &q = letters[j];
@@ -394,12 +451,18 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
                     if (q.u1 > wb.u1) wb.u1 = q.u1;
                     if (q.v0 < wb.v0) wb.v0 = q.v0;
                     if (q.v1 > wb.v1) wb.v1 = q.v1;
+                    inside |= !at_edge(q, true, BLK / 2);
+                    off_table |= !at_edge(q, false, BLK / 4);
                 }
+            // every letter next to the dark table: the page's edge or a shadow
+            // along it (not straight along the rows, so not erased as a line)
+            if (!off_table) continue;
             int ww = wb.u1 - wb.u0 + 1, wh = wb.v1 - wb.v0 + 1;
             if (ww < lh * 8 / 10 || wh < lh / 2) continue;   // a lone speck or dash
             PageWord &pw = page->words[page->n++];
             pw.u0 = wb.u0 + umin; pw.u1 = wb.u1 + 1 + umin;
             pw.v0 = wb.v0 + vmin; pw.v1 = wb.v1 + 1 + vmin;
+            pw.edge = !inside;
         }
         if (!page->n) goto done;
 
@@ -424,6 +487,7 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
             b.u0 = a.u0;
             b.v0 = fminf(a.v0, b.v0);
             b.v1 = fmaxf(a.v1, b.v1);
+            b.edge = b.edge && a.edge;
             page->words[i] = page->words[--page->n];
             i = -1;   // indexes moved: start over (a page has few words)
         }
@@ -434,9 +498,14 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
         // that reaches both up and down ("day") is tall for its width too, so
         // a piece wider than one and a half letters stays, marked unsure: on a
         // busy photo most such pieces are strays, which only the reader tells apart.
+        // A short piece whose letters all touch the dark table round the page
+        // is its corner: a card or page lying on a table, whose rounded corner
+        // and shadow are darker than the paper next to them, and curved, so
+        // not erased as a line. A word there is longer, or reaches further in.
         int k = 0;
         for (int i = 0; i < page->n; i++) {
             float ww = page->words[i].u1 - page->words[i].u0;
+            if (page->words[i].edge && ww < 2.5f * (page->words[i].v1 - page->words[i].v0)) continue;
             bool wide = ww >= 1.2f * (page->words[i].v1 - page->words[i].v0);
             if (wide || ww >= 1.5f * letter_h) {
                 page->words[i].unsure = !wide;
@@ -448,7 +517,8 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
     }
     {
         // columns: where words sit across all rows, merged where they overlap.
-        // Unsure pieces (mostly strays) don't make columns; one outside them is dropped.
+        // Unsure pieces (mostly strays) and pieces on the page's edge don't
+        // make columns; one outside them is dropped.
         static float cu0[PAGE_MAX_WORDS], cu1[PAGE_MAX_WORDS];
         int nc = 0;
         int idx[PAGE_MAX_WORDS];
@@ -459,7 +529,7 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
             }
         for (int k = 0; k < page->n; k++) {
             const PageWord &pw = page->words[idx[k]];
-            if (pw.unsure) continue;
+            if (pw.unsure || pw.edge) continue;
             if (nc && pw.u0 <= cu1[nc - 1]) { if (pw.u1 > cu1[nc - 1]) cu1[nc - 1] = pw.u1; }
             else { cu0[nc] = pw.u0; cu1[nc] = pw.u1; nc++; }
         }
@@ -470,7 +540,7 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
             int col = -1;
             for (int k = 0; k < nc; k++)
                 if (mid >= cu0[k] && mid <= cu1[k]) col = k;
-            if (col < 0 && pw.unsure) continue;
+            if (col < 0 && (pw.unsure || pw.edge)) continue;
             if (col >= 0) pw.column = col;
             page->words[kept++] = pw;
         }
@@ -484,6 +554,48 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
                 if (!before) break;
                 PageWord t2 = p0; p0 = p1; p1 = t2;
             }
+
+        // per column, for the heading and the gaps below
+        static float steps[PAGE_MAX_WORDS], hts[PAGE_MAX_WORDS], u0s[PAGE_MAX_WORDS];   // not on the stack
+
+        // A heading: a column's first piece, small and about one and a half
+        // rows above the list (a printed label like a card's "FINGERPRINT"),
+        // or not lined up with the words below, further above than a row but
+        // not far enough to be a missing word (a title, a fingerprint written
+        // over the list). Only in columns of at least 4 words, whose spacing
+        // is known.
+        {
+            int kept2 = 0;
+            for (int i = 0; i < page->n;) {
+                int j = i, cn = 0, first = -1, second = -1, prev = -1;
+                while (j < page->n && page->words[j].column == page->words[i].column) j++;
+                for (int k = i; k < j; k++) {
+                    const PageWord &q = page->words[k];
+                    if (q.unsure) continue;
+                    hts[cn] = q.v1 - q.v0;
+                    u0s[cn] = q.u0;
+                    if (prev >= 0) steps[cn - 1] = (q.v0 + q.v1) / 2 - (page->words[prev].v0 + page->words[prev].v1) / 2;
+                    if (first < 0) first = k; else if (second < 0) second = k;
+                    prev = k;
+                    cn++;
+                }
+                int drop = -1;
+                if (cn >= 5) {   // the heading and at least 4 words
+                    qsort(steps + 1, cn - 2, sizeof(float), cmp_float);   // the spacing without the heading's
+                    qsort(hts, cn, sizeof(float), cmp_float);
+                    qsort(u0s, cn, sizeof(float), cmp_float);
+                    float step = steps[1 + (cn - 2) / 2], ht = hts[cn / 2], u0 = u0s[cn / 2];
+                    const PageWord &f = page->words[first], &g = page->words[second];
+                    float gap = (g.v0 + g.v1) / 2 - (f.v0 + f.v1) / 2;
+                    bool small = f.v1 - f.v0 < 0.7f * ht, apart = fabsf(f.u0 - u0) > 2 * ht;
+                    if ((small && gap >= 1.45f * step) || (apart && gap >= 1.25f * step && gap < 1.6f * step)) drop = first;
+                }
+                for (int k = i; k < j; k++)
+                    if (k != drop) page->words[kept2++] = page->words[k];
+                i = j;
+            }
+            page->n = kept2;
+        }
 
         // Gaps: a column's words sit at a steady row spacing; a step of about
         // two (or three) rows is a word that wasn't found (too faint, or broken
@@ -510,7 +622,6 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
             int j = i;
             while (j < page->n && page->words[j].column == page->words[i].column) j++;
             int cn = 0, prev = -1;   // the column's sure words, the last one seen
-            static float steps[PAGE_MAX_WORDS], hts[PAGE_MAX_WORDS], u0s[PAGE_MAX_WORDS];   // not on the stack
             for (int k = i; k < j; k++) {
                 const PageWord &q = page->words[k];
                 if (q.unsure) continue;
@@ -590,6 +701,7 @@ done:
     if (map) { secure_zero(map, (size_t)stride * nv); free(map); }
     if (bg) { secure_zero(bg, gw * gh); free(bg); bg = nullptr; }
     if (on_page) { free(on_page); on_page = nullptr; }
+    if (on_core) { free(on_core); on_core = nullptr; }
     if (ink_frac) { free(ink_frac); ink_frac = nullptr; }
     return ok;
 }
@@ -597,6 +709,8 @@ done:
 // ---------------------------------------------------------------- strips
 // Where a word's strip comes from, in an image `zoom` times the size page_find saw.
 struct StripGeom { float u0, v0, sx, scale; int sw, k; };
+// Pixel counts by shade, for a strip's paper or a row's ink (static: little stack, and the board's RAM is short)
+static uint16_t shade_hist[256];
 
 static StripGeom strip_geom(const Page *page, int i, int zoom) {
     const PageWord &pw = page->words[i];
@@ -640,8 +754,7 @@ int page_strip_band(const uint8_t *band, int y0, int rows, int zoom, int dx, int
     int w = page->w * zoom, ylo = y0, yhi = y0 + rows - 1;
     if (yhi > page->h * zoom - 1) yhi = page->h * zoom - 1;
     const int k = g.k, sw = g.sw;
-    static uint16_t hist[256];
-    memset(hist, 0, sizeof(hist));
+    memset(shade_hist, 0, sizeof(shade_hist));
     for (int oy = 0; oy < WR_H; oy++)
         for (int ox = 0; ox < sw; ox++) {
             int sum = 0;
@@ -655,14 +768,14 @@ int page_strip_band(const uint8_t *band, int y0, int rows, int zoom, int dx, int
                 }
             uint8_t v = uint8_t(sum / (k * k));
             strip[oy * WR_W + ox] = v;
-            hist[v]++;
+            shade_hist[v]++;
         }
     // the rest of the strip: plain paper, the strip's median
     int n = WR_H * sw, seen = 0, med = 0;
-    for (; med < 255 && (seen += hist[med]) <= n / 2; med++) {}
+    for (; med < 255 && (seen += shade_hist[med]) <= n / 2; med++) {}
     for (int oy = 0; oy < WR_H; oy++)
         for (int ox = sw; ox < WR_W; ox++) strip[oy * WR_W + ox] = uint8_t(med);
-    secure_zero(hist, sizeof(hist));
+    secure_zero(shade_hist, sizeof(shade_hist));
     return sw;
 }
 
@@ -729,6 +842,70 @@ void page_band_shift(const uint8_t *ref, int rw, int rh, const uint8_t *band, in
         }
     secure_zero(small, sizeof(int16_t) * sw * sh);
     free(small);
+}
+
+// The preview misses a word's faint or thin letters (most often at its ends:
+// the box stops short, or one word is two pieces). Along the word's row in the
+// sharper band, ink within a row height of the box widens it, but not on a
+// side where that ink runs on into the next piece of the row: two pieces of
+// one word, or a row number found apart from its word, are left as they are
+// (widened, both pieces of a word read as it, and a number reads as a word).
+void page_band_refine(const uint8_t *band, int y0, int rows, int zoom, int dx, int dy, Page *page, int i) {
+    PageWord &pw = page->words[i];
+    if (pw.guessed) return;
+    const float c = page->cos_a, s = page->sin_a;
+    const int w = page->w * zoom;
+    const float U0 = pw.u0 * zoom, V0 = pw.v0 * zoom, h = (pw.v1 - pw.v0) * zoom, ext = 3 * h;
+    const int nu = int((pw.u1 - pw.u0) * zoom + 2 * ext) + 1, nv = int(h) + 1;
+    if (h < 2 || nv > 64) return;   // a row up to 64 pixels high: one bit each below
+    // the band's pixel at (b, a) of the row's window, -1 outside the band
+    auto px = [&](int b, int a) -> int {
+        float u = U0 - ext + b, v = V0 + a;
+        int x = int(u * c - v * s) + dx, y = int(u * s + v * c) + dy;
+        return x < 0 || x >= w || y < y0 || y >= y0 + rows ? -1 : band[(y - y0) * w + x];
+    };
+    // ink: well under the window's paper (its median), by a share of the way to its darkest strokes
+    memset(shade_hist, 0, sizeof(shade_hist));
+    int n = 0;
+    for (int b = 0; b < nu; b++)
+        for (int a = 0; a < nv; a++) {
+            int p = px(b, a);
+            if (p >= 0) shade_hist[p]++, n++;
+        }
+    int seen = 0, med = 0, dark = 0;
+    for (; med < 255 && (seen += shade_hist[med]) <= n / 2; med++) {}
+    for (seen = 0; dark < 255 && (seen += shade_hist[dark]) <= n / 50; dark++) {}
+    secure_zero(shade_hist, sizeof(shade_hist));
+    if (!n) return;
+    int thr = med - (med - dark) * 3 / 10;
+    if (thr > med - 10) thr = med - 10;
+    // rows of the window that are mostly ink are a ruled line, not letters
+    uint64_t line = 0;
+    for (int a = 0; a < nv; a++) {
+        int k = 0;
+        for (int b = 0; b < nu; b++) { int p = px(b, a); k += p >= 0 && p < thr; }
+        if (k * 2 > nu) line |= 1ull << a;
+    }
+    auto inked = [&](int b) {
+        for (int a = 0; a < nv; a++) { int p = px(b, a); if (!(line >> a & 1) && p >= 0 && p < thr) return true; }
+        return false;
+    };
+    const int b0 = int(ext), b1 = int(ext + (pw.u1 - pw.u0) * zoom), gap = int(h);
+    int last = b1, first = b0;
+    for (int b = b1; b < nu && b - last <= gap; b++) if (inked(b)) last = b;
+    for (int b = b0; b >= 0 && first - b <= gap; b--) if (inked(b)) first = b;
+    float u1 = (U0 - ext + last + 1) / zoom, u0 = (U0 - ext + first) / zoom;
+    const bool small = pw.u1 - pw.u0 < 2 * (pw.v1 - pw.v0);   // a row number's size
+    for (int j = 0; j < page->n; j++) {   // never into another piece of the row
+        const PageWord &q = page->words[j];
+        if (j == i || q.guessed) continue;
+        float ov = fminf(q.v1, pw.v1) - fmaxf(q.v0, pw.v0);
+        if (ov <= 0.5f * fminf(q.v1 - q.v0, pw.v1 - pw.v0)) continue;
+        if (q.u0 >= pw.u1 && u1 > q.u0) u1 = small ? pw.u1 : q.u0;   // ink runs on into it
+        if (q.u1 <= pw.u0 && u0 < q.u1) u0 = small ? pw.u0 : q.u1;
+    }
+    if (u1 > pw.u1) pw.u1 = u1;
+    if (u0 < pw.u0) pw.u0 = u0;
 }
 
 void page_corners(const Page *page, int i, float xy[8]) {

@@ -102,14 +102,21 @@ takes one picture. While it waits, a "Hold still" pill under the preview fills
 from the left; moving starts it over, and a pill that fills on no words says
 so until the view changes. It
 then takes one picture and finds the words (`src/app/page_reader.cpp`: the paper's
-brightness, how dark the page's darkest strokes are (so a hard pencil still
-counts as ink), the photo's tilt, ruled and margin lines erased, blobs of ink
-grouped into words, a row number joined to its word, reading order by columns
-then rows), takes a second picture twice as sharp while you hold still (about
+brightness, how dark the page's darkest strokes are (so a hard pencil or a thin pen
+still counts as ink, in a washed-out picture too), the photo's tilt, ruled and margin lines erased, blobs of ink
+grouped into words, a row number joined to its word, the corners and edges of
+a card or page on a dark table (and the table itself, darker bands on it
+included) and a heading over the list (a printed card's
+"FINGERPRINT" label, a title) left out, reading order by columns then rows), takes a second picture twice as sharp while you hold still (about
 a second) and cuts each word's strip from it, where the word really is in that
 later frame: around each word it is slid against the first picture, up to 6
 preview pixels each way, and the best match wins (a hand moves between
-frames, and the camera's two sizes needn't line up exactly). Words found then
+frames, and the camera's two sizes needn't line up exactly). The first
+picture is small and misses faint letters, most often at a word's ends, so
+each word's box then grows along its row to the ink the sharper picture shows
+within a row height of it (never into the next piece of the row: two pieces
+of one word, or a row number found apart from its word, are left as they are).
+Words found then
 shows the first picture with each word boxed (amber: a gap where a word should
 be) and how many there are, so a blurry, dark or badly framed picture is
 retaken before the slow part; the camera is done by then. Read reads each strip
@@ -134,15 +141,17 @@ before it. The button at the bottom always names the next step (Fix word 7, Add
 word 24) and becomes "Matches my backup" only once there are exactly 12 or 24
 words with a valid checksum; nothing goes in without it. The last word is read
 like the others, not forced to fit the checksum, since a checksum that doesn't
-match is how a misread word further up shows; if it doesn't fit (or couldn't be
-read) while all other words are known, its screen offers the word that does
-fit, read again from its picture among only those. Scan seed has a "Written
+match is how a misread word further up shows; if it couldn't be read while all
+other words are known, its screen offers the word that fits, read again from
+its picture among only those, when one leads clearly. A last word that was read
+(or typed) gets no such offer: the misread could be any word, and a word that
+merely fits would make one wrong word a valid seed with two. Scan seed has a "Written
 words instead?" link for anyone who points the QR scanner at paper. The
-reader's own test (`handwriting/`, 384 words in 18 phone and web photos of demo
-seeds, at 1000 pixels) reads 67%, 4 wrong (letter-box cards and tiny photos),
-the rest left to fix; real text that isn't a seed word is sometimes read as
-one. The device sees a page at much less than that (below), and reads fewer:
-the simulator, which does as the board does (the image file fitted into
+reader's own test (`handwriting/`, 175 words in 9 web photos of demo seeds,
+put through the board's steps with the words filling the view) reads 49%,
+none wrong, the rest left to fix (on 24-word pages the last strips often don't
+fit in memory); real text that isn't a seed word is sometimes
+read as one. The simulator, which does as the board does (the image file fitted into
 240x180 and 480x360), reads 15 of the 24 words on its demo page. The board finds them on what its
 preview shows (the middle 240x180 of each frame; the rows above and below were
 never on screen), then switches the camera to 480x640 and takes that view in
@@ -167,6 +176,9 @@ doesn't load it. To use the seed, load it like any other (Scan QR or Enter
 words). The device has no RNG of any kind, not even in tests: every bit
 comes from the user and can be re-checked offline.
 
+- A dice, coin or number key keeps its pressed colour for half a second after
+  the finger lifts: the finger covers the key until then, and this shows which
+  one registered.
 - Dice: 50 rolls; coins: 128 flips (heads = 1). The input
   string is hashed with SHA256, same as SeedSigner and bitcoiner.guide/seed,
   so the result can be checked there.
@@ -394,8 +406,18 @@ pio test -e test
   from 100-row bands of one twice as large) still gives at least 20, where the
   small picture's own strips give about half; with the sharp picture moved 8
   pixels right and 6 up, the shift is found for every word and the reading
-  recovers (uncorrected, about a third is read); at 30% brightness (a dim
-  room) every word is still found and as many read; a blank page has no words
+  recovers (uncorrected, about a third is read); on pages 130 to 200 pixels
+  wide, each box widened to the ink in the sharp picture (only along its row,
+  never overlapping the next piece) reads at least 5 more words in all, none
+  wrong; at 30% brightness (a dim
+  room) every word is still found and as many read; with the writing a third
+  as dark and a camera's grain (pale ink) every word is still found and at
+  least 18 read; the page turned 3 degrees
+  over a dark table in the board's 240x180 view, its top edge in view and the
+  frame's top darker still, gives no box on the table and at least 19 read; the
+  demo word card cut off just under its last row still has both of that row's
+  words; the page 400 pixels wide with marker-thick black strokes loses no word
+  to the table checks (20 found); a blank page has no words
 
 ## Fuzzing
 
@@ -453,6 +475,12 @@ The simulator runs headless for this (`SIM_CONTROL=1`, commands on stdin, see
 `src/sim/main.cpp`), on a clock that only moves when the test says so. A
 failing test prints the signer's screen and saves it as `e2e/failure_*.png`.
 
+A simulator that stops answering doesn't stall the tests or stay behind: it
+gives up on itself after 30 real seconds on one command (`SIM_WATCHDOG`), saying
+which command and LVGL's last warning; a command with no answer in 60 seconds
+fails and kills it; and closing kills one that doesn't exit. LVGL's warnings go
+to stderr in the simulator. These guard the tests, not the firmware.
+
 For the board's camera, `e2e/qr_player.py --out <file>.html` writes a page that
 plays what Sparrow would: the test SeedQR, then testnet PSBTs for that seed in
 three sizes as animated UR at Sparrow's three densities, at its 200ms a frame.
@@ -475,8 +503,9 @@ Camera: the simulator "sees" the image at `sim/camera.png` (or
 cp sim/samples/handwritten_page_demo.png sim/camera.png
 ```
 
-`sim/samples` holds handwritten test pages (`handwritten_page_demo.png`, the
-12 words of the height demise test seed; `handwritten_page.png`, 24 words),
+`sim/samples` holds handwritten test backups (`handwritten_page_demo.png`, a
+word card from [`cards/`](../cards) with the 12 words of the height demise test seed;
+`handwritten_page.png`, a page of 24 words),
 SeedSigner's public test SeedQRs, a photo of a stamped plate, and `testseed_height_demise_*` / `testpsbt_height_demise_base64.png`, a
 matching seed and testnet PSBT from SeedSigner's tests for trying the signing
 flow. `mainpsbt_height_demise_base64.png` is the same transaction on mainnet
@@ -503,7 +532,7 @@ camera and secure boot only show up on the real board.
 The same `src/app`, compiled to WebAssembly with Emscripten, with `src/web`
 in place of `src/sim`: the screen is a `<canvas>`, the pointer is the touch
 screen, and the camera sees a picture the page hands it (one of a few
-`sim/samples`: a handwritten page of the test seed, `handwritten_page_demo.png`, which the
+`sim/samples`: a filled-in word card of the test seed, `handwritten_page_demo.png`, which the
 firmware reads 12 of 12, and a transaction for it). It runs on the website's hero device
 after "Plug it in" ([`web/sim.js`](web/sim.js)); Unplug stops it and zeroes its
 memory. Needs `emcc` (emsdk 4.0.10).

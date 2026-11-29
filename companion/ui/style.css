@@ -98,7 +98,10 @@ button.wide { width: 100%; }
 .list .amt.in { color: var(--green); }
 .list:empty { display: none; }
 
-.qr { background: var(--surface); border-radius: var(--radius); padding: 10px; margin: 8px auto 0; max-width: 300px; }
+/* framed like a .card, so it has an edge on the white page cards too; no
+   padding: the SVG's own 4-module quiet zone is the white space the spec asks */
+.qr { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 0; overflow: hidden; margin: 8px auto 0; max-width: 300px; }
+.qr:empty { border-color: transparent; }
 .qr svg { display: block; width: 100%; height: auto; stroke: none; }
 .addr { text-align: center; word-break: normal; max-width: 300px; margin-left: auto; margin-right: auto; font-size: 15px; margin-top: 4px; line-height: 1.6; }
 
@@ -114,6 +117,17 @@ input:focus, textarea:focus { border-color: var(--text-2); }
 .unit input { border: 0; background: none; }
 .unit b, .unit i { font: 500 15px/1 var(--mono); color: var(--text-3); padding: 0 14px; font-style: normal; }
 .unit b { padding-right: 0; }
+.menu-wrap { position: relative; }
+.menu {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 240px; padding: 6px;
+  display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: 0 12px 32px rgba(20, 34, 43, .14);
+}
+.menu[hidden] { display: none; }
+.menu button { height: 40px; padding: 0 10px; justify-content: flex-start; background: none; border-radius: 9px; font-weight: 500; font-size: 15px; white-space: nowrap; }
+.menu button:hover, .menu button:focus-visible { background: var(--surface-2); outline: none; }
+.menu svg { width: 16px; height: 16px; color: var(--text-2); }
+.menu hr { border: 0; border-top: 1px solid var(--border); margin: 6px 4px; }
 .paste { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
 
 .badge { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; margin: 32px auto 0; }
@@ -326,6 +340,7 @@ html, body { overflow-x: clip; }
 .addr-block .addr { margin: 0; max-width: 300px; display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 10px; font: 400 15px/1.5 var(--mono); color: var(--text); }
 .addr-block .addr .alt { color: var(--text-3); }
 #v-receive .hint { text-align: center; margin-top: 16px; }
+#ready-sending { text-align: center; margin: 0; }
 
 /* Steps done on Goldfish: the fish mark beside the instruction */
 .gf-hint { display: flex; gap: 12px; align-items: center; margin: 14px 0 0; padding: 10px 14px; border-radius: 12px; background: var(--surface-2); color: var(--text-2); font-size: 13px; line-height: 1.45; text-align: left; }
@@ -341,8 +356,8 @@ html, body { overflow-x: clip; }
 /* Settings: Save belongs to the server fields; Forget is a quiet text action */
 #set-save { margin-top: 4px; }
 #set-form .ok { margin-top: 10px; }
-.danger-zone, .pw-zone, .fw-zone { margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--border); }
-.pw-zone .hint, .fw-zone .hint { margin: 8px 0 14px; }
+.danger-zone, .pw-zone, .fw-zone, .bk-zone { margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--border); }
+.pw-zone .hint, .fw-zone .hint, .bk-zone .hint { margin: 8px 0 14px; }
 #v-update { display: flex; flex-direction: column; }
 .up-body { flex: 1; display: flex; flex-direction: column; }
 #v-update .display, #v-update .para { text-align: left; }
@@ -353,6 +368,7 @@ html, body { overflow-x: clip; }
 .pw-zone #pw-remove { margin-top: 10px; }
 #unlock-reset-hint { text-align: center; margin: 0; }
 .danger-zone .hint { margin: 8px 0 4px; }
+#set-version { text-align: center; margin-top: 32px; }
 button.link.danger { color: var(--red); padding: 4px 0; font-size: 14px; justify-content: flex-start; }
 #v-receive .addr-block { margin-top: 12px; }
 
@@ -362,6 +378,7 @@ button.link.danger { color: var(--red); padding: 4px 0; font-size: 14px; justify
 .sign-body .sending .label { margin-top: 0; }
 .sign-body #review { margin: 0; }
 .kv dd .yours { display: block; margin-top: 6px; font: 600 11px/1 var(--sans); letter-spacing: .04em; text-transform: uppercase; color: var(--accent); }
+.kv dd .reused { display: table; margin: 6px 0 0 auto; padding: 4px 8px; border-radius: 999px; background: var(--amber-dim); color: var(--amber); font: 600 11px/1 var(--sans); letter-spacing: .04em; cursor: help; }
 @media (min-width: 900px) {
   body.dialog-open main > section#v-sign { width: min(800px, calc(100vw - 48px)); max-width: none; }
   #v-sign .sign-body {

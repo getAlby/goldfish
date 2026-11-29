@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build page_cli (the firmware's page + word reader, native) for eval_pages.py.
+# Build page_cli and board_cli (the firmware's page + word reader, native) for eval_pages.py.
 set -euo pipefail
 cd "$(dirname "$0")"
 FW=..
@@ -14,4 +14,7 @@ fi
 g++ -std=gnu++17 -O2 -w $DEF -I$FW/include -I$WALLY/include -I$FW/src/app -o out/page_cli page_cli.cpp \
     $FW/src/app/page_reader.cpp $FW/src/app/word_reader.cpp $FW/src/app/seed_create.cpp $FW/src/app/bip39_english.cpp \
     $FW/src/app/seedqr.cpp out/obj/wally.o
-echo "built out/page_cli"
+g++ -std=gnu++17 -O2 -w $DEF -I$FW/include -I$WALLY/include -I$FW/src/app -o out/board_cli board_cli.cpp \
+    $FW/src/app/page_reader.cpp $FW/src/app/word_reader.cpp $FW/src/app/seed_create.cpp $FW/src/app/bip39_english.cpp \
+    $FW/src/app/seedqr.cpp out/obj/wally.o
+echo "built out/page_cli, out/board_cli"
