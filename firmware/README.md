@@ -162,7 +162,7 @@ reading speed are unmeasured.
 
 Passphrase (in Wallet options) opens a keyboard for a BIP-39 passphrase (the "25th word"):
 letters, digits and all ASCII symbols, up to 64 characters, with a Show/Hide
-switch. OK derives the key again (a few seconds on the board, like loading) and
+switch. OK derives the key again ("Loading…" while it does) and
 returns to Wallet with the fingerprint of seed plus passphrase, to check
 against the wallet app. An empty passphrase removes it. The
 device keeps only the derived key, not the passphrase; both go with Forget seed
@@ -210,7 +210,7 @@ without repeated neighbours, every one with face counts 9, 9, 8, 8, 8, 8, and
 98% of coin flips never run longer than two.
 
 Then an offline warning, the words to write down on one scrolling list ("Written down" works once
-it has been scrolled to its end), and the fingerprint to write on the backup ("Written down" says "Loading…" while it is derived, a few seconds on the board; "Seed ready" only shows with it); leaving it wipes the seed.
+it has been scrolled to its end), and the fingerprint to write on the backup ("Seed ready" only shows with it); leaving it wipes the seed.
 The new seed isn't loaded: scan or type what you wrote to load it, which also checks the backup.
 
 Back up as QR (Wallet options) copies whatever seed is loaded onto a paper

@@ -31,6 +31,26 @@ static UiScreen current = UI_HOME;
 static bool fresh_backup;                // Seed loaded screen follows a checked backup
 
 static void show(lv_obj_t *scr) { lv_screen_load_anim(scr, LV_SCR_LOAD_ANIM_FADE_IN, 120, 0, true); }
+
+// Before a step that holds the screen (deriving a key from a seed): "Loading…"
+// over everything, drawn now. The next ui_goto, or loading_hide, takes it away.
+static lv_obj_t *loading;
+static void loading_show() {
+    loading = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(loading);
+    lv_obj_set_size(loading, W, H);
+    lv_obj_set_style_bg_opa(loading, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(loading, BG, 0);
+    lv_obj_center(text(loading, "Loading" "\xE2\x80\xA6", &rethink_24, TEXT));
+    lv_refr_now(nullptr);
+}
+static void loading_hide() {
+    if (!loading) return;
+    lv_obj_clean(loading);                   // the words go now, the cover fades with the next screen's fade-in
+    lv_obj_fade_out(loading, 120, 0);
+    lv_obj_delete_delayed(loading, 120);
+    loading = nullptr;
+}
 static void go_cb(lv_event_t *e) { ui_goto((UiScreen)(intptr_t)lv_event_get_user_data(e)); }
 static void to_menu_cb(lv_event_t *) { ui_goto(UI_WALLET_OPTIONS); }
 static void to_wallet_cb(lv_event_t *) { ui_goto(UI_WALLET); }
@@ -401,8 +421,7 @@ static void handle_seed_payload(QrPayload &p) {
     memset(&p, 0, sizeof(p));
     if (r == SEEDQR_OK) {
         scan_stop();
-        scan_status("Loading seed" "\xE2\x80\xA6", "This takes a few seconds", TEXT);
-        lv_refr_now(nullptr);
+        loading_show();
         bool ok = wallet_load(e);
         seedqr_wipe(&e);
         ui_goto(ok ? UI_WALLET : UI_HOME);
@@ -899,11 +918,9 @@ void ui_passphrase_key(const char *k) {
     size_t n = strlen(pass_buf);
     if (!strcmp(k, "OK")) {
         if (!n && !wallet_has_passphrase()) { ui_goto(UI_WALLET); return; }   // nothing to change
-        lv_label_set_text_static(pass_field, "Deriving key" "\xE2\x80\xA6");
-        lv_label_set_text(pass_note, "This takes a few seconds");
-        lv_obj_align(pass_note, LV_ALIGN_BOTTOM_LEFT, 0, 0);
-        lv_refr_now(nullptr);
+        loading_show();
         if (wallet_set_passphrase(pass_buf)) { ui_goto(UI_WALLET); return; }   // wipes pass_buf
+        loading_hide();
         pass_refresh();                        // the old key is still loaded: say so, keep the text
         lv_label_set_text(pass_note, "Couldn't apply it. Try again.");
         lv_obj_align(pass_note, LV_ALIGN_BOTTOM_LEFT, 0, 0);
@@ -1590,10 +1607,7 @@ static bool load_words() {
     bool ok = seed_from_words(word_idx, word_n, &e);
     secure_zero(word_idx, sizeof(word_idx));
     word_n = 0;
-    if (ok && word_field && ui_current() == UI_ENTER_WORDS) {
-        lv_label_set_text(word_field, "Loading" "\xE2\x80\xA6");
-        lv_refr_now(nullptr);
-    }
+    if (ok) loading_show();
     ok = ok && wallet_load(e);
     seedqr_wipe(&e);
     ui_goto(ok ? UI_WALLET : UI_HOME);
@@ -2670,11 +2684,8 @@ static void build_backup_block() {
 // scrolled to its end, so no word is skipped.
 static lv_obj_t *words_done_btn;
 
-// Seed ready works out the fingerprint before it shows (seconds on the board),
-// so the button says so first.
 static void words_done_cb(lv_event_t *) {
-    lv_label_set_text(lv_obj_get_child(words_done_btn, 0), "Loading" "\xE2\x80\xA6");
-    lv_refr_now(nullptr);
+    loading_show();                          // Seed ready works out the fingerprint first
     ui_goto(UI_SEED_READY);
 }
 static void backup_words_back_cb(lv_event_t *) { ui_goto(UI_BACKUP_WARNING); }
@@ -2721,8 +2732,8 @@ static void build_backup_words() {
 
 // ---------------------------------------------------------------- seed ready
 // The end of New seed. The seed isn't loaded: Done wipes it from the device.
-// The fingerprint takes seconds on the board (PBKDF2) and is worked out before
-// the screen is built, so "Seed ready" never shows without it.
+// The fingerprint (PBKDF2) is worked out before the screen is built, so
+// "Seed ready" never shows without it.
 static void build_seed_ready() {
     char fp[9], spaced[12];
     seed_fingerprint_hex(pending, fp);
@@ -3712,6 +3723,7 @@ static void idle_tick(lv_timer_t *) {
 }
 
 void ui_goto(UiScreen s) {
+    loading_hide();
     ui_screensaver(false);
     if (ui_current() == UI_PAGE_REVIEW) page_review_y = lv_obj_get_scroll_y(page_review_list);
     // (Words found shows preview_buf: the photo, kept there; scanning stopped before it)
