@@ -95,13 +95,6 @@
   }
   #code { width: 9ch; font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; text-transform: uppercase; }
 
-  /* ---- step 3: one row per card */
-  .cardlist { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 6px; max-width: 640px; }
-  .cardlist li { display: grid; grid-template-columns: 9ch 1fr auto; gap: 12px; align-items: center; }
-  .cardlist b { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 15px; }
-  .cardlist span { color: var(--text-3); font-size: 14px; }
-  .cardlist select { width: 100%; }
-
   /* ---- step 4: shooting */
   .shoot { display: grid; grid-template-columns: 220px 1fr; gap: 24px; align-items: start; margin-top: 16px; }
   .cards { display: grid; gap: 4px; }
@@ -138,12 +131,11 @@
   .cell i { position: absolute; left: 0; top: 3.9mm; font-size: 3mm; line-height: 1; font-style: normal; color: #6E6E6E; }
   .cell u { position: absolute; left: 0; right: 3mm; top: 7.37mm; border-top: .17mm solid #A0A0A0; }
   .cell.numbered u { left: 6mm; }
-  .words { padding: 15mm; }
+  .words { position: absolute; left: 15mm; right: 15mm; }
   .words .alert { font-size: 5mm; font-weight: 700; border-bottom: .4mm solid #14191E; padding-bottom: 3mm; margin-bottom: 2mm; }
   .words .sub { font-size: 3.4mm; color: #555; margin-bottom: 6mm; }
-  .words .entry { display: grid; grid-template-columns: 30mm 1fr 1fr; gap: 0 6mm; margin-bottom: 4.6mm; font-size: 3.6mm; line-height: 1.22; }
+  .words .entry { display: grid; grid-template-columns: 22mm 1fr 1fr; gap: 0 6mm; margin-bottom: 5mm; font-size: 3.6mm; line-height: 1.22; }
   .words .entry b { font-size: 3.8mm; }
-  .words .entry small { display: block; color: #666; font-size: 3mm; }
   .words ol { margin: 0; padding-left: 7mm; }
 
   @media (max-width: 720px) {
@@ -212,24 +204,20 @@
      people's handwriting, we need pictures taken with the board's own camera.
      This page walks you through it: a test firmware, a page of test cards, and
      one zip file you send us. It helps us test and train the reader.</p>
-  <p>You need a Goldfish board, a printer, a pen, and about half an hour.</p>
+  <p>You need a Goldfish board, a printer, a pen, and about 15 minutes.</p>
   <div class="note warn lead" id="support">This page needs Chrome or Edge on a computer: it talks to the
-     board over USB (Web Serial) and copies firmware onto its drive. Other browsers and phones can't.</div>
+     board over USB. Other browsers and phones can't.</div>
 
   <ol class="steps">
     <li id="step-firmware">
       <div class="mark">1</div>
       <h2>Put the test firmware on the board</h2>
-      <p><b>camdump</b> is a test firmware, not the signer. It holds no seed and
-         can't sign anything: it only shows what the camera sees and sends the
-         pictures to this page. Step 6 puts Goldfish back.</p>
-      <p><b>Board runs Goldfish:</b> plug it in, tap the version number in the
-         top right corner of the home screen, then Restart.<br>
-         <b>New board:</b> hold BOOT (right of the USB-C socket, seen from the back)
-         and plug it in.<br>
-         <b>Board runs camdump already:</b> skip to step 2.</p>
-      <p>A drive called <code>RP2350</code> appears. Choose it below.</p>
+      <p>camdump is a test firmware, not Goldfish: it holds no seed and only sends camera pictures to this page.</p>
+      <p>On Goldfish, tap the version number on the home screen, then Restart (a new board: hold BOOT while you plug it in).
+         A drive called <code>RP2350</code> appears; copy camdump onto it.</p>
       <button class="action" id="flash-camdump" disabled>Loading camdump…</button>
+      <a class="quiet" id="get-camdump" href="camdump.uf2" download="camdump.uf2">Download camdump.uf2</a>
+      <p class="meta drag">Or download it and drag it onto the RP2350 drive.</p>
       <div class="progress" id="camdump-progress" hidden><div class="track"><div class="fill"></div></div><span></span></div>
       <div class="note" id="camdump-status" hidden></div>
       <div class="meta" id="camdump-meta"></div>
@@ -237,37 +225,27 @@
 
     <li id="step-cards">
       <div class="mark">2</div>
-      <h2>Print the test cards</h2>
-      <p>Your contributor code picks the test words, so we know what each card
-         should say. Keep it if you come back later; it is in the zip too.</p>
-      <div class="row">
-        <label for="code">Contributor code</label>
+      <h2>Print the card sheet</h2>
+      <p>Print this one page at 100% size; its words are test words, never use them as a wallet.</p>
+      <button class="action" id="print">Print the sheet</button>
+      <div class="row meta">
+        <label for="code">Your code</label>
         <input type="text" id="code" maxlength="12" spellcheck="false" autocomplete="off">
         <button class="quiet" id="new-code">New code</button>
       </div>
-      <p>Two A4 pages: eight blank cards and the words to copy onto them. These
-         are test words, never use them as a wallet. Print at 100% (actual size),
-         not "fit to page".</p>
-      <button class="action" id="print">Print the cards</button>
       <div class="sheets" id="sheets"></div>
     </li>
 
     <li id="step-write">
       <div class="mark">3</div>
       <h2>Write the cards</h2>
-      <p>Copy each card's 12 words from the word list onto the card, one
-         handwriting style per card. Write the way you would on a real backup.
-         Note below what you actually did, if it differs.</p>
-      <ul class="cardlist" id="styles"></ul>
-      <p>Keep the word list out of the camera when you shoot.</p>
+      <p>Copy the words onto the cards in your normal handwriting, any pen. Keep the word list out of the camera.</p>
     </li>
 
     <li id="step-shoot">
       <div class="mark">4</div>
       <h2>Take the pictures</h2>
-      <p>Connect, then hold each card under the board's camera, as you would to
-         read a backup: the whole card on the screen, in good light. Shoot here or
-         tap the board's screen, and hold still until the picture shows up here.</p>
+      <p>Connect, hold each card under the camera so it fills the screen, then shoot here or tap the board.</p>
       <div class="row">
         <button class="action" id="connect">Connect to the board</button>
         <label for="light">Light</label>
@@ -294,26 +272,25 @@
     <li id="step-review">
       <div class="mark">5</div>
       <h2>Check and download</h2>
-      <p>Every picture you keep goes in the zip: what the board saw, and the
-         sharper picture it reads words from, with the words each card should say.
-         Remove any you don't want to share.</p>
+      <p>Remove any picture you don't want to share, then download the zip and send it to us.</p>
       <div class="grid" id="review"></div>
       <p id="review-empty">No pictures yet.</p>
       <label class="consent"><input type="checkbox" id="consent">
         <span>I wrote these cards myself. I give these pictures and their labels to the
         public domain (CC0); they may be used to test and train Goldfish's handwriting reader.</span></label>
       <button class="action" id="download" disabled>Download the zip</button>
-      <p class="meta">The zip is made in your browser; nothing is uploaded. Then send it to us,
+      <p class="meta">The zip is made in your browser; nothing is uploaded. Send it to us,
          for example as a link in an issue on <a href="https://github.com/reneaaron/goldfish/issues">GitHub</a>.</p>
     </li>
 
     <li id="step-signer">
       <div class="mark">6</div>
       <h2>Put Goldfish back</h2>
-      <p>Restart the board to its <code>RP2350</code> drive, then choose the drive to copy the
-         Goldfish firmware back onto it, the same as the <a href="../flasher/">flasher</a> does.</p>
+      <p>Restart the board to its RP2350 drive and copy Goldfish back onto it.</p>
       <button class="quiet" id="reboot">Restart to the RP2350 drive</button>
       <button class="action" id="flash-signer" disabled>Loading Goldfish…</button>
+      <a class="quiet" id="get-signer" href="../flasher/firmware.uf2" download="firmware.uf2">Download firmware.uf2</a>
+      <p class="meta drag">Or download it and drag it onto the RP2350 drive.</p>
       <div class="progress" id="signer-progress" hidden><div class="track"><div class="fill"></div></div><span></span></div>
       <div class="note" id="signer-status" hidden></div>
       <div class="meta" id="signer-meta"></div>
@@ -333,14 +310,13 @@
 const WORDS = 'abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve acid acoustic acquire across act action actor actress actual adapt add addict address adjust admit adult advance advice aerobic affair afford afraid again age agent agree ahead aim air airport aisle alarm album alcohol alert alien all alley allow almost alone alpha already also alter always amateur amazing among amount amused analyst anchor ancient anger angle angry animal ankle announce annual another answer antenna antique anxiety any apart apology appear apple approve april arch arctic area arena argue arm armed armor army around arrange arrest arrive arrow art artefact artist artwork ask aspect assault asset assist assume asthma athlete atom attack attend attitude attract auction audit august aunt author auto autumn average avocado avoid awake aware away awesome awful awkward axis baby bachelor bacon badge bag balance balcony ball bamboo banana banner bar barely bargain barrel base basic basket battle beach bean beauty because become beef before begin behave behind believe below belt bench benefit best betray better between beyond bicycle bid bike bind biology bird birth bitter black blade blame blanket blast bleak bless blind blood blossom blouse blue blur blush board boat body boil bomb bone bonus book boost border boring borrow boss bottom bounce box boy bracket brain brand brass brave bread breeze brick bridge brief bright bring brisk broccoli broken bronze broom brother brown brush bubble buddy budget buffalo build bulb bulk bullet bundle bunker burden burger burst bus business busy butter buyer buzz cabbage cabin cable cactus cage cake call calm camera camp can canal cancel candy cannon canoe canvas canyon capable capital captain car carbon card cargo carpet carry cart case cash casino castle casual cat catalog catch category cattle caught cause caution cave ceiling celery cement census century cereal certain chair chalk champion change chaos chapter charge chase chat cheap check cheese chef cherry chest chicken chief child chimney choice choose chronic chuckle chunk churn cigar cinnamon circle citizen city civil claim clap clarify claw clay clean clerk clever click client cliff climb clinic clip clock clog close cloth cloud clown club clump cluster clutch coach coast coconut code coffee coil coin collect color column combine come comfort comic common company concert conduct confirm congress connect consider control convince cook cool copper copy coral core corn correct cost cotton couch country couple course cousin cover coyote crack cradle craft cram crane crash crater crawl crazy cream credit creek crew cricket crime crisp critic crop cross crouch crowd crucial cruel cruise crumble crunch crush cry crystal cube culture cup cupboard curious current curtain curve cushion custom cute cycle dad damage damp dance danger daring dash daughter dawn day deal debate debris decade december decide decline decorate decrease deer defense define defy degree delay deliver demand demise denial dentist deny depart depend deposit depth deputy derive describe desert design desk despair destroy detail detect develop device devote diagram dial diamond diary dice diesel diet differ digital dignity dilemma dinner dinosaur direct dirt disagree discover disease dish dismiss disorder display distance divert divide divorce dizzy doctor document dog doll dolphin domain donate donkey donor door dose double dove draft dragon drama drastic draw dream dress drift drill drink drip drive drop drum dry duck dumb dune during dust dutch duty dwarf dynamic eager eagle early earn earth easily east easy echo ecology economy edge edit educate effort egg eight either elbow elder electric elegant element elephant elevator elite else embark embody embrace emerge emotion employ empower empty enable enact end endless endorse enemy energy enforce engage engine enhance enjoy enlist enough enrich enroll ensure enter entire entry envelope episode equal equip era erase erode erosion error erupt escape essay essence estate eternal ethics evidence evil evoke evolve exact example excess exchange excite exclude excuse execute exercise exhaust exhibit exile exist exit exotic expand expect expire explain expose express extend extra eye eyebrow fabric face faculty fade faint faith fall false fame family famous fan fancy fantasy farm fashion fat fatal father fatigue fault favorite feature february federal fee feed feel female fence festival fetch fever few fiber fiction field figure file film filter final find fine finger finish fire firm first fiscal fish fit fitness fix flag flame flash flat flavor flee flight flip float flock floor flower fluid flush fly foam focus fog foil fold follow food foot force forest forget fork fortune forum forward fossil foster found fox fragile frame frequent fresh friend fringe frog front frost frown frozen fruit fuel fun funny furnace fury future gadget gain galaxy gallery game gap garage garbage garden garlic garment gas gasp gate gather gauge gaze general genius genre gentle genuine gesture ghost giant gift giggle ginger giraffe girl give glad glance glare glass glide glimpse globe gloom glory glove glow glue goat goddess gold good goose gorilla gospel gossip govern gown grab grace grain grant grape grass gravity great green grid grief grit grocery group grow grunt guard guess guide guilt guitar gun gym habit hair half hammer hamster hand happy harbor hard harsh harvest hat have hawk hazard head health heart heavy hedgehog height hello helmet help hen hero hidden high hill hint hip hire history hobby hockey hold hole holiday hollow home honey hood hope horn horror horse hospital host hotel hour hover hub huge human humble humor hundred hungry hunt hurdle hurry hurt husband hybrid ice icon idea identify idle ignore ill illegal illness image imitate immense immune impact impose improve impulse inch include income increase index indicate indoor industry infant inflict inform inhale inherit initial inject injury inmate inner innocent input inquiry insane insect inside inspire install intact interest into invest invite involve iron island isolate issue item ivory jacket jaguar jar jazz jealous jeans jelly jewel job join joke journey joy judge juice jump jungle junior junk just kangaroo keen keep ketchup key kick kid kidney kind kingdom kiss kit kitchen kite kitten kiwi knee knife knock know lab label labor ladder lady lake lamp language laptop large later latin laugh laundry lava law lawn lawsuit layer lazy leader leaf learn leave lecture left leg legal legend leisure lemon lend length lens leopard lesson letter level liar liberty library license life lift light like limb limit link lion liquid list little live lizard load loan lobster local lock logic lonely long loop lottery loud lounge love loyal lucky luggage lumber lunar lunch luxury lyrics machine mad magic magnet maid mail main major make mammal man manage mandate mango mansion manual maple marble march margin marine market marriage mask mass master match material math matrix matter maximum maze meadow mean measure meat mechanic medal media melody melt member memory mention menu mercy merge merit merry mesh message metal method middle midnight milk million mimic mind minimum minor minute miracle mirror misery miss mistake mix mixed mixture mobile model modify mom moment monitor monkey monster month moon moral more morning mosquito mother motion motor mountain mouse move movie much muffin mule multiply muscle museum mushroom music must mutual myself mystery myth naive name napkin narrow nasty nation nature near neck need negative neglect neither nephew nerve nest net network neutral never news next nice night noble noise nominee noodle normal north nose notable note nothing notice novel now nuclear number nurse nut oak obey object oblige obscure observe obtain obvious occur ocean october odor off offer office often oil okay old olive olympic omit once one onion online only open opera opinion oppose option orange orbit orchard order ordinary organ orient original orphan ostrich other outdoor outer output outside oval oven over own owner oxygen oyster ozone pact paddle page pair palace palm panda panel panic panther paper parade parent park parrot party pass patch path patient patrol pattern pause pave payment peace peanut pear peasant pelican pen penalty pencil people pepper perfect permit person pet phone photo phrase physical piano picnic picture piece pig pigeon pill pilot pink pioneer pipe pistol pitch pizza place planet plastic plate play please pledge pluck plug plunge poem poet point polar pole police pond pony pool popular portion position possible post potato pottery poverty powder power practice praise predict prefer prepare present pretty prevent price pride primary print priority prison private prize problem process produce profit program project promote proof property prosper protect proud provide public pudding pull pulp pulse pumpkin punch pupil puppy purchase purity purpose purse push put puzzle pyramid quality quantum quarter question quick quit quiz quote rabbit raccoon race rack radar radio rail rain raise rally ramp ranch random range rapid rare rate rather raven raw razor ready real reason rebel rebuild recall receive recipe record recycle reduce reflect reform refuse region regret regular reject relax release relief rely remain remember remind remove render renew rent reopen repair repeat replace report require rescue resemble resist resource response result retire retreat return reunion reveal review reward rhythm rib ribbon rice rich ride ridge rifle right rigid ring riot ripple risk ritual rival river road roast robot robust rocket romance roof rookie room rose rotate rough round route royal rubber rude rug rule run runway rural sad saddle sadness safe sail salad salmon salon salt salute same sample sand satisfy satoshi sauce sausage save say scale scan scare scatter scene scheme school science scissors scorpion scout scrap screen script scrub sea search season seat second secret section security seed seek segment select sell seminar senior sense sentence series service session settle setup seven shadow shaft shallow share shed shell sheriff shield shift shine ship shiver shock shoe shoot shop short shoulder shove shrimp shrug shuffle shy sibling sick side siege sight sign silent silk silly silver similar simple since sing siren sister situate six size skate sketch ski skill skin skirt skull slab slam sleep slender slice slide slight slim slogan slot slow slush small smart smile smoke smooth snack snake snap sniff snow soap soccer social sock soda soft solar soldier solid solution solve someone song soon sorry sort soul sound soup source south space spare spatial spawn speak special speed spell spend sphere spice spider spike spin spirit split spoil sponsor spoon sport spot spray spread spring spy square squeeze squirrel stable stadium staff stage stairs stamp stand start state stay steak steel stem step stereo stick still sting stock stomach stone stool story stove strategy street strike strong struggle student stuff stumble style subject submit subway success such sudden suffer sugar suggest suit summer sun sunny sunset super supply supreme sure surface surge surprise surround survey suspect sustain swallow swamp swap swarm swear sweet swift swim swing switch sword symbol symptom syrup system table tackle tag tail talent talk tank tape target task taste tattoo taxi teach team tell ten tenant tennis tent term test text thank that theme then theory there they thing this thought three thrive throw thumb thunder ticket tide tiger tilt timber time tiny tip tired tissue title toast tobacco today toddler toe together toilet token tomato tomorrow tone tongue tonight tool tooth top topic topple torch tornado tortoise toss total tourist toward tower town toy track trade traffic tragic train transfer trap trash travel tray treat tree trend trial tribe trick trigger trim trip trophy trouble truck true truly trumpet trust truth try tube tuition tumble tuna tunnel turkey turn turtle twelve twenty twice twin twist two type typical ugly umbrella unable unaware uncle uncover under undo unfair unfold unhappy uniform unique unit universe unknown unlock until unusual unveil update upgrade uphold upon upper upset urban urge usage use used useful useless usual utility vacant vacuum vague valid valley valve van vanish vapor various vast vault vehicle velvet vendor venture venue verb verify version very vessel veteran viable vibrant vicious victory video view village vintage violin virtual virus visa visit visual vital vivid vocal voice void volcano volume vote voyage wage wagon wait walk wall walnut want warfare warm warrior wash wasp waste water wave way wealth weapon wear weasel weather web wedding weekend weird welcome west wet whale what wheat wheel when where whip whisper wide width wife wild will win window wine wing wink winner winter wire wisdom wise wish witness wolf woman wonder wood wool word work world worry worth wrap wreck wrestle wrist write wrong yard year yellow you young youth zebra zero zone zoo'.split(' ');
 const $ = (id) => document.getElementById(id);
 const enc = new TextEncoder();
-const STYLES = ['normal pen', 'ALL CAPS', 'quick and sloppy', 'cursive-ish', 'pencil', 'marker', 'small', 'one correction'];
-const LINES = ['numbered', 'lined', 'plain'];   // make_sheets.py's fill cards, in turn
+const LINES = ['numbered', 'lined', 'plain'];   // make_sheets.py's fill cards, one of each
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const shots = new Map();   // "<light>/<card id>" -> shot
-let cards = [];            // [{id, seed, lines, style}]
+let cards = [];            // [{id: '<code>-F01', name: 'Card 1', seed, lines}]
 let current = 0;
 
-// Remembered per browser: the code and the styles noted, nothing else.
+// Remembered per browser: the code, nothing else.
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
@@ -368,18 +344,17 @@ function newCode() {
 
 async function makeCards() {
   const code = $('code').value;
-  cards = await Promise.all(STYLES.map(async (s, k) => {
+  cards = await Promise.all(LINES.map(async (lines, k) => {
     const id = `${code}-F${String(k + 1).padStart(2, '0')}`;
-    return { id, seed: await cardSeed(id), lines: LINES[k % 3], style: store.get('goldfish-style-' + id) || s };
+    return { id, name: 'Card ' + (k + 1), seed: await cardSeed(id), lines };
   }));
   current = Math.min(current, cards.length - 1);
   drawSheets();
-  drawStyles();
   drawShootCards();
   sendId();
 }
 
-// ---- step 2: the sheets (mm, as make_sheets.py: 2 x 4 cards on A4)
+// ---- step 2: one A4 sheet in mm: three cards in make_sheets.py's places (95 x 62 mm), the words below
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
 function drawSheets() {
@@ -390,7 +365,7 @@ function drawSheets() {
     card.style.left = gx + (k % 2) * (95 + gx) + 'mm';
     card.style.top = gy + Math.floor(k / 2) * (62 + gy) + 'mm';
     const label = el('div', 'label');
-    label.append(el('span', '', c.id), el('strong', '', 'TEST WORDS: never use as a wallet'));
+    label.append(el('span', '', c.name), el('strong', '', 'TEST WORDS: never use as a wallet'));
     card.append(label);
     if (c.lines !== 'plain') {
       for (let i = 0; i < 12; i++) {   // column-major, like a backup: 1-6 left, 7-12 right
@@ -404,38 +379,20 @@ function drawSheets() {
     }
     page.append(card);
   });
-  const list = el('div', 'sheet words');
+  const list = el('div', 'words');
+  list.style.top = gy + 2 * (62 + gy) + 2 + 'mm';
   list.append(el('div', 'alert', 'TEST WORDS: never use as a wallet'),
-              el('div', 'sub', 'Write each card\'s words on that card, in the style named. Keep this page out of the camera. Contributor code ' + $('code').value + '.'));
+              el('div', 'sub', 'Copy each card\'s words onto it. Cut the cards off; keep this list out of the camera. Code ' + $('code').value + '.'));
   for (const c of cards) {
     const e = el('div', 'entry');
-    const head = el('div');
-    head.append(el('b', '', c.id), el('small', '', c.style), el('small', '', c.lines === 'plain' ? 'plain card' : c.lines + ' lines'));
     const a = el('ol'), b = el('ol');
     b.start = 7;
     c.seed.forEach((w, i) => (i < 6 ? a : b).append(el('li', '', w)));
-    e.append(head, a, b);
+    e.append(el('b', '', c.name), a, b);
     list.append(e);
   }
-  $('sheets').replaceChildren(page, list);
-}
-
-// ---- step 3: the style per card
-function drawStyles() {
-  $('styles').replaceChildren(...cards.map((c) => {
-    const li = el('li');
-    const sel = el('select');
-    for (const s of new Set([...STYLES, c.style])) sel.append(new Option(s, s, false, s === c.style));
-    sel.setAttribute('aria-label', 'Style of ' + c.id);
-    sel.onchange = () => {
-      c.style = sel.value;
-      store.set('goldfish-style-' + c.id, c.style);
-      for (const s of shots.values()) if (s.card === c) s.style = c.style;
-      drawSheets(); drawShootCards(); drawReview();
-    };
-    li.append(el('b', '', c.id), sel, el('span', '', c.lines === 'plain' ? 'plain' : c.lines));
-    return li;
-  }));
+  page.append(list);
+  $('sheets').replaceChildren(page);
 }
 
 // ---- step 4: the board, over Web Serial (camdump's protocol, firmware/src/camdump/main.cpp)
@@ -583,7 +540,7 @@ function shotDone() {
 
 // The button names the card it shoots: after a shot the picture still shows the last one.
 function shootLabel() {
-  if (cards[current]) $('shoot').textContent = 'Shoot ' + cards[current].id.split('-')[1];
+  if (cards[current]) $('shoot').textContent = 'Shoot ' + cards[current].name.toLowerCase();
 }
 
 // Mean difference between the still and the sharper picture shrunk to its size
@@ -608,7 +565,6 @@ function got(shot) {
   }
   const card = cards[current];
   shot.card = card;
-  shot.style = card.style;
   shot.light = $('light').value;
   shot.contributor = $('code').value;
   shot.moved = shot.zoom ? moved(shot) : 0;
@@ -617,14 +573,14 @@ function got(shot) {
   shot.mean = Math.round(mean / shot.still.data.length);
   shots.set(shot.light + '/' + card.id, shot);
   paint($('preview'), shot.still);
-  $('shot-title').textContent = card.id + ': ' + card.style;
+  $('shot-title').textContent = card.name;
   $('shot-meta').textContent = `Exposure ${shot.exp} lines, gain ${(shot.gain / 16).toFixed(1)}x, brightness ${shot.mean}`;
   if (shot.error) note('shot-status', 'warn', 'The sharper picture failed (' + shot.error + '). Shoot this card again.');
   else if (shot.moved > 15) note('shot-status', 'warn', `The card moved during the shot (difference ${Math.round(shot.moved)}). Hold still until the picture shows up here, and shoot again.`);
   else if (shot.mean < 40) note('shot-status', 'warn', 'Quite dark. More light helps the reader; shoot again if you can.');
   else {
-    note('shot-status', 'ok', 'Saved. Next card.');
-    const next = cards.findIndex((c, i) => i > current && !shots.has(shot.light + '/' + c.id));
+    const next = cards.findIndex((c) => !shots.has(shot.light + '/' + c.id));
+    note('shot-status', 'ok', next >= 0 ? 'Saved. Next card.' : 'Saved. That was the last card.');
     if (next >= 0) current = next;
   }
   drawShootCards();
@@ -646,7 +602,7 @@ function paint(canvas, pic) {
 
 function sendId() {
   const c = cards[current];
-  if (c) link.send(`id ${c.id} ${c.style}`.slice(0, 60)).catch(() => {});
+  if (c) link.send(`id ${c.name} (${$('code').value})`).catch(() => {});
 }
 
 function drawShootCards() {
@@ -654,14 +610,14 @@ function drawShootCards() {
   $('shoot-cards').replaceChildren(...cards.map((c, i) => {
     const b = el('button');
     const s = shots.get(light + '/' + c.id);
-    b.append(el('span', '', c.id + ' ' + c.style));
+    b.append(el('span', '', c.name));
     if (s) b.append(el('span', s.error || s.moved > 15 ? 'bad' : 'ok', s.error || s.moved > 15 ? '!' : '✓'));
     if (i === current) b.setAttribute('aria-current', 'true');
     b.onclick = () => {
       current = i;
       drawShootCards();
       sendId();
-      $('shot-title').textContent = c.id + ': ' + c.style;
+      $('shot-title').textContent = c.name;
       if (s) paint($('preview'), s.still);
       else $('preview').getContext('2d').clearRect(0, 0, 240, 180);
       note('shot-status', '', '');
@@ -680,7 +636,7 @@ function drawReview() {
     const f = el('figure');
     const c = el('canvas');
     paint(c, s.still);
-    const cap = el('figcaption', '', `${s.card.id} · ${s.style} · ${s.light} `);
+    const cap = el('figcaption', '', `${s.card.name} · ${s.light} `);
     if (s.error || s.moved > 15) cap.append(el('span', 'bad', s.error ? 'sharper picture failed ' : 'moved '));
     const rm = el('button', '', 'Remove');
     rm.onclick = () => { shots.delete(key); drawReview(); drawShootCards(); };
@@ -769,7 +725,7 @@ async function download() {
       files.push([dir + '/' + name, await png(s[kind])]);
       (labels[dir] ||= []).push({
         file: name, seed: s.card.seed, exp: s.exp, gain: s.gain, max_exp: s.max_exp, mean: s.mean,
-        style: s.style, lines: s.card.lines, contributor: s.contributor, moved: Math.round(s.moved),
+        lines: s.card.lines, contributor: s.contributor, moved: Math.round(s.moved),
       });
     }
   }
@@ -822,7 +778,7 @@ async function flash(bytes, button, prog, status, what) {
   let dir;
   try { dir = await window.showDirectoryPicker({ id: 'rp2350', mode: 'readwrite' }); } catch (e) { return false; }
   if (!await isBootDrive(dir)) {
-    note(status, 'error', '"' + dir.name + '" is not the RP2350 drive. Nothing was written.');
+    note(status, 'error', '"' + dir.name + '" is not the RP2350 drive. Nothing was written: choose the drive called RP2350, or download the file and drag it there.');
     return false;
   }
   button.disabled = true;
@@ -858,10 +814,18 @@ async function flash(bytes, button, prog, status, what) {
 let camdump = null, signer = null;
 
 async function start() {
-  const ok = 'serial' in navigator && 'showDirectoryPicker' in window;
-  if (ok) $('support').hidden = true;
+  if ('serial' in navigator) $('support').hidden = true;
   else $('support').className = 'note error lead';
   $('connect').disabled = !('serial' in navigator);
+  // Chrome on Linux refuses the RP2350 drive in its folder picker (it is mounted
+  // under /run/media, which Chrome treats as system files): there, and where
+  // there is no picker, the download is the way and the file is dragged by hand.
+  const linux = /Linux/.test(navigator.userAgentData?.platform || navigator.platform) && !/Android|CrOS/.test(navigator.userAgent);
+  if (linux || !window.showDirectoryPicker) {
+    for (const id of ['flash-camdump', 'flash-signer']) $(id).hidden = true;
+    for (const id of ['get-camdump', 'get-signer']) $(id).className = 'action';
+    for (const e of document.querySelectorAll('.drag')) e.textContent = 'Then drag the file onto the RP2350 drive.';
+  }
 
   let code = (store.get('goldfish-contributor') || '').toUpperCase();
   if (!/^[A-Z0-9]{4,12}$/.test(code)) code = newCode();
