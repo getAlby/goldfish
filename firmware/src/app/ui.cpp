@@ -2303,11 +2303,13 @@ static uint8_t page_last_ok[256];   // bitmap: last words that fit the other wor
 
 static bool page_last_allowed(int i) { return (page_last_ok[i >> 3] >> (i & 7)) & 1; }
 
-// The last word, when it's unread or doesn't fit the checksum but every other
-// word is known: its picture read again among only the words that fit (8 for
-// 24 words, 128 for 12). Offered, never put in by itself.
+// The last word, when it's unread but every other word is known: its picture
+// read again among only the words that fit the checksum (8 for 24 words, 128
+// for 12), offered only if one leads clearly; never put in by itself. A last
+// word read for sure (or typed) gets no offer: then a misread sits elsewhere,
+// and a word that fits would turn one wrong word into a valid seed with two.
 static int page_last_suggestion(const Slot &sl) {
-    if (open_slot != new_words - 1 || nslots != new_words || sl.piece < 0) return -1;
+    if (open_slot != new_words - 1 || nslots != new_words || sl.piece < 0 || sl.word >= 0) return -1;
     for (int i = 0; i < nslots - 1; i++) if (slots[i].word < 0) return -1;
     uint16_t idx[24], last[128];
     for (int i = 0; i < nslots; i++) idx[i] = uint16_t(slots[i].word < 0 ? 0 : slots[i].word);
@@ -2316,12 +2318,10 @@ static int page_last_suggestion(const Slot &sl) {
     for (int i = 0; i < n; i++) page_last_ok[last[i] >> 3] |= 1 << (last[i] & 7);
     secure_zero(idx, sizeof(idx));
     secure_zero(last, sizeof(last));
-    if (sl.word >= 0 && page_last_allowed(sl.word)) return -1;   // it fits already
     WordResult r;
     int w = -1;
     if (word_reader_init(preview_buf)) {   // idle here: no screen shows it
-        word_reader_read(page_strip_buf, page_last_allowed, &r);
-        w = r.word;
+        if (word_reader_read(page_strip_buf, page_last_allowed, &r)) w = r.word;
         word_reader_free();
     }
     secure_zero(page_last_ok, sizeof(page_last_ok));

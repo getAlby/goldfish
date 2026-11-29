@@ -140,9 +140,11 @@ before it. The button at the bottom always names the next step (Fix word 7, Add
 word 24) and becomes "Matches my backup" only once there are exactly 12 or 24
 words with a valid checksum; nothing goes in without it. The last word is read
 like the others, not forced to fit the checksum, since a checksum that doesn't
-match is how a misread word further up shows; if it doesn't fit (or couldn't be
-read) while all other words are known, its screen offers the word that does
-fit, read again from its picture among only those. Scan seed has a "Written
+match is how a misread word further up shows; if it couldn't be read while all
+other words are known, its screen offers the word that fits, read again from
+its picture among only those, when one leads clearly. A last word that was read
+(or typed) gets no such offer: the misread could be any word, and a word that
+merely fits would make one wrong word a valid seed with two. Scan seed has a "Written
 words instead?" link for anyone who points the QR scanner at paper. The
 reader's own test (`handwriting/`, 384 words in 18 phone and web photos of demo
 seeds, at 1000 pixels) reads 67%, 4 wrong (letter-box cards and tiny photos),

@@ -6,7 +6,7 @@ The page is a public test seed (handwriting/make_page.py). Never real funds.
 from PIL import Image
 
 from device import FIRMWARE
-from flows import review_and_sign
+from flows import review_and_sign, type_words
 
 PAGE = FIRMWARE / "sim" / "samples" / "handwritten_page.png"
 GREY = Image.new("L", (240, 180), 128)
@@ -127,6 +127,35 @@ def test_demo_page_signs_the_demo_transaction(dev):
     dev.tap("Matches my backup")
     dev.wait_for(lambda: dev.screen == "WALLET", what="the seed to load")
     sign_demo_transaction(dev)
+
+
+def test_wrong_word_elsewhere_gets_no_checksum_offer_on_the_last(dev):
+    """The last word read for sure means a misread sits somewhere else: no
+    word that fits the checksum is offered for it, or taking the offer would
+    turn one wrong word into a valid seed with two."""
+    dev.tap("Scan")
+    dev.show_page(FIRMWARE / "sim" / "samples" / "handwritten_page_demo.png")
+    dev.wait_for(lambda: dev.screen == "PAGE_FOUND", ms=5000, what="the words to be found")
+    dev.wait(200)   # past the fade-in
+    dev.tap("Read")
+    dev.wait_for(lambda: dev.screen == "PAGE_REVIEW", ms=20000, what="the words to be read")
+    assert "All 12 read" in dev.text(), dev.text()
+    assert "valid seed" in dev.text(), dev.text()
+    dev.wait(200)   # past the fade-in
+    dev.tap("grow")
+    dev.wait_for(lambda: dev.screen == "PAGE_WORD", what="word 5 to open")
+    dev.tap("Change")
+    type_words(dev, "group")
+    dev.wait_for(lambda: dev.screen == "PAGE_REVIEW", what="the list to come back")
+    assert "valid seed" not in dev.text(), dev.text()
+    for _ in range(3):
+        dev.scroll_down()
+        dev.wait(500)
+    dev.tap("enroll")
+    dev.wait_for(lambda: dev.screen == "PAGE_WORD", what="word 12 to open")
+    dev.wait(500)   # the suggestion runs on a timer
+    assert dev.screen == "PAGE_WORD"
+    assert "This one fits the checksum:" not in dev.text(), dev.text()
 
 
 def test_demo_seedqr_signs_the_demo_transaction(dev):
