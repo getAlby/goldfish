@@ -631,6 +631,64 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
                 page->words[j] = page->words[--page->n];
                 j = i;   // a has grown: look at the others again
             }
+        // A row above the list: the columns of a backup start on the same row
+        // (1 and 7 side by side). A column's first piece that sits a row or so
+        // above where every other column starts, with its second piece level
+        // with them, is something written over the list (the fingerprint in a
+        // card's boxes, "EF5F E801"): it's dropped, as is a piece beside it on
+        // that row that's already off the columns, so it moves no word out of
+        // its slot and its letters aren't offered as a word ("EF5F" as "effort").
+        {
+            float f[16], s2[16], stp[16];
+            int cnt[16];
+            for (int c = 0; c < nc; c++) {
+                int n = 0;
+                for (int i = 0; i < page->n; i++)
+                    if (page->words[i].column == c && !page->words[i].unsure)
+                        st[n++] = (page->words[i].v0 + page->words[i].v1) / 2;
+                qsort(st, n, sizeof(float), cmp_float);
+                cnt[c] = n;
+                f[c] = n ? st[0] : 0;
+                s2[c] = n > 1 ? st[1] : 0;
+                stp[c] = n > 2 ? (st[n - 1] - st[1]) / (n - 2) : 0;
+            }
+            for (int c = 0; c < nc; c++) {
+                if (cnt[c] < 4 || stp[c] <= 0) continue;
+                float other = 1e9f;
+                for (int d = 0; d < nc; d++)
+                    if (d != c && cnt[d] >= 4) other = fminf(other, f[d]);
+                if (other > 1e8f || f[c] > other - 0.6f * stp[c] || fabsf(s2[c] - other) > 0.35f * stp[c]) continue;
+                for (int i = 0; i < page->n; i++) {
+                    PageWord &pw = page->words[i];
+                    if (pw.column != c || pw.unsure || (pw.v0 + pw.v1) / 2 != f[c]) continue;
+                    // a row across the card has another piece beside it; a first word
+                    // written a little high has nothing at its height
+                    bool company = false;
+                    for (int j = 0; j < page->n && !company; j++) {
+                        const PageWord &q = page->words[j];
+                        company = j != i && q.column != c &&
+                                  fminf(q.v1, pw.v1) - fmaxf(q.v0, pw.v0) > 0.4f * fminf(q.v1 - q.v0, pw.v1 - pw.v0);
+                    }
+                    if (company) pw.column = -2;
+                    break;
+                }
+            }
+            // dropped, with what lies on its row beside it (the fingerprint's
+            // other half): neither is a word of the list
+            int kept3 = 0;
+            for (int i = 0; i < page->n; i++) {
+                const PageWord &pw = page->words[i];
+                bool beside = false;
+                for (int j = 0; j < page->n && !beside; j++) {
+                    const PageWord &q = page->words[j];
+                    beside = q.column == -2 && fminf(q.v1, pw.v1) - fmaxf(q.v0, pw.v0) > 0.4f * fminf(q.v1 - q.v0, pw.v1 - pw.v0) &&
+                             pw.column >= nc;   // only pieces already off the columns (the title rule's)
+                }
+                if (pw.column != -2 && !beside) page->words[kept3++] = pw;
+            }
+            page->n = kept3;
+            if (!page->n) goto done;
+        }
         // reading order: column, then down the page
         for (int i = 1; i < page->n; i++)
             for (int j = i; j > 0; j--) {
