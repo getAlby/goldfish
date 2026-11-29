@@ -31,6 +31,9 @@ Run from firmware/ (page_cli: handwriting/build.sh):
       boxes drawn as the board shows them: green right slot, orange right word
       in the wrong slot, red a wrong word, grey not read, blue a guessed row.
       issues.jsonl there lists every shot with its note and counts.
+  uv run --with pyserial --with pillow python handwriting/capture.py --redraw <issues folder>
+      reads those shots again with the current reader (after a change): new
+      boxes and counts, and a labels.json so eval_pages.py can score the folder
   uv run --with pyserial python handwriting/capture.py --boot
       reboots the board to its BOOT drive, to flash the signer back
 """
@@ -173,6 +176,7 @@ def draw_issue(zoom, words, seed, path):
     im = zoom.convert("RGB").resize((zoom.width * 2, zoom.height * 2), Image.BICUBIC)
     d = ImageDraw.Draw(im)
     counts = {"read": 0, "in slot": 0, "wrong slot": 0, "wrong": 0}
+    marks = []
     for i, w in enumerate(words):
         if not w["ok"]:
             kind = "guessed" if w.get("guessed") else "unread"
@@ -189,6 +193,10 @@ def draw_issue(zoom, words, seed, path):
         counts["read"] += w["ok"]
         if kind in ("in slot", "wrong slot", "wrong"):
             counts[kind] += 1
+        marks.append((kind, i, w, col))
+    # the ones that need fixing last, on top
+    order = ["unread", "guessed", "read", "in slot", "wrong slot", "wrong"]
+    for kind, i, w, col in sorted(marks, key=lambda m: order.index(m[0])):
         c = [v * 2 for v in w["corners"]]
         d.polygon([(c[0], c[1]), (c[2], c[3]), (c[4], c[5]), (c[6], c[7])], outline=col, width=3)
         label = f"{i + 1} {w['word'] if w['ok'] else '?'}"
@@ -196,6 +204,25 @@ def draw_issue(zoom, words, seed, path):
         d.text((c[0] + 3, c[1] - 17), label, fill=(255, 255, 255))
     im.save(path)
     return counts
+
+
+def redraw(d):
+    """Read every collected shot in d again with the current reader: new boxes,
+    new counts in issues.jsonl, and labels.json for eval_pages.py."""
+    log = os.path.join(d, "issues.jsonl")
+    entries = [json.loads(l) for l in open(log) if l.strip()]
+    for e in entries:
+        z = Image.open(os.path.join(d, e["file"]))
+        words = board_read(os.path.join(d, e["file"]))
+        e.update(draw_issue(z, words, e.get("seed"), os.path.join(d, e["file"].replace("_zoom.png", "_boxes.png"))))
+        e["slots"] = len(words)
+        print(f"  {e['file']} {e.get('card') or '-'}: {len(words)} slots, {e['read']} read" +
+              (f", {e['in slot']} in slot, {e['wrong slot']} wrong slot, {e['wrong']} wrong" if e.get("seed") else "") +
+              (f"  ({e['note']})" if e.get("note") else ""))
+    with open(log, "w") as f:
+        f.writelines(json.dumps(e) + "\n" for e in entries)
+    json.dump([{"file": e["file"], "seed": e["seed"]} for e in entries if e.get("seed")],
+              open(os.path.join(d, "labels.json"), "w"), indent=1)
 
 
 def issues(ser, args, key):
@@ -259,10 +286,13 @@ def main():
     ap.add_argument("--score", action="store_true")
     ap.add_argument("--boot", action="store_true")
     ap.add_argument("--issues", action="store_true", help="collect shots that go wrong, with the board's boxes drawn")
+    ap.add_argument("--redraw", metavar="DIR", help="an issues folder: read its shots again with the current reader")
     args = ap.parse_args()
 
     if args.score:
         return score(args.out)
+    if args.redraw:
+        return redraw(args.redraw)
     ser = serial.Serial(args.port or find_port(), 115200, timeout=5)
     if args.boot:
         ser.write(b"b\n")
