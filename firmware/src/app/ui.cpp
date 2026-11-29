@@ -50,9 +50,9 @@ static void loading_show() {
 }
 static void loading_hide() {
     if (!loading) return;
-    lv_obj_clean(loading);                   // the words go now, the cover fades with the next screen's fade-in
-    lv_obj_fade_out(loading, 120, 0);
-    lv_obj_delete_delayed(loading, 120);
+    lv_obj_clean(loading);                   // the words go now; the cover stays until the next screen's
+    lv_obj_fade_out(loading, 120, 120);      // fade-in (from the old screen) is done, then fades itself
+    lv_obj_delete_delayed(loading, 240);
     loading = nullptr;
 }
 static void go_cb(lv_event_t *e) { ui_goto((UiScreen)(intptr_t)lv_event_get_user_data(e)); }
