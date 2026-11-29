@@ -98,9 +98,10 @@ def main():
         results = {json.loads(l)["file"]: json.loads(l) for l in out.splitlines()}
         t = Counter()
         for e, f in zip(labels, files):
-            # rows the reader only guessed: the device uses them only when words
-            # are missing; here, without a word count, leave them out
-            found = [w for w in results[f].get("words", []) if not w.get("guessed")]
+            # rows the reader only guessed: the device lists and reads them only
+            # when words are missing. board_cli already applies that count, so
+            # its guessed rows are scored like any other; page_cli has no count
+            found = [w for w in results[f].get("words", []) if args.side is None or not w.get("guessed")]
             boxes = [bbox(w["corners"]) for w in found]
             used = set()
             img_t = Counter()

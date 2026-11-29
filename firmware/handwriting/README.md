@@ -68,7 +68,11 @@ python3 handwriting/eval_pages.py handwriting/data/gptimage2/val
 This runs the board's own steps (`board_cli`): the camera frames the labelled
 words with `--margin` (default 0.1) of their extent on each side, as held
 close to the page; the words are found on its 240x180 still and cut from its
-480x360 picture in bands, as `page_band` does, without hand movement.
+480x360 picture in bands, as `page_band` does, without hand movement. The
+bands are 102 rows, what the board's heap gives (`page_band_alloc` asks for
+96 KB and halves it: the simulator, with the board's heap, has 91 KB free
+then). Rows the page finder only guessed are scored when the device would list
+them (words missing), since it reads them too.
 `--side N` (`page_cli`) instead shrinks each photo by a whole factor to at
 most N pixels and finds and cuts the words on that one picture: far more
 pixels per word than the board has, so it shows what a sharper camera would
@@ -169,7 +173,16 @@ still for 12 words and 9 for 24 (`val`: 9 and 8). On the board's path, against
 | 12 words | 2,662 | 55% | 19 | 29% | 15% |
 | 24 words | 1,128 | 31% | 6 | 39% | 29% |
 | `val` | 1,894 | 1,335 (70%) | 5 | 419 (22%) | 135 (7%) |
+| `val`, 102-row bands and guessed rows scored | 1,894 | 1,337 (71%) | 8 | 419 (22%) | 130 (7%) |
 | real photos | 175 | 88 (50%) | 1 | 79 (45%) | 7 (4%) |
+
+The other rows were measured before the eval cut 102-row bands and scored
+guessed rows (it cut 204-row bands, which the board's heap can't give, and
+left guessed rows out). On `val` that showed 3 more wrong words the board
+offers: one read on a guessed row, two from the smaller bands.
+On the 16 photos of the older real set it reads 117 of 348 (was 119), 1 wrong
+either way. The supports pages and the 9 real photos haven't been measured
+again.
 
 By support, right: sticky notes 69%, plain 67%, coloured 63%, notebooks 55%,
 folded or crumpled 50%, small squares 41%, lined 38%, large squares (Seyès) 33%,
