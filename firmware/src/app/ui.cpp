@@ -565,6 +565,8 @@ static bool page_watch(const uint8_t *frame, int w, int h) {
     last_probe = now;
     if (page_probe(frame, w, h)) return true;
     hold_missed = true;   // still probed every PROBE_MS: the camera may settle on them
+    // the reason can change between probes (the camera settling): show the latest
+    if (!hold_shown && strcmp(lv_label_get_text(scan_sub), seed_miss)) scan_status(SEED_PROMPT, seed_miss, TEXT);
     return false;
 }
 
@@ -1222,7 +1224,7 @@ static const char *page_err;   // the sharp picture failed: why, shown on Words 
 // More words found than a seed and a few strays can be: in dim light noise
 // reads as ink, and the rows break into dozens of narrow boxes. No picture
 // is taken; Scan seed asks for more light instead.
-#define PAGE_CROWDED 30
+#define PAGE_CROWDED 40   // a numbered 24-word page finds up to ~26
 static bool page_crowded;
 static PageCand cands[PAGE_MAX_WORDS];
 static int ncands, read_i;
