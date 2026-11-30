@@ -11,7 +11,6 @@
   html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; }
   body { position: relative; color: var(--ink); background: var(--bg, #fff);
     font-family: "Rethink Sans", ui-sans-serif, system-ui, sans-serif; }
-  body.dark { --ink: #F4F7F8; --muted: #B9C6CD; --faint: #8FA1AB; }
   .art { position: absolute; inset: 0; }
   .art > * { position: absolute; }
   .text { position: absolute; left: 72px; top: 64px; bottom: 64px; width: 470px;
@@ -24,7 +23,7 @@
 
   .shadow { box-shadow: 0 30px 60px -20px rgba(20,34,43,.35), 0 8px 20px -8px rgba(20,34,43,.2); }
   /* a device screen in a black bezel, like the case's front */
-  .screen { background: #000; padding: 12px; border-radius: 20px; box-shadow: 0 0 0 2px #3A4851, 0 30px 60px -20px rgba(0,0,0,.6); }
+  .screen { background: #000; padding: 12px; border-radius: 20px; box-shadow: 0 30px 60px -20px rgba(20,34,43,.4), 0 8px 20px -8px rgba(20,34,43,.25); }
   .screen img { display: block; width: 192px; height: 256px; border-radius: 6px; }
   .num { position: absolute; top: -22px; left: -22px; width: 48px; height: 48px; border-radius: 50%;
     background: var(--fish); color: #fff; font: 700 26px/48px "Rethink Sans", sans-serif; text-align: center; }
@@ -76,7 +75,7 @@
     assemble: { title: "Assemble", line: "Connect the camera and press it into the case.", bg: "#fff",
       art: `<img src="../../assemble/img/camera-after.png" style="left:560px;top:70px;width:600px">` },
     // three real screens: a seed, a wallet, a signature
-    start: { title: "First use", line: "Set up a seed, connect a wallet, sign.", bg: "#14222B", dark: true,
+    start: { title: "First use", line: "Set up a seed, connect a wallet, sign.", bg: "#F3F0EA",
       art: screen("1_home.png", 552, 190, -5, 1) + screen("5_export_xpub.png", 760, 160, 0, 2) + screen("10_psbt_sign.png", 966, 190, 5, 3) },
     // the washers and their box, without the device
     metal: { title: "Steel backup", line: "Stamp your 12 words into washers on a bolt.", bg: "#CDCBC8",
@@ -91,16 +90,16 @@
                 <div>${wordLines(["", "", "", "", "", ""], 7)}</div>
               </div></div>` },
     // the board from the back: BOOT next to USB-C, and the file going onto it
-    flasher: { title: "Flash Goldfish", line: "Put the latest firmware on your board from the browser.", bg: "#14222B", dark: true,
+    flasher: { title: "Flash Goldfish", line: "Put the latest firmware on your board from the browser.", bg: "#EDF2F4",
       art: `<svg style="left:660px;top:30px" width="420" height="573" viewBox="0 0 220 300">
-              <rect x="40" y="16" width="140" height="200" rx="16" fill="#26343D" stroke="#5A6B75" stroke-width="2"/>
-              <circle cx="110" cy="54" r="11" fill="none" stroke="#8FA1AB" stroke-width="2.5"/><circle cx="110" cy="54" r="4" fill="#8FA1AB"/>
-              <rect x="95" y="211" width="30" height="8" rx="4" fill="#8FA1AB"/>
+              <rect x="40" y="16" width="140" height="200" rx="16" fill="#fff" stroke="#14222B" stroke-width="2"/>
+              <circle cx="110" cy="54" r="11" fill="none" stroke="#14222B" stroke-width="2.5"/><circle cx="110" cy="54" r="4" fill="#14222B"/>
+              <rect x="95" y="211" width="30" height="8" rx="4" fill="#14222B"/>
               <circle cx="150" cy="215" r="4" fill="#FF7A2F"/><circle cx="150" cy="215" r="9" fill="none" stroke="#FF7A2F" stroke-width="2"/>
-              <text x="150" y="243" text-anchor="middle" font-size="13" font-weight="700" fill="#FF7A2F" font-family="Rethink Sans">BOOT</text>
-              <rect x="99" y="222" width="22" height="30" rx="5" fill="#26343D" stroke="#5A6B75" stroke-width="2"/>
-              <line x1="110" y1="252" x2="110" y2="300" stroke="#8FA1AB" stroke-width="3"/></svg>
-            <div class="shadow" style="left:770px;top:200px;padding:16px 22px;border-radius:14px;background:#fff;color:#14222B;font-size:26px;font-weight:700;display:flex;gap:12px;align-items:center">
+              <text x="150" y="243" text-anchor="middle" font-size="13" font-weight="700" fill="#C2501A" font-family="Rethink Sans">BOOT</text>
+              <rect x="99" y="222" width="22" height="30" rx="5" fill="#fff" stroke="#14222B" stroke-width="2"/>
+              <line x1="110" y1="252" x2="110" y2="300" stroke="#14222B" stroke-width="3"/></svg>
+            <div class="shadow" style="left:770px;top:200px;padding:16px 22px;border-radius:14px;background:#FFF1E8;border:2px solid #FFD9C2;color:#14222B;font-size:26px;font-weight:700;display:flex;gap:12px;align-items:center">
               <svg width="28" height="34" viewBox="0 0 24 28"><path d="M3 2h12l6 6v18H3z" fill="#FFF1E8" stroke="#C2501A" stroke-width="2"/><path d="M15 2v6h6" fill="none" stroke="#C2501A" stroke-width="2"/></svg>firmware.uf2</div>` },
     // Dove's sign dialog: the QR that carries the transaction to Goldfish
     wallet: { title: "Dove", line: "The wallet app for Goldfish. It never holds your keys.", bg: "#E7F1FA", dove: true,
@@ -109,7 +108,6 @@
 
   const p = PAGES[new URLSearchParams(location.search).get("p")] || PAGES.landing;
   document.body.style.setProperty("--bg", p.bg);
-  if (p.dark) document.body.classList.add("dark");
   document.getElementById("art").innerHTML = p.art;
   document.getElementById("mark").src = p.dove ? "../companion/dove-mark.svg" : "../mascot/goldfish-mark.svg";
   document.getElementById("name").textContent = p.dove ? "dove" : "goldfish";
