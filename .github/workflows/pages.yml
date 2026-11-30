@@ -6,6 +6,8 @@ name: Website
 #   /flasher/  flasher/index.html plus firmware.uf2 and firmware.json
 #   /cards/    cards/index.html (blank backup cards to print)
 #   /metal/    metal/index.html (stamping the seed into steel washers)
+#   /changelog/ changelog/index.html (recent changes, written by hand, newest first)
+#   /wallet/   wallet/index.html (Dove, the companion wallet app; marks from marketing/, screenshots in wallet/img)
 #   /parts/    parts/ (what to buy, and the case files from case/exports to print)
 #   /assemble/ assemble/ (connecting the camera, closing the case)
 #   /start/    start/ (first use: a seed, then a wallet app; screens from firmware/docs/screens)
@@ -20,7 +22,7 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ['landing/**', 'flasher/**', 'cards/**', 'metal/**', 'parts/**', 'assemble/**', 'start/**', 'case/exports/**', 'firmware/src/**', 'firmware/web/**', 'firmware/platformio.ini', 'firmware/include/**', 'firmware/lib/**', 'firmware/sim/samples/**', 'firmware/docs/screens/**', 'marketing/renders/out/**', '.github/workflows/pages.yml']
+    paths: ['landing/**', 'flasher/**', 'cards/**', 'metal/**', 'changelog/**', 'wallet/**', 'marketing/companion/*.svg', 'marketing/mascot/*.svg', 'parts/**', 'assemble/**', 'start/**', 'case/exports/**', 'firmware/src/**', 'firmware/web/**', 'firmware/platformio.ini', 'firmware/include/**', 'firmware/lib/**', 'firmware/sim/samples/**', 'firmware/docs/screens/**', 'marketing/renders/out/**', 'layout/**', '.github/workflows/pages.yml']
   workflow_run:
     workflows: [Release]
     types: [completed]
@@ -61,8 +63,9 @@ jobs:
         run: |
           fw="$RUNNER_TEMP/fw" && mkdir -p "$fw"
           # Empty only when there is no release yet; any other failure stops the run.
+          # Goldfish's releases are the v* tags; dove-v* ones are the companion's.
           tag=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
-            --limit 1 --json tagName -q '.[0].tagName // empty')
+            --limit 50 --json tagName -q '[.[] | select(.tagName | startswith("v"))][0].tagName // empty')
           if [ -n "$tag" ]; then
             gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern firmware.uf2 --pattern SHA256SUMS --dir "$fw"
             (cd "$fw" && sha256sum -c SHA256SUMS)
@@ -112,8 +115,10 @@ jobs:
           cp flasher/index.html site/flasher/
           cp cards/index.html site/cards/
           # parts/files is a symlink too (case/exports); start/ uses the landing page's img/screens
-          cp -rL parts assemble start metal site/
+          cp -rL parts assemble start metal wallet changelog site/
           cp -r "$RUNNER_TEMP/sim" site/sim && rm -rf site/sim/obj
+          # the shared nav, footer and their CSS go into every page here (layout/sync.py)
+          python3 layout/sync.py site
           # Renders are ~2 MB lossless PNGs; serve them as WebP (~15-45 KB each).
           # The repo's pages keep pointing at the PNGs so they still open locally.
           uv run --with pillow==13.0.0 python -I - site/img/renders <<'EOF'
