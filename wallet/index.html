@@ -21,7 +21,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rethink+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-  /* The Dove page: the landing page's tokens and nav (landing/index.html), Dove's blue from landing/brand.css. */
+  /* The Dove page: the landing page's tokens (landing/index.html), nav from layout/, Dove's blue from landing/brand.css. */
   :root {
     --bg: #FFFFFF; --raised: #EDF2F4; --line: #D9E2E6;
     --text: #14222B; --muted: #5A6B75; --faint: #75858E; --accent: #C2501A; --blue: #0A7ED0;
@@ -41,29 +41,37 @@
   .lede { color: var(--muted); max-width: 52ch; margin-top: 14px; font-size: 19px; }
   code, pre { font-family: var(--mono); }
 
+  /* layout:css */
+  /* Nav and footer, the same on every page. Colours are literal, so it works with each page's own tokens. */
   nav { display: flex; align-items: center; gap: 4px; height: 64px; }
   .brand { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 700; letter-spacing: -0.01em;
-           color: inherit; text-decoration: none; }
+           color: #14222B; text-decoration: none; margin-right: auto; }
   .brand svg { width: 40px; height: 23px; }
   /* "What's new?": a thought from the fish in the logo, as on the screensaver (ui.cpp) and /changelog/ */
-  .thought { display: flex; align-items: center; gap: 3px; margin: 0 auto 0 6px; text-decoration: none; color: var(--text);
+  .thought { display: flex; align-items: center; gap: 3px; margin: 0 auto 0 6px; text-decoration: none; color: #14222B;
              animation: thought-bob 4s ease-in-out infinite; }
   .thought i { flex: none; border: 1.5px solid #B9C4CA; border-radius: 50%; }
   .thought i:nth-of-type(1) { width: 5px; height: 5px; translate: 0 5px; }
   .thought i:nth-of-type(2) { width: 8px; height: 8px; translate: 0 1px; }
-  .thought span { margin-left: 2px; padding: 5px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg);
+  .thought span { margin-left: 2px; padding: 5px 12px; border: 1px solid #D9E2E6; border-radius: 14px; background: #FFFFFF;
                   font-size: 14px; font-weight: 500; white-space: nowrap; box-shadow: 0 2px 10px rgba(20, 34, 43, .06);
                   transition: border-color .15s, box-shadow .15s; }
   .thought:hover span { border-color: #B9C4CA; box-shadow: 0 4px 14px rgba(20, 34, 43, .12); }
+  .brand:has(+ .thought) { margin-right: 0; }
   @keyframes thought-bob { 50% { translate: 0 -3px; } }
   @media (prefers-reduced-motion: reduce) { .thought { animation: none; } }
-  @media (max-width: 520px) { .thought { display: none; } }
-  nav a.link { color: var(--muted); font-size: 15px; font-weight: 500; text-decoration: none; padding: 8px 12px; border-radius: 8px; }
-  nav a.link:hover, nav a.link.here { color: var(--text); background: var(--raised); }
-  nav a.link.try { background: var(--text); color: var(--bg); font-weight: 600; margin-left: 8px; }
+  nav a.link { color: #5A6B75; font-size: 15px; font-weight: 500; text-decoration: none; padding: 8px 12px; border-radius: 8px; }
+  nav a.link:hover, nav a.link.here { color: #14222B; background: #EDF2F4; }
+  nav a.link.try { background: #14222B; color: #FFFFFF; font-weight: 600; margin-left: 8px; }
   nav a.link.try:hover { opacity: .88; }
   nav a.link svg { width: 20px; height: 20px; display: block; }
-  @media (max-width: 640px) { nav a.link.wide { display: none; } }
+  @media (max-width: 820px) { nav a.link.wide { display: none; } }
+  @media (max-width: 520px) { .thought { display: none; } .brand { margin-right: auto; } }
+  footer { border-top: 1px solid #D9E2E6; padding: 32px 0 48px; color: #75858E; font-size: 14px; }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
+  footer a { color: inherit; }
+  footer a:hover { color: #14222B; }
+  /* /layout:css */
 
   /* hero */
   .hero { text-align: center; padding: 56px 0 0; }
@@ -115,15 +123,11 @@
   .split li { margin: 6px 0; }
   @media (max-width: 760px) { .split { grid-template-columns: 1fr; gap: 24px; } }
 
-  /* as the landing page's footer */
-  footer { border-top: 1px solid var(--line); padding: 32px 0 48px; color: var(--faint); font-size: 14px; }
-  footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
-  footer a { color: inherit; }
-  footer a:hover { color: var(--text); }
 </style>
 </head>
 <body>
 
+<!-- layout:header -->
 <header class="wrap">
   <nav>
     <a class="brand" href="../">
@@ -165,6 +169,7 @@
     </a>
   </nav>
 </header>
+<!-- /layout:header -->
 
 <main>
   <div class="wrap hero">
@@ -227,11 +232,13 @@
 
 </main>
 
+<!-- layout:footer -->
 <footer>
   <div class="wrap">
     <span>Dove is an early preview, not for real funds yet.</span>
-    <span><a href="https://github.com/reneaaron/goldfish/tree/main/companion">GitHub</a></span>
+    <span><a href="../changelog/">What's new</a> · <a href="https://github.com/reneaaron/goldfish">GitHub</a></span>
   </div>
 </footer>
+<!-- /layout:footer -->
 </body>
 </html>

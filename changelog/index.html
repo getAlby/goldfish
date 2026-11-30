@@ -37,16 +37,37 @@
   a { color: var(--accent); }
 
   .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+  /* layout:css */
+  /* Nav and footer, the same on every page. Colours are literal, so it works with each page's own tokens. */
   nav { display: flex; align-items: center; gap: 4px; height: 64px; }
   .brand { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 700; letter-spacing: -0.01em;
-           color: inherit; text-decoration: none; margin-right: auto; }
+           color: #14222B; text-decoration: none; margin-right: auto; }
   .brand svg { width: 40px; height: 23px; }
-  nav a.link { color: var(--muted); font-size: 15px; font-weight: 500; text-decoration: none; padding: 8px 12px; border-radius: 8px; }
-  nav a.link:hover, nav a.link.here { color: var(--text); background: var(--raised); }
-  nav a.link.try { background: var(--text); color: var(--bg); font-weight: 600; margin-left: 8px; }
+  /* "What's new?": a thought from the fish in the logo, as on the screensaver (ui.cpp) and /changelog/ */
+  .thought { display: flex; align-items: center; gap: 3px; margin: 0 auto 0 6px; text-decoration: none; color: #14222B;
+             animation: thought-bob 4s ease-in-out infinite; }
+  .thought i { flex: none; border: 1.5px solid #B9C4CA; border-radius: 50%; }
+  .thought i:nth-of-type(1) { width: 5px; height: 5px; translate: 0 5px; }
+  .thought i:nth-of-type(2) { width: 8px; height: 8px; translate: 0 1px; }
+  .thought span { margin-left: 2px; padding: 5px 12px; border: 1px solid #D9E2E6; border-radius: 14px; background: #FFFFFF;
+                  font-size: 14px; font-weight: 500; white-space: nowrap; box-shadow: 0 2px 10px rgba(20, 34, 43, .06);
+                  transition: border-color .15s, box-shadow .15s; }
+  .thought:hover span { border-color: #B9C4CA; box-shadow: 0 4px 14px rgba(20, 34, 43, .12); }
+  .brand:has(+ .thought) { margin-right: 0; }
+  @keyframes thought-bob { 50% { translate: 0 -3px; } }
+  @media (prefers-reduced-motion: reduce) { .thought { animation: none; } }
+  nav a.link { color: #5A6B75; font-size: 15px; font-weight: 500; text-decoration: none; padding: 8px 12px; border-radius: 8px; }
+  nav a.link:hover, nav a.link.here { color: #14222B; background: #EDF2F4; }
+  nav a.link.try { background: #14222B; color: #FFFFFF; font-weight: 600; margin-left: 8px; }
   nav a.link.try:hover { opacity: .88; }
   nav a.link svg { width: 20px; height: 20px; display: block; }
-  @media (max-width: 640px) { nav a.link.wide { display: none; } }
+  @media (max-width: 820px) { nav a.link.wide { display: none; } }
+  @media (max-width: 520px) { .thought { display: none; } .brand { margin-right: auto; } }
+  footer { border-top: 1px solid #D9E2E6; padding: 32px 0 48px; color: #75858E; font-size: 14px; }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
+  footer a { color: inherit; }
+  footer a:hover { color: #14222B; }
+  /* /layout:css */
 
   main.wrap { padding-top: 16px; padding-bottom: 96px; }
   h1 { font-size: clamp(40px, 7vw, 64px); font-weight: 700; letter-spacing: -0.03em; line-height: 1; margin: 0; }
@@ -162,6 +183,7 @@
 </head>
 <body>
 
+<!-- layout:header -->
 <header class="wrap">
   <nav>
     <a class="brand" href="../">
@@ -202,6 +224,7 @@
     </a>
   </nav>
 </header>
+<!-- /layout:header -->
 
 <main class="wrap">
   <header class="intro">
@@ -415,6 +438,15 @@
   </section>
 
 </main>
+
+<!-- layout:footer -->
+<footer>
+  <div class="wrap">
+    <span>Goldfish is open source. Early, and not for real funds yet.</span>
+    <span><a href="../changelog/">What's new</a> · <a href="https://github.com/reneaaron/goldfish">GitHub</a></span>
+  </div>
+</footer>
+<!-- /layout:footer -->
 
 <script>
 // The fish in the header thinks and blows bubbles like the screensaver (firmware/src/app/ui.cpp,
