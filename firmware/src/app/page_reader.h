@@ -12,7 +12,8 @@
 //   4. words: within a row, ink separated by a gap wider than the row height
 //   5. order: columns left to right, then rows top to bottom. A column starts
 //      where several words start (columns are left-aligned; a long word may
-//      reach under the next one); specks far smaller than the page's words
+//      reach under the next one), and starts closer than a word is wide are
+//      one (a printed row number joins some words, not others); specks far smaller than the page's words
 //      are dropped, pieces of one word in a column's row joined, and two
 //      words run together across a column's start cut apart
 //   6. not words: a short piece on the dark table's edge (a card's corner),
