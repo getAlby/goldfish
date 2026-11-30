@@ -103,8 +103,9 @@ from the left; moving starts it over, and a pill that fills on no words says
 so until the view changes. It
 then takes one picture and finds the words (`src/app/page_reader.cpp`: the paper's
 brightness, how dark the page's darkest strokes are (so a hard pencil or a thin pen
-still counts as ink, in a washed-out picture too), the photo's tilt, ruled and margin lines erased, blobs of ink
-grouped into words, a row number joined to its word, the corners and edges of
+still counts as ink, in a washed-out picture too), the photo's tilt, ruled and margin lines erased, the letter height (the median
+blob's, each blob counted by its ink, so a blurry still's camera grain doesn't
+shrink it until real letters count as too tall), blobs of ink grouped into words, a row number joined to its word, the corners and edges of
 a card or page on a dark table (and the table itself, darker bands on it
 included) and a heading over the list (a printed card's
 "FINGERPRINT" label, a title) left out, reading order by columns then rows, a column starting where several words start: columns are left-aligned, so a long word under the next column, a word broken into pieces, two words run together across a column, a title centred over the list and a fingerprint written above it move no word out of its slot), takes a second picture twice as sharp while you hold still (about

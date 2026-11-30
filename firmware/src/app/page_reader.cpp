@@ -372,14 +372,25 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
             if (r.v > b.v1) b.v1 = r.v;
             b.n += r.u1 - r.u0 + 1;
         }
-        // the letter height: median height of blobs that aren't specks
+        // the letter height: median height of blobs that aren't specks, each
+        // counted by its ink (up to 64 pixels). Camera grain on a blurry
+        // still makes many small blobs; counted one each, they outnumbered
+        // the letters and every real letter was then too tall to be one.
+        // Height and ink are packed in one int, so sorting sorts by height.
         static int hs[MAX_HS];   // static: the board's stack is small
         int nh = 0;
+        long ink_total = 0;
         for (int i = 0; i < nruns && nh < MAX_HS; i++)
-            if (find_run(i) == i && blobs[i].n >= 8 && blobs[i].v1 - blobs[i].v0 >= 3) hs[nh++] = blobs[i].v1 - blobs[i].v0 + 1;
+            if (find_run(i) == i && blobs[i].n >= 8 && blobs[i].v1 - blobs[i].v0 >= 3) {
+                int n = blobs[i].n < 64 ? blobs[i].n : 64;
+                hs[nh++] = (blobs[i].v1 - blobs[i].v0 + 1) << 8 | n;
+                ink_total += n;
+            }
         if (!nh) goto done;
         qsort(hs, nh, sizeof(int), cmp_int);
-        int lh = hs[nh / 2];
+        int k = 0;
+        for (long seen = hs[0] & 255; k < nh - 1 && seen * 2 < ink_total; seen += hs[++k] & 255) {}
+        int lh = hs[k] >> 8;
         letter_h = lh;
         // letters: not specks, not pictures
         auto is_letter = [&](int i) {
