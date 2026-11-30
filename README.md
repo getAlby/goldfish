@@ -8,7 +8,7 @@ Nothing is ever saved on the device, the board has no Wi-Fi or Bluetooth
 hardware, and the firmware has no USB stack, so the USB cable only powers it:
 transactions go in and out through the camera and the screen.
 
-🌐 [Website](https://reneaaron.github.io/goldfish/)
+🌐 [Website](https://getalby.github.io/goldfish/)
 
 ![Goldfish start screen: Scan QR or enter words](marketing/renders/out/07_hero_home.png)
 
@@ -82,5 +82,5 @@ simulator's test images, and [`case/README.md`](case/README.md) for printing.
 
 ## Roadmap
 
-Tracked as [issues](https://github.com/reneaaron/goldfish/issues):
+Tracked as [issues](https://github.com/getAlby/goldfish/issues):
 address explorer and more.

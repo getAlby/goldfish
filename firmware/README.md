@@ -334,8 +334,8 @@ Each release tag (`v0.1.0`) gets a GitHub release, built by
 workflow and tag. Check a downloaded file either way:
 
 ```bash
-gh attestation verify firmware.uf2 --repo reneaaron/goldfish \
-  --signer-workflow reneaaron/goldfish/.github/workflows/release.yml --source-ref refs/tags/v0.1.0
+gh attestation verify firmware.uf2 --repo getAlby/goldfish \
+  --signer-workflow getAlby/goldfish/.github/workflows/release.yml --source-ref refs/tags/v0.1.0
 ```
 
 Without `--signer-workflow` and `--source-ref` any workflow run in the repo,
