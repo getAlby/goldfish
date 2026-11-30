@@ -10,6 +10,7 @@ static struct ext_key root;
 static bool loaded;
 static int words;
 static SeedEntropy entropy;               // kept for the QR backup, wiped with the key
+static Slip39Secret shamir;               // or the encrypted master secret (len 0: not Shamir)
 static bool passphrase;                   // the root key was derived with one
 static bool testnet;
 static bool export_multisig;
@@ -26,6 +27,7 @@ void wallet_wipe() {
     secure_zero(&root, sizeof(root));
     loaded = false;
     seedqr_wipe(&entropy);
+    secure_zero(&shamir, sizeof(shamir));
     address_verify_forget();              // its cached account keys go with the seed
     words = 0;
     passphrase = false;
@@ -43,6 +45,28 @@ static bool root_from_entropy(const SeedEntropy &e, const char *pass, struct ext
     return ok;
 }
 
+// SLIP-39: encrypted master secret -> master secret with the passphrase -> master key.
+static bool root_from_shamir(const Slip39Secret &s, const char *pass, struct ext_key *out) {
+    uint8_t ms[32];
+    bool ok = slip39_decrypt(s, pass, ms) &&
+              bip32_key_from_seed(ms, s.len, BIP32_VER_MAIN_PRIVATE, 0, out) == WALLY_OK;
+    secure_zero(ms, sizeof(ms));
+    return ok;
+}
+
+bool wallet_load_shamir(const Slip39Secret &s) {
+    wallet_wipe();
+    if (!root_from_shamir(s, "", &root)) {
+        secure_zero(&root, sizeof(root));
+        return false;
+    }
+    loaded = true;
+    shamir = s;
+    return true;
+}
+
+bool wallet_is_shamir() { return loaded && shamir.len; }
+
 bool wallet_load(const SeedEntropy &e) {
     wallet_wipe();
     if (!root_from_entropy(e, "", &root)) {
@@ -58,7 +82,7 @@ bool wallet_load(const SeedEntropy &e) {
 bool wallet_set_passphrase(const char *pass) {
     if (!loaded) return false;
     struct ext_key k;
-    bool ok = root_from_entropy(entropy, pass, &k);
+    bool ok = shamir.len ? root_from_shamir(shamir, pass, &k) : root_from_entropy(entropy, pass, &k);
     if (ok) {
         root = k;                         // replaces the root key
         passphrase = pass[0] != 0;
@@ -81,6 +105,18 @@ bool seed_fingerprint_hex(const SeedEntropy &e, char out[9]) {
     return true;
 }
 
+bool master_secret_fingerprint_hex(const uint8_t *ms, size_t len, char out[9]) {
+    out[0] = 0;
+    struct ext_key k;
+    uint8_t fp[4];
+    bool ok = bip32_key_from_seed(ms, len, BIP32_VER_MAIN_PRIVATE, 0, &k) == WALLY_OK &&
+              bip32_key_get_fingerprint(&k, fp, sizeof(fp)) == WALLY_OK;
+    secure_zero(&k, sizeof(k));
+    if (!ok) return false;
+    snprintf(out, 9, "%02x%02x%02x%02x", fp[0], fp[1], fp[2], fp[3]);
+    return true;
+}
+
 void wallet_fingerprint(uint8_t out[4]) {
     memset(out, 0, 4);
     if (loaded) bip32_key_get_fingerprint(&root, out, 4);
@@ -96,7 +132,7 @@ int wallet_word_count() { return words; }
 
 bool wallet_entropy(SeedEntropy *out) {
     *out = entropy;
-    return loaded;
+    return loaded && entropy.len;
 }
 
 size_t wallet_export_xpub(char *out, size_t cap) {

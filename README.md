@@ -22,7 +22,7 @@ Status: early, not for real funds. The firmware runs on the Waveshare board
 (screen, touch and camera), in a desktop simulator, and in the browser
 (WebAssembly: plug in the device at the top of the website). It loads seeds from a
 photo of a handwritten backup (experimental), typed words or a SeedQR, makes new
-seeds from dice, coins or drawn words, and reviews and signs
+seeds from dice, coins or drawn words (or as Shamir shares, SLIP-39), and reviews and signs
 single-sig and multisig transactions. On a real board,
 one 2-of-3 multisig wallet has been set up with Sparrow 2.5.2 on signet and a
 transaction signed and broadcast, and single-sig transactions have been
@@ -51,6 +51,10 @@ signed with Sparrow, on mainnet too. The code hasn't been reviewed or audited.
    (advice only) and shows the words to write down. Blank word cards for
    12-word seeds to print are in [`cards/`](cards). Any loaded seed can
    also be copied onto a paper QR card, square by square (Back up as QR).
+   Or split a new seed into Shamir shares (SLIP-39) instead of words: any 2
+   of 3 (or the split you pick) restore it, fewer reveal nothing, and the
+   seed itself is never shown; Enter words or Scan (shares written by hand)
+   takes the shares back.
 2. Connect wallet (in Wallet options): show the public key as a QR, so
    Sparrow (or another wallet app) can set up a watch-only wallet that tracks
    your balance and builds transactions.

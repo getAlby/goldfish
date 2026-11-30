@@ -8,6 +8,9 @@ handwritten_page_demo.png is a synthetic photo of the project's word card (cards
 12 words of the height demise test seed and its fingerprint (handwriting/make_card.py, the command in
 its docstring), which the firmware reads 12 of 12; the landing page offers it with that seed's
 mainnet transaction, and the screenshots' scan clip shows it. Never real funds.
+handwritten_share_a.png and handwritten_share_b.png are synthetic photos of two shares of SLIP-39's own
+test vector 4 (2 of 3), written by hand in capitals (handwriting/make_share_page.py with the Handlee font,
+--seed 1 and --seed 2 --angle 1.5); e2e/test_written_shares.py reads them. Never real funds.
 board_grainy_card.png is a photo from the board's own camera (480x360) of a made-up 12-word test seed
 in pale pencil capitals on a ruled sheet, a little out of focus and grainy; test_page_reader reads it.
 Never real funds.

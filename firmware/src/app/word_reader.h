@@ -26,9 +26,17 @@
 #define WR_TOPK 32          // most candidates word_reader_top gives
 
 struct WordResult {
-    int word;       // BIP-39 index of the best word, -1 if none
+    int word;       // index of the best word in the list being read, -1 if none
     float margin;   // its score lead over the next best word
 };
+
+// The word list words are read from: BIP-39 (the default), or SLIP-39 for a
+// Shamir share (slip39.h). Both are sorted and have a unique short form of
+// their first 4 letters; the network spells letters, so it reads either.
+// Word indexes (WordResult, word_reader_top, `allowed`) are into this list.
+enum WrList { WR_BIP39, WR_SLIP39 };
+void word_reader_set_list(WrList list);
+WrList word_reader_list();
 
 // The network's buffers: 53.5 KB from the heap, and 29 KB more, from the heap
 // too or, with lend, WR_LEND_BYTES of the caller's idle memory (4-byte aligned,
@@ -41,6 +49,10 @@ bool word_reader_holds(const void *lend);   // initialised with this loan
 // allowed: which word indexes may be picked (nullptr = all). True when the
 // best word leads by WR_MIN_MARGIN; out is filled either way.
 bool word_reader_read(const uint8_t *strip, bool (*allowed)(int), WordResult *out);
+// One strip read against both lists from one pass of the network, to tell a
+// seed's words from a share's: out[0] BIP-39, out[1] SLIP-39; sure[i] as
+// word_reader_read returns. The current list stays as it was.
+void word_reader_read_both(const uint8_t *strip, WordResult out[2], bool sure[2]);
 
 // The k (2..WR_TOPK) likeliest words for a strip, best first: their indexes
 // and scores (natural log, comparable within one strip). Returns how many.

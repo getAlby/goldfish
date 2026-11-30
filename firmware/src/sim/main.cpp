@@ -394,6 +394,39 @@ static int run_shots(const char *dir) {
     ui_goto(UI_BACKUP_WORDS);   pump(300); save(dir, "18_backup_words");
     ui_goto(UI_SEED_READY);     pump(300); save(dir, "23_seed_ready");   // "Written down"
 
+    // Shamir shares (SLIP-39): 2 of 3 from the same rolls. The shares are shown,
+    // never the seed's words; then entering two shares loads the wallet.
+    ui_goto(UI_SHAMIR_SETUP); pump(300); save(dir, "23b_shamir_setup");
+    ui_shamir_create(true);
+    for (int i = 0; i < 50; i++) ui_entropy_input(rolls[i]);
+    ui_entropy_accept();   // counted, as above
+    if (ui_current() != UI_BACKUP_WARNING) { fprintf(stderr, "dice did not make shares\n"); return 1; }
+    pump(300); save(dir, "23c_shamir_warning");
+    ui_goto(UI_BACKUP_WORDS); pump(300); save(dir, "23d_shamir_share");
+    ui_backup_words_done(); ui_backup_words_done(); ui_backup_words_done();
+    if (ui_current() != UI_SEED_READY) { fprintf(stderr, "shares did not end in Shares ready\n"); return 1; }
+    pump(300); save(dir, "23e_shares_ready");
+    ui_goto(UI_HOME);
+    ui_seed_entry(UI_ENTER_WORDS, 12); pump(300); save(dir, "23f_enter_words_first");
+    ui_shamir_entry(20);
+    // SLIP-39's test vector 4 (2 of 3).
+    const char *share_a = "shadow pistol academic always adequate wildlife fancy gross oasis cylinder mustang wrist rescue view short owner flip making coding armed";
+    const char *share_b = "shadow pistol academic acid actress prayer class unknown daughter sweater depict flip twice unkind craft early superior advocate guest smoking";
+    const char *const two_shares[] = {share_a, share_b};
+    for (const char *sh : two_shares) {
+        char buf[200];
+        snprintf(buf, sizeof(buf), "%s", sh);
+        for (char *w = strtok(buf, " "); w; w = strtok(nullptr, " ")) ui_enter_word(w);
+        if (sh == share_a) {
+            if (ui_current() != UI_SHARE_ADDED) { fprintf(stderr, "first share not taken\n"); return 1; }
+            pump(300); save(dir, "23g_share_added");
+            ui_share_next(); pump(300); save(dir, "23h_share_word");
+        }
+    }
+    if (ui_current() != UI_WALLET) { fprintf(stderr, "shares did not load (screen %d)\n", ui_current()); return 1; }
+    wallet_wipe();
+    ui_goto(UI_HOME);
+
     // Coin flips, up to the count.
     cam_override = false;
     ui_seed_entry(UI_ENTROPY_COINS, 12);

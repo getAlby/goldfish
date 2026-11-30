@@ -7,6 +7,7 @@
 #include <string.h>
 #include "seed_create.h"
 #include "seedqr.h"
+#include "slip39.h"
 #include "word_model.h"
 
 static_assert(WM_H == WR_H && WM_W == WR_W && WM_T == WR_T && WM_C == WR_C, "word_model.h doesn't match");
@@ -320,10 +321,16 @@ void word_reader_logp(const uint8_t *strip, float *logp, int16_t *t2) {
 // so that bar rises early. Each score is the same float sum as a word scored
 // on its own, so the result doesn't depend on the order (ties go to the
 // lower index, as in list order).
-#define MAX_DEPTH 8   // the longest BIP-39 word
+#define MAX_DEPTH 8   // the longest BIP-39 word, and SLIP-39 word
 #define SLACK 0.05f   // float rounding of a bound's sum against the path's own
 
 struct Child { int lo, hi; float ub; };   // a next letter: its words [lo, hi), their bound
+
+static WrList cur_list = WR_BIP39;
+void word_reader_set_list(WrList list) { cur_list = list; }
+WrList word_reader_list() { return cur_list; }
+static const char *list_word(int i) { return cur_list == WR_SLIP39 ? slip39_word(i) : seed_word(i); }
+static int list_size() { return cur_list == WR_SLIP39 ? 1024 : 2048; }
 
 // Lives in buf_a (free once the log-probabilities are out): no RAM of its own,
 // and the walk's recursion keeps its lists of next letters here, not on the stack.
@@ -410,7 +417,7 @@ static void walk(Decoder *dc, int lo, int hi, int d, float sc4) {
         if (w == hi) return;
     }
     // the word that ends here (in the list before the longer ones)
-    if (d >= 1 && (int)strlen(seed_word(lo)) == d) {
+    if (d >= 1 && (int)strlen(list_word(lo)) == d) {
         if (!dc->allowed || dc->allowed(lo)) {
             float sc = ending(dc, d);
             if (d > 4 && sc4 > sc) sc = sc4;
@@ -422,16 +429,16 @@ static void walk(Decoder *dc, int lo, int hi, int d, float sc4) {
     Child *kids = dc->kids[d];
     int n = 0;
     for (int w = lo; w < hi;) {
-        char c = seed_word(w)[d];
+        char c = list_word(w)[d];
         int e = w + 1;
-        while (e < hi && seed_word(e)[d] == c) e++;
+        while (e < hi && list_word(e)[d] == c) e++;
         kids[n++] = {w, e, 0};
         w = e;
     }
     if (n > 1) {
         for (int k = 0; k < n; k++) {
-            int cls = seed_word(kids[k].lo)[d] - 'a' + 1;
-            extend(dc, d + 1, cls, d >= 1 && seed_word(kids[k].lo)[d] != seed_word(kids[k].lo)[d - 1]);
+            int cls = list_word(kids[k].lo)[d] - 'a' + 1;
+            extend(dc, d + 1, cls, d >= 1 && list_word(kids[k].lo)[d] != list_word(kids[k].lo)[d - 1]);
             kids[k].ub = bound(dc, d + 1);
         }
         for (int i = 1; i < n; i++)   // insertion sort, highest bound first
@@ -443,7 +450,7 @@ static void walk(Decoder *dc, int lo, int hi, int d, float sc4) {
     }
     for (int k = 0; k < n; k++) {
         if (n > 1 && kids[k].ub + SLACK < dc->cut && (d < 4 || sc4 + SLACK < dc->cut)) break;   // sorted: none after either
-        const char *s = seed_word(kids[k].lo);
+        const char *s = list_word(kids[k].lo);
         extend(dc, d + 1, s[d] - 'a' + 1, d >= 1 && s[d] != s[d - 1]);
         walk(dc, kids[k].lo, kids[k].hi, d + 1, sc4);
     }
@@ -482,7 +489,7 @@ static int decode_top(const float *logp, bool (*allowed)(int), int want, int *wo
     dc.word = -1;
     dc.want = want;
     dc.nk = 0;
-    walk(&dc, 0, 2048, 0, 0);
+    walk(&dc, 0, list_size(), 0, 0);
     int n = dc.nk;
     for (int i = 0; i < n; i++) words[i] = dc.topw[i], scores[i] = dc.tops[i];
     secure_zero(&dc, sizeof(dc));
@@ -509,6 +516,21 @@ int word_reader_top(const uint8_t *strip, bool (*allowed)(int), int k, int *word
     int n = decode_top(logp, allowed, k, words, scores);
     secure_zero(logp, sizeof(float) * WR_T * WR_C);
     return n;
+}
+
+void word_reader_read_both(const uint8_t *strip, WordResult out[2], bool sure[2]) {
+    for (int i = 0; i < 2; i++) { out[i] = {-1, 0}; sure[i] = false; }
+    if (!buf_a) return;
+    float *logp = (float *)buf_b;
+    word_reader_logp(strip, logp, nullptr);
+    WrList keep = cur_list;
+    for (int i = 0; i < 2; i++) {
+        cur_list = i ? WR_SLIP39 : WR_BIP39;
+        word_reader_decode(logp, nullptr, &out[i]);
+        sure[i] = out[i].word >= 0 && out[i].margin >= WR_MIN_MARGIN;
+    }
+    cur_list = keep;
+    secure_zero(logp, sizeof(float) * WR_T * WR_C);
 }
 
 bool word_reader_read(const uint8_t *strip, bool (*allowed)(int), WordResult *out) {

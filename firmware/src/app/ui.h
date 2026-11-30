@@ -28,6 +28,14 @@
 //        -> offline warning -> write down the words -> Seed ready (not loaded) -> Home
 //   Wallet options -> Back up as QR -> a QR card: whole SeedQR, each block,
 //        optional card check
+//   Home -> New seed -> Shamir shares (SLIP-39): needed and total (2 of 3 to start)
+//        -> dice rolls | coin flips -> (made up?) -> keep them apart -> each share's
+//        20 words, one share per screen -> Shares ready (fingerprint, not loaded) -> Home
+//   Enter words -> "Shamir share" (20 words, or 33) -> one screen per word -> Share added
+//        (k of t in) -> Type next share | Scan next share ... -> the t-th share combines them -> Wallet
+//   Home -> Scan -> a share written by hand (its words read as SLIP-39's) -> Words found ->
+//        Check words -> Matches my backup -> Share added -> Scan next share -> ...
+//        (no Back up as QR: the shares are the backup)
 //   Home -> tap the version -> Update firmware? -> Restart: the board's ROM
 //        bootloader, a USB drive for firmware.uf2 (only with no seed loaded)
 //   Wallet options -> Child seed (BIP-85): child number -> the New seed
@@ -67,6 +75,8 @@ enum UiScreen {
     UI_PAGE_REVIEW,      // the words found, as one list to check against the backup
     UI_PAGE_WORD,        // one of them: its picture; change, remove, or add one before it
     UI_UPDATE,           // restart into the USB bootloader, from the version on Home
+    UI_SHAMIR_SETUP,     // New seed -> Shamir shares: how many needed, how many in total
+    UI_SHARE_ADDED,      // Enter words -> Shamir share: one share in, or why it wasn't taken
 };
 
 void ui_build();               // shows the home screen
@@ -96,6 +106,13 @@ void ui_entropy_accept();      // "I really rolled these" on the made-up warning
 void ui_entropy_restart();     // "Start over" there
 bool ui_enter_word(const char *word);           // tap the suggestion for this word
 void ui_backup_next();         // "Next part"
+void ui_backup_words_done();   // "Written down" on the words list (or "Next share"), scrolled or not
+// Shamir shares (slip39.h)
+void ui_shamir_set(int threshold, int count);   // the steppers on Shamir shares: needed, total
+void ui_shamir_create(bool dice);   // "Dice" / "Coins" there
+void ui_shamir_entry(int words);    // Enter words -> "Shamir share": 20 or 33 words a share
+void ui_share_next();               // "Type next share" (or "Start over") on Share added
+void ui_share_scan();               // "Scan next share" there: Scan seed, reading a share's written words
 // The backup QR as drawn on screen (qrcodegen buffer), nullptr if none. For
 // the simulator, which scans exactly this as the hand-made card.
 const uint8_t *ui_backup_qr();

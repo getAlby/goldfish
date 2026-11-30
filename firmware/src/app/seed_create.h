@@ -36,5 +36,13 @@ int seed_valid_last_words(const uint16_t *idx, int n, uint16_t out[128]);
 int seed_final_word_flips(int words);
 bool seed_final_word(const uint16_t *idx, int n, const char *flips, SeedEntropy *out);
 
+// Shamir backup (slip39.h): the master secret is made from rolls or flips as
+// above (seed_from_dice / seed_from_coins, 16 bytes), and the split's random
+// values (identifier, polynomial coefficients) come from this key: an HMAC of
+// the same input under its own label, so it tells nothing about the secret,
+// and of the split's shape, so another threshold or count gives unrelated
+// shares. The same input and shape give the same shares.
+void seed_shamir_split_key(const char *input, size_t n, int threshold, int count, uint8_t out[32]);
+
 // The BIP39 word indexes of `e` (12 or 24 of them, checksum included).
 int seed_word_indexes(const SeedEntropy &e, uint16_t out[24]);

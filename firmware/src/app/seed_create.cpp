@@ -35,6 +35,17 @@ bool seed_from_coins(const char *flips, size_t n, int words, SeedEntropy *out) {
     return true;
 }
 
+void seed_shamir_split_key(const char *input, size_t n, int threshold, int count, uint8_t out[32]) {
+    static const char LABEL[] = "goldfish shamir split";
+    uint8_t msg[300];
+    if (n > sizeof(msg) - 2) n = sizeof(msg) - 2;   // at most 256 flips
+    memcpy(msg, input, n);
+    msg[n] = uint8_t(threshold);
+    msg[n + 1] = uint8_t(count);
+    wally_hmac_sha256((const uint8_t *)LABEL, sizeof(LABEL) - 1, msg, n + 2, out, 32);
+    secure_zero(msg, sizeof(msg));
+}
+
 const char *seed_word(int index) { return index >= 0 && index < 2048 ? BIP39_ENGLISH[index] : ""; }
 
 int seed_words_with_prefix(const char *prefix, int *first) {

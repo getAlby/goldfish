@@ -4,5 +4,6 @@ embit==0.8.0
 urtypes==1.0.1
 qrcode==8.2
 zxing-cpp==3.1.1
+shamir-mnemonic==0.3.0   # SLIP-39 reference code (Trezor), for the Shamir tests
 pillow
 pytest

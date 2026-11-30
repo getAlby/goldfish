@@ -16,6 +16,7 @@ device; it needs Python with PyTorch (a GPU helps, a CPU works).
 | `model/words.pt` | The checkpoint `word_model.h` was exported from: start fine-tuning here |
 | `make_page.py` | The synthetic test page `sim/samples/handwritten_page.png` |
 | `make_card.py` | The landing page's demo backup `sim/samples/handwritten_page_demo.png`: the project's word card (`cards/`), filled in |
+| `make_share_page.py` | A handwritten Shamir share (SLIP-39, 20 words) on plain paper, in one handwriting font: `sim/samples/handwritten_share_*.png` |
 | `board_cli.cpp`, `page_cli.cpp`, `build.sh` | The firmware's page + word reader, built natively: on the board's still and bands, or on one shrunk photo |
 | `eval_pages.py` | Scores the firmware end to end (photo in, words out) on labelled photos |
 | `evalset/labels.json` | 9 web photos of handwritten demo seeds (175 words), each showing one whole seed: source pages, image links, word boxes |
