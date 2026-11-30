@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Copies the site's shared nav, footer and their CSS into every page.
+"""Fills the site's shared nav, footer and their CSS into the assembled site.
 
-Each page stays one plain static file (cards/ must make no requests), so the shared
-parts are written into it between markers:
+The repo's pages hold only markers, each replaced by its part:
 
-  <!-- layout:header --> ... <!-- /layout:header -->
-  <!-- layout:footer --> ... <!-- /layout:footer -->
-  /* layout:css */ ... /* /layout:css */        (inside the page's <style>)
+  <!-- layout:header -->   layout/header.html
+  <!-- layout:footer -->   layout/footer.html
+  /* layout:css */         layout/layout.css (inside the page's <style>)
 
-Edit layout/header.html, footer.html or layout.css (or PAGES below), then run
-`python3 layout/sync.py`. `--check` only reports pages that are out of date (CI runs it).
+`python3 layout/sync.py <site>` fills them in a copy of the site laid out as deployed
+(landing at the root, the other pages in their folders); pages.yml runs it on `site/`.
+Each served page stays one static file (cards/ must make no requests).
+`--check` only checks that every page in the repo has each marker once (CI runs it).
 """
 import pathlib
 import re
@@ -33,6 +34,8 @@ PAGES = {
     "metal":     dict(here=None, note=NOTE),
 }
 
+MARKERS = ["<!-- layout:header -->", "<!-- layout:footer -->", "/* layout:css */"]
+
 
 def nav_links(root, here):
     lines = []
@@ -48,43 +51,34 @@ def nav_links(root, here):
     return "\n".join(lines)
 
 
-def render(page, cfg):
+def render(cfg):
     root = cfg.get("root", "../")
     header = (LAYOUT / "header.html").read_text().strip()
     header = header.replace("{{brand_href}}", root or "#").replace("{{links}}", nav_links(root, cfg["here"]))
     footer = (LAYOUT / "footer.html").read_text().strip()
     footer = footer.replace("{{root}}", root).replace("{{note}}", cfg["note"])
-    css = (LAYOUT / "layout.css").read_text().rstrip()
-    return {
-        r"<!-- layout:header -->": (header, "<!-- /layout:header -->"),
-        r"<!-- layout:footer -->": (footer, "<!-- /layout:footer -->"),
-        r"/* layout:css */": (css, "  /* /layout:css */"),
-    }
-
-
-def sync(text, parts, page):
-    for start, (body, end) in parts.items():
-        pattern = re.compile(re.escape(start) + r".*?" + re.escape(end.strip()), re.S)
-        if len(pattern.findall(text)) != 1:
-            sys.exit(f"{page}/index.html: needs exactly one {start} … {end}")
-        text = pattern.sub(lambda _: f"{start}\n{body}\n{end}", text)
-    return text
+    css = (LAYOUT / "layout.css").read_text().strip()
+    return [header, footer, css]
 
 
 def main():
-    check = "--check" in sys.argv
-    stale = []
+    if sys.argv[1:] == ["--check"]:
+        bad = [p for p in PAGES
+               if not all((ROOT / p / "index.html").read_text().count(m) == 1 for m in MARKERS)]
+        if bad:
+            sys.exit("Needs each layout marker once: " + ", ".join(f"{p}/index.html" for p in bad))
+        return
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    site = pathlib.Path(sys.argv[1])
     for page, cfg in PAGES.items():
-        path = ROOT / page / "index.html"
-        old = path.read_text()
-        new = sync(old, render(page, cfg), page)
-        if new != old:
-            stale.append(page)
-            if not check:
-                path.write_text(new)
-    if check and stale:
-        sys.exit("Out of date, run python3 layout/sync.py: " + ", ".join(stale))
-    print("Updated: " + ", ".join(stale) if stale else "Up to date")
+        path = site / "index.html" if page == "landing" else site / page / "index.html"
+        text = path.read_text()
+        for marker, body in zip(MARKERS, render(cfg)):
+            if text.count(marker) != 1:
+                sys.exit(f"{path}: needs one {marker}")
+            text = text.replace(marker, body)
+        path.write_text(text)
 
 
 if __name__ == "__main__":
