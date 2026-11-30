@@ -111,6 +111,15 @@ tap the board). Run it once per light setup (e.g. `daylight`, `desk-lamp`,
 per shot in `labels.json`, so `capture.py --score` prints one line per setup.
 `capture.py --boot` reboots the board to its BOOT drive, to flash the signer back.
 
+To collect what goes wrong, run `capture.py --issues` and shoot any card,
+typing its id and a note first (`P12 columns run together`). Each shot goes
+through the board's reader at once and is saved to `data/board/issues/<day>/`
+with its boxes drawn as the board lists them (green right slot, orange right
+word in the wrong slot, red a wrong word, grey unread, blue a guessed row),
+plus `issues.jsonl`. After a reader change, `capture.py --redraw <that folder>`
+reads the shots again, redraws them and writes a `labels.json`, so
+`eval_pages.py <that folder>` scores them.
+
 ## Where it stands
 
 `model/words.pt` was fine-tuned in two runs of 20k steps from the
