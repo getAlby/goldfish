@@ -561,13 +561,21 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
             if (j - i >= 2 && 3 * (j - i) >= busiest && nc < 16) cs[nc++] = st[i];
             i = j;
         }
+        // Two starts closer than a word is wide are one column: on a card with
+        // printed row numbers a word starts at its number where the two touch
+        // and at its first letter where they don't. Columns are a word apart.
+        int kc = 0;
+        for (int c = 0; c < nc; c++)
+            if (!kc || cs[c] - cs[kc - 1] >= 0.6f * mw) cs[kc++] = cs[c];
+        nc = kc;
         // where a column's words usually end: the median right edge of those
-        // that start at its start
+        // that start in it (not only at its start: with printed row numbers,
+        // what starts exactly there may be mostly the short pieces)
         for (int c = 0; c < nc; c++) {
             int n = 0;
             for (int i = 0; i < page->n; i++) {
                 const PageWord &pw = page->words[i];
-                if (!pw.unsure && !pw.edge && pw.u0 >= cs[c] - tol && pw.u0 <= cs[c] + tol) st[n++] = pw.u1;
+                if (!pw.unsure && !pw.edge && pw.u0 >= cs[c] - tol && (c + 1 == nc || pw.u0 < cs[c + 1] - tol)) st[n++] = pw.u1;
             }
             qsort(st, n, sizeof(float), cmp_float);
             cr[c] = n ? st[n / 2] : cs[c];
