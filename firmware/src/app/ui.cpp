@@ -1384,6 +1384,10 @@ static void build_multisig_options() {
             lv_obj_set_height(r, RH);
             lv_obj_align(r, LV_ALIGN_TOP_MID, 0, i * (RH + 1));
         }
+        // A wallet loaded under another passphrase waits, unused, until it's back.
+        if (multisig_other_key())
+            lv_obj_align(para(scr, "A wallet is loaded for another passphrase.", &inter_13, TEXT_3), LV_ALIGN_TOP_MID, 0,
+                         BAR + 8 + n * RH + n - 1 + 16);
         show(scr);
         return;
     }
@@ -1396,7 +1400,7 @@ static void build_multisig_options() {
     int y = ms_details(area, 0) + 8;
     const Row rows[] = {
         {ICON_QR, "Show my key", "Your key in this wallet", go_cb, GO(UI_MULTISIG_KEY)},
-        {ICON_USERS, "Leave multisig", "Back to single-key", ms_leave_cb, nullptr},
+        {ICON_USERS, "Leave multisig", "Forget this wallet", ms_leave_cb, nullptr},
     };
     lv_obj_t *c = card(area, CW, 2 * RH + 1);
     lv_obj_set_style_pad_all(c, 0, 0);

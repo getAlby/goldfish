@@ -321,7 +321,9 @@ can name any cosigner keys next to ours:
 - The device adds its one signature; other cosigners' signatures stay in the
   PSBT. It doesn't combine or finalize: the wallet app does
 - The descriptor is kept in RAM only and belongs to the key it was checked
-  with: it isn't used with another seed or another passphrase, and wiping the
+  with: it isn't used with another seed or another passphrase (the Multisig
+  screen then says "A wallet is loaded for another passphrase", and the
+  wallet is back with that passphrase), and wiping the
   seed or unplugging drops it, so it is scanned again next time
 - Leave multisig, on the Multisig screen while a wallet is in use, drops
   the descriptor and keeps the seed. It asks first. After it the wallet's
@@ -500,7 +502,8 @@ before finalizing the transaction. Coins are made up; nothing is broadcast.
   without origin or with fingerprint `00000000`, a wrong
   checksum; change to another multisig; the descriptor gone after a wipe;
   the Multisig screen (Load multisig and back to it, the wallet in use, Leave
-  multisig: Cancel, then the descriptor gone with the seed still loaded);
+  multisig: Cancel, then the descriptor gone with the seed still loaded; under
+  another passphrase the wallet unused and the screen saying so);
   Show my key at the descriptor's path, not the standard one; a second
   descriptor refused while one is in use; the passphrase question, through
   Passphrase back to the scanner;

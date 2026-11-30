@@ -34,6 +34,8 @@ bool multisig_loaded() {
     return memcmp(fp, seed_fp, 4) == 0;
 }
 
+bool multisig_other_key() { return desc && wallet_has_seed() && !multisig_loaded(); }
+
 const MsInfo *multisig_info() { return multisig_loaded() ? &info : nullptr; }
 
 size_t multisig_export_key(char *out, size_t cap) {

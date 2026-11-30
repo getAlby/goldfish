@@ -167,8 +167,10 @@ void test_same_key_twice() {
 // A descriptor belongs to the seed it was loaded with.
 void test_dropped_with_the_seed() {
     TEST_ASSERT_EQUAL(MS_OK, load(MS_DESCRIPTOR));
+    TEST_ASSERT_FALSE(multisig_other_key());
     TEST_ASSERT_TRUE(wallet_set_passphrase("x"));
     TEST_ASSERT_FALSE(multisig_loaded());
+    TEST_ASSERT_TRUE(multisig_other_key());
     char a[96];
     TEST_ASSERT_EQUAL(0, multisig_address(0, 0, a, sizeof(a)));
     TEST_ASSERT_TRUE(wallet_set_passphrase(""));

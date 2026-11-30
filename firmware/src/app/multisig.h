@@ -41,6 +41,8 @@ MsResult multisig_load_ur_output(const uint8_t *cbor, size_t len, bool replace =
 // A descriptor is loaded and belongs to the loaded seed.
 bool multisig_loaded();
 const MsInfo *multisig_info();        // nullptr unless multisig_loaded()
+// A descriptor is held for another root key (the passphrase changed): not used until it's back.
+bool multisig_other_key();
 void multisig_clear();
 // The loaded seed's key in this wallet, at the path the descriptor gives for
 // it, as "[fingerprint/path]Zpub..." (Vpub on testnet). Returns its length, 0 if none.
