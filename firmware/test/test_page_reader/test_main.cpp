@@ -251,6 +251,40 @@ static void test_faint_ink() {
     free(hi);
 }
 
+// A real board still (sim/samples/board_grainy_card.png, 480x360): a 12-word
+// test seed in pale pencil capitals on a ruled sheet, a little out of focus.
+// The paper's grain passes the pale-ink bar as many small blobs; the letter
+// height must still come from the letters, or every real letter is too tall
+// to be one and only specks are found. Found on the half-size preview, cut
+// from the full picture, as on the board.
+static const char *const GRAINY[12] = {"powder", "gym", "until", "hero", "advice", "consider",
+                                       "pool", "fall", "matrix", "snap", "garden", "canoe"};
+
+static void test_grainy_board_still() {
+    int w, h, n;
+    uint8_t *hi = stbi_load("sim/samples/board_grainy_card.png", &w, &h, &n, 1);
+    TEST_ASSERT_NOT_NULL(hi);
+    const int lw = w / 2, lh = h / 2;
+    uint8_t *low = (uint8_t *)malloc((size_t)lw * lh);
+    for (int y = 0; y < lh; y++)
+        for (int x = 0; x < lw; x++)
+            low[y * lw + x] = uint8_t((hi[2 * y * w + 2 * x] + hi[2 * y * w + 2 * x + 1] + hi[(2 * y + 1) * w + 2 * x] +
+                                       hi[(2 * y + 1) * w + 2 * x + 1]) / 4);
+    TEST_ASSERT_TRUE(page_find(low, lw, lh, &page));
+    static uint8_t strip[WR_H * WR_W];
+    int in_place = 0;
+    for (int i = 0; i < page.n; i++) {
+        page_strip_band(hi, 0, h, 2, 0, 0, &page, i, strip);
+        WordResult r;
+        if (i < 12 && word_reader_read(strip, nullptr, &r) && !strcmp(GRAINY[i], seed_word(r.word))) in_place++;
+    }
+    printf("grainy board still: %d words found, %d read in place\n", page.n, in_place);
+    TEST_ASSERT_LESS_OR_EQUAL(14, page.n);
+    TEST_ASSERT_GREATER_OR_EQUAL(10, in_place);
+    free(low);
+    stbi_image_free(hi);
+}
+
 // The sample page held over a dark table (60, a little grainy) in the board's
 // 4:3 view, 3 degrees turned, 80% as wide as the view, its top edge a tenth of
 // the way down: the frame's top shows the table, darker still along the
@@ -395,6 +429,7 @@ int main() {
     RUN_TEST(test_band_refine);
     RUN_TEST(test_dim_page);
     RUN_TEST(test_faint_ink);
+    RUN_TEST(test_grainy_board_still);
     RUN_TEST(test_page_on_dark_table);
     RUN_TEST(test_last_row_at_card_edge);
     RUN_TEST(test_bold_writing_big);

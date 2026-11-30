@@ -417,7 +417,9 @@ pio test -e test
   wrong; at 30% brightness (a dim
   room) every word is still found and as many read; with the writing a third
   as dark and a camera's grain (pale ink) every word is still found and at
-  least 18 read; the page turned 3 degrees
+  least 18 read; a real board still of 12 pale pencil words, blurry and
+  grainy (`sim/samples/board_grainy_card.png`), gives at most 14 boxes and at
+  least 10 words read in their slot; the page turned 3 degrees
   over a dark table in the board's 240x180 view, its top edge in view and the
   frame's top darker still, gives no box on the table and at least 19 read; the
   demo word card cut off just under its last row still has both of that row's

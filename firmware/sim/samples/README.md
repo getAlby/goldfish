@@ -8,3 +8,6 @@ handwritten_page_demo.png is a synthetic photo of the project's word card (cards
 12 words of the height demise test seed and its fingerprint (handwriting/make_card.py, the command in
 its docstring), which the firmware reads 12 of 12; the landing page offers it with that seed's
 mainnet transaction, and the screenshots' scan clip shows it. Never real funds.
+board_grainy_card.png is a photo from the board's own camera (480x360) of a made-up 12-word test seed
+in pale pencil capitals on a ruled sheet, a little out of focus and grainy; test_page_reader reads it.
+Never real funds.
