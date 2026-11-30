@@ -163,3 +163,27 @@ def test_demo_seedqr_signs_the_demo_transaction(dev):
     dev.show(Image.open(FIRMWARE / "sim" / "samples" / "testseed_height_demise_standard_12word.png").convert("L"))
     dev.wait_for(lambda: dev.screen == "WALLET", what="the seed to load")
     sign_demo_transaction(dev)
+
+
+
+def test_too_many_marks_asks_for_more_light(dev, tmp_path):
+    """Dozens of boxes (in dim light noise reads as ink) are no seed: no
+    picture is taken, and Scan seed asks for more light instead."""
+    from PIL import ImageDraw
+    page = Image.new("L", (1400, 1800), 225)
+    draw = ImageDraw.Draw(page)
+    for r in range(10):
+        for c in range(5):   # 50 short words of three letter-sized strokes
+            x, y = 120 + c * 250, 160 + r * 150
+            for k in range(3):
+                draw.rectangle([x + k * 40, y, x + k * 40 + 18, y + 60], fill=40)
+    path = tmp_path / "crowded.png"
+    page.save(path)
+    dev.tap("Scan")
+    dev.show_page(path)
+    dev.wait_for(lambda: "More light, fill the view" in dev.texts(), ms=5000, what="the tip")
+    assert dev.screen == "SCAN_SEED", dev.text()
+    dev.screenshot("crowded.ppm")
+
+    dev.show_page(PAGE)   # a real page: read as before
+    dev.wait_for(lambda: dev.screen == "PAGE_FOUND", ms=5000, what="the words to be found")

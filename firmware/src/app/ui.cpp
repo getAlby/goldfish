@@ -521,6 +521,8 @@ static void handle_confirm_payload(QrPayload &p);
 static bool page_probe(const uint8_t *frame, int w, int h);
 static const char *const SEED_PROMPT = "Your written words", *const SEED_HINT = "Hold still to read them";
 static const char *const SEED_MISSED = "No words found yet";
+static const char *const SEED_CROWDED = "More light, fill the view";   // PAGE_CROWDED
+static const char *seed_miss = SEED_MISSED;   // why the last look found no words
 
 // The filling pill on Scan seed, from how long the view has held still.
 #define HOLD_W 160
@@ -529,9 +531,9 @@ static void hold_show() {
               lv_tick_elaps(steady_since) >= HOLD_GRACE_MS;
     if (!on) {
         // the countdown's text gone, or a miss the view has since moved off (another status stays)
-        if (hold_shown || (!hold_missed && !strcmp(lv_label_get_text(scan_sub), SEED_MISSED))) {
+        if (hold_shown || (!hold_missed && !strcmp(lv_label_get_text(scan_sub), seed_miss))) {
             hold_shown = false;
-            scan_status(SEED_PROMPT, hold_missed ? SEED_MISSED : SEED_HINT, TEXT);
+            scan_status(SEED_PROMPT, hold_missed ? seed_miss : SEED_HINT, TEXT);
         }
         return;
     }
@@ -1217,6 +1219,11 @@ static int band_rows;
 enum PageStep { PAGE_FIND, PAGE_BANDS, PAGE_READ };
 static PageStep page_step;
 static const char *page_err;   // the sharp picture failed: why, shown on Words found
+// More words found than a seed and a few strays can be: in dim light noise
+// reads as ink, and the rows break into dozens of narrow boxes. No picture
+// is taken; Scan seed asks for more light instead.
+#define PAGE_CROWDED 30
+static bool page_crowded;
 static PageCand cands[PAGE_MAX_WORDS];
 static int ncands, read_i;
 static Slot slots[MAX_SLOTS];
@@ -1267,6 +1274,7 @@ static void page_flow_wipe() {
     secure_zero(page_strip_buf, sizeof(page_strip_buf));
     page_picking_extra = false;
     page_err = nullptr;
+    page_crowded = false;
     ncands = read_i = nslots = open_slot = 0;
     edit_slot = -1;
 }
@@ -1748,6 +1756,7 @@ static bool page_find_words() {
         // Unsure pieces (often strays) are read but not counted.
         int found = 0;
         for (int i = 0; i < page.n; i++) found += !page.words[i].guessed && !page.words[i].unsure;
+        if (found > PAGE_CROWDED) { page_crowded = true; return false; }
         // nothing typed yet: 12 or 24 words, from how many are on the page
         // (strays and a few unfound words either way)
         if (!word_n) new_words = found > 16 ? 24 : 12;
@@ -1942,7 +1951,8 @@ static bool page_probe(const uint8_t *frame, int w, int h) {
     int found = 0;
     for (int i = 0; ok && i < page.n; i++) found += !page.words[i].guessed && !page.words[i].unsure;
     secure_zero(&page, sizeof(page));
-    return found >= PAGE_MIN_WORDS;
+    seed_miss = found > PAGE_CROWDED ? SEED_CROWDED : SEED_MISSED;
+    return found >= PAGE_MIN_WORDS && found <= PAGE_CROWDED;
 }
 
 // Out of memory: which step, and the largest block left (found by trying),
@@ -1981,6 +1991,13 @@ static void page_tick(lv_timer_t *t) {
                 if (!page.words[cands[i].piece].guessed) lv_obj_set_style_border_color(page_boxes[i], TEXT_3, 0);
             }
             lv_refr_now(nullptr);   // each band holds the screen: show the boxes first
+        } else if (page_crowded) {   // the still had far more than the live look: the live camera again, and why
+            page_flow_wipe();
+            page_retake = true;
+            ui_goto(UI_SCAN_SEED);
+            seed_miss = SEED_CROWDED;
+            hold_missed = true;
+            scan_status(SEED_PROMPT, SEED_CROWDED, TEXT);
         } else { platform_camera_stop(); ui_goto(UI_PAGE_FOUND); }   // nothing found: the photo, to see why
         return;
     }
