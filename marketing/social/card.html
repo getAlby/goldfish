@@ -1,0 +1,58 @@
+<!doctype html>
+<!-- Link preview card (og:image), 1200x630. make.sh opens this once per page with ?p=<page>
+     and screenshots it into landing/img/social/<page>.png. Text left, a render on the right. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Rethink+Sans:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; }
+  body { position: relative; background: #CDCBC8; color: #14222B;
+    font-family: "Rethink Sans", ui-sans-serif, system-ui, sans-serif; }
+  .shot { position: absolute; top: 0; height: 630px; }
+  /* the renders' own grey, fading over the left of the picture so the text sits on plain ground */
+  .fade { position: absolute; inset: 0;
+    background: linear-gradient(90deg, #CDCBC8 0, #CDCBC8 500px, rgba(205,203,200,0) 700px); }
+  .text { position: absolute; left: 72px; top: 64px; bottom: 64px; width: 480px;
+    display: flex; flex-direction: column; }
+  .brand { display: flex; align-items: center; gap: 16px; font-size: 40px; font-weight: 700; letter-spacing: -0.01em; }
+  .brand img { height: 40px; }
+  h1 { margin: auto 0 0; font-size: 68px; line-height: 1.02; font-weight: 700; letter-spacing: -0.025em; }
+  p { margin: 22px 0 0; font-size: 30px; line-height: 1.3; font-weight: 500; color: #3E4F59; }
+  .url { margin-top: auto; padding-top: 28px; font-size: 24px; font-weight: 500; color: #5A6B75; }
+</style>
+</head>
+<body>
+<img class="shot" id="shot" alt="">
+<div class="fade"></div>
+<div class="text">
+  <div class="brand"><img id="mark" alt="">  <span id="name"></span></div>
+  <h1 id="title"></h1>
+  <p id="line"></p>
+  <div class="url">reneaaron.github.io/goldfish</div>
+</div>
+<script>
+  const R = "../renders/out/", FISH = "../mascot/goldfish-mark.svg", DOVE = "../companion/dove-mark.svg";
+  // shot: render; x: its left edge in px; h: its height (630 fits the whole render, more crops in)
+  const PAGES = {
+    landing:   { title: "Sign and forget.", line: "A Bitcoin signer you build yourself. Nothing is saved.", shot: "07_hero_home", x: 400, h: 660 },
+    changelog: { title: "What's new", line: "Recent changes to Goldfish and Dove, week by week.", shot: "14_sign_flow", x: 440, h: 640 },
+    parts:     { title: "Get the parts", line: "One board with its camera, a cable and a printed case.", shot: "02_back", x: 500, h: 600 },
+    assemble:  { title: "Assemble", line: "Connect the camera and press it into the case.", shot: "04_edge", x: 380, h: 680 },
+    start:     { title: "First use", line: "Set up a seed, connect a wallet, sign.", shot: "08_slide_to_sign", x: 400, h: 660 },
+    metal:     { title: "Steel backup", line: "Stamp your 12 words into washers on a bolt.", shot: "15_metal_stack", x: 330, h: 600 },
+    cards:     { title: "Backup cards", line: "Print blank cards for your 12 words and SeedQR.", shot: "13_backup_copy", x: 380, h: 660 },
+    flasher:   { title: "Flash Goldfish", line: "Put the latest firmware on your board from the browser.", shot: "01_hero_review", x: 420, h: 660 },
+    wallet:    { title: "Dove", line: "The wallet app for Goldfish. It never holds your keys.", shot: "10_desk", x: 360, h: 700, dove: true },
+  };
+  const p = PAGES[new URLSearchParams(location.search).get("p")] || PAGES.landing;
+  const shot = document.getElementById("shot");
+  shot.src = R + p.shot + ".png"; shot.style.left = p.x + "px"; shot.style.height = p.h + "px";
+  shot.style.top = (630 - p.h) / 2 + "px";
+  document.getElementById("mark").src = p.dove ? DOVE : FISH;
+  document.getElementById("name").textContent = p.dove ? "dove" : "goldfish";
+  document.getElementById("title").textContent = p.title;
+  document.getElementById("line").textContent = p.line;
+</script>
+</body>
+</html>

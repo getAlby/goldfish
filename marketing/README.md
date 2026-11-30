@@ -124,6 +124,10 @@ data from SeedSigner's public test vectors; the transaction is SeedSigner's
 test transaction redone on mainnet (`firmware/sim/make_mainnet_psbt.py`), with a
 made-up coin.
 
+## Link previews
+
+Each site page has `og:` and `twitter:` tags pointing at its own 1200×630 card in `landing/img/social/` (served at `/img/social/`). `social/card.html` lays out one card per page (title, one line, a render from `renders/out`); `social/make.sh` screenshots them all with headless Chrome. Rerun it after changing a page's title or a render it uses. A new page gets an entry in `card.html`'s `PAGES`, in `make.sh`'s list, and the same tags in its `<head>`.
+
 ## Copy guidelines
 
 Claims must match what the hardware and firmware actually do:
