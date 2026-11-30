@@ -302,7 +302,8 @@ static int run_shots(const char *dir) {
     ui_goto(UI_SCAN_SEED);
     pump(300); save(dir, "2_scan_waiting");
     // The scan clip, one frame per 100 ms (2_scan_clip_NN, made into 2_scan.webp):
-    // the empty desk, then a written backup sliding in until it is whole in view.
+    // the empty desk, then a written backup sliding in until it is whole in view,
+    // held there until the shutter's ring is nearly full (STEADY_MS in ui.cpp).
     const char *card = "sim/samples/handwritten_page_demo.png";
     setenv("SIM_CAMERA", card, 1);   // the sharper picture, once held still
     {
@@ -315,9 +316,10 @@ static int run_shots(const char *dir) {
             save(dir, name);
             return true;
         };
-        for (int i = 0; i < 6; i++) if (!frame(400)) { fprintf(stderr, "no %s\n", card); return 1; }
-        for (int i = 20; i >= 0; i--) frame(260 * i * i / 400);   // eases in
-        for (int i = 0; i < 8; i++) frame(0);                       // held in view, not yet long enough to read
+        // the empty desk: shorter than HOLD_GRACE_MS, so no ring on it yet
+        for (int i = 0; i < 2; i++) if (!frame(400)) { fprintf(stderr, "no %s\n", card); return 1; }
+        for (int i = 17; i >= 0; i--) frame(260 * i * i / 400);   // eases in (from 20: off the edge before 17)
+        for (int i = 0; i < 29; i++) frame(0);                      // held in view, the ring nearly full
         if (ui_current() != UI_SCAN_SEED) { fprintf(stderr, "the clip's page was read too soon\n"); return 1; }
     }
     // Still held: the words are found, read and confirmed.
