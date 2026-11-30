@@ -19,19 +19,24 @@ The eye must contrast with both the body and the ground. Type: Rethink Sans
 for headings, Inter for device text, JetBrains Mono for numbers. The wordmark
 is lowercase (`goldfish`, as in the site header and on the device).
 
-### Companion app: Bowl (draft)
+### Companion app: Dove (draft)
 
-**Bowl** is the draft name for the watch-only companion app. Its mark is a
-fishbowl of the same QR modules on a 9 × 9 grid, in the case blue `#0A7ED0`,
-with the Goldfish eye in fish orange as the fish. The SVGs in `companion/` are the
-source of truth; `companion/index.html` is the brand sheet (rules, lockups, tagline):
+**Dove** is the draft name for the watch-only companion app: like a carrier
+pigeon, it carries the transaction to Goldfish and the signed one out, and never
+holds the keys. Its mark is a standing pigeon (the rock dove) of the same QR
+modules on a 9 × 9 grid, in the case blue `#0A7ED0`; the head is the Goldfish
+eye in ink, and the feet are the only orange. The SVGs in `companion/` are the
+source of truth; `companion/index.html` is the brand sheet (marks, icons, lockups, rules):
 
-- `bowl-mark.svg`: blue bowl, orange eye, for light grounds
-- `bowl-icon.svg` / `bowl-icon-dark.svg`: app tiles on blue and on ink
+- `dove-mark.svg` / `dove-mark-dark.svg`: for light and for dark grounds (on ink the
+  body is light blue `#4FA8EC`, as legible there as the fish orange)
+- `dove-icon.svg` / `dove-icon-dark.svg`: app tiles on blue and on ink, the mark at
+  scale 1 like `goldfish-icon.svg`, so both icons share one module size
 
-Next to the fish, use the same module size (the bowl is then about twice as
-tall). Orange appears in Bowl only as the eye. The name hasn't been checked for
-app-store, domain or trademark clashes.
+Next to the fish, use the same module size. Nothing in its beak or on its legs.
+The name hasn't been checked for app-store, domain or trademark clashes (Dove
+soap is the obvious one). Earlier options, including the Bowl draft, are in
+`companion/options/` (`options/index.html` compares them).
 
 ## Product renders
 
@@ -118,6 +123,10 @@ colours, not tested prints. Screens show example
 data from SeedSigner's public test vectors; the transaction is SeedSigner's
 test transaction redone on mainnet (`firmware/sim/make_mainnet_psbt.py`), with a
 made-up coin.
+
+## Link previews
+
+Each site page has `og:` and `twitter:` tags pointing at its own 1200×630 card in `landing/img/social/` (served at `/img/social/`). `social/card.html` lays out one card per page (title, one line, and the picture that page is about: its own photo, drawing, real screens or a render); `social/make.sh` screenshots them all with headless Chrome. Rerun it after changing a page's title, a picture it uses, or the cards' layout in `cards/index.html` (the Backup cards card copies the real wallet-size cards from there). A new page gets an entry in `card.html`'s `PAGES`, in `make.sh`'s list, and the same tags in its `<head>`.
 
 ## Copy guidelines
 
