@@ -775,7 +775,8 @@ pub fn build_bump(wallet: &mut Wallet, txid: &str, sat_per_vb: f64) -> Res<Psbt>
         e => e.to_string(),
     })?;
     builder.fee_rate(fee_rate(sat_per_vb)?).only_witness_utxo();
-    builder.finish().map_err(spend_error)
+    let psbt = builder.finish().map_err(spend_error)?;
+    Ok(for_goldfish(wallet, psbt))
 }
 
 pub fn build_psbt(wallet: &mut Wallet, to: &str, amount_sat: u64, sat_per_vb: f64) -> Res<Psbt> {
@@ -795,10 +796,19 @@ pub fn build_psbt(wallet: &mut Wallet, to: &str, amount_sat: u64, sat_per_vb: f6
     builder
         .add_recipient(address.script_pubkey(), Amount::from_sat(amount_sat))
         .fee_rate(fee_rate)
-        // Witness UTXOs only: a smaller PSBT, fewer QR frames. Goldfish
-        // checks the amount it signs for against the witness UTXO.
+        // Previous transactions are added by for_goldfish, only when needed.
         .only_witness_utxo();
-    builder.finish().map_err(spend_error)
+    let psbt = builder.finish().map_err(spend_error)?;
+    Ok(for_goldfish(wallet, psbt))
+}
+
+/// What Goldfish needs to check the fee. A segwit signature covers only its
+/// own input's amount, so with several inputs Goldfish refuses any whose
+/// whole previous transaction is missing: amounts given falsely over two
+/// signings could otherwise hide a fee. A single coin's amount is in its
+/// only signature, so it stays bare for a shorter QR.
+fn for_goldfish(wallet: &Wallet, psbt: Psbt) -> Psbt {
+    if psbt.inputs.len() > 1 { psbt_for_export(wallet, &psbt) } else { psbt }
 }
 
 /// BDK's errors in words: the two a person can act on.
@@ -969,7 +979,7 @@ pub fn fund_for_demo(wallet: &mut Wallet, sat: u64) {
         input: vec![TxIn {
             previous_output: OutPoint::new(
                 "0707070707070707070707070707070707070707070707070707070707070707".parse().unwrap(),
-                0,
+                sat as u32, // another amount, another coin
             ),
             ..Default::default()
         }],
@@ -1136,7 +1146,8 @@ pub fn psbt_from_base64(s: &str) -> Res<Psbt> {
 
 /// `psbt` for a signer that isn't Goldfish (a .psbt file, or copied as
 /// text): with each input's whole previous transaction, which Trezor and
-/// Ledger ask for. Goldfish's QR leaves them out to stay small.
+/// Ledger ask for. Goldfish's QR has them only with several inputs
+/// (for_goldfish), to stay small.
 pub fn psbt_for_export(wallet: &Wallet, psbt: &Psbt) -> Psbt {
     let mut out = psbt.clone();
     for (input, txin) in out.inputs.iter_mut().zip(&psbt.unsigned_tx.input) {
@@ -1622,6 +1633,25 @@ mod tests {
         signed.inputs[0].partial_sigs.insert(bdk_wallet::bitcoin::PublicKey::new(other), sig);
         assert!(add_signatures(&w, &mut psbt, signed, 2).unwrap_err().contains("doesn't check out"));
         assert!(psbt.inputs[0].partial_sigs.is_empty(), "nothing merged");
+    }
+
+    #[test]
+    fn several_coins_carry_their_previous_transactions() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        fund_for_demo(&mut w, 50_000);
+        let to = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl";
+        // both coins: each input with the transaction that made its coin
+        let both = build_psbt(&mut w, to, 120_000, 1.0).unwrap();
+        assert_eq!(both.inputs.len(), 2);
+        for (input, txin) in both.inputs.iter().zip(&both.unsigned_tx.input) {
+            let prev = input.non_witness_utxo.as_ref().expect("Goldfish refuses several coins without them");
+            assert_eq!(prev.compute_txid(), txin.previous_output.txid);
+        }
+        // one coin: its amount is in its only signature, the QR stays small
+        let one = build_psbt(&mut w, to, 30_000, 1.0).unwrap();
+        assert_eq!(one.inputs.len(), 1);
+        assert!(one.inputs[0].non_witness_utxo.is_none());
     }
 
     #[test]
