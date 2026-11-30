@@ -18,6 +18,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LAYOUT = ROOT / "layout"
+MARK = ROOT / "marketing" / "mascot" / "goldfish-mark.svg"   # the logo, inlined so a page makes no extra request
 
 NOTE = "Goldfish is open source. Early, and not for real funds yet."
 
@@ -53,7 +54,9 @@ def nav_links(root, here):
 
 def render(cfg):
     root = cfg.get("root", "../")
-    header = (LAYOUT / "header.html").read_text().strip()
+    mark = re.sub(r"<!--.*?-->\s*", "", MARK.read_text(), flags=re.S).strip()
+    mark = mark.replace(' width="282" height="162">', ' aria-hidden="true">')
+    header = (LAYOUT / "header.html").read_text().strip().replace("{{mark}}", mark)
     header = header.replace("{{brand_href}}", root or "#").replace("{{links}}", nav_links(root, cfg["here"]))
     footer = (LAYOUT / "footer.html").read_text().strip()
     footer = footer.replace("{{root}}", root).replace("{{note}}", cfg["note"])
