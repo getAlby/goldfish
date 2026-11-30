@@ -335,10 +335,11 @@ static UrDecoder ur_dec;
 static PsbtReview review;
 static int out_index;
 
-// Written words on Scan seed are read without a tap, once the view has held
-// still on them for STEADY_MS: the sharper picture that follows needs the
-// user still anyway. A QR never starts it (any finder pattern seen restarts
-// the wait), but a blurry one can look like words: Words found offers Retake.
+// Written words on Scan seed are read once the view has held still on them
+// for STEADY_MS (the sharper picture that follows needs the user still
+// anyway), or at a tap on the shutter or the picture. A QR never starts it
+// (any finder pattern seen restarts the wait, and a tap is ignored), but a
+// blurry one can look like words: Words found offers Retake.
 #define STEADY_MS 4000
 #define PROBE_MS 500        // at most this often: finding the words takes a while on the board
 #define STEADY_DIFF 6       // mean change per pixel between frames (of 255) that counts as moving
@@ -347,7 +348,7 @@ static int out_index;
 static uint8_t steady_ref[(PREV_W / 4) * (PREV_H / 4)];   // the last preview, small: a picture of the seed, wiped by scan_stop
 static bool steady_have;
 static uint32_t steady_since, last_probe;
-// hold_missed: the pill filled on no words; nothing more shows until the view moves.
+// hold_missed: the ring filled on no words; nothing more shows until the view moves.
 static bool hold_shown, hold_missed;
 static int hold_last = -1;   // the ring's fill as last drawn (0..100)
 // The view moved (no QR in it) since the last status: the status gives way to
@@ -535,7 +536,7 @@ static bool cam_err;   // the scan screen is showing platform_camera_error()
 // The shutter, or a tap on the picture: take it now
 #define SHUTTER 64
 static void shutter_tap() {
-    if (scan_timer && !cam_err && !ui_page_read()) hold_missed = true;
+    if (scan_timer && !cam_err && !qrscan_finders() && !ui_page_read()) hold_missed = true;
 }
 
 // Scan seed's shutter in place of a status, and the tip over the picture (none: hidden)
@@ -572,9 +573,9 @@ static void hold_show() {
     shutter_show("Hold still");
 }
 
-// True once the view has held still on what looks like written words.
-static bool page_watch(const uint8_t *frame, int w, int h) {
-    uint32_t now = lv_tick_get();
+// The preview's mean change per pixel since the last frame (also one with a
+// QR, so the first frame after it counts as a move); -1 on the first frame.
+static int steady_step() {
     int diff = 0, k = 0;
     for (int y = 0; y < PREV_H; y += 4)
         for (int x = 0; x < PREV_W; x += 4, k++) {
@@ -582,9 +583,15 @@ static bool page_watch(const uint8_t *frame, int w, int h) {
             diff += abs(v - steady_ref[k]);
             steady_ref[k] = v;
         }
-    diff /= k;
-    // the first frame looked at (a QR may have come first): a status before it gives way too
-    if (!steady_have) { steady_have = true; steady_since = now; view_moved = !qrscan_finders(); return false; }
+    if (!steady_have) { steady_have = true; return -1; }
+    return diff / k;
+}
+
+// True once the view has held still on what looks like written words.
+static bool page_watch(const uint8_t *frame, int w, int h) {
+    uint32_t now = lv_tick_get();
+    int diff = steady_step();
+    if (diff < 0) { steady_since = now; return false; }
     if (diff > STEADY_DIFF) page_armed = true;
     if (diff > STEADY_DIFF && !qrscan_finders()) view_moved = true;
     if (diff > STEADY_DIFF || qrscan_finders()) { steady_since = now; hold_missed = false; return false; }
@@ -639,7 +646,7 @@ static void scan_tick(lv_timer_t *) {
         if (scan_mode == SCAN_SEED && page_watch(frame, w, h) && !ui_page_read()) hold_missed = true;
         return;
     }
-    if (scan_mode == SCAN_SEED) handle_seed_payload(p);
+    if (scan_mode == SCAN_SEED) { steady_step(); handle_seed_payload(p); }
     else if (scan_mode == SCAN_WALLET) handle_wallet_payload(p);
     else handle_confirm_payload(p);
     memset(&p, 0, sizeof(p));
@@ -705,9 +712,9 @@ static void build_scan(ScanMode mode) {
     lv_obj_t *scr = screen();
     static const char *titles[] = {"Scan seed", "Scan", "Check card"};
     // The title says what is scanned; one line says what to do. The second
-    // line stays empty until there is something to report, except on Scan
-    // seed: there it says how words are read (nothing to tap), until a status.
-    // The wallet's scanner says what it takes instead, until a status.
+    // line stays empty until there is something to report. Scan seed shows
+    // its shutter instead of both lines, until a status. The wallet's scanner
+    // says what it takes instead, until a status.
     static const char *prompts[] = {"", "", "Let's check it matches"};
     topbar(scr, titles[mode], scan_back_cb);
     preview_image(scr);
@@ -795,7 +802,9 @@ static void build_scan(ScanMode mode) {
         lv_obj_set_style_radius(hold_tip, LV_RADIUS_CIRCLE, 0);
         lv_obj_set_style_bg_color(hold_tip, BG, 0);
         lv_obj_set_style_bg_opa(hold_tip, LV_OPA_80, 0);
-        lv_obj_center(text(hold_tip, "", &inter_17_semi, TEXT, LV_TEXT_ALIGN_CENTER));
+        lv_obj_t *tip = text(hold_tip, "", &inter_17_semi, TEXT, LV_TEXT_ALIGN_CENTER);
+        lv_obj_set_style_max_width(tip, CW, 0);   // tips are written to fit; this only keeps a slip on screen
+        lv_obj_center(tip);
         lv_obj_align(hold_tip, LV_ALIGN_TOP_MID, 0, BAR + PREV_H - 44);   // low, off the words a page fits between the corners
         lv_obj_add_flag(hold_tip, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(scan_msg, LV_OBJ_FLAG_HIDDEN);   // until a status
