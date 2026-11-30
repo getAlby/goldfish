@@ -19,6 +19,8 @@ Run from firmware/ (page_cli: handwriting/build.sh):
                       in whole 10ms bands of 217 lines; saved as <light>-exp868, scored
                       apart. Going up only seems to work from a fresh boot (the sensor
                       starts near 868); lowering works any time.
+      --frames 4   average 4 frames per shot (still and each zoom band), for dim
+                      light; saved as <light>-a4, scored apart
       --sweep-focus 0,100,200,...   one card (the first of --cards), shot by itself at
                       each lens position after one Enter; prop board and card so
                       neither moves. Prints a sharpness per position; folders <light>-f<code>
@@ -104,7 +106,7 @@ def save(out, light, cid, n, shot, seed, extra=None):
         labels = json.load(open(lp)) if os.path.exists(lp) else []
         labels = [e for e in labels if e["file"] != name]
         labels.append({"file": name, "seed": seed, "exp": shot.get("exp"), "gain": shot.get("gain"),
-                       "max_exp": shot.get("max_exp"), **(extra or {}),
+                       "max_exp": shot.get("max_exp"), "frames": shot.get("frames", 1), **(extra or {}),
                        "mean": round(ImageStat.Stat(shot["still"]).mean[0])})
         json.dump(sorted(labels, key=lambda e: e["file"]), open(lp, "w"), indent=1)
 
@@ -281,6 +283,7 @@ def main():
     ap.add_argument("--angles", help="comma-separated: one shot per angle and card, e.g. straight,rotated,tilted,far")
     ap.add_argument("--note", help="key=value saved with every shot, e.g. pen=pencil")
     ap.add_argument("--max-exp", type=int, help="longest exposure in lines, whole bands of 217 (10ms), at most 868")
+    ap.add_argument("--frames", type=int, help="frames averaged per shot, 1..8 (camdump's own default: 1)")
     ap.add_argument("--sweep-focus", help="comma-separated lens positions, 0..1023")
     ap.add_argument("--port")
     ap.add_argument("--score", action="store_true")
@@ -293,7 +296,8 @@ def main():
         return score(args.out)
     if args.redraw:
         return redraw(args.redraw)
-    ser = serial.Serial(args.port or find_port(), 115200, timeout=5)
+    # averaged shots take a frame per band and frame: give them time
+    ser = serial.Serial(args.port or find_port(), 115200, timeout=5 * (args.frames or 1))
     if args.boot:
         ser.write(b"b\n")
         print("rebooting to the BOOT drive: copy the signer's firmware.uf2 onto it")
@@ -310,8 +314,11 @@ def main():
     light = args.light
     # always set: camdump keeps the last run's limit until it restarts
     ser.write(f"e {args.max_exp or 217}\n".encode())
+    ser.write(f"a {args.frames or 1}\n".encode())
     if args.max_exp:
         light = f"{light}-exp{args.max_exp}"
+    if args.frames and args.frames > 1:
+        light = f"{light}-a{args.frames}"
 
     if args.sweep_focus:
         return sweep(ser, args, key, cards[0], light)

@@ -121,6 +121,12 @@ picture is small and misses faint letters, most often at a word's ends, so
 each word's box then grows along its row to the ink the sharper picture shows
 within a row height of it (never into the next piece of the row: two pieces
 of one word, or a row number found apart from its word, are left as they are).
+In dim light the camera on Scan seed may expose up to 40 ms (other scans keep
+10 ms for animated QRs); once its gain is at the top as well, the first picture
+is the mean of 2 to 8 frames, more the darker it is (each ~45 ms, while you
+hold still), and the strips are cut from it, because the sharper picture would
+be as noisy as one frame. On the board, five handwritten cards at gain 15.5x
+read 20% of their words from one frame and 48 to 65% from 4 to 8, none wrong.
 Words found then
 shows the first picture with each word boxed (amber: a gap where a word should
 be) and how many there are, so a blurry, dark or badly framed picture is

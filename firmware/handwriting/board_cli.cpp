@@ -122,8 +122,8 @@ int main(int argc, char **argv) {
             first = false;
             for (int k = 0; k < 8; k++)
                 printf("%s%.1f", k ? ", " : "", k % 2 ? (xy[k] * CAM_ZOOM - oy) / s + y0 : (xy[k] * CAM_ZOOM - ox) / s + x0);
-            printf("], \"column\": %d, \"row\": %d, \"guessed\": %s, \"word\": \"%s\", \"margin\": %.2f, \"ok\": %s}",
-                   page.words[i].column, page.words[i].row, page.words[i].guessed ? "true" : "false",
+            printf("], \"column\": %d, \"guessed\": %s, \"word\": \"%s\", \"margin\": %.2f, \"ok\": %s}",
+                   page.words[i].column, page.words[i].guessed ? "true" : "false",
                    res[i].word >= 0 ? seed_word(res[i].word) : "", res[i].margin, ok[i] ? "true" : "false");
         }
         printf("]}\n");

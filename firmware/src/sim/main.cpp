@@ -247,6 +247,10 @@ void platform_camera_still_free() {
     still = zoomed = nullptr;
 }
 
+void platform_camera_long_exposure(bool) {}
+// SIM_DIM: act as the board does in dim light, to test the app's path for it
+bool platform_camera_averaged() { return still && getenv("SIM_DIM"); }
+
 // ------------------------------------------------------------ screenshots
 static uint8_t shot_buf[240 * 320 * 2];
 static lv_display_t *shot_disp;

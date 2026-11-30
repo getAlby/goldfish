@@ -6,7 +6,7 @@ The page is a public test seed (handwriting/make_page.py). Never real funds.
 """
 from PIL import Image
 
-from device import FIRMWARE
+from device import FIRMWARE, Device
 from flows import review_and_sign, type_words
 
 PAGE = FIRMWARE / "sim" / "samples" / "handwritten_page.png"
@@ -166,6 +166,27 @@ def test_demo_page_signs_the_demo_transaction(dev):
     dev.tap("Matches my backup")
     dev.wait_for(lambda: dev.screen == "WALLET", what="the seed to load")
     sign_demo_transaction(dev)
+
+
+def test_dim_light_reads_from_the_still(tmp_path):
+    """In dim light the board averages frames into the still and cuts the
+    strips from it, not from the noisy sharper bands (SIM_DIM: the sim does
+    the same). From the plain 240 px still a few words stay unread, but none
+    is read wrong: each word read is the demo seed's own, in its place."""
+    seed = "height demise useless trap grow lion found off key clown transfer enroll".split()
+    dev = Device(tmp_path, env={"SIM_DIM": "1"})
+    try:
+        dev.tap("Scan")
+        dev.show_page(FIRMWARE / "sim" / "samples" / "handwritten_page_demo.png")
+        dev.wait_for(lambda: dev.screen == "PAGE_FOUND", ms=8000, what="the words to be found")
+        dev.wait(200)   # past the fade-in
+        dev.tap("Read")
+        dev.wait_for(lambda: dev.screen == "PAGE_REVIEW", ms=20000, what="the words to be read")
+        listed = dev.texts()[-13:-1]   # the 12 slots, between the count and "Fix word n"
+        assert sum(w == "?" for w in listed) <= 4, dev.text()
+        assert all(w in ("?", s) for w, s in zip(listed, seed)), dev.text()
+    finally:
+        dev.close()
 
 
 def test_wrong_word_elsewhere_gets_no_checksum_offer_on_the_last(dev):

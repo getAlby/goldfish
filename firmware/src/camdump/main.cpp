@@ -16,8 +16,11 @@
 //   f <code>    lens position, 0..1023 (the signer: CAM_FOCUS in camera.cpp);
 //               camera.cpp sets its own on every capture start, so it's put
 //               back after each frame
+//   a <n>       frames to average per shot, 1..8: the still is the mean of n
+//               preview frames, each band of the zoom the mean of n frames of
+//               that band (the page holds still; noise falls by sqrt(n))
 // A shot (also on a tap of the screen) is sent as:
-//   GFD still 240 180 exp=<lines> gain=<x16>\n + 240*180 bytes  (what page_find sees)
+//   GFD still 240 180 exp=<lines> gain=<x16> ... frames=<n>\n + 240*180 bytes  (what page_find sees)
 //   GFD zoom 480 360\n + 480*360 bytes, in bands from later frames, as the app cuts strips
 //   GFD done\n
 #include <Arduino.h>
@@ -36,6 +39,10 @@ alignas(4) static uint8_t prev[W * H];
 // as the signer takes them, and only then sent (sending between bands took
 // seconds, and a hand that moved meanwhile tore the picture)
 alignas(4) static uint8_t zoom[W * CAM_ZOOM * H * CAM_ZOOM];
+// running sums for averaging one band of the zoom; a still's are kept in
+// zoom, idle until the bands are taken
+static uint16_t sum[W * CAM_ZOOM * BAND];
+static int frames = 1;
 static lv_image_dsc_t prev_dsc;
 static lv_obj_t *prev_img, *id_label, *info_label;
 static volatile bool tapped;
@@ -108,15 +115,31 @@ static void shot() {
         apply_focus();
         if (f) { memcpy(prev, f, sizeof(prev)); break; }
     }
+    // more preview frames, added up (the first is prev)
+    int got = 1;
+    uint16_t *ssum = (uint16_t *)zoom;
+    static_assert(sizeof(zoom) >= W * H * sizeof(uint16_t), "a still's sums fit in zoom");
+    if (frames > 1) {
+        for (int i = 0; i < W * H; i++) ssum[i] = prev[i];
+        for (uint32_t t0 = millis(); got < frames && millis() - t0 < 1500 * frames;) {
+            const uint8_t *f = platform_camera_frame(&w, &h);
+            apply_focus();
+            if (!f || w != W || h != H) continue;
+            for (int i = 0; i < W * H; i++) ssum[i] += f[i];
+            got++;
+        }
+    }
     uint8_t *still = platform_camera_still(&w, &h, &room);
+    if (still && got > 1)
+        for (int i = 0; i < W * H; i++) still[i] = uint8_t((ssum[i] + got / 2) / got);
     if (!still) {
         Serial.printf("GFD done error=%s\n", platform_camera_error() ? platform_camera_error() : "no picture");
         info("No picture");
         return;
     }
     info("Sending...");
-    Serial.printf("GFD still %d %d exp=%lu gain=%lu max_exp=%d focus=%d\n", w, h, (unsigned long)exp,
-                  (unsigned long)gain, max_exp ? max_exp : 217, focus);
+    Serial.printf("GFD still %d %d exp=%lu gain=%lu max_exp=%d focus=%d frames=%d\n", w, h, (unsigned long)exp,
+                  (unsigned long)gain, max_exp ? max_exp : 217, focus, got);
     if (!send(still, w * h)) {
         platform_camera_still_free();
         info("Not sent: is capture.py running?");
@@ -125,7 +148,17 @@ static void shot() {
     Serial.printf("GFD zoom %d %d\n", w * CAM_ZOOM, h * CAM_ZOOM);
     bool ok = true;
     const int zw = w * CAM_ZOOM, zh = h * CAM_ZOOM;
-    for (int y0 = 0; ok && y0 < zh; y0 += BAND) ok = platform_camera_band(y0, BAND, zoom + y0 * zw);
+    for (int y0 = 0; ok && y0 < zh; y0 += BAND) {
+        uint8_t *b = zoom + y0 * zw;
+        ok = platform_camera_band(y0, BAND, b);
+        if (!ok || frames == 1) continue;
+        for (int i = 0; i < zw * BAND; i++) sum[i] = b[i];
+        for (int k = 1; ok && k < frames; k++) {
+            ok = platform_camera_band(y0, BAND, b);
+            for (int i = 0; ok && i < zw * BAND; i++) sum[i] += b[i];
+        }
+        for (int i = 0; ok && i < zw * BAND; i++) b[i] = uint8_t((sum[i] + frames / 2) / frames);
+    }
     if (!ok) memset(zoom, 0, sizeof(zoom));   // keep the byte count; the host sees the error line
     if (!send(zoom, sizeof(zoom))) {
         platform_camera_still_free();
@@ -162,6 +195,12 @@ static void serial_in() {
             apply_max_exp();
             char s[40];
             snprintf(s, sizeof(s), "Max exposure %d lines", max_exp);
+            info(s);
+        } else if (!strncmp(line, "a ", 2)) {
+            int v = atoi(line + 2);
+            frames = v < 1 ? 1 : v > 8 ? 8 : v;
+            char s[40];
+            snprintf(s, sizeof(s), "Averaging %d frames", frames);
             info(s);
         } else if (!strncmp(line, "f ", 2)) {
             int v = atoi(line + 2);
