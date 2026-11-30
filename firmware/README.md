@@ -126,7 +126,7 @@ be) and how many there are, so a blurry, dark or badly framed picture is
 retaken before the slow part; the camera is done by then. More than 40 found
 is no seed (in dim light noise reads as ink and the rows break into dozens of
 narrow boxes): no picture is taken, and Scan seed stays live with "More light,
-fill the view" under its prompt (if only the sharp still has that many, it
+fill the view" over the preview (if only the sharp still has that many, it
 goes back there with the same line). Read reads each strip
 as a whole word (`src/app/word_reader.cpp`: a small int8 network, 138k weights, trained on synthetic strips and words
 from AI-generated photos of written seeds by `handwriting/train_words.py` and exported by `handwriting/export_words.py`;
