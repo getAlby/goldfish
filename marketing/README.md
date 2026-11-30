@@ -126,7 +126,7 @@ made-up coin.
 
 ## Link previews
 
-Each site page has `og:` and `twitter:` tags pointing at its own 1200×630 card in `landing/img/social/` (served at `/img/social/`). `social/card.html` lays out one card per page (title, one line, and the picture that page is about: its own photo, drawing, real screens or a render); `social/make.sh` screenshots them all with headless Chrome. Rerun it after changing a page's title or a render it uses. A new page gets an entry in `card.html`'s `PAGES`, in `make.sh`'s list, and the same tags in its `<head>`.
+Each site page has `og:` and `twitter:` tags pointing at its own 1200×630 card in `landing/img/social/` (served at `/img/social/`). `social/card.html` lays out one card per page (title, one line, and the picture that page is about: its own photo, drawing, real screens or a render); `social/make.sh` screenshots them all with headless Chrome. Rerun it after changing a page's title, a picture it uses, or the cards' layout in `cards/index.html` (the Backup cards card copies the real wallet-size cards from there). A new page gets an entry in `card.html`'s `PAGES`, in `make.sh`'s list, and the same tags in its `<head>`.
 
 ## Copy guidelines
 

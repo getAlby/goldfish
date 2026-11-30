@@ -71,9 +71,11 @@
             <div class="shadow" style="left:560px;top:330px;width:580px;height:240px;background:#fff;border-radius:20px;overflow:hidden">
               <img src="${RENDERS}02_back.png" style="width:580px;margin-top:-100px"></div>
             ${["Buy", "Buy", "Print"].map((t, i) => `<div style="left:${[578, 898, 578][i]}px;top:${[78, 78, 348][i]}px;padding:6px 14px;border-radius:999px;background:#FFF1E8;color:#C2501A;font-size:20px;font-weight:700">${t}</div>`).join("")}` },
-    // the board with the camera's ribbon plugged in, the page's own photo
-    assemble: { title: "Assemble", line: "Connect the camera and press it into the case.", bg: "#fff",
-      art: `<img src="../../assemble/img/camera-after.png" style="left:560px;top:70px;width:600px">` },
+    // the board with the camera's ribbon plugged in, and the printed case it presses into
+    assemble: { title: "Assemble", line: "Connect the camera and press it into the case.", bg: "#CDCBC8",
+      art: `<img src="${RENDERS}04_edge.png" style="left:370px;top:-40px;height:720px">
+            <div style="inset:0;background:linear-gradient(90deg,#CDCBC8 0,#CDCBC8 520px,rgba(205,203,200,0) 680px)"></div>
+            <img src="../../assemble/img/camera-after.png" style="left:362px;top:350px;width:300px;mix-blend-mode:multiply">` },
     // three real screens: a seed, a wallet, a signature
     start: { title: "First use", line: "Set up a seed, connect a wallet, sign.", bg: "#F3F0EA",
       art: screen("1_home.png", 552, 190, -5, 1) + screen("5_export_xpub.png", 760, 160, 0, 2) + screen("10_psbt_sign.png", 966, 190, 5, 3) },
@@ -81,14 +83,11 @@
     metal: { title: "Steel backup", line: "Stamp your 12 words into washers on a bolt.", bg: "#CDCBC8",
       art: `<img src="${RENDERS}15_metal_stack.png" style="left:170px;top:-40px;height:720px">
             <div style="inset:0;background:linear-gradient(90deg,#CDCBC8 0,#CDCBC8 540px,rgba(205,203,200,0) 700px)"></div>` },
-    // a word card like the page prints, being filled in by hand
+    // the real word card and QR card: cards/index.html's own markup, copied in below once it has loaded
     cards: { title: "Backup cards", line: "Print blank cards for your 12 words and SeedQR.", bg: "#FFF1E8",
-      art: `<div class="shadow" style="left:600px;top:60px;width:540px;height:500px;background:#fff;border-radius:18px;padding:30px 36px;box-sizing:border-box;transform:rotate(4deg)">
-              <div style="font-size:16px;font-weight:700;letter-spacing:.12em;color:#5A6B75;margin-bottom:12px">WORD CARD</div>
-              <div style="display:grid;grid-template-columns:1fr 1fr;column-gap:30px">
-                <div>${wordLines(["fish", "lamp", "orbit", "", "", ""], 1)}</div>
-                <div>${wordLines(["", "", "", "", "", ""], 7)}</div>
-              </div></div>` },
+      art: `<iframe id="cards" src="../../cards/index.html" style="visibility:hidden;width:1200px;height:900px;border:0"></iframe>
+            <div id="qrcard" style="left:600px;top:262px;transform:rotate(-4deg)"></div>
+            <div id="wordcard" style="left:556px;top:52px;transform:rotate(3deg)"></div>` },
     // the board from the back: BOOT next to USB-C, and the file going onto it
     flasher: { title: "Flash Goldfish", line: "Put the latest firmware on your board from the browser.", bg: "#EDF2F4",
       art: `<svg style="left:660px;top:30px" width="420" height="573" viewBox="0 0 220 300">
@@ -101,9 +100,10 @@
               <line x1="110" y1="252" x2="110" y2="300" stroke="#14222B" stroke-width="3"/></svg>
             <div class="shadow" style="left:770px;top:200px;padding:16px 22px;border-radius:14px;background:#FFF1E8;border:2px solid #FFD9C2;color:#14222B;font-size:26px;font-weight:700;display:flex;gap:12px;align-items:center">
               <svg width="28" height="34" viewBox="0 0 24 28"><path d="M3 2h12l6 6v18H3z" fill="#FFF1E8" stroke="#C2501A" stroke-width="2"/><path d="M15 2v6h6" fill="none" stroke="#C2501A" stroke-width="2"/></svg>firmware.uf2</div>` },
-    // Dove's sign dialog: the QR that carries the transaction to Goldfish
+    // Dove's main window: balance, Receive and Send, activity
     wallet: { title: "Dove", line: "The wallet app for Goldfish. It never holds your keys.", bg: "#E7F1FA", dove: true,
-      art: `<img class="shadow" src="../../wallet/img/sign_dialog.webp" style="left:570px;top:130px;width:610px;border-radius:16px">` },
+      art: `<div class="shadow" style="left:556px;top:150px;width:640px;height:250px;border-radius:16px;overflow:hidden;background:#F4F7F8">
+              <img src="../../wallet/img/wallet.webp" style="width:640px;display:block"></div>` },
   };
 
   const p = PAGES[new URLSearchParams(location.search).get("p")] || PAGES.landing;
@@ -113,6 +113,20 @@
   document.getElementById("name").textContent = p.dove ? "dove" : "goldfish";
   document.getElementById("title").textContent = p.title;
   document.getElementById("line").textContent = p.line;
+  // cards: the wallet-card sheet, its two cards scaled up, in shadow roots that take the page's own styles
+  const frame = document.getElementById("cards");
+  if (frame) frame.onload = () => {
+    const doc = frame.contentDocument;
+    doc.querySelector("[name=layout][value=card]").click();
+    const css = [...doc.querySelectorAll("style")].map(e => e.textContent).join("\n").replaceAll(":root", ":host");
+    const [word, qr] = doc.querySelectorAll(".card");
+    for (const [id, card] of [["wordcard", word], ["qrcard", qr]]) {
+      const root = document.getElementById(id).attachShadow({ mode: "open" });
+      root.innerHTML = `<style>${css}:host{display:block;zoom:1.15}.card{margin:0;background:#fff;box-shadow:0 18px 30px -12px rgba(20,34,43,.35)}</style>`;
+      root.append(card.cloneNode(true));
+    }
+    frame.remove();
+  };
 </script>
 </body>
 </html>
