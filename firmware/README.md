@@ -94,13 +94,17 @@ words; a 24-word backup taps "24 words" on the first word. The keyboard only off
 word, only words with a valid checksum. The seed loads right away.
 
 Experimental: Scan seed reads a handwritten backup, on any paper (plain, ruled, a printed card; one or more
-columns; numbered or not); its prompt asks for written words. A SeedQR is also read, as soon as it is in view. For written
-words, fit the page in view and hold still: after about 2 seconds with no QR
+columns; numbered or not). A SeedQR is also read, as soon as it is in view. For written
+words, fit the page in view and hold still: after about 4 seconds with no QR
 finder pattern in view and at least 8 words found on the preview (checked at
 most twice a second), the device
-takes one picture. While it waits, a "Hold still" pill under the preview fills
-from the left; moving starts it over, and a pill that fills on no words says
-so until the view changes. It
+takes one picture. Under the preview sits a camera's shutter: while the view
+holds still, "Hold still" shows over the preview and the shutter's ring fills;
+moving starts it over, and a ring that fills on no words says "No words found
+yet" until the view changes. For hands that can't hold still that long, a tap
+on the shutter, or anywhere on the preview, takes the picture at once. A status
+(a QR that isn't a seed, a picture that failed) takes the shutter's place until
+the view moves. It
 then takes one picture and finds the words (`src/app/page_reader.cpp`: the paper's
 brightness, how dark the page's darkest strokes are (so a hard pencil or a thin pen
 still counts as ink, in a washed-out picture too), the photo's tilt, ruled and margin lines erased, blobs of ink
