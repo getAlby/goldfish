@@ -201,6 +201,20 @@ fn capture(
     // Formats with a plain grey (luma) plane: no JPEG decoding.
     const GREY_FORMATS: &[FrameFormat] = &[FrameFormat::YUYV, FrameFormat::NV12, FrameFormat::GRAY];
 
+    // Media Foundation needs COM on this thread; nokhwa sets it up only on
+    // the first thread that opens a camera, and each scan has its own.
+    #[cfg(target_os = "windows")]
+    {
+        #[link(name = "ole32")]
+        extern "system" {
+            fn CoInitializeEx(reserved: *mut std::ffi::c_void, coinit: u32) -> i32;
+        }
+        // Apartment-threaded, no OLE1 DDE: what nokhwa asks for, so its own
+        // call on the first thread agrees instead of failing.
+        const COINIT_APARTMENTTHREADED_NO_DDE: u32 = 0x2 | 0x4;
+        unsafe { CoInitializeEx(std::ptr::null_mut(), COINIT_APARTMENTTHREADED_NO_DDE) };
+    }
+
     // macOS asks the person once; the answer comes back on another thread.
     #[cfg(target_os = "macos")]
     if !nokhwa::nokhwa_check() {
@@ -234,9 +248,20 @@ fn capture(
         let res = frame.resolution();
         let (w, h) = (res.width() as usize, res.height() as usize);
         let buf = frame.buffer();
+        if h == 0 {
+            continue;
+        }
+        // Rows can be padded past the picture's width, so the row length
+        // comes from the buffer: h rows of YUYV or grey, 1.5 h of NV12 (its
+        // grey plane, then half as many rows of colour).
+        let stride = match frame.source_frame_format() {
+            FrameFormat::YUYV | FrameFormat::GRAY => buf.len() / h,
+            FrameFormat::NV12 => buf.len() * 2 / (3 * h),
+            _ => continue,
+        };
         let found = match frame.source_frame_format() {
-            FrameFormat::YUYV if buf.len() >= 2 * w * h => frames.read(w, h, |x, y| buf[2 * (y * w + x)], &mut on_preview),
-            FrameFormat::NV12 | FrameFormat::GRAY if buf.len() >= w * h => frames.read(w, h, |x, y| buf[y * w + x], &mut on_preview),
+            FrameFormat::YUYV if stride >= 2 * w => frames.read(w, h, |x, y| buf[y * stride + 2 * x], &mut on_preview),
+            FrameFormat::NV12 | FrameFormat::GRAY if stride >= w => frames.read(w, h, |x, y| buf[y * stride + x], &mut on_preview),
             _ => continue,
         };
         if let Some(text) = found {
