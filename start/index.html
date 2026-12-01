@@ -4,7 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>First use · Goldfish</title>
-<meta name="description" content="Using a Goldfish signer for the first time: set up a seed, connect it to Sparrow, verify a receive address, and sign a transaction.">
+<meta name="description" content="Using a Goldfish signer for the first time, on its own or as one signer of a multisig wallet: set up a seed, connect it to Sparrow, verify a receive address, and sign a transaction.">
+<link rel="canonical" href="https://goldfish.getalby.com/start/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Goldfish">
+<meta property="og:title" content="First use · Goldfish">
+<meta property="og:description" content="Using a Goldfish signer for the first time, on its own or as one signer of a multisig wallet: set up a seed, connect it to Sparrow, verify a receive address, and sign a transaction.">
+<meta property="og:url" content="https://goldfish.getalby.com/start/">
+<meta property="og:image" content="https://goldfish.getalby.com/img/social/start.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Three Goldfish screens: the home screen, a wallet QR code and slide to sign">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' shape-rendering='crispEdges'%3E%3Crect x='8' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='11' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='20' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='26' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='2' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='20' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='23' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='20' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='26' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='8' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='11' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='5' y='11' width='9' height='9' fill='%2314222B'/%3E%3Crect x='6' y='12' width='7' height='7' fill='%23FFFFFF'/%3E%3Crect x='8' y='14' width='3' height='3' fill='%2314222B'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -24,13 +35,7 @@
   a { color: var(--accent); }
 
   .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
-  nav { display: flex; align-items: center; gap: 4px; height: 64px; }
-  .brand { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 700; letter-spacing: -0.01em;
-           color: inherit; text-decoration: none; margin-right: auto; }
-  .brand svg { width: 40px; height: 23px; }
-  nav a.link { color: var(--muted); font-size: 15px; font-weight: 500; text-decoration: none; padding: 8px 12px; border-radius: 8px; }
-  nav a.link:hover { color: var(--text); background: var(--raised); }
-  nav a.link svg { width: 20px; height: 20px; display: block; }
+  /* layout:css */
 
   main.wrap { padding-top: 32px; padding-bottom: 96px; }
   h1 { font-size: clamp(36px, 5.6vw, 52px); font-weight: 700; letter-spacing: -0.02em; line-height: 1.05; margin: 0; }
@@ -50,7 +55,7 @@
   .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0 0; }
   .note a { color: inherit; font-weight: 600; }
   .note { background: var(--amber-dim); color: var(--amber); border-radius: 12px; padding: 12px 16px; max-width: 62ch; margin: 16px 0; font-size: 16px; }
-  @media (max-width: 640px) { nav a.link.wide { display: none; } h2 { margin-top: 40px; font-size: 24px; } }
+  @media (max-width: 640px) { h2 { margin-top: 40px; font-size: 24px; } }
 
   .steps { list-style: none; margin: 40px 0 0; padding: 0; counter-reset: step; max-width: 760px; }
   .steps > li { position: relative; padding: 0 0 44px 52px; counter-increment: step; }
@@ -74,6 +79,26 @@
   .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 16px 0; }
   .pair figure { margin: 0; }
   @media (max-width: 520px) { .pair { grid-template-columns: 1fr; } }
+
+  /* ---- single-sig or multisig, and for multisig a new wallet or one that exists: radio buttons
+     that hide the other variant's steps and lines (the step numbers are CSS counters, so they
+     follow). The script at the end only keeps the choice in the address. */
+  .seg { border: 0; padding: 0; margin: 28px 0 0; min-width: 0; }
+  .seg legend { padding: 0; margin: 0 0 8px; color: var(--faint); font-size: 14px; font-weight: 500; }
+  .seg div { display: inline-flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--raised); }
+  .seg label { display: flex; align-items: center; height: 40px; padding: 0 16px; border-radius: 10px; cursor: pointer;
+               color: var(--muted); font-size: 16px; font-weight: 600; white-space: nowrap; }
+  .seg label:hover { color: var(--text); }
+  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg label:has(:checked) { background: var(--text); color: var(--bg); }
+  .seg label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+  main:has(#w-single:checked) .multi, main:has(#w-multi:checked) .single,
+  main:has(#u-first:checked) .again, main:has(#u-again:checked) .first { display: none; }
+  .steps > li.choice { counter-increment: none; }
+  .steps > li.choice::before { content: ""; left: 10px; top: 10px; width: 12px; height: 12px; background: var(--rule); }
+  .steps > li.choice::after { top: 30px; }
+  .steps > li.choice .seg { margin: 0 0 10px; }
+  .steps > li.choice p { font-size: 16px; }
 
   /* ---- build steps: the same bar and Back/Next on parts, flasher, assemble, cards and start
      (flasher and cards show them only when opened with ?build). Keep the five copies in step. */
@@ -103,45 +128,7 @@
 </head>
 <body>
 
-<header class="wrap">
-  <nav>
-    <a class="brand" href="../">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 94 54" aria-hidden="true">
-        <rect x="20" y="0" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="30" y="0" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="40" y="0" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="50" y="0" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="40" y="10" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="50" y="10" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="60" y="10" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="80" y="10" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="0" y="20" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="40" y="20" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="50" y="20" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="60" y="20" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="70" y="20" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="40" y="30" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="50" y="30" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="60" y="30" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="80" y="30" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="20" y="40" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="30" y="40" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="40" y="40" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="50" y="40" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="10" y="10" width="29" height="29" rx="3" fill="#14222B"/>
-        <rect x="15" y="15" width="19" height="19" rx="1.5" fill="#FFFFFF"/>
-        <rect x="20" y="20" width="9" height="9" rx="1" fill="#14222B"/>
-      </svg>
-      goldfish
-    </a>
-    <a class="link wide" href="../#how">How it works</a>
-    <a class="link" href="../try/">Try it</a>
-    <a class="link wide" href="../#build">Build one</a>
-    <a class="link" href="https://github.com/reneaaron/goldfish" aria-label="GitHub">
-      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.73.5.1.68-.22.68-.49l-.01-1.9c-2.78.62-3.37-1.21-3.37-1.21-.46-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.62.07-.62 1 .07 1.53 1.06 1.53 1.06.9 1.56 2.34 1.11 2.91.85.09-.66.35-1.11.63-1.37-2.22-.26-4.56-1.14-4.56-5.07 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.36 9.36 0 0 1 12 6.96c.85 0 1.71.12 2.51.34 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.94-2.34 4.81-4.57 5.06.36.32.68.94.68 1.9l-.01 2.82c0 .27.18.59.69.49A10.03 10.03 0 0 0 22 12.25C22 6.58 17.52 2 12 2z"/></svg>
-    </a>
-  </nav>
-</header>
+<!-- layout:header -->
 
 <main class="wrap">
   <nav class="bs" aria-label="Build steps">
@@ -157,29 +144,108 @@
      builds the transactions.</p>
   <p class="note">Goldfish is early software. Try it with test coins, not real funds.</p>
 
+  <fieldset class="seg">
+    <legend>Your wallet</legend>
+    <div>
+      <label><input type="radio" name="wallet" id="w-single" value="single" checked>Single-sig</label>
+      <label><input type="radio" name="wallet" id="w-multi" value="multisig">Multisig</label>
+    </div>
+  </fieldset>
+
   <ol class="steps">
     <li>
       <h2>Set up a seed</h2>
       <p>Plug the device into a charger or a power bank. The home screen offers three ways in.</p>
       <div class="shots">
-        <figure><img src="../img/screens/1_home.png" alt="Home screen: Enter words, Scan QR, Create new seed" loading="lazy"><figcaption>Home</figcaption></figure>
+        <figure><img src="../img/screens/1_home.png" alt="Home screen: Enter words, Scan, Create new seed" loading="lazy"><figcaption>Home</figcaption></figure>
         <figure><img src="../img/screens/15_new_seed.png" alt="New seed screen: Dice rolls, Coin flips, Draw words" loading="lazy"><figcaption>Create new seed</figcaption></figure>
         <figure><img src="../img/screens/18_backup_words.png" alt="The device showing the 12 words to write down, in a scrolling list" loading="lazy"><figcaption>Write the words down</figcaption></figure>
       </div>
       <h3>You already have a seed</h3>
-      <p>Tap <b>Scan QR</b> to scan its SeedQR, or <b>Enter words</b> to type it in.</p>
+      <p>Tap <b>Scan</b> and hold your written words up to the camera. Hold still, or tap the round camera button: the device reads them, then you check each word against your paper. Reading handwriting is still new; <b>Enter words</b> types them in instead, and a SeedQR scans too.</p>
       <h3>You need a new one</h3>
       <ol>
         <li>Tap <b>Create new seed</b> and make it from dice rolls, coin flips or drawn words.</li>
-        <li><b>Write the words down</b> as the device shows them, for example on the
-            <a href="../cards/">backup cards</a>. This is the only copy: nothing is saved on the device.</li>
-        <li>Then load the seed from what you wrote, with <b>Scan QR</b> or <b>Enter words</b>.
+        <li><b>Write the words down</b> as the device shows them, in clear capitals (Goldfish reads them back), for example on the
+            <a href="../cards/">backup cards</a>, or stamped into <a href="../metal/">steel</a>. This is the only copy: nothing is saved on the device.</li>
+        <li>Then load the seed from what you wrote, with <b>Scan</b> or <b>Enter words</b>.
             Creating a seed doesn't load it. Entering it again is how you find out that your backup is right.</li>
       </ol>
       <p>With a seed loaded, the screen says <b>Ready to sign</b> and shows the seed's fingerprint.
          Unplugging forgets the seed, so you load it from your backup each time you use the device.</p>
+      <p class="multi">In a multisig wallet this seed is one of several keys, and Goldfish signs
+         with this one only. The other signers hold the others.</p>
     </li>
-    <li>
+    <li class="choice multi">
+      <fieldset class="seg">
+        <legend>The multisig wallet</legend>
+        <div>
+          <label><input type="radio" name="use" id="u-first" value="first" checked>First time</label>
+          <label><input type="radio" name="use" id="u-again" value="again">Subsequent use</label>
+        </div>
+      </fieldset>
+      <p class="first">You are creating the wallet in Sparrow now, with this seed as one of its keys.</p>
+      <p class="again">The wallet already exists in Sparrow, and this seed is one of its keys.</p>
+    </li>
+    <li class="multi first">
+      <h2>Show your multisig key</h2>
+      <p>Using test coins? First set <b>Network</b> in Wallet options to <b>Testnet</b>: the key
+         it shows is for one network only.</p>
+      <ol>
+        <li>On Goldfish, tap <b>Wallet options</b>, then <b>Multisig</b>. It says <b>Not in use</b> for now.</li>
+        <li>Tap <b>Show my key</b>.</li>
+        <li>The screen says <b>Your multisig key</b> (<b>Testnet multisig key</b> on testnet). This QR
+            code is the public key this seed adds to a multisig wallet. It can't spend.
+            Tap it to see the fingerprint and path.</li>
+      </ol>
+      <div class="shots">
+        <figure><img src="../img/screens/3_seed_loaded.png" alt="Ready to sign screen with the fingerprint, Wallet options and Scan QR" loading="lazy"><figcaption>Wallet options</figcaption></figure>
+        <figure><img src="../img/screens/4_seed_menu.png" alt="Options list with Connect wallet, Back up as QR, Passphrase and Multisig, which says Not in use" loading="lazy"><figcaption>Multisig</figcaption></figure>
+        <figure><img src="../img/screens/5g_multisig.png" alt="Multisig screen with Load multisig and Show my key" loading="lazy"><figcaption>Show my key</figcaption></figure>
+        <figure><img src="../img/screens/5e_export_multisig.png" alt="Your key screen showing the QR code of Your multisig key" loading="lazy"><figcaption>Your multisig key</figcaption></figure>
+      </div>
+    </li>
+    <li class="multi first">
+      <h2>Create the wallet in Sparrow</h2>
+      <p>Goldfish works together with a wallet app, sometimes called a coordinator. This guide uses
+         <a href="https://sparrowwallet.com/">Sparrow Wallet</a> on a computer with a webcam.</p>
+      <ol>
+        <li>In Sparrow, <b>create a new wallet</b>.</li>
+        <li>Set the policy type to <b>multi signature</b> and the script type to <b>native segwit</b>,
+            then choose how many signers the wallet has and how many of them must sign, for example 2 of 3.</li>
+        <li>For Goldfish's key, choose <b>watch-only wallet</b>. Press the <b>camera button</b> and hold
+            the Goldfish screen up to your webcam.</li>
+        <li>Check that the fingerprint in Sparrow is the one on the Goldfish screen.</li>
+        <li>Add the other signers' keys, each in its own way, and apply.</li>
+      </ol>
+    </li>
+    <li class="multi">
+      <h2>Show Goldfish the wallet</h2>
+      <p>Goldfish has to know the whole wallet, not only its own key, before it verifies an
+         address or signs. Sparrow has that as the wallet's descriptor. Goldfish forgets it with
+         the seed, so you scan it each time, right after loading the seed.</p>
+      <ol>
+        <li>In Sparrow, open the wallet's <b>Settings</b> tab. Under <b>Script Policy</b>, next to the
+            <b>descriptor</b>, click <b>show as QR code</b> and choose <b>low density</b>.
+            If Sparrow offers UR or BBQr, pick UR.</li>
+        <li>On Goldfish, tap <b>Wallet options</b>, <b>Multisig</b>, then <b>Load multisig</b>, and hold
+            it up to the code.</li>
+        <li>Goldfish shows the wallet, for example <b>2 of 3 multisig</b>, with the fingerprint of
+            every key. Yours is the one marked <b>This seed</b>. Check the fingerprints and the
+            first address against Sparrow.</li>
+        <li>Tap <b>Use wallet</b>. Multisig in Wallet options now says <b>2 of 3 in use</b>, and the
+            Ready to sign screen carries the wallet's tag, such as 2 OF 3.</li>
+      </ol>
+      <div class="shots">
+        <figure><img src="../img/screens/5g_multisig.png" alt="Multisig screen with Load multisig and Show my key" loading="lazy"><figcaption>Load multisig</figcaption></figure>
+        <figure><img src="../img/screens/44_multisig_wallet.png" alt="2 of 3 multisig screen: Check it against your wallet app, three key fingerprints with This seed in green, the first address, and the buttons Cancel and Use wallet" loading="lazy"><figcaption>Check it, then Use wallet</figcaption></figure>
+        <figure><img src="../img/screens/49_menu_multisig.png" alt="Ready to sign screen with the fingerprint and a 2 OF 3 tag under it" loading="lazy"><figcaption>The wallet's tag</figcaption></figure>
+      </div>
+      <p><b>Wrong descriptor</b> means the seed you loaded isn't one of this wallet's keys. If you
+         use a passphrase, Goldfish asks for it then: enter it and scan again.
+         One wallet at a time: to load another, tap <b>Leave multisig</b> on the Multisig screen first.</p>
+    </li>
+    <li class="single">
       <h2>Show your public key</h2>
       <p>Using test coins? First set <b>Network</b> in Wallet options to <b>Testnet</b>: the key
          it shows is for one network only.</p>
@@ -192,7 +258,7 @@
         <figure><img src="../img/screens/5_export_xpub.png" alt="Watch-only wallet screen showing a QR code of the public key" loading="lazy"><figcaption>The QR to scan</figcaption></figure>
       </div>
     </li>
-    <li>
+    <li class="single">
       <h2>Scan it with a wallet app</h2>
       <p>Goldfish works together with a wallet app, sometimes called a coordinator. This guide uses
          <a href="https://sparrowwallet.com/">Sparrow Wallet</a> on a computer with a webcam.
@@ -206,16 +272,22 @@
     </li>
     <li>
       <h2>Receive a test amount</h2>
-      <p>Your new wallet can receive. Before you use an address, let Goldfish confirm that it
+      <p class="single">Your new wallet can receive. Before you use an address, let Goldfish confirm that it
          belongs to your seed.</p>
+      <p class="multi">The wallet can receive. Before you use an address, let Goldfish confirm that it
+         belongs to the wallet.</p>
       <ol>
         <li>In Sparrow, open a receive address. There is a QR code next to it.</li>
         <li>On Goldfish, tap <b>Scan QR</b> and scan that code. <b>Address verified</b> means
             the address belongs to your wallet.</li>
+        <li class="multi">Check the same address on <b>all</b> your signers, each on its own device.
+            Use it only if every one of them accepts it.</li>
         <li>From another wallet, send a small test amount to the address, ideally
             <b>1,000 to 10,000 sats</b>.</li>
       </ol>
       <div class="shots">
+        <figure class="single"><img src="../img/screens/3_seed_loaded.png" alt="Ready to sign screen with the fingerprint, Wallet options and the Scan QR button at the bottom" loading="lazy"><figcaption>Tap Scan QR</figcaption></figure>
+        <figure class="multi"><img src="../img/screens/49_menu_multisig.png" alt="Ready to sign screen with the 2 OF 3 tag, Wallet options and the Scan QR button at the bottom" loading="lazy"><figcaption>Tap Scan QR</figcaption></figure>
         <figure><img src="../img/screens/13_verify_found.png" alt="Goldfish showing Address verified with the address and its receive number" loading="lazy"><figcaption>Address verified</figcaption></figure>
       </div>
     </li>
@@ -225,8 +297,14 @@
          signed one comes back.</p>
       <h3>From Sparrow to Goldfish</h3>
       <ol>
-        <li>In Sparrow, paste the address you want to send to and prepare the transaction.</li>
-        <li>Press <b>Show QR</b> and choose <b>low density</b>. That makes an animated QR code
+        <li>In Sparrow, paste the address you want to send to and prepare the transaction.
+            Goldfish signs a payment from Sparrow only if it spends a single coin: Sparrow's QR
+            code leaves out what Goldfish needs to check the fee of several. So pick one coin in
+            Sparrow's <b>UTXOs</b> tab and send from that. For now that means you can't pay more
+            than your biggest coin from Sparrow. <a href="../wallet/">Dove</a>, the wallet app
+            for Goldfish, sends what it needs and can spend several coins.</li>
+        <li>Press <b>Show QR</b><span class="multi">, not Sign: the key is on Goldfish, not in Sparrow.
+            Then</span><span class="single"> and</span> choose <b>low density</b>. That makes an animated QR code
             that Goldfish can scan more easily.</li>
         <li>On Goldfish, tap <b>Scan QR</b> and hold it up to the code until it has all the parts.</li>
       </ol>
@@ -245,7 +323,9 @@
       <ol>
         <li>Goldfish now shows the signed transaction as an animated QR code.</li>
         <li>In Sparrow, click the <b>scan</b> button and hold the Goldfish screen up to your webcam.</li>
-        <li>Sparrow now has the signed transaction and can send it.</li>
+        <li class="single">Sparrow now has the signed transaction and can send it.</li>
+        <li class="multi">Sparrow now has Goldfish's signature. Goldfish adds one signature only, so
+            sign with your other signers until Sparrow has as many as the wallet asks for. Then it can send.</li>
       </ol>
     </li>
   </ol>
@@ -255,6 +335,23 @@
     <div class="go"><p>That was the whole loop. See everything else the device does.</p><a class="fwd" href="../#how">How it works →</a></div>
   </div>
 </main>
+
+<script>
+  // Keep the two choices in the address (?wallet=multisig&use=again), so a link or a reload opens the same steps.
+  (function () {
+    var q = new URLSearchParams(location.search);
+    document.querySelectorAll('.seg input').forEach(function (r) {
+      if (q.get(r.name) === r.value) r.checked = true;
+      r.addEventListener('change', function () {
+        var u = new URLSearchParams(location.search);
+        if (r.defaultChecked) u.delete(r.name); else u.set(r.name, r.value);
+        var s = u.toString();
+        try { history.replaceState(null, '', location.pathname + (s ? '?' + s : '') + location.hash); } catch (e) {}
+      });
+    });
+  })();
+</script>
+<!-- layout:footer -->
 
 </body>
 </html>

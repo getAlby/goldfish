@@ -3,23 +3,32 @@
 // Shared UI and app logic. Runs on the board and in the desktop simulator;
 // nothing in src/app may touch hardware directly.
 //
-// Flow (SeedQR only, one seed in RAM):
-//   Home -> Scan seed: a SeedQR (read when seen) -> Wallet: the fingerprint, Scan QR, Wallet options
+// Flow (one seed in RAM):
+//   Home -> Scan seed: written words (below; a SeedQR is read when seen) -> Wallet: the fingerprint, Scan QR, Wallet options
 //   Wallet -> Scan QR: one scanner for a transaction or an address
 //        transaction -> Review -> each output -> Swipe to sign -> Signed QR -> Wallet
 //        address -> searching -> verified / not from this seed
-//   Wallet -> Wallet options -> Connect wallet | Back up as QR | Passphrase | Child seed | Wipe
-//   Passphrase (optional, BIP-39) -> keyboard -> Wallet with the passphrase's fingerprint
+//   Wallet -> Wallet options -> Connect wallet | Back up as QR | Passphrase | Multisig | Child seed |
+//        Network | Wipe
+//   Passphrase (optional, BIP-39) -> keyboard -> confirm the text -> Wallet with the passphrase's fingerprint
 //        QR key, field empty: scan a passphrase card into the field (then OK)
 //        QR key, 1..32 typed: the seed's card flow for the passphrase (warning,
 //        whole QR, each block, card check required) -> applied -> Wallet
-//   Connect wallet: the key's QR; tap it for fingerprint, path and the whole
-//        key; "For a multisig wallet" switches to the BIP-48 key, RAM only
+//   Connect wallet: the single-key key's QR; tap it for fingerprint, path and the whole key
 //   Wallet options -> Network (Mainnet / Testnet) for that key, RAM only
-//   Multisig: show the wallet's descriptor QR to the scanner
+//   A confirmation over the screen comes before: a passphrase is applied or removed, the key
+//        switches network, the words entered so far are dropped, a multisig wallet is left
+//   Wallet options -> Multisig (a screen, not a mode):
+//        none loaded: Load multisig (the scanner) | Show my key (BIP-48, the Network setting's network)
+//        one in use: its M of N, fingerprints and first address | Show my key (the one at the
+//        descriptor's path) | Leave multisig (asks first; forgets the descriptor, not the seed)
+//   Multisig wallet: the wallet's descriptor QR on the scanner (from Multisig, or Scan QR)
 //        -> Multisig wallet (M of N, key fingerprints, first address) -> Use wallet
-//        -> back to the scanner, which now takes the wallet's transactions / addresses
-//   Home -> Enter words (12, or 24 from the first word) -> one screen per word -> Wallet
+//        -> back to where the scanner came from; Scan QR now takes its transactions / addresses
+//        One at a time: while one is in use the scanner refuses another. Not one of its keys
+//        and no passphrase set: asks once whether there is one (-> Passphrase -> the scanner)
+//   Home -> Enter words (12, or 24 from the first word) -> one screen per word (Back shows the
+//        word entered there) -> Wallet
 //   Scan seed -> held still on written words (a photo of the backup, experimental)
 //        -> (hold still: a second, sharper picture) -> Words found (the photo, each
 //        word boxed) -> Read (or Retake: back to Scan seed) -> Reading words -> Check words (12 or 24, from how many were found): the
@@ -27,17 +36,18 @@
 //        Remove / Add a word before (keyboard, then back to the list) -> "Matches
 //        my backup" once there are 12/24 words with a valid checksum -> Wallet
 //   Home -> New seed (12 words) -> dice rolls | coin flips | draw words + coins for the last
-//        -> offline warning -> write down the words -> QR card? (whole SeedQR,
-//        each block, optional card check) -> Seed ready (not loaded) -> Home
-//   Wallet options -> Back up as QR -> the same card flow, scan optional
+//        -> (rolls or flips look made up? start over, or "I really rolled these")
+//        -> offline warning -> write down the words -> Seed ready (not loaded) -> Home
+//   Wallet options -> Back up as QR -> a QR card: whole SeedQR, each block,
+//        optional card check
 //   Home -> tap the version -> Update firmware? -> Restart: the board's ROM
 //        bootloader, a USB drive for firmware.uf2 (only with no seed loaded)
 //   Wallet options -> Child seed (BIP-85): child number -> the New seed
-//        card flow from the warning on (words, QR card?, Seed ready)
+//        flow from the warning on (words, Seed ready)
 
 enum UiScreen {
     UI_HOME,
-    UI_SCAN_SEED,        // a SeedQR, or written words once held still
+    UI_SCAN_SEED,        // written words once held still (a SeedQR works too)
     UI_WALLET,           // home once a seed is loaded: fingerprint, Scan QR, Wallet options
     UI_PASSPHRASE,       // BIP-39 passphrase keyboard, from Wallet options
     UI_PASSPHRASE_SCAN,  // a passphrase card, into the empty passphrase field
@@ -55,16 +65,18 @@ enum UiScreen {
     UI_NEW_SEED,         // how to make a 12-word seed
     UI_ENTROPY_DICE,
     UI_ENTROPY_COINS,
+    UI_ENTROPY_SUSPECT,  // all rolls/flips in and they look made up: start over, or use them anyway
     UI_ENTER_WORDS,      // one screen per word
     UI_BACKUP_WARNING,
     UI_BACKUP_WORDS,     // all the words on one scrolling list
-    UI_BACKUP_CHOICE,    // add a QR card, or skip
     UI_BACKUP_QR,        // the whole SeedQR
     UI_BACKUP_BLOCK,     // one 5x5 block per screen
     UI_BACKUP_SCAN,      // scan the hand-made card; must hold the same seed
     UI_SEED_READY,       // end of New seed: fingerprint, nothing loaded
     UI_CHILD_INDEX,      // BIP-85 child seed: child number keypad, 12 words
     UI_MULTISIG,         // a scanned multisig descriptor, to check before it is used
+    UI_MULTISIG_OPTIONS, // Multisig, from Wallet options: scan the wallet, show my key, the wallet in use
+    UI_MULTISIG_KEY,     // this seed's key for a multisig wallet, from the Multisig screen
     UI_PAGE_FOUND,       // the page's photo with the words found boxed: Read or Retake
     UI_PAGE_READING,     // progress while the page's words are read
     UI_PAGE_REVIEW,      // the words found, as one list to check against the backup
@@ -85,16 +97,20 @@ UiScreen ui_current();
 void ui_screensaver(bool open);
 
 // For the simulator's scripted run: the same actions as the on-screen controls.
+void ui_confirm(bool yes);     // the confirmation over the screen: its own button, or Cancel
 void ui_next_output();         // "Next" on an output screen
 bool ui_swipe_sign();          // completes the swipe; false if signing failed
 void ui_qr_full_screen();      // tap the signed QR: full screen, or back
+void ui_scan_zoom();           // Scan QR: tap the picture or its chip, 1x <-> 2x
 bool verify_done();            // the address check has a result
 void ui_multisig_use();        // "Use wallet" on the Multisig wallet screen
-void ui_key_details();         // tap the Connect wallet card: QR <-> its text
+void ui_key_details();         // tap the key's card (Connect wallet, multisig key): QR <-> its text
 // Start UI_ENTROPY_DICE, _COINS or UI_ENTER_WORDS; draw: the words are a new seed (last word from coins).
 void ui_seed_entry(UiScreen method, int words, bool draw = false);
 void ui_backup_loaded();       // "Back up as QR" in the seed menu
 void ui_entropy_input(char c); // a dice key ('1'..'6') or coin key ('1' heads, '0' tails)
+void ui_entropy_accept();      // "I really rolled these" on the made-up warning
+void ui_entropy_restart();     // "Start over" there
 bool ui_enter_word(const char *word);           // tap the suggestion for this word
 void ui_backup_next();         // "Next part"
 // The backup QR as drawn on screen (qrcodegen buffer), nullptr if none. For
@@ -119,6 +135,7 @@ void ui_page_use_guess();      // tap it
 void ui_child_digit(int k);           // a keypad digit 0-9, or -1 for Del
 const char *ui_child_number();        // the child number as typed
 // A key of the passphrase keyboard, by its label: one character, or "space",
-// "Del", "abc", "ABC", "123", "#+=", "OK" (derive the key, back to Wallet),
+// "Del", "abc", "ABC", "123", "#+=", "OK" (asks to confirm, then derives the key); "Clear" for the control
+// in the field that empties it.
 // ICON_QR (scan a passphrase card, or make one of the passphrase typed).
 void ui_passphrase_key(const char *key);

@@ -32,11 +32,18 @@ const char *psbt_error_text(PsbtError e) {
         case PSBT_OK: return "";
         case PSBT_PARSE_FAILED: return "This isn't a valid transaction. Export it again from your wallet.";
         case PSBT_NOT_OUR_SEED: return "This transaction is for a different wallet. Scan the seed QR it belongs to.";
+        case PSBT_NO_FINGERPRINT: return "Your wallet app has your key without its fingerprint. Add it again from Connect wallet.";
         case PSBT_UNSUPPORTED: return "Only native SegWit wallets are supported for now, single-key or multisig.";
+        case PSBT_SIGHASH: return "It asks for a sighash other than ALL. Use the default in your wallet app.";
+        case PSBT_TOO_MANY_OUTPUTS: return "It has over 16 outputs, too many for this screen. Pay fewer addresses at once.";
+        case PSBT_TOO_BIG: return "It's too big for this signer. Select fewer coins in your wallet app to split it into smaller ones.";
         case PSBT_MISSING_AMOUNTS: return "Your wallet left out the input amounts, so the fee can't be checked.";
         case PSBT_SUSPICIOUS: return "An address claims to be your change but isn't. The transaction may have been tampered with.";
         case PSBT_NEEDS_DESCRIPTOR: return "A multisig transaction needs its wallet's descriptor QR.";
         case PSBT_WRONG_WALLET: return "This transaction doesn't spend from the multisig wallet you loaded.";
+        case PSBT_MIXED_NETWORK: return "It mixes mainnet and testnet coins. Make it from one wallet.";
+        case PSBT_NO_PREVIOUS_TX: return "The fee can't be checked when several coins are spent at once. Spend one coin at a time.";
+        case PSBT_OTHER_ACCOUNT: return "It sends coins to a part of your wallet no wallet app looks at.";
     }
     return "";
 }
@@ -71,6 +78,37 @@ static size_t find_claims(const struct wally_map *keypaths, const uint8_t fp[4],
         n++;
     }
     return n;
+}
+
+// Why an input has no claim of ours. A wallet app that has our key without its
+// origin (a bare xpub) leaves the key path out or writes fingerprint 00000000:
+// that is the cause when a zeroed entry's path derives our key, or when no
+// entry names any other seed. Otherwise the input is another seed's.
+static PsbtError why_not_ours(const struct wally_map *keypaths) {
+    static const uint8_t none[4] = {0, 0, 0, 0};
+    bool all_zero = true;
+    for (size_t k = 0; k < keypaths->num_items; k++) {
+        uint8_t their[4];
+        uint32_t path[MAX_PATH_LEN];
+        size_t path_len = 0;
+        if (wally_map_keypath_get_item_fingerprint(keypaths, k, their, sizeof(their)) != WALLY_OK ||
+            memcmp(their, none, 4) != 0) {
+            all_zero = false;
+            continue;
+        }
+        const struct wally_map_item &item = keypaths->items[k];
+        if (item.key_len != EC_PUBLIC_KEY_LEN ||
+            wally_map_keypath_get_item_path(keypaths, k, path, MAX_PATH_LEN, &path_len) != WALLY_OK ||
+            path_len > MAX_PATH_LEN)
+            continue;
+        struct ext_key key;
+        bool ours = bip32_key_from_parent_path(wallet_root(), path, path_len,
+                                               BIP32_FLAG_KEY_PRIVATE | BIP32_FLAG_SKIP_HASH, &key) == WALLY_OK &&
+                    memcmp(key.pub_key, item.key, EC_PUBLIC_KEY_LEN) == 0;
+        secure_zero(&key, sizeof(key));
+        if (ours) return PSBT_NO_FINGERPRINT;
+    }
+    return all_zero ? PSBT_NO_FINGERPRINT : PSBT_NOT_OUR_SEED;
 }
 
 static void format_path(const Claim &c, char *out, size_t cap) {
@@ -118,6 +156,41 @@ static bool multisig_claim_verifies(const Claim &c, const uint8_t *script, size_
               script_len == sizeof(ours) && memcmp(script, ours, sizeof(ours)) == 0;
     secure_zero(&k, sizeof(k));
     return ok;
+}
+
+// Where a verified claim sits: its chain and index, and for single-sig its
+// account (m/84h/coin'/account'/chain/index). A multisig wallet has one
+// account, the descriptor's.
+static void claim_place(const Claim &c, bool multi, uint32_t *account, int *chain, uint32_t *index) {
+    *account = 0;
+    *chain = 0;
+    *index = 0;
+    if (multi) { multisig_path(c.path, c.path_len, chain, index); return; }
+    *account = c.path[2];
+    *chain = int(c.path[3]);
+    *index = c.path[4];
+}
+
+// How far a wallet app's scan reaches in `account`, going by the inputs (all
+// verified by then): indexes below *reach, on either chain. False if no input
+// is from that account. See PSBT_FREE_INDEXES.
+static bool inputs_reach(bool multi, const uint8_t fp[4], uint32_t account, uint64_t *reach) {
+    bool same_account = false;
+    *reach = PSBT_FREE_INDEXES;
+    for (size_t i = 0; i < psbt->num_inputs; i++) {
+        Claim claims[MAX_CLAIMS];
+        const size_t n_claims = find_claims(&psbt->inputs[i].keypaths, fp, claims);
+        for (size_t k = 0; k < n_claims && k < MAX_CLAIMS; k++) {
+            uint32_t a, index;
+            int ch;
+            claim_place(claims[k], multi, &a, &ch, &index);
+            if (a != account) continue;
+            same_account = true;
+            if (uint64_t(index) + 1 + PSBT_GAP_LIMIT > *reach) *reach = uint64_t(index) + 1 + PSBT_GAP_LIMIT;
+        }
+    }
+    if (*reach > PSBT_SCAN_LIMIT) *reach = PSBT_SCAN_LIMIT;
+    return same_account;
 }
 
 static void format_address(const uint8_t *script, size_t len, bool testnet, char *out, size_t cap) {
@@ -193,9 +266,10 @@ PsbtError psbt_load(const uint8_t *data, size_t len, PsbtReview *r) {
     memset(r, 0, sizeof(*r));
     if (!wallet_has_seed()) return r->error = PSBT_NOT_OUR_SEED;
 
-    if (wally_psbt_from_bytes(data, len, WALLY_PSBT_PARSE_FLAG_COMPLETE, &psbt) != WALLY_OK) {
+    int ret = wally_psbt_from_bytes(data, len, WALLY_PSBT_PARSE_FLAG_COMPLETE, &psbt);
+    if (ret != WALLY_OK) {
         psbt = nullptr;
-        return r->error = PSBT_PARSE_FAILED;
+        return r->error = ret == WALLY_ENOMEM ? PSBT_TOO_BIG : PSBT_PARSE_FAILED;
     }
     const bool v0 = psbt->version == WALLY_PSBT_VERSION_0;
     if (v0 && !psbt->tx) return r->error = PSBT_PARSE_FAILED;
@@ -212,13 +286,17 @@ PsbtError psbt_load(const uint8_t *data, size_t len, PsbtReview *r) {
         const struct wally_psbt_input &in = psbt->inputs[i];
         Claim claims[MAX_CLAIMS];
         const size_t n_claims = find_claims(&in.keypaths, fp, claims);
-        if (n_claims == 0) return r->error = PSBT_NOT_OUR_SEED;
+        if (n_claims == 0) return r->error = why_not_ours(&in.keypaths);
         if (n_claims > MAX_CLAIMS) return r->error = PSBT_PARSE_FAILED;
-        if (claims[0].path_len >= 2) r->testnet = (claims[0].path[1] & 0x7FFFFFFF) == 1;
+        // One network for the whole transaction: it decides every address and
+        // label shown, so inputs from both coin types are refused, in any order.
+        const bool testnet = claims[0].path_len >= 2 && (claims[0].path[1] & 0x7FFFFFFF) == 1;
+        if (i && testnet != r->testnet) return r->error = PSBT_MIXED_NETWORK;
+        r->testnet = testnet;
 
         // Anything but ALL leaves outputs or other inputs out of the signature,
         // so what is shown here would not be what gets signed.
-        if (in.sighash != 0 && in.sighash != WALLY_SIGHASH_ALL) return r->error = PSBT_UNSUPPORTED;
+        if (in.sighash != 0 && in.sighash != WALLY_SIGHASH_ALL) return r->error = PSBT_SIGHASH;
 
         // A finalized input keeps no partial signatures when serialized, so
         // the signed QR would carry nothing from us.
@@ -231,6 +309,16 @@ PsbtError psbt_load(const uint8_t *data, size_t len, PsbtReview *r) {
         const struct wally_tx_output *utxo = nullptr;
         if (wally_psbt_get_input_best_utxo(psbt, i, &utxo) != WALLY_OK || !utxo || utxo->satoshi == 0)
             return r->error = PSBT_MISSING_AMOUNTS;
+        // A segwit v0 signature commits to its own input's amount only. With
+        // two inputs, a wallet app could ask twice for one payment, each time
+        // giving a different input's amount falsely (and the other's previous
+        // transaction, so it checks out), and combine the valid signature of
+        // each round into a transaction whose fee is far above what either
+        // review showed. So with more than one input, every one must come with
+        // the transaction that made its coin, to check its amount against. A
+        // lone input may come without (Sparrow's QR leaves them out): given
+        // falsely, its amount makes its only signature invalid.
+        if (!in.utxo && psbt->num_inputs > 1) return r->error = PSBT_NO_PREVIOUS_TX;
         if (in.utxo && !utxo_matches_prevout(i, utxo)) return r->error = PSBT_PARSE_FAILED;
         size_t type = 0;
         if (wally_scriptpubkey_get_type(utxo->script, utxo->script_len, &type) != WALLY_OK ||
@@ -266,7 +354,7 @@ PsbtError psbt_load(const uint8_t *data, size_t len, PsbtReview *r) {
 
     // Outputs: a transaction without any isn't valid, and can't be signed.
     if (psbt->num_outputs == 0) return r->error = PSBT_PARSE_FAILED;
-    if (psbt->num_outputs > PSBT_MAX_OUTPUTS) return r->error = PSBT_UNSUPPORTED;
+    if (psbt->num_outputs > PSBT_MAX_OUTPUTS) return r->error = PSBT_TOO_MANY_OUTPUTS;
     r->n_outputs = int(psbt->num_outputs);
     uint64_t out_total = 0, out_vsize = 0;
     for (size_t i = 0; i < psbt->num_outputs; i++) {
@@ -293,8 +381,16 @@ PsbtError psbt_load(const uint8_t *data, size_t len, PsbtReview *r) {
             if (k == 0) chain = ck;
             else verified = verified && ck == chain;
         }
-        if (verified) {
+        uint32_t account = 0;
+        uint64_t reach = 0;
+        if (verified) claim_place(claims[0], multi, &account, &chain, &o.index);
+        if (verified && !inputs_reach(multi, fp, account, &reach)) {
+            // Ours, but where no wallet app would look: any of 2^31 accounts.
+            // Not signed, and not counted as coming back.
+            if (r->error == PSBT_OK) r->error = PSBT_OTHER_ACCOUNT;
+        } else if (verified) {
             format_path(claims[0], o.path, sizeof(o.path));
+            o.far = o.index >= reach;
             if (chain == 1) { o.is_change = true; r->change += o.amount; }
             else { o.is_self = true; r->self += o.amount; }
         } else if (claimed) {
@@ -334,14 +430,18 @@ static int inputs_signed_by_us() {
 // not from scripts the PSBT carries. This catches any way a PSBT can get
 // libwally to sign something other than what was shown, including ones review
 // doesn't know about. Called before the UTXOs and key paths are trimmed.
-static bool signatures_match_review() {
+// *err gets libwally's error when the check itself fails (WALLY_ENOMEM: out of memory).
+static bool signatures_match_review(int *err) {
     uint8_t fp[4];
     wallet_fingerprint(fp);
     struct wally_psbt *v0 = nullptr;     // PSBT v2 has no global tx: use a v0 copy
     const struct wally_tx *tx = psbt->tx;
     if (psbt->version != WALLY_PSBT_VERSION_0) {
-        if (wally_psbt_clone_alloc(psbt, 0, &v0) != WALLY_OK || wally_psbt_set_version(v0, 0, WALLY_PSBT_VERSION_0) != WALLY_OK) {
+        int e = wally_psbt_clone_alloc(psbt, 0, &v0);
+        if (e == WALLY_OK) e = wally_psbt_set_version(v0, 0, WALLY_PSBT_VERSION_0);
+        if (e != WALLY_OK) {
             if (v0) wally_psbt_free(v0);
+            *err = e;
             return false;
         }
         tx = v0->tx;
@@ -386,9 +486,10 @@ static bool signatures_match_review() {
 int psbt_sign() {
     if (!psbt || !reviewed_ok || !wallet_has_seed()) return 0;
     if (signed_inputs) return signed_inputs;      // the key paths are gone: nothing more to sign
-    if (wally_psbt_sign_bip32(psbt, wallet_root(), EC_FLAG_GRIND_R) != WALLY_OK || !signatures_match_review()) {
+    int ret = wally_psbt_sign_bip32(psbt, wallet_root(), EC_FLAG_GRIND_R);
+    if (ret != WALLY_OK || !signatures_match_review(&ret)) {
         psbt_clear();                    // never hand out a signature over anything else
-        return 0;
+        return ret == WALLY_ENOMEM ? -1 : 0;
     }
     int n = inputs_signed_by_us();
     if (n > 0) {

@@ -4,20 +4,32 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Goldfish: sign and forget</title>
-<meta name="description" content="Goldfish is a Bitcoin signer you build from an off-the-shelf board and a printed case. Load your seed from a QR code, sign, unplug. Nothing is saved.">
+<meta name="description" content="Goldfish is a Bitcoin signer you build from an off-the-shelf board and a printed case. Load your seed from your written words, sign, unplug. Nothing is saved.">
+<link rel="canonical" href="https://goldfish.getalby.com/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Goldfish">
+<meta property="og:title" content="Goldfish: sign and forget">
+<meta property="og:description" content="Goldfish is a Bitcoin signer you build from an off-the-shelf board and a printed case. Load your seed from your written words, sign, unplug. Nothing is saved.">
+<meta property="og:url" content="https://goldfish.getalby.com/">
+<meta property="og:image" content="https://goldfish.getalby.com/img/social/landing.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A Goldfish signer showing its home screen">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' shape-rendering='crispEdges'%3E%3Crect x='8' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='11' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='20' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='26' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='2' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='20' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='23' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='20' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='26' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='8' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='11' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='5' y='11' width='9' height='9' fill='%2314222B'/%3E%3Crect x='6' y='12' width='7' height='7' fill='%23FFFFFF'/%3E%3Crect x='8' y='14' width='3' height='3' fill='%2314222B'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rethink+Sans:wght@400;500;600;700&family=Caveat:wght@700&display=swap" rel="stylesheet">
+<link href="brand.css" rel="stylesheet">
 <style>
   /* Goldfish brand: white ground, ink text, paper surfaces, one fish orange (the mark).
      Rethink Sans throughout. Screens are the real ones from firmware/docs/screens,
-     inside devices drawn in CSS; --case, --graphite and --white are printed case colours. */
+     inside devices drawn in CSS; the case colours come from brand.css. */
   :root {
     --bg: #FFFFFF; --raised: #EDF2F4; --line: #D9E2E6;
     --text: #14222B; --muted: #5A6B75; --faint: #75858E;
     --accent: #C2501A; --fish: #FF7A2F; --amber: #A16207; --amber-dim: #F5E6C4;
-    --case: #F2A25C; --graphite: #4A4A48; --white: #DDE4E7; --paper: #EDF2F4;
+    --case: var(--case-orange); --paper: #EDF2F4;
     --sans: "Rethink Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   }
   * { box-sizing: border-box; }
@@ -37,13 +49,7 @@
   h3 { font-size: 18px; font-weight: 600; }
   .lede { color: var(--muted); max-width: 52ch; margin-top: 10px; }
 
-  /* ---- nav */
-  nav { display: flex; align-items: center; gap: 4px; height: 64px; }
-  .brand { display: flex; align-items: center; gap: 10px; font-size: 22px; letter-spacing: -0.01em; text-decoration: none; margin-right: auto; }
-  .brand svg { width: 40px; height: 23px; }
-  nav a.link { color: var(--muted); font-size: 15px; font-weight: 500; text-decoration: none; padding: 8px 12px; border-radius: 8px; }
-  nav a.link:hover { color: var(--text); background: var(--raised); }
-  nav a.link svg { width: 20px; height: 20px; display: block; }
+  /* layout:css */
 
   /* ---- a device: printed case, black glass, the firmware's screen */
   /* The case has its glass on top, edge to edge: from the front you see black glass,
@@ -74,16 +80,104 @@
   /* hero: the device with hand-drawn notes around it */
   .hero-fig { position: relative; width: 760px; max-width: 100%; margin: 0 auto 44px; }
   .hero-fig > .device { margin: 0 auto; }
-  .hero-fig .notes { position: absolute; left: 50%; top: 0; translate: -50% 0; width: 760px; height: 440px; pointer-events: none; overflow: visible; }
+  .hero-fig .notes { position: absolute; left: 50%; top: 42px;   /* below the swatches */ translate: -50% 0; width: 760px; height: 440px; pointer-events: none; overflow: visible; }
   .notes path { fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
   .notes text { font: 700 23px Caveat, "Segoe Print", "Comic Sans MS", cursive; fill: var(--accent); }
   .notes-list { display: none; }
 
   /* ---- hero */
   .hero { text-align: center; padding: 24px 0 96px; }
-  .hero-fig { padding-bottom: 46px; }
-  .hero-fig .device img { animation: boot .9s ease-out .15s both; }   /* plugged in: the screen comes on, once */
-  @keyframes boot { from { opacity: 0; } }
+  /* The device turning round: frames of marketing/renders/turntable.py, one sprite
+     sheet per case colour (6 frames a row), scrubbed by dragging. */
+  .turn {
+    --frame-w: 366; --frame-h: 571;   /* one frame of the sheet, px */
+    display: block; position: relative; margin: 0 auto; padding: 0; border: 0; background: none no-repeat;
+    height: 404px; aspect-ratio: var(--frame-w) / var(--frame-h); max-width: 100%;
+    background-size: 600% 600%; cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none;
+    filter: drop-shadow(0 18px 18px rgba(20, 34, 43, .22));
+  }
+  .turn:active { cursor: grabbing; }
+  .turn img { width: 100%; height: 100%; pointer-events: none; }
+  .turn.ready img { visibility: hidden; }
+  .hero-fig .notes text, .hero-fig .notes path { transition: opacity .25s; }
+  .hero-fig.away .notes .front { opacity: 0; }
+  /* Plugged in and booted: the notes about the hardware make way for one saying it's live */
+  .hero-fig .notes .live, .hero-fig.on .notes .idle { opacity: 0; }
+  .hero-fig.on:not(.booting) .notes .live { opacity: 1; }
+  /* Plugged in: "power via USB" points at the cable */
+  .hero-fig:not(.on) .notes .wired { opacity: 0; }
+  .swatches { display: flex; align-items: center; justify-content: center; gap: 10px; height: 22px; margin-bottom: 20px; font-size: 14px; color: var(--faint); }
+  .swatches button { width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 0; background: var(--sw); cursor: pointer;
+    box-shadow: inset 0 0 0 1px rgba(20, 34, 43, .15); }
+  .swatches button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px rgba(20, 34, 43, .15), 0 0 0 2px var(--bg), 0 0 0 4px var(--text); }
+  /* Turned on: the firmware itself (sim/sim.js) on a canvas over the front frame's screen */
+  .turn canvas {
+    position: absolute; left: 12.57%; top: 17.69%; width: 74.86%; height: 63.05%; border-radius: 2%;
+    display: none; background: var(--paper); touch-action: none; cursor: pointer;
+  }
+  .hero-fig.on.front .turn canvas { display: block; }
+  /* Unplugged and facing you: a tap on the dark screen plugs it in (see up() below) */
+  .screen-hit { position: absolute; left: 12.57%; top: 17.69%; width: 74.86%; height: 63.05%; display: none; cursor: pointer; }
+  .hero-fig.front:not(.on) .screen-hit { display: flex; }
+  /* ...and says so, in the notes' hand, on the dark glass */
+  .screen-hit { align-items: center; justify-content: center; }
+  .screen-hit span {
+    display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 16px; border-radius: 99px;
+    background: var(--bg); color: var(--text); font-size: 14px; font-weight: 600;
+  }
+  .screen-hit svg { width: 15px; height: 15px; }
+  .screen-hit:hover span { opacity: .88; }
+  /* While the firmware (~2 MB) downloads and boots: a spinner on the blank screen */
+  .boot {
+    position: absolute; left: 12.57%; top: 17.69%; width: 74.86%; height: 63.05%;
+    display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    pointer-events: none; color: var(--muted); font-size: 13px; font-weight: 600;
+    background: var(--paper); border-radius: 2%;   /* the frames' screen is off (dark): light it up */
+  }
+  .boot::before {
+    content: ""; width: 30px; height: 30px; border-radius: 50%;
+    border: 3px solid rgba(20, 34, 43, .12); border-top-color: var(--accent);
+    animation: boot-spin .8s linear infinite;
+  }
+  @keyframes boot-spin { to { rotate: 1turn; } }
+  .hero-fig.on.front.booting .boot { display: flex; }
+  /* The way in is the pill on the dark screen; this button stays for keyboards and screen readers only */
+  .power { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .hero-fig.on .power { display: none; }
+  .hero-fig.on .swatches { visibility: hidden; }   /* keeps its room, so the device doesn't jump */
+  /* Plugged in: two things to try. Picking a picture holds it up to the camera. */
+  .camera { display: none; margin-top: 46px; max-width: 600px; margin-left: auto; margin-right: auto; text-align: left; }
+  .hero-fig.on .camera { display: block; margin-top: 100px; }   /* room for the cable */
+  /* The USB-C cable, drawn like the walk-through's: hidden below the case until
+     "Plug it in" slides its tip into the port, bottom middle of the case. While it's
+     plugged in the device faces you and doesn't turn, as a plugged-in one sits still. */
+  .plug {
+    position: absolute; left: calc(50% - 19.5px); top: calc(95.6% - 8px); width: 39px; height: 102px;   /* the tip is in the port: the body meets the case */
+    pointer-events: none; opacity: 0; translate: 0 40px; transition: translate .6s cubic-bezier(.2, .8, .3, 1), opacity .3s;
+  }
+  .hero-fig.on .plug { opacity: 1; translate: 0 0; }
+  .hero-fig.on .turn { cursor: default; }
+  /* two steps between hairlines; "Camera sees" heads the pictures' column */
+  .tries { list-style: none; margin: 0; padding: 0; }
+  .tries li { display: grid; grid-template-columns: 28px 1fr 200px;   /* one width for the pictures column, so "Camera sees" centres over it */
+    gap: 14px; align-items: center; padding: 14px 0; border-top: 1px solid var(--line); }
+  .tries li:last-child { border-bottom: 1px solid var(--line); }
+  .tries .head { padding: 0 0 6px; border: 0; }
+  .tries .head small { grid-column: 3; justify-self: center; color: var(--faint); font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+  .tries .n { width: 26px; height: 26px; border-radius: 50%; background: var(--raised); color: var(--muted); font-size: 13px; font-weight: 600; display: grid; place-items: center; }
+  .tries h3 { margin: 0; font-size: 15px; font-weight: 600; }
+  .tries p { margin: 0; color: var(--muted); font-size: 13px; }
+  .camera .pics { display: flex; gap: 6px; justify-content: center; }   /* centred under "Camera sees" */
+  .unplug { display: flex; justify-content: center; margin-top: 16px; }
+  #power-off { display: inline-flex; align-items: center; gap: 6px; }
+  #power-off svg { width: 14px; height: 14px; }
+  .camera button {
+    height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 99px; background: var(--bg);
+    font: inherit; font-size: 13px; font-weight: 600; color: var(--text); cursor: pointer;
+  }
+  .camera button:hover { border-color: var(--muted); }
+  .camera button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .camera > small { display: block; margin-top: 12px; text-align: center; color: var(--faint); font-size: 13px; }
   h1 { font-size: clamp(42px, 7.6vw, 72px); letter-spacing: -0.02em; line-height: 1.02; max-width: 12ch; margin: 0 auto; }
   .hero .sub { color: var(--muted); font-size: clamp(17px, 2.2vw, 20px); margin: 20px auto 0; max-width: 34ch; }
   .cta {
@@ -151,9 +245,9 @@
      small UI text. The three overlap a little so they still fit half the page. */
   .trio .device { --w: 160px; }
   .trio .device + .device { margin-left: -44px; }
-  .trio .device:nth-child(1) { --case: var(--graphite); }
+  .trio .device:nth-child(1) { --case: var(--case-black); }
   .trio .device:nth-child(2) { translate: 0 -24px; z-index: 1; }
-  .trio .device:nth-child(3) { --case: var(--white); }
+  .trio .device:nth-child(3) { --case: var(--case-white); }
   .photo { border-radius: 20px; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
   .ways { list-style: none; padding: 0; margin: 24px 0 0; display: grid; gap: 14px; }
   .ways li { display: grid; grid-template-columns: 10px 1fr; gap: 14px; align-items: baseline; color: var(--muted); }
@@ -162,6 +256,14 @@
 
   .also { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px 40px; margin-top: 40px; }
   .also p { color: var(--muted); font-size: 16px; margin-top: 4px; }
+
+  .companion { display: grid; grid-template-columns: auto 1fr auto; gap: 28px; align-items: center; background: var(--raised);
+          border-radius: 22px; padding: 32px; margin-top: 48px; }
+  .companion .pair { display: flex; gap: 12px; }
+  .companion .pair img { width: 72px; height: 72px; }
+  .companion p { color: var(--muted); font-size: 16px; margin-top: 4px; }
+  .companion .cta { margin: 0; white-space: nowrap; }
+  @media (max-width: 760px) { .companion { grid-template-columns: 1fr; } .companion .cta { justify-self: start; } }
 
   /* ---- build */
   .build { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 40px; }
@@ -186,9 +288,6 @@
   .faq details p { color: var(--muted); font-size: 16px; max-width: 64ch; padding-bottom: 20px; }
   .faq details p a { color: var(--accent); text-underline-offset: 3px; }
 
-  footer { border-top: 1px solid var(--line); padding: 32px 0 48px; color: var(--faint); font-size: 14px; }
-  footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
-  footer a:hover { color: var(--text); }
 
   @media (max-width: 820px) {
     .build-head .cta { display: none; }
@@ -197,6 +296,13 @@
     .notes-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; margin: 16px 0 0; padding: 0; list-style: none;
       font: 700 21px Caveat, "Segoe Print", cursive; color: var(--accent); }
     .hero { padding: 32px 0 72px; }
+    .turn { height: 340px; }
+    .camera { margin-top: 20px; }
+    .hero-fig.on .camera { margin-top: 84px; }
+    .plug { scale: .84; transform-origin: 50% 0; }
+    .tries li { grid-template-columns: 28px 1fr; row-gap: 10px; }
+    .tries .head { display: none; }   /* stacked, it would head the step, not the pictures */
+    .camera .pics { grid-column: 2; justify-content: flex-start; }
     section { padding: 64px 0; }
     .demo, .split { grid-template-columns: 1fr; gap: 40px; }
     .stage { margin: 0 auto; order: -1; }   /* device above the steps, so a tap on a step shows */
@@ -204,77 +310,83 @@
     .build { gap: 12px; }
     .trio .device { --w: 112px; }
     .trio .device + .device { margin-left: -30px; }
-    nav a.link.wide { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
     html { scroll-behavior: auto; }
-    .hero-fig .device img { animation: none; }
     .cable, .stage .device img, .cta { transition: none; }
+    .boot::before { animation-duration: 2.4s; }
   }
 </style>
 </head>
 <body>
 
-<header class="wrap">
-  <nav>
-    <a class="brand" href="#">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 94 54" aria-hidden="true">
-        <rect x="20" y="0" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="30" y="0" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="40" y="0" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="50" y="0" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="40" y="10" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="50" y="10" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="60" y="10" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="80" y="10" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="0" y="20" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="40" y="20" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="50" y="20" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="60" y="20" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="70" y="20" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="40" y="30" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="50" y="30" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="60" y="30" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="80" y="30" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="20" y="40" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="30" y="40" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="40" y="40" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="50" y="40" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="10" y="10" width="29" height="29" rx="3" fill="#14222B"/>
-        <rect x="15" y="15" width="19" height="19" rx="1.5" fill="#FFFFFF"/>
-        <rect x="20" y="20" width="9" height="9" rx="1" fill="#14222B"/>
-      </svg>
-      goldfish
-    </a>
-    <a class="link wide" href="#how">How it works</a>
-    <a class="link" href="try/">Try it</a>
-    <a class="link wide" href="#build">Build one</a>
-    <a class="link wide" href="#faq">FAQ</a>
-    <a class="link" href="https://github.com/reneaaron/goldfish" aria-label="GitHub">
-      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.73.5.1.68-.22.68-.49l-.01-1.9c-2.78.62-3.37-1.21-3.37-1.21-.46-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.62.07-.62 1 .07 1.53 1.06 1.53 1.06.9 1.56 2.34 1.11 2.91.85.09-.66.35-1.11.63-1.37-2.22-.26-4.56-1.14-4.56-5.07 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.36 9.36 0 0 1 12 6.96c.85 0 1.71.12 2.51.34 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.94-2.34 4.81-4.57 5.06.36.32.68.94.68 1.9l-.01 2.82c0 .27.18.59.69.49A10.03 10.03 0 0 0 22 12.25C22 6.58 17.52 2 12 2z"/></svg>
-    </a>
-  </nav>
-</header>
+<!-- layout:header -->
 
 <main>
   <div class="wrap hero">
     <figure class="hero-fig">
-      <div class="device"><div class="glass"><img src="img/screens/1_home.png" alt="The home screen: goldfish, Sign and forget, with Enter words and Scan QR"></div></div>
+      <div class="swatches" role="group" aria-label="Case colour">
+        <button type="button" data-c="orange" aria-pressed="true" aria-label="Orange" style="--sw: var(--case-orange)"></button>
+        <button type="button" data-c="black" aria-pressed="false" aria-label="Black" style="--sw: var(--case-black)"></button>
+        <button type="button" data-c="blue" aria-pressed="false" aria-label="Blue" style="--sw: var(--case-blue)"></button>
+        <button type="button" data-c="white" aria-pressed="false" aria-label="White" style="--sw: var(--case-white)"></button>
+      </div>
+      <button type="button" class="turn" id="turn" aria-label="Goldfish, the screen on its front and the camera on its back. Turn it round">
+        <img id="turn-first" src="img/turn/orange-0.webp" alt="" draggable="false">
+        <canvas id="screen" width="240" height="320" aria-label="The device's screen"></canvas>
+        <span class="screen-hit" aria-hidden="true"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v4M15 2v4M6 6h12v5a6 6 0 0 1-12 0zM12 17v5"/></svg>Plug it in</span></span>
+        <span class="boot" aria-hidden="true">Loading firmware…</span>
+        <svg class="plug" viewBox="0 0 46 120" aria-hidden="true">
+          <defs><linearGradient id="cord-fade" x1="0" y1="42" x2="0" y2="120" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stop-color="#2B3338"/><stop offset="1" stop-color="#2B3338" stop-opacity="0"/></linearGradient></defs>
+          <rect x="6" y="8" width="34" height="34" rx="8" fill="#2B3338"/>
+          <path d="M23 40v80" stroke="url(#cord-fade)" stroke-width="9"/>
+        </svg>
+      </button>
       <svg class="notes" viewBox="0 0 760 440" aria-hidden="true">
         <defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M1 1 L8.5 5 L1 9"/></marker></defs>
-        <text x="44" y="78">2″ touch screen</text>
-        <path d="M120 92 C 150 120, 205 112, 252 130" marker-end="url(#ah)"/>
-        <text x="20" y="262">no Wi-Fi, no Bluetooth</text>
-        <path d="M150 274 C 185 290, 212 262, 236 240" marker-end="url(#ah)"/>
-        <text x="560" y="88">camera on the back</text>
-        <path d="M612 100 C 602 140, 570 156, 526 160" marker-end="url(#ah)"/>
-        <text x="550" y="254">your seed lives in</text>
-        <text x="550" y="278">memory only</text>
-        <path d="M562 292 C 548 318, 530 312, 506 300" marker-end="url(#ah)"/>
-        <text x="440" y="432">power via USB</text>
-        <path d="M436 424 C 412 422, 398 414, 392 400" marker-end="url(#ah)"/>
+        <text class="front idle" x="44" y="78">2″ touch screen</text>
+        <path class="front idle" d="M120 92 C 150 120, 205 112, 252 130" marker-end="url(#ah)"/>
+        <text class="front idle" x="20" y="262">no Wi-Fi, no Bluetooth</text>
+        <path class="front idle" d="M150 274 C 185 290, 212 262, 236 240" marker-end="url(#ah)"/>
+        <text class="idle" x="560" y="88">camera on the back</text>
+        <path class="idle" d="M612 100 C 602 140, 570 156, 526 160" marker-end="url(#ah)"/>
+        <text class="live" x="40" y="150">it's running!</text>
+        <text class="live" x="40" y="176">tap the screen</text>
+        <path class="live" d="M150 190 C 180 214, 214 206, 250 196" marker-end="url(#ah)"/>
+        <text class="front" x="550" y="254">your seed is</text>
+        <text class="front" x="550" y="278">never saved</text>
+        <path class="front" d="M562 292 C 548 318, 530 312, 506 300" marker-end="url(#ah)"/>
+        <text class="front wired" x="462" y="440">power via USB</text>
+        <path class="front wired" d="M456 432 C 434 430, 420 420, 412 402" marker-end="url(#ah)"/>
       </svg>
-      <figcaption><ul class="notes-list"><li>2″ touch screen</li><li>no Wi-Fi, no Bluetooth</li><li>camera on the back</li><li>your seed lives in memory only</li><li>power via USB</li></ul></figcaption>
+      <div class="power">
+        <button type="button" id="power-on">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2v4M15 2v4M6 6h12v5a6 6 0 0 1-12 0zM12 17v5"/></svg>
+          Plug it in, to run the real firmware here in your browser
+        </button>
+      </div>
+      <div class="camera" role="group" aria-label="Things to try">
+        <ol class="tries">
+          <li class="head" aria-hidden="true"><small>Camera sees</small></li>
+          <li><span class="n">1</span><div><h3>Load a seed</h3><p>Tap Scan, then show it</p></div>
+            <div class="pics">
+              <button type="button" aria-pressed="false" data-src="sim/samples/handwritten_page_demo.png">Backup card</button>
+            </div></li>
+          <li><span class="n">2</span><div><h3>Sign a transaction</h3><p>Tap Scan QR, check it, slide to sign</p></div>
+            <div class="pics">
+              <button type="button" aria-pressed="false" data-src="sim/samples/mainpsbt_happy_gold_fish_base64.png">Transaction</button>
+            </div></li>
+        </ol>
+        <div class="unplug">
+          <button type="button" id="power-off">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2v4M15 2v4M6 6h12v5a6 6 0 0 1-12 0zM12 17v5"/><path d="M3 3l18 18"/></svg>
+            Unplug to forget
+          </button>
+        </div>
+        <small id="power-status">Starting…</small>
+      </div>
+      <figcaption><ul class="notes-list"><li>2″ touch screen</li><li>no Wi-Fi, no Bluetooth</li><li>camera on the back</li><li>your seed is never saved</li><li>power via USB</li></ul></figcaption>
     </figure>
     <h1>Sign and forget.</h1>
     <p class="sub">Goldfish is a Bitcoin signer that forgets. Scan your seed, sign, unplug. Nothing is saved, so there is nothing left to find.</p>
@@ -284,9 +396,9 @@
     </a>
     <div class="more">
       <a href="#how">How it works</a>
-      <a href="try/">Try it in your browser</a>
+      <a href="#plug">Try it in your browser</a>
       <a href="flasher/">Flash the firmware</a>
-      <a href="https://github.com/reneaaron/goldfish">Source on GitHub</a>
+      <a href="https://github.com/getAlby/goldfish">Source on GitHub</a>
     </div>
     <div><p class="status"><b>Experimental</b><span>Don't use it for real funds.</span></p></div>
   </div>
@@ -297,7 +409,7 @@
       <p class="lede">Everything goes in through the camera and out through the screen. Tap through it.</p>
       <div class="demo">
         <ol class="steps" id="steps">
-          <li><button data-shot="2_scan.webp"><strong>Scan your seed</strong><span>Hold your SeedQR up to the camera. Or type your words.</span></button></li>
+          <li><button data-shot="2_scan.webp"><strong>Scan your seed</strong><span>Hold your written words up to the camera, then check them. Or type them in.</span></button></li>
           <li><button data-shot="3_seed_loaded.png"><strong>Match the fingerprint</strong><span>The device shows which seed it loaded, so you can check it against your wallet app.</span></button></li>
           <li><button data-shot="7_psbt_overview.png"><strong>Scan the transaction</strong><span>Your wallet app shows it as a QR. The device reads the amount, the fee and the change.</span></button></li>
           <li><button data-shot="8_psbt_output_1.png"><strong>Check every address</strong><span>One screen per recipient. Change only counts as change if your seed really owns it.</span></button></li>
@@ -317,7 +429,7 @@
           <p class="hint" id="hint">Tap the device for the next step</p>
         </div>
       </div>
-      <p class="tryit">Those were screenshots. <a href="try/">Run the real firmware in your browser →</a></p>
+      <p class="tryit">Those were screenshots. <a href="#plug">Run the real firmware up top →</a></p>
     </div>
   </section>
 
@@ -365,11 +477,11 @@
 
   <section>
     <div class="wrap split">
-      <img class="photo" src="img/renders/13_backup_copy.png" alt="Render: a signer next to a paper card with a seed QR being filled in" loading="lazy">
+      <img class="photo" src="img/renders/13_backup_copy.png" alt="Render: a signer showing a new seed's words next to a paper card they are being written on" loading="lazy">
       <div>
         <h2>Back it up with a pen</h2>
-        <p class="lede">Write down the words, or copy the seed onto a paper QR card. The device shows the grid part by part, then scans your card to check you got every square right.</p>
-        <p class="tryit"><a href="cards/">Print blank cards for a 12-word seed →</a></p>
+        <p class="lede">Write down the words. That paper is what you scan next time: the device reads your handwriting, and you check every word before it is used. Reading handwriting is still new, so a paper QR card works too.</p>
+        <p class="tryit"><a href="cards/">Print blank cards for a 12-word seed →</a><br><a href="metal/">Or stamp it into steel washers →</a></p>
       </div>
     </div>
   </section>
@@ -384,6 +496,11 @@
         <div><h3>Passphrase</h3><p>Add a BIP-39 passphrase. Only the derived key is kept, and only until you unplug.</p></div>
         <div><h3>Connect a wallet</h3><p>Show your xpub as a QR so a wallet app can watch your balance and build transactions.</p></div>
         <div><h3>Native segwit only</h3><p>Single-sig and sorted multisig, on mainnet and testnet.</p></div>
+      </div>
+      <div class="companion">
+        <div class="pair"><img src="wallet/goldfish-icon.svg" alt=""><img src="wallet/dove-icon.svg" alt=""></div>
+        <div><h3>Pair it with Dove</h3><p>The wallet app made for Goldfish: it watches, builds and broadcasts. Goldfish signs. An early preview for Linux.</p></div>
+        <a class="cta" href="wallet/">Meet Dove</a>
       </div>
     </div>
   </section>
@@ -428,7 +545,7 @@
         </details>
         <details>
           <summary>How do I check the firmware I'm installing?</summary>
-          <p>Each <a href="https://github.com/reneaaron/goldfish/releases">GitHub release</a> has <code>firmware.uf2</code>, its <code>SHA256SUMS</code> and a build provenance attestation. This site checks both before the flasher offers the file, and the flasher shows the file's SHA-256, worked out in your browser. The page and the file come from the same place, though, so compare that hash with the release, run <code>gh attestation verify</code>, or build the release yourself: the build is reproducible.</p>
+          <p>Each <a href="https://github.com/getAlby/goldfish/releases">GitHub release</a> has <code>firmware.uf2</code>, its <code>SHA256SUMS</code> and a build provenance attestation. This site checks both before the flasher offers the file, and the flasher shows the file's SHA-256, worked out in your browser. The page and the file come from the same place, though, so compare that hash with the release, run <code>gh attestation verify</code>, or build the release yourself: the build is reproducible.</p>
         </details>
         <details>
           <summary>Is it air-gapped?</summary>
@@ -440,20 +557,16 @@
         </details>
         <details>
           <summary>How do I report a security issue?</summary>
-          <p>Privately, through <a href="https://github.com/reneaaron/goldfish/security/advisories/new">GitHub's private vulnerability reporting</a>, not in a public issue.</p>
+          <p>Privately, through <a href="https://github.com/getAlby/goldfish/security/advisories/new">GitHub's private vulnerability reporting</a>, not in a public issue.</p>
         </details>
       </div>
     </div>
   </section>
 </main>
 
-<footer>
-  <div class="wrap">
-    <span>Goldfish is open source. Early, and not for real funds yet.</span>
-    <span><a href="https://github.com/reneaaron/goldfish">GitHub</a></span>
-  </div>
-</footer>
+<!-- layout:footer -->
 
+<script src="sim/sim.js"></script>
 <script>
 const buttons = [...document.querySelectorAll('#steps button')];
 const stage = document.getElementById('stage');
@@ -474,6 +587,139 @@ buttons.forEach((b, i) => b.addEventListener('click', () => show(i)));
 document.getElementById('demo-device').addEventListener('click', () => show((at + 1) % buttons.length));
 buttons.forEach((b) => { if (b.dataset.shot) new Image().src = 'img/screens/' + b.dataset.shot; });
 show(0);
+
+// The hero device: drag to turn it, tap to turn it round, swatches for the case colour.
+// The front frame is an <img> for the first paint; the sheet loads after the page.
+(() => {
+  const FRAMES = 36, COLS = 6, ROWS = 6, PX_PER_FRAME = 8;
+  const turn = document.getElementById('turn'), fig = turn.closest('.hero-fig');
+  const swatches = [...document.querySelectorAll('.swatches button')];
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const sheets = {};
+  let colour = 'orange', frame = 0, anim = 0;
+
+  function load(c) {
+    return sheets[c] ||= new Promise((ok, fail) => {
+      const im = new Image();
+      im.onload = () => ok(im.src); im.onerror = fail;
+      im.src = 'img/turn/' + c + '.webp';
+    });
+  }
+  function draw() {
+    const f = ((Math.round(frame) % FRAMES) + FRAMES) % FRAMES;
+    turn.style.backgroundPosition = `${(f % COLS) / (COLS - 1) * 100}% ${Math.floor(f / COLS) / (ROWS - 1) * 100}%`;
+    fig.classList.toggle('away', f > 2 && f < FRAMES - 2);
+    fig.classList.toggle('front', f === 0);
+  }
+  async function use(c) {
+    const src = await load(c);
+    colour = c;
+    turn.style.backgroundImage = `url(${src})`;
+    turn.classList.add('ready');
+    swatches.forEach((b) => b.setAttribute('aria-pressed', b.dataset.c === c));
+    draw();
+  }
+  function spinTo(target, ms = 650, ease = (k) => 1 - Math.pow(1 - k, 3)) {   // frame by frame
+    cancelAnimationFrame(anim);
+    if (still.matches) { frame = target; draw(); return; }
+    const from = frame, t0 = performance.now();
+    const step = (t) => {
+      const k = Math.min((t - t0) / ms, 1), e = ease(k);
+      frame = from + (target - from) * e; draw();
+      if (k < 1) anim = requestAnimationFrame(step);
+    };
+    anim = requestAnimationFrame(step);
+  }
+  function flip() {
+    const f = ((Math.round(frame) % FRAMES) + FRAMES) % FRAMES;
+    const back = f > FRAMES / 4 && f < FRAMES * 3 / 4;
+    spinTo(frame + (back ? FRAMES - f : FRAMES / 2 - f));
+  }
+
+  let down = null, touched = false;
+  const plugged = () => fig.classList.contains('on');   // plugged in: it stays facing you
+  turn.addEventListener('pointerdown', (e) => {
+    if (!turn.classList.contains('ready') || plugged()) return;
+    cancelAnimationFrame(anim); touched = true;
+    down = { x: e.clientX, frame, moved: false };
+    turn.setPointerCapture(e.pointerId);
+  });
+  turn.addEventListener('pointermove', (e) => {
+    if (!down) return;
+    const dx = e.clientX - down.x;
+    if (Math.abs(dx) > 4) down.moved = true;
+    frame = down.frame + dx / PX_PER_FRAME; draw();
+  });
+  const onScreen = (e) => {   // the dark screen, while it faces you unplugged
+    const r = turn.querySelector('.screen-hit').getBoundingClientRect();
+    return r.width && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  };
+  const up = (e) => {
+    if (down && !down.moved) { if (onScreen(e)) powerOn.click(); else flip(); }
+    down = null;
+  };
+  turn.addEventListener('pointerup', up);
+  turn.addEventListener('pointercancel', () => { down = null; });
+  turn.addEventListener('keydown', (e) => {
+    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !plugged()) {
+      e.preventDefault(); cancelAnimationFrame(anim);
+      frame += e.key === 'ArrowRight' ? 1 : -1; draw();
+    }
+  });
+  turn.addEventListener('click', (e) => { if (e.detail === 0 && !plugged()) flip(); });   // Enter / Space
+  swatches.forEach((b) => b.addEventListener('click', () => use(b.dataset.c)));
+
+  // Plug it in: signer.js and its wasm load now, not with the page. The screen shows
+  // while the device faces you, and it doesn't turn while plugged in.
+  // Unplug: the firmware stops and its memory is zeroed; plugging back in boots afresh.
+  const canvas = document.getElementById('screen');
+  const powerOn = document.getElementById('power-on'), powerOff = document.getElementById('power-off');
+  const powerStatus = document.getElementById('power-status');
+  const cams = [...document.querySelectorAll('.camera .pics button[data-src]')];
+  const select = (el) => cams.forEach((c) => c.setAttribute('aria-pressed', String(c === el)));
+  let sim = null, booting = null;
+  canvas.addEventListener('pointerdown', (e) => e.stopPropagation());   // a touch, not a turn
+  cams.forEach((c) => c.addEventListener('click', () => { if (sim) { select(c); sim.show(c.dataset.src); } }));
+  powerOn.addEventListener('click', () => {
+    if (booting) return;
+    fig.classList.add('on', 'booting');
+    touched = true;
+    use(colour).catch(() => {});
+    spinTo(Math.round(frame / FRAMES) * FRAMES);
+    powerStatus.textContent = 'Loading the firmware…';
+    booting = goldfishSim(canvas, {
+      base: 'sim/',
+      onCameraStop: () => select(null),
+      onReboot: () => { powerStatus.textContent = 'The device would now restart as a USB drive, to take new firmware.'; },
+    }).then((s) => {
+      sim = s;
+      powerStatus.textContent = 'It\'s running: tap the screen. Demo only, never type a real seed here.';
+    }).catch(() => { powerStatus.textContent = 'This browser could not start the firmware.'; booting = null; })
+      .finally(() => fig.classList.remove('booting'));
+  });
+  // Links to #plug (the nav's Try it, other pages) plug it in
+  function plugFromLink() {
+    scrollTo({ top: 0, behavior: still.matches ? 'auto' : 'smooth' });
+    if (!fig.classList.contains('on')) powerOn.click();
+  }
+  document.querySelectorAll('a[href="#plug"]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); plugFromLink(); }));
+  if (location.hash === '#plug') plugFromLink();
+  powerOff.addEventListener('click', async () => {
+    await booting;
+    if (sim) sim.unplug();
+    sim = null; booting = null;
+    select(null);
+    fig.classList.remove('on');
+  });
+
+  addEventListener('load', () => {
+    // once loaded, a full turn to show it's 3D (unless someone got there first)
+    use(colour).then(() => {
+      if (!touched) spinTo(frame + FRAMES, 2200, (k) => k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
+    }).catch(() => {});
+    swatches.forEach((b) => { if (b.dataset.c !== colour) load(b.dataset.c).catch(() => {}); });
+  });
+})();
 </script>
 </body>
 </html>

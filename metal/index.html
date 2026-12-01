@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steel backup · Goldfish</title>
+<meta name="description" content="Stamp a 12-word seed into stainless steel washers on a bolt, from parts any hardware store has: M8 washers, a bolt, a nut and 6 mm letter punches.">
+<link rel="canonical" href="https://goldfish.getalby.com/metal/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Goldfish">
+<meta property="og:title" content="Steel backup · Goldfish">
+<meta property="og:description" content="Stamp a 12-word seed into stainless steel washers on a bolt, from parts any hardware store has: M8 washers, a bolt, a nut and 6 mm letter punches.">
+<meta property="og:url" content="https://goldfish.getalby.com/metal/">
+<meta property="og:image" content="https://goldfish.getalby.com/img/social/metal.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Seed words stamped into steel washers on a bolt, next to a printed box">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' shape-rendering='crispEdges'%3E%3Crect x='8' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='11' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='20' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='26' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='2' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='20' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='23' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='20' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='26' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='8' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='11' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='5' y='11' width='9' height='9' fill='%2314222B'/%3E%3Crect x='6' y='12' width='7' height='7' fill='%23FFFFFF'/%3E%3Crect x='8' y='14' width='3' height='3' fill='%2314222B'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rethink+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* Follows the landing page's brand (landing/index.html), same as parts/. */
+  :root {
+    --bg: #FFFFFF; --raised: #EDF2F4; --rule: #D9E2E6;
+    --text: #14222B; --muted: #5A6B75; --faint: #75858E; --accent: #C2501A;
+    --amber: #A16207; --amber-dim: #F5E6C4;
+    --sans: "Rethink Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.55 var(--sans); -webkit-font-smoothing: antialiased; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+  a { color: var(--accent); }
+
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+  /* layout:css */
+
+  main.wrap { padding-top: 32px; padding-bottom: 96px; }
+  h1 { font-size: clamp(36px, 5.6vw, 52px); font-weight: 700; letter-spacing: -0.02em; line-height: 1.05; margin: 0; }
+  .lede { color: var(--muted); max-width: 58ch; margin: 14px 0 0; }
+  h2 { font-size: 28px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.2; margin: 56px 0 8px; }
+  h3 { font-size: 18px; font-weight: 600; margin: 0; }
+  p { color: var(--muted); max-width: 62ch; margin: 0 0 12px; }
+  b { color: var(--text); font-weight: 600; }
+  code { font-family: var(--mono); font-size: .9em; color: var(--text); }
+  @media (max-width: 640px) { h2 { margin-top: 40px; font-size: 24px; } }
+
+  .hero { margin: 32px 0 0; border-radius: 16px; overflow: hidden; background: var(--raised); }
+  .hero img { width: 100%; display: block; aspect-ratio: 16 / 9; object-fit: cover; }
+  ul.need, ol.do { margin: 8px 0 0; padding: 0; list-style: none; max-width: 62ch; }
+  ul.need li, ol.do li { color: var(--muted); padding: 14px 0; border-bottom: 1px solid var(--rule); }
+  ul.need span { display: block; color: var(--faint); font-size: 15px; }
+  ol.do { counter-reset: n; }
+  ol.do li { counter-increment: n; position: relative; padding-left: 42px; }
+  ol.do li::before { content: counter(n); position: absolute; left: 0; top: 12px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+                     background: var(--text); color: var(--bg); font-size: 14px; font-weight: 600; }
+  .total { margin: 14px 0 0; }
+  h3.opt { margin: 28px 0 0; font-size: 15px; color: var(--faint); font-weight: 500; }
+  .small { font-size: 15px; margin-top: 24px; }
+  .foot { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between;
+          margin-top: 56px; padding-top: 28px; border-top: 1px solid var(--rule); }
+  .foot .back { color: var(--muted); font-weight: 500; text-decoration: none; }
+  .foot .back:hover { color: var(--text); }
+  .foot .fwd { display: inline-flex; align-items: center; height: 48px; padding: 0 20px; border-radius: 12px;
+               background: var(--text); color: var(--bg); font-size: 16px; font-weight: 600; text-decoration: none; }
+</style>
+</head>
+<body>
+
+<!-- layout:header -->
+
+<main class="wrap">
+  <h1>Back up in steel</h1>
+  <p class="lede">Twelve steel washers, one word hammered into each, on a bolt.
+     Stainless steel melts at about 1,400&nbsp;°C; paper burns.</p>
+
+  <figure class="hero">
+    <img src="../img/renders/15_metal_stack.png" alt="Render: a Goldfish showing the 12 words, nine stainless washers on a bolt, three more stamped with a word each, and the printed box">
+  </figure>
+
+  <h2>You need</h2>
+  <ul class="need">
+    <li><b>12 stainless washers</b> M8 × 24&nbsp;mm (DIN 9021), an <b>M8 × 35 bolt</b> and a <b>nut</b><span>about $5, any hardware store</span></li>
+    <li><b>6&nbsp;mm letter and number punches</b><span>about $35, once</span></li>
+    <li><b>A hammer</b></li>
+  </ul>
+  <p class="total">About <b>$40</b> in all. Each further backup: about $5.</p>
+
+  <h3 class="opt">Optional, printed</h3>
+  <ul class="need">
+    <li><b>A stamping jig</b> holds the washer and lines up the letters.
+      <a href="https://www.printables.com/model/855641-parametric-washer-stamping-jig">Parametric Washer Stamping Jig</a>
+      (made for M8 × 24 washers and 6&nbsp;mm punches)<span>Print it solid: it takes hammer blows</span></li>
+    <li><b>A screw-top box</b> that fits the 12-washer bolt:
+      <a href="files/stackbox_12_body.stl" download>body</a> and <a href="files/stackbox_12_lid.stl" download>lid</a>.
+      Shortened from Printer_Gobrrr's <a href="https://makerworld.com/en/models/196485-knurled-blockmit-stackbox">Knurled Blockmit Stackbox</a> (CC BY-NC-SA)<span>Fine layers (0.15&nbsp;mm or less), 4 walls. Plastic hides it; the steel is what survives a fire</span></li>
+  </ul>
+
+  <h2>Do</h2>
+  <ol class="do">
+    <li>Stamp each word's number and first four letters: <code>01 UNVE</code> for <i>unveil</i>.</li>
+    <li>Put the washers on the bolt in order. Nut on, tight.</li>
+    <li>Check: on Goldfish tap <b>Enter words</b> and type the letters from each washer.</li>
+  </ol>
+
+  <p class="small">Ask for stainless A4 or A2, not zinc-plated. Practise on a spare washer first.</p>
+
+  <div class="foot">
+    <a class="back" href="../cards/">← Paper backup cards</a>
+    <a class="fwd" href="../start/">First use →</a>
+  </div>
+</main>
+
+<!-- layout:footer -->
+
+</body>
+</html>

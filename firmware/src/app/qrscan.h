@@ -44,3 +44,18 @@ void platform_camera_stop();
 uint8_t *platform_camera_still(int *width, int *height, size_t *room);
 bool platform_camera_band(int y0, int rows, uint8_t *buf);
 void platform_camera_still_free();
+// Platform hook: Scan seed holds a seed still (a SeedQR or a written page), so
+// auto exposure may go up to 40ms there; other scans keep it short for
+// animated QRs. The board only; a no-op in sim and web.
+void platform_camera_long_exposure(bool on);
+// Platform hook: Scan QR's 2x zoom, for a code too fine for the whole view:
+// while on, platform_camera_frame gives the middle of the view at twice the
+// size (still 240x180). The simulator and the browser ignore it.
+void platform_camera_zoom(bool on);
+// Platform hook: in light too dim for one frame (the board, at its highest
+// gain), make the still the mean of several, waited for (up to ~0.4s: call
+// it from a timer, not a tap, with the user told to hold still). True if it
+// did: then the bands would be as noisy as one frame, and the app cuts the
+// strips from the still instead. False in sim and web, unless SIM_DIM is set
+// (to test that path).
+bool platform_camera_still_average();

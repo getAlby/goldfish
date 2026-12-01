@@ -4,7 +4,7 @@ Firmware for a stateless, camera-based Bitcoin signer on the Waveshare
 RP2350-Touch-LCD-2 (RP2350A, 16MB flash, 2" 240×320 touch screen, OV5640
 camera connector). The board has no Wi-Fi or Bluetooth hardware.
 
-Status: early. Seed loading, BIP-39 passphrases, new seeds with a SeedQR backup, xpub export and
+Status: early. Seed loading (written words, typed words or a SeedQR), BIP-39 passphrases, new seeds, xpub export and
 PSBT review/signing (single-sig and multisig) work in the simulator. On the board, the camera reads seed, descriptor and animated PSBT QRs, and a
 2-of-3 multisig with Sparrow 2.5.2 on signet was set up, signed and broadcast, and single-sig
 transactions have been signed with Sparrow, on mainnet too. Not for real funds.
@@ -18,12 +18,12 @@ transactions have been signed with Sparrow, on mainnet too. Not for real funds.
 
 ## How it works
 
-Seeds come in as a SeedQR (Standard or Compact, 12 or 24 words), the
-format SeedSigner uses (the UI just calls it a seed QR), as typed BIP39
-words, or are made on the device. A BIP-39 passphrase can be added after loading.
+Seeds come in as a photo of the written words (experimental, below), as
+typed BIP39 words, as a SeedQR (Standard or Compact, 12 or 24 words, the
+format SeedSigner uses), or are made on the device. A BIP-39 passphrase can be added after loading.
 The seed lives in RAM only: Forget seed or unplugging removes it.
 
-1. Home: Scan (a seed QR or written words), Enter words, or New seed. The top left corner shows Wi-Fi,
+1. Home: Scan (written words, or a SeedQR), Enter words, or New seed. The top left corner shows Wi-Fi,
    Bluetooth and USB crossed out: the board has no radio, and the firmware has
    no USB stack, so USB-C is power only (until Restart into the bootloader, see Flash).
 2. Wallet: the home screen once a seed is loaded, shaped like Home: the logo,
@@ -31,10 +31,16 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
    a chip for a passphrase or a multisig wallet). A fingerprint icon marks the
    fingerprint on every screen that shows one. Scan QR for everyday use, and
    Wallet options for the rest:
-   Connect wallet and Back up as QR, then Passphrase, Child seed and Network,
-   then Forget seed on its own; the list scrolls
+   Connect wallet and Back up as QR, then Passphrase, Multisig, Child seed and
+   Network, then Forget seed on its own; the list scrolls
 3. Scan QR: one scanner for a transaction to sign, an address to verify, or a
-   multisig descriptor; the device tells them apart by their format
+   multisig descriptor; the device tells them apart by their format. A tap on
+   the picture (or the `1x` chip in its corner) zooms in 2x, for a code too
+   fine for the whole view, such as a descriptor printed on paper; every
+   scanner starts at 1x. The shutter starts short, which keeps animated QRs
+   on a screen sharp; after a second without a read it may stay open as long
+   as Scan seed's (up to 40 ms), which paper in room light needs, until the
+   next read
 4. Connect wallet (the Watch-only wallet screen): shows the native segwit xpub as
    `[fingerprint/84h/0h/0h]zpub…`, the same static format SeedSigner exports,
    readable by Sparrow, with the start and end of the key under the QR. Tapping
@@ -43,9 +49,9 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
    (`[fingerprint/84h/1h/0h]vpub…`, shown in amber), which also serves signet and
    Mutinynet. The choice is kept in RAM, so every boot starts on mainnet. Signing and
    Verify address don't use it: they read the network from the PSBT or the address.
-   "For a multisig wallet" switches to this seed's key for a multisig wallet,
-   `[fingerprint/48h/0h/0h/2h]Zpub…` (BIP-48, native segwit; `48h/1h/0h/2h` and
-   `Vpub…` on testnet), to add as a cosigner in the wallet app. Also RAM only
+   Switching the network asks first: to a wallet app it is another wallet.
+   Connect wallet is for a single-key wallet only; a multisig key is on the
+   Multisig screen
 5. Verify address: Scan QR on a receive address (plain or `bitcoin:` URI) from your
    wallet app; the device checks the first 500 receive and 100 change
    addresses of this seed and says which one it is, or that it isn't yours;
@@ -68,9 +74,17 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
    aren't accepted. A long press on the camera picture shows the scan speed:
    frames per second, QR codes decoded per second, and quirc's time per frame
    (average and slowest).
-   A PSBT can be up to 8 KB, about 15 inputs of a 2-of-3 multisig or 10 of
-   a 3-of-5 (fewer when the wallet app adds the full previous transactions);
-   a bigger one says "Transaction too big".
+   A PSBT can be up to 16 KB in at most 128 fragments, and have up to 16
+   outputs. At Sparrow's Low density (80-byte fragments) that makes about 10 KB:
+   some 45 single-sig inputs, or 20 of a 2-of-3 multisig, with small previous
+   transactions attached, which several inputs need (see PSBT review below;
+   Sparrow's QR leaves them out, so from Sparrow only one coin at a time
+   signs). On a board, scanning takes about 0.75 s per 80-byte fragment: some 25 s
+   for 10 coins, 100 s for 40. With
+   larger fragments the heap signs up to about 65 single-sig inputs, or 30
+   multisig ones. A bigger one is refused, as soon as its first part is read
+   or when the signer runs out of memory, with what to do: select fewer coins
+   in the wallet app to split it into smaller transactions.
 
 Brightness: on any screen, drag down from the top edge for a panel with a
 brightness slider (1 to 100%, finer at the dim end); tap below it or drag it
@@ -86,25 +100,53 @@ A tap brings the screen back at the set brightness and presses nothing.
 
 Enter words restores from a words backup: type each word. It starts at 12
 words; a 24-word backup taps "24 words" on the first word. The keyboard only offers letters that lead to a word and, on the last
-word, only words with a valid checksum. The seed loads right away.
+word, only words with a valid checksum. The seed loads right away. Back shows
+the word entered on the screen before, to accept again or change, and going
+forward again shows the words already entered after it; Back from the first
+word asks before they are forgotten.
 
-Experimental: Scan seed also reads a handwritten backup, on any paper (plain, ruled, a printed card; one or more
-columns; numbered or not). A SeedQR is read as soon as it is in view. For written
-words, fit the page in view and hold still: after about 2 seconds with no QR
+Experimental: Scan seed reads a handwritten backup, on any paper (plain, ruled, a printed card; one or more
+columns; numbered or not). A SeedQR is also read, as soon as it is in view. For written
+words, fit the page in view and hold still: after about 4 seconds with no QR
 finder pattern in view and at least 8 words found on the preview (checked at
 most twice a second), the device
-takes one picture and finds the words (`src/app/page_reader.cpp`: the paper's
-brightness, how dark the page's darkest strokes are (so a hard pencil still
-counts as ink), the photo's tilt, ruled and margin lines erased, blobs of ink
-grouped into words, a row number joined to its word, reading order by columns
-then rows), takes a second picture twice as sharp while you hold still (about
+takes one picture; "Hold still" shows only from then until the camera is done.
+Under the preview sits a camera's shutter: while the view holds still, the
+shutter's ring fills; moving starts it over, and a ring that fills on no words says "No words found
+yet" until the view changes. For hands that can't hold still that long, a tap
+on the shutter, or anywhere on the preview, takes the picture at once. A status
+(a QR that isn't a seed, a picture that failed) takes the shutter's place until
+the view moves. It
+then takes one picture and finds the words (`src/app/page_reader.cpp`: the paper's
+brightness, how dark the page's darkest strokes are (so a hard pencil or a thin pen
+still counts as ink, in a washed-out picture too), the photo's tilt, ruled and margin lines erased, the letter height (the median
+blob's, each blob counted by its ink, so a blurry still's camera grain doesn't
+shrink it until real letters count as too tall), blobs of ink grouped into words, a row number joined to its word, the corners and edges of
+a card or page on a dark table (and the table itself, darker bands on it
+included) and a heading over the list (a printed card's
+"FINGERPRINT" label, a title) left out, reading order by columns then rows, a column starting where several words start: columns are left-aligned, so a long word under the next column, a word broken into pieces, printed row numbers that stick to some words and not others, two words run together across a column, a title centred over the list and a fingerprint written above it move no word out of its slot), takes a second picture twice as sharp while you hold still (about
 a second) and cuts each word's strip from it, where the word really is in that
 later frame: around each word it is slid against the first picture, up to 6
 preview pixels each way, and the best match wins (a hand moves between
-frames, and the camera's two sizes needn't line up exactly). Words found then
+frames, and the camera's two sizes needn't line up exactly). The first
+picture is small and misses faint letters, most often at a word's ends, so
+each word's box then grows along its row to the ink the sharper picture shows
+within a row height of it (never into the next piece of the row: two pieces
+of one word, or a row number found apart from its word, are left as they are).
+In dim light the camera on Scan seed may expose up to 40 ms (other scans keep
+10 ms for animated QRs); once its gain is at the top as well, the first picture
+is the mean of 2 to 8 frames, more the darker it is (each ~45 ms, while you
+hold still), and the strips are cut from it, because the sharper picture would
+be as noisy as one frame. On the board, five handwritten cards at gain 15.5x
+read 20% of their words from one frame and 48 to 65% from 4 to 8, none wrong.
+Words found then
 shows the first picture with each word boxed (amber: a gap where a word should
 be) and how many there are, so a blurry, dark or badly framed picture is
-retaken before the slow part; the camera is done by then. Read reads each strip
+retaken before the slow part; the camera is done by then. More than 40 found
+is no seed (in dim light noise reads as ink and the rows break into dozens of
+narrow boxes): no picture is taken, and Scan seed stays live with "More light,
+fill the view" over the preview (if only the sharp still has that many, it
+goes back there with the same line). Read reads each strip
 as a whole word (`src/app/word_reader.cpp`: a small int8 network, 138k weights, trained on synthetic strips and words
 from AI-generated photos of written seeds by `handwriting/train_words.py` and exported by `handwriting/export_words.py`;
 see `handwriting/README.md`,
@@ -113,7 +155,9 @@ letters is scored by its best path through them, and the best is offered only
 if it clearly beats the next).
 
 Then Check words lists the words found, in order, with "?" where one couldn't
-be read; such a word's screen still offers its best reading as a one-tap
+be read (a piece as narrow as a stray, kept for a short word that reaches up
+and down like "day", is listed only if read, unless it sits where a word is
+missing); such a word's screen still offers its best reading as a one-tap
 "Best guess, if it matches" (in poor light the reader is often right but not
 sure enough to fill it in itself). A word too faint to be found at all still gets its place: a column
 whose rows skip one (or a shorter column next to longer ones) gets a "?" row
@@ -124,15 +168,17 @@ before it. The button at the bottom always names the next step (Fix word 7, Add
 word 24) and becomes "Matches my backup" only once there are exactly 12 or 24
 words with a valid checksum; nothing goes in without it. The last word is read
 like the others, not forced to fit the checksum, since a checksum that doesn't
-match is how a misread word further up shows; if it doesn't fit (or couldn't be
-read) while all other words are known, its screen offers the word that does
-fit, read again from its picture among only those. Scan seed has a "Written
+match is how a misread word further up shows; if it couldn't be read while all
+other words are known, its screen offers the word that fits, read again from
+its picture among only those, when one leads clearly. A last word that was read
+(or typed) gets no such offer: the misread could be any word, and a word that
+merely fits would make one wrong word a valid seed with two. Scan seed has a "Written
 words instead?" link for anyone who points the QR scanner at paper. The
-reader's own test (`handwriting/`, 384 words in 18 phone and web photos of demo
-seeds, at 1000 pixels) reads 67%, 4 wrong (letter-box cards and tiny photos),
-the rest left to fix; real text that isn't a seed word is sometimes read as
-one. The device sees a page at much less than that (below), and reads fewer:
-the simulator, which does as the board does (the image file fitted into
+reader's own test (`handwriting/`, 175 words in 9 web photos of demo seeds,
+put through the board's steps with the words filling the view) reads 49%,
+none wrong, the rest left to fix (on 24-word pages the last strips often don't
+fit in memory); real text that isn't a seed word is sometimes
+read as one. The simulator, which does as the board does (the image file fitted into
 240x180 and 480x360), reads 15 of the 24 words on its demo page. The board finds them on what its
 preview shows (the middle 240x180 of each frame; the rows above and below were
 never on screen), then switches the camera to 480x640 and takes that view in
@@ -143,9 +189,13 @@ reading speed are unmeasured.
 
 Passphrase (in Wallet options) opens a keyboard for a BIP-39 passphrase (the "25th word"):
 letters, digits and all ASCII symbols, up to 64 characters, with a Show/Hide
-switch. OK derives the key again (a few seconds on the board, like loading) and
-returns to Wallet with the fingerprint of seed plus passphrase, to check
-against the wallet app. An empty passphrase removes it. The
+switch. Every key, the layer keys and OK included, acts when the finger
+lifts and doesn't repeat while held, so Del takes one character a tap; Clear
+in the field empties it. OK shows the passphrase once more, in full, to confirm: every passphrase
+gives a wallet, so a typo can't be told from the right one afterwards. Then the
+key is derived again ("Loading…" while it does), back to Wallet with the
+fingerprint of seed plus passphrase, to check against the wallet app.
+An empty passphrase removes it, also once confirmed. The
 device keeps only the derived key, not the passphrase; both go with Forget seed
 or unplugging. Signing, Verify address, Connect wallet and Child seed
 then all use the passphrase wallet. Back up as QR still writes the seed alone:
@@ -168,6 +218,9 @@ doesn't load it. To use the seed, load it like any other (Scan QR or Enter
 words). The device has no RNG of any kind, not even in tests: every bit
 comes from the user and can be re-checked offline.
 
+- A dice, coin or number key keeps its pressed colour for half a second after
+  the finger lifts: the finger covers the key until then, and this shows which
+  one registered.
 - Dice: 50 rolls; coins: 128 flips (heads = 1). The input
   string is hashed with SHA256, same as SeedSigner and bitcoiner.guide/seed,
   so the result can be checked there.
@@ -175,25 +228,46 @@ comes from the user and can be re-checked offline.
   coin for each of the 7 free bits of the last word. The
   flips are the bits themselves, so the last word can be checked by hand.
 
+Once the last roll or flip is in (not before: stats shown while typing nudge
+people to "fix" their numbers), a few statistical tests look for rolls a
+person made up (`src/app/entropy_check.cpp`). If one fires, "These rolls look
+made up" offers Start over or "I really rolled these", which carries on as
+usual. It's advice only: the seed is always the hash of exactly what was
+typed. Each test gives a p-value, multiplied by the number of tests
+(Bonferroni) and flagged below 0.01:
+
+- Dice: the step from one roll to the next (mod 6) uneven, which catches
+  counting and cycling; the same face again 2 to 12 rolls later too often for
+  some gap (a repeating sequence); the same face twice in a row too often or
+  too rarely (people avoid repeats); the longest run of one face too long
+  (exact); face counts too uneven or too even (chi-square, both tails).
+- Coins: heads and tails switching too often or too rarely, the same flip 2 to
+  12 flips later too often, the longest run too long, heads too far from half.
+- The last word's 7 flips under Draw words are too few to judge.
+
+On fair input (200,000 simulated sequences per length, measured outside the
+repo since it keeps no RNG) the warning shows for 0.7% of 50 rolls, 0.8% of
+99, 0.7% of 128 flips and 0.7% of 256. It caught every simulated sequence
+without repeated neighbours, every one with face counts 9, 9, 8, 8, 8, 8, and
+98% of coin flips never run longer than two.
+
 Then an offline warning, the words to write down on one scrolling list ("Written down" works once
-it has been scrolled to its end), and an
-optional QR card: a Compact SeedQR (21×21 for 12 words, 25×25 for 24)
+it has been scrolled to its end), and the fingerprint to write on the backup ("Seed ready" only shows with it); leaving it wipes the seed.
+The new seed isn't loaded: scan or type what you wrote to load it, which also checks the backup.
+
+Back up as QR (Wallet options) copies whatever seed is loaded onto a paper
+QR card: a Compact SeedQR (21×21 for 12 words, 25×25 for 24)
 shown whole, then copied one part (5×5 squares) at a time, labelled with column letters
 and row numbers like the card's grid (21×21 splits 5+5+5+6, so no thin
 edge parts). Each part shows one ring of its neighbours greyed, to line up
 with what is already on the card; squares a card template pre-prints (the finder
 squares, the timing lines, the fixed dark module, and the alignment square on
 25×25) are hatched. The blank 12-word cards in [`cards/`](../cards) come with
-them printed. Scanning the finished card checks it. The flow ends with the
-fingerprint to write on the backup; leaving it wipes the seed.
-
-Back up as QR runs the same card flow for whatever seed is loaded, scanned
-or typed, e.g. to turn a words backup into a QR card.
+them printed. Scanning the finished card checks it.
 
 Child seed derives a [BIP-85](https://github.com/bitcoin/bips/blob/master/bip-0085.mediawiki)
 child of the loaded seed (BIP39, English, 12 words, child number 0 to
-2147483647) and hands it out like a new seed: warning, words, optional QR card
-and check, then its fingerprint. The same seed and number always give the same
+2147483647) and hands it out like a new seed: warning, words, then its fingerprint. The same seed and number always give the same
 child; leaving the flow wipes it.
 
 Amounts follow [BIP177](https://github.com/bitcoin/bips/blob/master/bip-0177.mediawiki)
@@ -208,10 +282,42 @@ change counts as change only if the seed re-derives that exact output script,
 and an output that claims our fingerprint but doesn't verify blocks signing.
 "Belongs" means the seed re-derives the input's script at every path the PSBT
 gives for our fingerprint (BIP84 paths for single-sig); a multisig input's
-witness script must also be the descriptor's. A transaction without outputs,
+witness script must also be the descriptor's.
+
+An address of ours also has to be where a wallet app will look for it. The
+device keeps nothing, so it goes by the transaction: wallet apps scan 20
+addresses past the last one used (BIP 44's gap limit), and an input at index n
+shows the wallet got that far. Change or a receive address of ours at index 100
+or more, and more than 20 past every input in its account (on either chain:
+receive and change indexes grow at their own pace), is shown in amber with a
+warning and its derivation path, with Cancel next to Continue; the overview's
+Change turns amber too. Below 100 a wallet app finds it with a raised gap
+limit. From index 1000 on it is warned about whatever is spent, so a coin sent
+to a high index can't vouch for the ones after it. Single-sig change or a
+receive address in an account none of the inputs is from is refused.
+
+With more than one input, every input must come with its full previous
+transaction, and its amount is checked against it. A segwit signature covers
+only its own input's amount, so otherwise a wallet app could ask twice for one
+payment, each time giving a different input's amount falsely, and combine the
+valid signature of each round into a transaction with a fee neither review
+showed. A lone input may come without: given falsely, its amount makes its
+only signature invalid. Sparrow's QR leaves previous transactions out for segwit wallets
+(2.5.2 always; its development source sends them to Krux and Jade keystores
+when there is more than one input), so with Sparrow a payment that spends
+one coin signs, and one that spends several is refused, saying to spend one
+coin at a time: select the coin in Sparrow's UTXOs tab. Dove (`companion/`)
+sends previous transactions whenever several coins are spent. A transaction without outputs,
 an input that is already finalized, a full previous transaction that isn't the
 one spent or disagrees with the witness UTXO, and a redeem script (or a witness
-script on a single-sig input) are refused as invalid. After signing, every
+script on a single-sig input) are refused as invalid. More than 16 outputs are
+refused too, since review couldn't show them all, and so is a sighash other
+than ALL, which would leave outputs or inputs out of the signature. When no key path of an input
+is ours, the screen tells two causes apart: another seed's ("for a different
+wallet"), or our key with fingerprint `00000000` (its path derives our key) or
+no fingerprint or key path at all, which is what wallet apps write when they
+hold the key as a bare xpub without its origin; that one asks to add the key again from Connect wallet, which gives
+`[fingerprint/path]`. Either way nothing is signed. After signing, every
 signature of ours is checked against the reviewed amounts and our own scripts,
 and nothing is shown if one doesn't match.
 High fees are flagged, as
@@ -221,15 +327,29 @@ asks, by share of the amount sent and by rate (the thresholds are ours).
 50% or 500 ₿/vB turns the fee, total, card and slider red. Neither blocks
 signing, since sweeping dust can legitimately cost that much.
 Native segwit only, single-sig or multisig, mainnet or testnet (from the PSBT's
-derivation paths, or the multisig descriptor's keys). BBQr input isn't supported yet.
+derivation paths, or the multisig descriptor's keys). A PSBT whose inputs mix
+mainnet and testnet paths (coin type `0'` and `1'`) is refused, since one network
+decides every address shown. BBQr input isn't supported yet.
 
 Multisig is `wsh(sortedmulti(...))`, up to 15 keys, with the loaded seed as one
 cosigner. The device needs the wallet's output descriptor, because a PSBT alone
 can name any cosigner keys next to ours:
 
-- Connect wallet, set to Multisig, shows the key to add to the wallet in the
-  wallet app. The device only needs the finished wallet's descriptor
-- Show the descriptor QR to Scan QR: as
+- Wallet options -> Multisig is its own screen, not a mode: the rest of the
+  device works as before, and one seed can hold a single-key wallet and be a
+  cosigner. With no multisig wallet loaded it has three rows:
+  - Passphrase: the same setting as in Wallet options, first because the key
+    shown and the wallet loaded both depend on it
+  - Show my key: this seed's key to add to a new wallet in the wallet app,
+    `[fingerprint/48h/0h/0h/2h]Zpub…` (BIP-48, native segwit; `48h/1h/0h/2h`
+    and `Vpub…` on testnet, from the Network setting). Only the standard path
+  - Load multisig: the scanner, for the finished wallet's descriptor. Scan QR on
+    the Wallet screen takes it too
+  With a wallet in use it shows that wallet: M of N, every key's fingerprint
+  with "This seed" marked, and the first address; Show my key, now the key at
+  the path the descriptor gives for this seed (not the standard one, and not
+  from the Network setting); and Leave multisig
+- Show the descriptor QR to the scanner: as
   plain text, as a `crypto-output` UR (BCR-2020-010, sortedmulti with HD keys),
   or as text in a `bytes` UR. `/<0;1>/*`, `/{0,1}/*` and `/0/*` are all read as
   receive 0, change 1, and so is a `crypto-output` key with no children, the way
@@ -238,7 +358,17 @@ can name any cosigner keys next to ours:
   descriptor gives for our fingerprint has to be the xpub written there
 - A screen then shows M of N, every key's fingerprint and the first receive
   address to check against the wallet app. Only "Use wallet" makes the device
-  use it; leaving the screen drops it
+  use it; leaving the screen drops it. Use wallet goes back to the Multisig
+  screen when the scanner came from there, otherwise to the scanner
+- One wallet at a time: while one is in use the scanner doesn't take another
+  descriptor ("A wallet is in use", leave it first) and says "Already in use"
+  for the same one, so nothing quietly changes what the device signs for.
+  A wallet waiting for another passphrase counts too: Leave multisig takes
+  Load multisig's place until it's left
+- A passphrase has to be entered before the descriptor is scanned or the key
+  is shown: the descriptor names the key the seed gives with it. When the
+  seed isn't one of the keys and no passphrase is set, the scanner asks once whether there is
+  one, with a way to Passphrase and back to the scanner
 - From then on the Sign scanner takes that wallet's transactions (inputs and
   change must be scripts the descriptor derives, not the PSBT's own witness
   scripts) and the Verify scanner its addresses. A multisig transaction
@@ -246,8 +376,16 @@ can name any cosigner keys next to ours:
 - The device adds its one signature; other cosigners' signatures stay in the
   PSBT. It doesn't combine or finalize: the wallet app does
 - The descriptor is kept in RAM only and belongs to the key it was checked
-  with: it isn't used with another seed or another passphrase, and wiping the
+  with: it isn't used with another seed or another passphrase (the Multisig
+  screen then says "A wallet is loaded for another passphrase", and the
+  wallet is back with that passphrase), and wiping the
   seed or unplugging drops it, so it is scanned again next time
+- Leave multisig, on the Multisig screen while a wallet is in use, drops
+  the descriptor and keeps the seed. It asks first. After it the wallet's
+  transactions and addresses are refused again
+- A descriptor whose keys lack `[fingerprint/path]`, or whose fingerprints
+  are `00000000` where ours should be, says "Key fingerprint missing": the
+  wallet app has to add the keys again with their origin
 
 Not supported: `multi` (unsorted), `sh(wsh(...))` and `sh(...)` multisig,
 taproot, miniscript, keys without an origin, Specter's and Coldcard's wallet
@@ -274,8 +412,8 @@ The build is reproducible: the same commit gives a byte-identical
 `firmware.uf2`, whatever the checkout path or home directory. The platform,
 Arduino core, toolchain, LVGL and libwally are all pinned in `platformio.ini`,
 and `-ffile-prefix-map` keeps the PlatformIO packages path out of the binary.
-The toolchain archives come from URLs in the pinned platform, and PlatformIO
-checks no hash for those; the release workflow checks them against
+The toolchain archives (from URLs in the pinned platform) and LVGL come by URL,
+and PlatformIO checks no hash for those; the release workflow checks them against
 [`toolchain.sha256`](toolchain.sha256) before building.
 Each release tag (`v0.1.0`) gets a GitHub release, built by
 `.github/workflows/release.yml` on a clean runner: `firmware.uf2`, its
@@ -283,8 +421,8 @@ Each release tag (`v0.1.0`) gets a GitHub release, built by
 workflow and tag. Check a downloaded file either way:
 
 ```bash
-gh attestation verify firmware.uf2 --repo reneaaron/goldfish \
-  --signer-workflow reneaaron/goldfish/.github/workflows/release.yml --source-ref refs/tags/v0.1.0
+gh attestation verify firmware.uf2 --repo getAlby/goldfish \
+  --signer-workflow getAlby/goldfish/.github/workflows/release.yml --source-ref refs/tags/v0.1.0
 ```
 
 Without `--signer-workflow` and `--source-ref` any workflow run in the repo,
@@ -319,28 +457,47 @@ pio test -e test
 - UR: SeedSigner's 29-part `crypto-psbt` vector, plus an encode/decode round trip
   and a decode from the encoder's fountain parts alone or with every other fragment missing,
   parts whose header would overrun the decoder's buffer (sequence 0,
-  more fragments than the message needs), and a part of a message past 8 KB
-  reported as too big
+  more fragments than the message needs), a part of a message past 16 KB
+  reported as too big, and a fountain part whose random draws all come out at
+  the top (rounding to exactly 1.0) still picking fragments inside the message
 - Multisig descriptor: SeedSigner's native segwit 2-of-3 test wallet, with
   addresses and a witness script worked out by embit; the three spellings of
   the chains, a `crypto-output` UR made with urtypes (also cut short at every
-  byte) and one shown by Sparrow 2.5.2 (keys without children), bad checksum, unsupported forms, a seed that isn't a cosigner, our
+  byte) and one shown by Sparrow 2.5.2 (keys without children), bad checksum, unsupported forms, keys without origin or with fingerprint
+  `00000000`, a seed that isn't a cosigner, our
   fingerprint on someone else's key, and a changed passphrase
 - Multisig PSBT: that wallet's test input with change, a self-transfer and a
   payment; our signature checked against the transaction and against the hash
   embit signed; a cosigner's signature kept; no descriptor, a 3-of-3 of the
   same keys, and change that pays another script
+- Where our own outputs are: change and receive addresses at index 99, 100 and
+  2,000,000,000 with a coin from address 0; inputs at index 150 vouching for
+  both chains up to 170; nothing vouched for
+  from index 1000; an output in another account refused, at any index
 - PSBT review: SeedSigner's single-sig testnet vector (₿25,000 in, ₿24,857 out,
-  ₿143 fee), signing, wrong seed and garbage input; inputs refused for an input
+  ₿143 fee), with the testnet transaction its coin comes from and without;
+  two coins refused without one or both of their previous transactions and
+  signed with both; signing, wrong seed and garbage input; inputs with fingerprint
+  `00000000` or no key path told apart from another seed's (single-sig and
+  multisig); more than 16 outputs; inputs refused for an input
   script that isn't our key's, a second unverified key path with our
   fingerprint, no outputs, a finalized input, a mismatched previous
   transaction, extra redeem or witness scripts, and a multisig witness script
-  that isn't the descriptor's; and a bogus signature of ours already in the
-  PSBT, which signing refuses to hand out
+  that isn't the descriptor's; a bogus signature of ours already in the
+  PSBT, which signing refuses to hand out; and inputs at both `m/84'/0'` and
+  `m/84'/1'`, refused in either order
+- Nonces: the same seed and PSBT give the same signature byte for byte
+  (single-sig and multisig, also after wiping and loading the seed again; the
+  multisig one is the signature embit gives), and a change of one unit of
+  amount, the locktime, a sequence number or one bit of an address gives
+  another nonce
 - Verify address: BIP84's three addresses (receive 0 and 1, change 0), URIs and their
   amounts, testnet, foreign addresses, and a different seed loaded afterwards;
   multisig receive and change addresses, with and without the descriptor
 - Amounts: BIP177 and legacy BTC formatting from ₿0 to the 21M cap
+- Made-up rolls: fair dice and coin sequences (rolled once, pasted in) pass;
+  counting 123456…, no face twice in a row, too-even face counts, one face
+  over and over, alternating and repeating coin patterns are flagged
 - BIP-85: the spec's 12 and 24-word BIP39 vectors, child number bounds, and
   the child's fingerprint matching the same seed loaded
 - Word reader: the integer network bit for bit against `handwriting/export_words.py`,
@@ -353,8 +510,20 @@ pio test -e test
   from 100-row bands of one twice as large) still gives at least 20, where the
   small picture's own strips give about half; with the sharp picture moved 8
   pixels right and 6 up, the shift is found for every word and the reading
-  recovers (uncorrected, about a third is read); at 30% brightness (a dim
-  room) every word is still found and as many read; a blank page has no words
+  recovers (uncorrected, about a third is read); on pages 130 to 200 pixels
+  wide, each box widened to the ink in the sharp picture (only along its row,
+  never overlapping the next piece) reads at least 5 more words in all, none
+  wrong; at 30% brightness (a dim
+  room) every word is still found and as many read; with the writing a third
+  as dark and a camera's grain (pale ink) every word is still found and at
+  least 18 read; a real board still of 12 pale pencil words, blurry and
+  grainy (`sim/samples/board_grainy_card.png`), gives at most 14 boxes and at
+  least 10 words read in their slot; the page turned 3 degrees
+  over a dark table in the board's 240x180 view, its top edge in view and the
+  frame's top darker still, gives no box on the table and at least 19 read; the
+  demo word card cut off just under its last row still has both of that row's
+  words; the page 400 pixels wide with marker-thick black strokes loses no word
+  to the table checks (20 found); a blank page has no words
 
 ## Fuzzing
 
@@ -382,29 +551,58 @@ before finalizing the transaction. Coins are made up; nothing is broadcast.
   linked from the xpub QR, a receive address verified, a transaction with
   change reviewed and signed; a 24-word seed typed in; SeedQR Standard and Compact; the QR card check;
   an animated PSBT joined mid-cycle (fountain parts only) both ways and a base64 frame; the signed QR read in full screen;
+  Scan QR's zoom chip, 1x to 2x and back, an address read at 2x, and the next scanner at 1x again;
   another seed's transaction, another wallet's address, and fake change;
+  change at an index no wallet scans, warned about with its path, cancelled, then accepted and signed, and not
+  warned about when a coin from the index before is spent; change in another account refused;
+  two coins without their previous transactions refused, saying what to do, and one coin signed;
+  a transaction whose key has fingerprint `00000000` or no key path; 9 outputs;
+  SIGHASH_NONE;
   a passphrase typed on the keyboard giving the key and signatures embit
   derives from the same words and passphrase, and removed again; a passphrase card
   made, refused with another passphrase, checked and applied, then scanned into the
-  field; a 16-character passphrase card at Scan seed
-- Multisig: Connect wallet's four keys (single-sig and multisig, mainnet and
-  testnet) against embit; a 2-of-3 around the linked multisig key, refused until its descriptor is
+  field; a 16-character passphrase card at Scan seed; the largest
+  transactions the heap signs (60 inputs; 16 outputs), and 70 inputs refused as too big while signing
+- Multisig: the four keys of Connect wallet and Show my key (single-sig and
+  multisig, mainnet and testnet) against embit; a 2-of-3 around the linked multisig key, refused until its descriptor is
   scanned and confirmed, then signed and finalized with a cosigner; every
   spelling of the descriptor at both scanners; a 3-of-5 after a cosigner has
-  signed; wallets the seed isn't in, a forged fingerprint, `multi`, a wrong
-  checksum; change to another multisig; the descriptor gone after a wipe;
+  signed; wallets the seed isn't in, a forged fingerprint, `multi`, keys
+  without origin or with fingerprint `00000000`, a wrong
+  checksum; change to another multisig; change far down the list warned about; the descriptor gone after a wipe;
+  the Multisig screen (Load multisig and back to it, the wallet in use, Leave
+  multisig: Cancel, then the descriptor gone with the seed still loaded; under
+  another passphrase the wallet unused, the screen saying so, and another
+  descriptor refused); Load multisig shown a multisig transaction first, then
+  back to the scanner for it;
+  Show my key at the descriptor's path, not the standard one; a second
+  descriptor refused while one is in use; the passphrase question, through
+  Passphrase back to the scanner;
   a 15-input transaction through a camera that reads each frame twice and
-  misses three in four; a 20-input one, past 8 KB, refused as too big
+  misses three in four; a 35-input one, past 16 KB, refused as too big with
+  what to do
 - Brightness: the panel opens from a drag at the top edge (also one that
   starts on the back button, which isn't pressed), not from one further down,
   and closes from a tap below it (which doesn't reach the screen under it) or
   a drag back up
+- Made-up rolls: counted dice and patterned coins warned only after the last
+  one; Start over clears them, "I really rolled these" gives SeedSigner's
+  words for them; fair rolls go straight on
 - Written words: a handwritten page held still on Scan seed is read without a
   tap, and Retake waits for the view to change; a QR held still isn't
+- Forget: no SeedQR squares left in the QR reader and no written words left
+  in LVGL's memory after Forget, after the seed loads, and after Back from the
+  word list (the one suite that reads the simulator's memory, through `/proc`)
 
 The simulator runs headless for this (`SIM_CONTROL=1`, commands on stdin, see
 `src/sim/main.cpp`), on a clock that only moves when the test says so. A
 failing test prints the signer's screen and saves it as `e2e/failure_*.png`.
+
+A simulator that stops answering doesn't stall the tests or stay behind: it
+gives up on itself after 30 real seconds on one command (`SIM_WATCHDOG`), saying
+which command and LVGL's last warning; a command with no answer in 60 seconds
+fails and kills it; and closing kills one that doesn't exit. LVGL's warnings go
+to stderr in the simulator. These guard the tests, not the firmware.
 
 For the board's camera, `e2e/qr_player.py --out <file>.html` writes a page that
 plays what Sparrow would: the test SeedQR, then testnet PSBTs for that seed in
@@ -425,14 +623,18 @@ Camera: the simulator "sees" the image at `sim/camera.png` (or
 240x180 view. With the scan screen open:
 
 ```bash
-cp sim/samples/vector4_standard_12word.png sim/camera.png
+cp sim/samples/handwritten_page_demo.png sim/camera.png
 ```
 
-`sim/samples` holds SeedSigner's public test SeedQRs, a photo of a stamped
-plate, and `testseed_height_demise_*` / `testpsbt_height_demise_base64.png`, a
+`sim/samples` holds handwritten test backups (`handwritten_page_demo.png`, a
+word card from [`cards/`](../cards) with the 12 words of the demo seed, "happy gold
+fish swim round glass tank sign forget hello again satoshi";
+`handwritten_page.png`, a page of 24 words),
+SeedSigner's public test SeedQRs, a photo of a stamped plate, and `testseed_height_demise_*` / `testpsbt_height_demise_base64.png`, a
 matching seed and testnet PSBT from SeedSigner's tests for trying the signing
-flow. `mainpsbt_height_demise_base64.png` is the same transaction on mainnet
-(made up by `sim/make_mainnet_psbt.py`); the screenshots use it.
+flow. `demoseed_happy_gold_fish_12word.png` is the demo seed's SeedQR and
+`mainpsbt_happy_gold_fish_base64.png` a made-up mainnet transaction of it
+(`sim/make_mainnet_psbt.py`); the screenshots and the website use them.
 
 Screenshots of the whole flow, no window:
 
@@ -455,17 +657,19 @@ camera and secure boot only show up on the real board.
 The same `src/app`, compiled to WebAssembly with Emscripten, with `src/web`
 in place of `src/sim`: the screen is a `<canvas>`, the pointer is the touch
 screen, and the camera sees a picture the page hands it (one of a few
-`sim/samples`: the test seed, a transaction for it, and a handwritten page,
-`handwritten_page_demo.png`, that the firmware reads 24 of 24). The page is
-[`try/index.html`](../try/index.html). Needs `emcc` (emsdk 4.0.10).
+`sim/samples`: a filled-in word card of the demo seed, `handwritten_page_demo.png`, which the
+firmware reads 12 of 12, and a transaction for it). It runs on the website's hero device
+after "Plug it in" ([`web/sim.js`](web/sim.js)); Unplug stops it and zeroes its
+memory. Needs `emcc` (emsdk 4.0.10).
 
 ```bash
 pio pkg install -e sim          # once: LVGL and libwally
 make -C web -j                  # -> .pio/build/web
-python3 -m http.server -d .pio/build/web
+mkdir -p /tmp/site && cp -rL ../landing/. /tmp/site && cp -r .pio/build/web /tmp/site/sim
+python3 -m http.server -d /tmp/site    # then "Plug it in" on the landing page
 ```
 
-The `Website` workflow (`pages.yml`) builds it from `main` and publishes it at `/try/`.
+The `Website` workflow (`pages.yml`) builds it from `main` and publishes it at `/sim/`.
 It's a demo: a browser tab isn't stateless, and the page says not to use a real
 seed there.
 
@@ -494,6 +698,11 @@ Pages together with the latest release's `firmware.uf2`, after checking it
 against the release's `SHA256SUMS` and attestation, and the page shows the
 file's version, commit and SHA-256. The page is untested on a
 real board (copying the file onto the drive by hand works).
+
+Dove, the companion app, does step 2 too (Settings → Update Goldfish): it
+downloads the latest release's `firmware.uf2`, checks it against the
+release's `SHA256SUMS` (not the attestation), waits for the `RP2350` drive
+and copies the file there; tested on a board (`companion/README.md`).
 
 Updating is the same steps with a newer file. Nothing is stored on the board,
 so there is nothing to migrate and an older version can be flashed back. The

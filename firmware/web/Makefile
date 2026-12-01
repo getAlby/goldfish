@@ -1,9 +1,11 @@
-# Browser simulator: src/app + src/web compiled to WebAssembly with Emscripten,
-# with the page around it (try/).
+# Browser simulator: src/app + src/web compiled to WebAssembly with Emscripten.
+# The landing page's hero runs it ("Plug it in") from the site's /sim/, where this
+# build goes, with sim.js from this folder.
 #
 #   pio pkg install -e sim          # once: fetches LVGL and libwally into .pio/libdeps/sim
-#   make -C web -j                  # -> .pio/build/web/{index.html,signer.js,signer.wasm,samples/}
-#   python3 -m http.server -d .pio/build/web
+#   make -C web -j                  # -> .pio/build/web/{signer.js,signer.wasm,sim.js,img/,samples/}
+#   mkdir -p /tmp/site && cp -rL ../landing/. /tmp/site && cp -r .pio/build/web /tmp/site/sim
+#   python3 -m http.server -d /tmp/site
 #
 # Needs emcc on PATH (emsdk). Same sources and libraries as the sim env in
 # platformio.ini, with src/web in place of src/sim.
@@ -35,20 +37,21 @@ LDFLAGS := $(OPT) -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=16MB -sSTACK_SIZE=1MB
            -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAPU16 -sFILESYSTEM=0
 
 .PHONY: all clean
-all: $(OUT)/signer.js $(OUT)/index.html $(OUT)/img/handwritten_page_thumb.jpg samples
+all: $(OUT)/signer.js $(OUT)/sim.js $(OUT)/img/camera_idle.jpg samples
 
 $(OUT)/signer.js: $(OBJS)
 	$(CXX) $(LDFLAGS) $^ -o $@
 
-$(OUT)/index.html: $(FW)/../try/index.html
+$(OUT)/sim.js: $(FW)/web/sim.js
 	@mkdir -p $(@D)
 	cp $< $@
 
-$(OUT)/img/%: $(FW)/../try/img/%
+# what the camera sees with no picture picked (sim.js shows it)
+$(OUT)/img/%: $(FW)/web/img/%
 	@mkdir -p $(@D)
 	cp $< $@
 
-SAMPLES := testseed_height_demise_standard_12word.png mainpsbt_height_demise_base64.png \
+SAMPLES := demoseed_happy_gold_fish_12word.png mainpsbt_happy_gold_fish_base64.png \
            handwritten_page_demo.png
 samples: $(addprefix $(OUT)/samples/,$(SAMPLES))
 $(OUT)/samples/%: $(FW)/sim/samples/%
@@ -57,7 +60,7 @@ $(OUT)/samples/%: $(FW)/sim/samples/%
 
 # The version the home screen shows, as version.py writes it for the pio builds.
 $(FW)/include/version.h: FORCE
-	@v=$$(git -C $(FW) describe --tags --exact-match 2>/dev/null || git -C $(FW) rev-parse --short=7 HEAD); \
+	@v=$$(git -C $(FW) describe --tags --exact-match --match 'v*' 2>/dev/null || git -C $(FW) rev-parse --short=7 HEAD); \
 	 if [ -n "$$(git -C $(FW) status --porcelain --untracked-files=no)" ]; then v="$$v+"; fi; \
 	 c="#pragma once\n#define FW_VERSION \"$$v\""; \
 	 if [ "$$(printf "$$c\n")" != "$$(cat $@ 2>/dev/null)" ]; then printf "$$c\n" > $@; fi
