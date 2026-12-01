@@ -101,9 +101,9 @@ columns; numbered or not). A SeedQR is also read, as soon as it is in view. For 
 words, fit the page in view and hold still: after about 4 seconds with no QR
 finder pattern in view and at least 8 words found on the preview (checked at
 most twice a second), the device
-takes one picture. Under the preview sits a camera's shutter: while the view
-holds still, "Hold still" shows over the preview and the shutter's ring fills;
-moving starts it over, and a ring that fills on no words says "No words found
+takes one picture; "Hold still" shows only from then until the camera is done.
+Under the preview sits a camera's shutter: while the view holds still, the
+shutter's ring fills; moving starts it over, and a ring that fills on no words says "No words found
 yet" until the view changes. For hands that can't hold still that long, a tap
 on the shutter, or anywhere on the preview, takes the picture at once. A status
 (a QR that isn't a seed, a picture that failed) takes the shutter's place until
@@ -124,6 +124,12 @@ picture is small and misses faint letters, most often at a word's ends, so
 each word's box then grows along its row to the ink the sharper picture shows
 within a row height of it (never into the next piece of the row: two pieces
 of one word, or a row number found apart from its word, are left as they are).
+In dim light the camera on Scan seed may expose up to 40 ms (other scans keep
+10 ms for animated QRs); once its gain is at the top as well, the first picture
+is the mean of 2 to 8 frames, more the darker it is (each ~45 ms, while you
+hold still), and the strips are cut from it, because the sharper picture would
+be as noisy as one frame. On the board, five handwritten cards at gain 15.5x
+read 20% of their words from one frame and 48 to 65% from 4 to 8, none wrong.
 Words found then
 shows the first picture with each word boxed (amber: a gap where a word should
 be) and how many there are, so a blurry, dark or badly framed picture is
@@ -176,8 +182,8 @@ Passphrase (in Wallet options) opens a keyboard for a BIP-39 passphrase (the "25
 letters, digits and all ASCII symbols, up to 64 characters, with a Show/Hide
 switch. OK shows the passphrase once more, in full, to confirm: every passphrase
 gives a wallet, so a typo can't be told from the right one afterwards. Then the
-key is derived again ("Loading…" while it does, a few seconds on the board), back to Wallet
-with the fingerprint of seed plus passphrase, to check against the wallet app.
+key is derived again ("Loading…" while it does), back to Wallet with the
+fingerprint of seed plus passphrase, to check against the wallet app.
 An empty passphrase removes it, also once confirmed. The
 device keeps only the derived key, not the passphrase; both go with Forget seed
 or unplugging. Signing, Verify address, Connect wallet and Child seed
@@ -274,7 +280,9 @@ asks, by share of the amount sent and by rate (the thresholds are ours).
 50% or 500 ₿/vB turns the fee, total, card and slider red. Neither blocks
 signing, since sweeping dust can legitimately cost that much.
 Native segwit only, single-sig or multisig, mainnet or testnet (from the PSBT's
-derivation paths, or the multisig descriptor's keys). BBQr input isn't supported yet.
+derivation paths, or the multisig descriptor's keys). A PSBT whose inputs mix
+mainnet and testnet paths (coin type `0'` and `1'`) is refused, since one network
+decides every address shown. BBQr input isn't supported yet.
 
 Multisig is `wsh(sortedmulti(...))`, up to 15 keys, with the loaded seed as one
 cosigner. The device needs the wallet's output descriptor, because a PSBT alone
@@ -402,8 +410,9 @@ pio test -e test
 - UR: SeedSigner's 29-part `crypto-psbt` vector, plus an encode/decode round trip
   and a decode from the encoder's fountain parts alone or with every other fragment missing,
   parts whose header would overrun the decoder's buffer (sequence 0,
-  more fragments than the message needs), and a part of a message past 16 KB
-  reported as too big
+  more fragments than the message needs), a part of a message past 16 KB
+  reported as too big, and a fountain part whose random draws all come out at
+  the top (rounding to exactly 1.0) still picking fragments inside the message
 - Multisig descriptor: SeedSigner's native segwit 2-of-3 test wallet, with
   addresses and a witness script worked out by embit; the three spellings of
   the chains, a `crypto-output` UR made with urtypes (also cut short at every
@@ -421,8 +430,9 @@ pio test -e test
   script that isn't our key's, a second unverified key path with our
   fingerprint, no outputs, a finalized input, a mismatched previous
   transaction, extra redeem or witness scripts, and a multisig witness script
-  that isn't the descriptor's; and a bogus signature of ours already in the
-  PSBT, which signing refuses to hand out
+  that isn't the descriptor's; a bogus signature of ours already in the
+  PSBT, which signing refuses to hand out; and inputs at both `m/84'/0'` and
+  `m/84'/1'`, refused in either order
 - Nonces: the same seed and PSBT give the same signature byte for byte
   (single-sig and multisig, also after wiping and loading the seed again; the
   multisig one is the signature embit gives), and a change of one unit of

@@ -24,13 +24,45 @@
 #include "wallet.h"
 #include "word_reader.h"
 #include "src/libs/qrcode/qrcodegen.h"
+#include "src/stdlib/builtin/lv_tlsf.h"
 
 using namespace th;
 
 static UiScreen current = UI_HOME;
 static bool fresh_backup;                // Seed loaded screen follows a checked backup
 
-static void show(lv_obj_t *scr) { lv_screen_load_anim(scr, LV_SCR_LOAD_ANIM_FADE_IN, 120, 0, true); }
+// LVGL frees without wiping, so its pool keeps what screens held: a label's
+// copy of a word read from a written backup, the draw tasks that drew a
+// SeedQR's squares. After each screen change, once the screen before is
+// deleted, every free block is taken, zeroed and given back.
+static void lvgl_wipe_free(void *) {
+    void *held = nullptr;
+    for (;;) {
+        lv_mem_monitor_t m;
+        lv_mem_monitor(&m);
+        size_t n = m.free_biggest_size;
+        void *p = nullptr;
+        // a large request is rounded up to its size class: step down until one fits
+        while (n >= sizeof(void *) && !(p = lv_malloc(n))) n -= n / 32 + 1;
+        if (!p) break;
+        secure_zero(p, lv_tlsf_block_size(p));   // all of it, also a tail too small to split off
+        *(void **)p = held;
+        held = p;
+    }
+    while (held) {
+        void *next = *(void **)held;
+        lv_free(held);
+        held = next;
+    }
+}
+
+// SCREEN_LOADED comes just before the old screen is deleted: wipe right after.
+static void screen_loaded_cb(lv_event_t *) { lv_async_call(lvgl_wipe_free, nullptr); }
+
+static void show(lv_obj_t *scr) {
+    lv_obj_add_event_cb(scr, screen_loaded_cb, LV_EVENT_SCREEN_LOADED, nullptr);
+    lv_screen_load_anim(scr, LV_SCR_LOAD_ANIM_FADE_IN, 120, 0, true);
+}
 
 // Before a step that holds the screen (deriving a key from a seed): "Loading…"
 // over everything, drawn now. The next ui_goto (once its screen is built), or
@@ -65,7 +97,6 @@ static void to_home_cb(lv_event_t *) { ui_goto(UI_HOME); }
 
 static void place_bottom(lv_obj_t *o) { lv_obj_align(o, LV_ALIGN_BOTTOM_MID, 0, -M); }
 
-// Secondary + primary side by side at the bottom.
 // A confirmation over the screen that asks, for a step that changes which
 // wallet this is or throws something away: what will happen, Cancel, and the
 // step's own word on the button. It sits on the top layer, so the screen under
@@ -126,6 +157,7 @@ static void ask(const char *title, const char *body, const char *yes, void (*run
     lv_obj_align(go, LV_ALIGN_RIGHT_MID, 0, 0);
 }
 
+// Secondary + primary side by side at the bottom.
 static void bottom_pair(lv_obj_t *secondary, lv_obj_t *primary) {
     lv_obj_set_size(secondary, 76, 48);
     lv_obj_set_width(primary, CW - 76 - 8);
@@ -403,7 +435,8 @@ static lv_obj_t *preview_img, *scan_msg, *scan_sub, *scan_bar;
 static lv_obj_t *scan_hints;   // what the wallet scanner takes, until a status
 // Scan seed: a shutter under the picture, its ring filling while the view
 // holds still until the picture is taken by itself; a tap takes it now. A
-// tip over the picture says "Hold still" (or that no words were found); a
+// tip over the picture says that no words were found; "Hold still" waits
+// for the camera's pictures (ui_page_read), when moving would spoil them. A
 // status (two lines) takes the shutter's place.
 static lv_obj_t *shutter, *shutter_ring, *hold_tip;
 // Scan speed, per second: frames from the camera, QRs decoded, quirc's time
@@ -678,7 +711,7 @@ static void hold_show() {
     if (pct != hold_last) lv_arc_set_value(shutter_ring, hold_last = pct);
     if (hold_shown) return;
     hold_shown = true;
-    shutter_show("Hold still");
+    shutter_show(nullptr);   // the ring alone: moving now only starts it over
 }
 
 // The preview's mean change per pixel since the last frame (also one with a
@@ -818,6 +851,7 @@ static void build_scan(ScanMode mode) {
     scan_mode = mode;
     cam_err = false;
     bool seed = mode == SCAN_SEED;
+    platform_camera_long_exposure(seed);   // a seed holds still; animated QRs need a short shutter
     if (mode == SCAN_WALLET) ur_decoder_reset(&ur_dec);
     lv_obj_t *scr = screen();
     static const char *titles[] = {"Scan seed", "Scan", "Check card"};
@@ -1540,6 +1574,7 @@ static int band_rows;
 enum PageStep { PAGE_FIND, PAGE_BANDS, PAGE_READ };
 static PageStep page_step;
 static const char *page_err;   // the sharp picture failed: why, shown on Words found
+static bool page_averaged;     // dim light: the still is the mean of several frames, the strips come from it
 // More words found than a seed and a few strays can be: in dim light noise
 // reads as ink, and the rows break into dozens of narrow boxes. No picture
 // is taken; Scan seed asks for more light instead.
@@ -1581,6 +1616,7 @@ static void page_flow_wipe() {
     if (page_timer) { lv_timer_delete(page_timer); page_timer = nullptr; }
     if (suggest_timer) { lv_timer_delete(suggest_timer); suggest_timer = nullptr; }
     page_suggest = page_suggest_slot = -1;
+    page_averaged = false;
     if (band_buf) { secure_zero(band_buf, (size_t)band_rows * page_w * CAM_ZOOM); free(band_buf); }
     band_buf = nullptr;
     if (page_still) { platform_camera_stop(); platform_camera_still_free(); }
@@ -1796,12 +1832,15 @@ static lv_obj_t *entropy_key(lv_obj_t *scr, int x, int y, int w, int h, const ch
     return b;
 }
 
+static void word_recall();
+
 // From the last word's coin flips, back to the drawn words.
 static void final_flips_back_cb(lv_event_t *) {
     final_flips = false;
     secure_zero(entropy_in, sizeof(entropy_in));
     entropy_n = 0;
-    word_idx[--word_n] = 0;
+    word_n--;
+    word_recall();
     ui_goto(UI_ENTER_WORDS);
 }
 
@@ -2008,7 +2047,7 @@ static void build_enter_words() {
     for (int b = 0; b < 26; b++) lv_buttonmatrix_set_button_ctrl(word_kb, b, lv_buttonmatrix_ctrl_t(KB_CHAR));
     lv_obj_add_event_cb(word_kb, kb_cb, LV_EVENT_VALUE_CHANGED, nullptr);
     // Enter words starts at 12; a seed with 24 switches here, before the first word.
-    if (!drawing && !word_n && edit_slot < 0)   // not while fixing one word of a page
+    if (!drawing && !word_have && edit_slot < 0)   // not while fixing one word of a page, nor once words are in
         lv_obj_align(quiet_link(scr, new_words == 12 ? "24 words" : "12 words", restore_length_cb, nullptr),
                      LV_ALIGN_TOP_MID, 0, BAR + 92);
     lv_obj_move_foreground(word_kb);   // its key balloons go over the link
@@ -2137,13 +2176,19 @@ static void page_restore(int piece) {
 }
 
 // One band: from the highest word not cut yet down, every word that fits is
-// cut from it. False if the camera gave no picture.
+// cut from it. False if the camera gave no picture. In dim light the still is
+// the mean of several frames and a band would be one frame's noise: the band
+// is the still (its copy in preview_buf) at CAM_ZOOM times the size instead.
 static bool page_band() {
     int start = -1;
     for (int i = 0; i < ncands; i++)
         if (!cands[i].cut && (start < 0 || cands[i].y0 < start)) start = cands[i].y0;
-    int zh = page_h * CAM_ZOOM, b0 = start + band_rows > zh ? zh - band_rows : start;
-    if (!platform_camera_band(b0, band_rows, band_buf)) return false;
+    int zw = page_w * CAM_ZOOM, zh = page_h * CAM_ZOOM, b0 = start + band_rows > zh ? zh - band_rows : start;
+    if (page_averaged) {
+        for (int y = 0; y < band_rows; y++)
+            for (int x = 0; x < zw; x++)
+                band_buf[y * zw + x] = preview_buf[((b0 + y) * PREV_H / zh) * PREV_W + x * PREV_W / zw];
+    } else if (!platform_camera_band(b0, band_rows, band_buf)) return false;
     for (int i = 0; i < ncands; i++) {
         PageCand &c = cands[i];
         if (c.cut || !(c.y0 == start || (c.y0 >= b0 && c.y1 <= b0 + band_rows))) continue;
@@ -2315,6 +2360,9 @@ static void page_oom(const char *what) {
 // it to the list (a word can take a second on the board).
 static void page_tick(lv_timer_t *t) {
     if (page_step == PAGE_FIND) {
+        // dim light: more frames into the still, here and not in the tap that
+        // took it (slow work there ate the next tap), under "Hold still"
+        page_averaged = platform_camera_still_average();
         // Words found shows the photo as the preview did; kept in preview_buf
         // (idle now), as the still's memory becomes the strips' store.
         for (int y = 0; y < PREV_H; y++)

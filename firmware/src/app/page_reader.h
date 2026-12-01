@@ -31,7 +31,8 @@
 
 struct PageWord {
     float u0, u1, v0, v1;   // the word's box along the tilt (u across, v down)
-    int column, row;        // reading order
+    float u_text;           // where its letters start: u0 without a row number joined in front
+    int column;             // reading order: columns, then top to bottom within one
     bool guessed;           // no ink found here, but the rows around it leave a gap for a word
     bool unsure;            // as narrow as a stray, kept for a short word that reaches up and down ("day"): a word only if read
     bool edge;              // every letter is next to the table round the page: a corner if short, kept only in a column
