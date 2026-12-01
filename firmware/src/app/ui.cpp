@@ -1373,7 +1373,7 @@ static void build_multisig_options() {
         const Row rows[] = {
             {ICON_SHIELD, "Passphrase", wallet_has_passphrase() ? "On, tap to change" : "Optional extra word",
              ms_passphrase_cb, nullptr},
-            held ? Row{ICON_USERS, "Leave multisig", "Forget the waiting wallet", ms_leave_cb, nullptr}
+            held ? Row{ICON_USERS, "Leave multisig", "Forget this wallet", ms_leave_cb, nullptr}
                  : Row{ICON_CAMERA, "Load multisig", "Scan descriptor QR", ms_scan_cb, nullptr},
             {ICON_QR, "Show my key", "To add to a new wallet", go_cb, GO(UI_MULTISIG_KEY)},
         };
