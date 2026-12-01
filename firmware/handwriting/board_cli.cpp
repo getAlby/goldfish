@@ -21,6 +21,12 @@
 #include "qrscan.h"
 #include "seed_create.h"
 #include "word_reader.h"
+// stb grows a PNG's inflated data without limit, so a small crafted file could
+// take gigabytes; no buffer for a real photo comes near 256 MB.
+#define STBI_LIMIT(n) ((size_t)(n) <= (256u << 20))
+#define STBI_MALLOC(n) (STBI_LIMIT(n) ? malloc(n) : nullptr)
+#define STBI_FREE(p) free(p)
+#define STBI_REALLOC(p, n) (STBI_LIMIT(n) ? realloc(p, n) : nullptr)
 #define STB_IMAGE_IMPLEMENTATION
 #include "../src/sim/stb_image.h"
 #include "../src/sim/fit.h"

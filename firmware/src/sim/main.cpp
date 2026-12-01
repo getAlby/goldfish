@@ -39,9 +39,12 @@ extern "C" void __real_free(void *);
 extern "C" void *__real_calloc(size_t, size_t);
 extern "C" void *__real_realloc(void *, size_t);
 void sim_heap_outside(bool on);   // the window's buffers, off the app's heap
-#define STBI_MALLOC(n) __real_malloc(n)
+// stb grows a PNG's inflated data without limit, so a small crafted file could
+// take gigabytes; no buffer for a real camera picture comes near 64 MB.
+#define STBI_LIMIT(n) ((size_t)(n) <= (64u << 20))
+#define STBI_MALLOC(n) (STBI_LIMIT(n) ? __real_malloc(n) : nullptr)
 #define STBI_FREE(p) __real_free(p)
-#define STBI_REALLOC(p, n) __real_realloc(p, n)
+#define STBI_REALLOC(p, n) (STBI_LIMIT(n) ? __real_realloc(p, n) : nullptr)
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG
