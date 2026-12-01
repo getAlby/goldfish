@@ -406,7 +406,10 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
             // hs is free until the letter height is taken again: the first
             // 256 hold the blob's ink per map row, the next 64 its neighbours' heights.
             int *prof = hs, *nb = hs + 256;
-            for (int pass = 0; pass < 3; pass++)   // three rows run together take two cuts; a later pass sees neighbours cut
+            // three rows run together take two cuts, and a later pass sees
+            // neighbours cut; a pass that cuts nothing ends it
+            for (int pass = 0, cuts = 1; pass < 3 && cuts; pass++) {
+                cuts = 0;
                 for (int i = 0; i < nruns; i++) {
                     if (find_run(i) != i) continue;
                     Blob &b = blobs[i];
@@ -462,7 +465,9 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
                     }
                     blobs[i] = top;
                     blobs[below] = bot;
+                    cuts++;
                 }
+            }
             int lh2 = median_height();
             if (lh2) lh = lh2;
         }

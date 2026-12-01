@@ -197,7 +197,7 @@ def blur_batch(x, share, smax):
     a = x[:n].float()[:, None]
     sig = torch.empty(n, device=x.device).uniform_(1.0, smax)
     levels = torch.linspace(1.0, smax, 6, device=x.device)
-    bucket = torch.bucketize(sig, levels).clamp(max=5)
+    bucket = ((sig - 1.0) / (smax - 1.0) * 5).round().long()   # the nearest of the 6 levels
     out = a.clone()
     for k in range(6):
         idx = (bucket == k).nonzero().flatten()
@@ -216,6 +216,17 @@ def blur_batch(x, share, smax):
     x = x.clone()
     x[:n] = out[:, 0].round().clamp(0, 255).to(x.dtype)
     return x
+
+
+def blur_arg(text):
+    """--blur share:max_sigma, e.g. 0.25:3.0"""
+    try:
+        share, smax = map(float, text.split(":"))
+    except ValueError:
+        raise argparse.ArgumentTypeError("share:max_sigma, e.g. 0.25:3.0")
+    if not 0 <= share <= 1 or smax <= 1:
+        raise argparse.ArgumentTypeError("share 0..1, max_sigma over 1")
+    return share, smax
 
 
 def saved_batches(dirs, dev, batch=256, blur=None):
@@ -260,9 +271,11 @@ def main():
     ap.add_argument("--show", action="store_true")
     ap.add_argument("--viterbi", action="store_true", help="best-path word scores, as in the firmware")
     ap.add_argument("--data", nargs="*", help="directories from gen_strips.py / page_strips.py (dir[:share]): train on them, on the GPU, instead of drawing strips")
-    ap.add_argument("--blur", help="share:max_sigma, e.g. 0.4:3.5: that share of each saved batch blurred more (with --data)")
+    ap.add_argument("--blur", type=blur_arg, help="share:max_sigma, e.g. 0.4:3.5: that share of each saved batch blurred more (with --data)")
     ap.add_argument("--init", help="start from these weights (e.g. model/words.pt) instead of from scratch")
     args = ap.parse_args()
+    if args.blur and not args.data:
+        ap.error("--blur needs --data")
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     os.makedirs(args.out, exist_ok=True)
     lex = Lexicon(args.viterbi)
@@ -286,7 +299,7 @@ def main():
         net.load_state_dict(torch.load(args.init, map_location=dev))
     print("params", sum(p.numel() for p in net.parameters()))
     if args.data:
-        dl = saved_batches(args.data, dev, blur=tuple(map(float, args.blur.split(":"))) if args.blur else None)
+        dl = saved_batches(args.data, dev, blur=args.blur)
     else:
         fonts = sorted(glob.glob(os.path.join(args.fonts, "*.ttf")))
         dl = torch.utils.data.DataLoader(Stream(args.emnist, fonts, 1), batch_size=256, num_workers=6,

@@ -443,6 +443,43 @@ static void test_short_words_stacked_close() {
     TEST_ASSERT_EQUAL(12, found);
 }
 
+// A blurry still (dim light, a moving hand): a letter runs into the one below
+// it, joined by a thin neck. The two rows are still two words, not one box
+// over both. A long tail on a letter of the last row ("g", "y"), as tall
+// against its row but stroke-thick all the way, isn't cut off.
+static void test_rows_run_together() {
+    const int W = 240, H = 180;
+    static uint8_t img[W * H];
+    memset(img, 210, sizeof(img));
+    auto box = [&](int x0, int y0, int x1, int y1) {
+        for (int yy = y0; yy < y1; yy++)
+            for (int xx = x0; xx < x1; xx++) img[yy * W + xx] = 40;
+    };
+    auto word = [&](int x, int y) {
+        for (int l = 0; l < 4; l++) box(x + l * 11, y, x + l * 11 + 8, y + 16);
+    };
+    for (int r = 0; r < 6; r++) {
+        word(20, 10 + 22 * r);
+        word(130, 10 + 22 * r);
+    }
+    box(34, 10 + 22 * 2 + 16, 36, 10 + 22 * 3);         // column 1: rows 3 and 4 joined by a neck (under 40 pixels down, so not a line the eraser takes)
+    box(152, 10 + 22 * 5 + 16, 155, 10 + 22 * 5 + 34);  // column 2: a tail under row 6
+    TEST_ASSERT_TRUE(page_find(img, W, H, &page));
+    int found = 0, tall = 0;
+    float tail = 0;
+    for (int i = 0; i < page.n; i++) {
+        const PageWord &pw = page.words[i];
+        if (pw.guessed) continue;
+        found++;
+        tall += pw.v1 - pw.v0 > 22 && pw.u0 < 100;   // a box over two rows of column 1
+        if (pw.u0 > 100 && pw.v0 > 10 + 22 * 5 - 4) tail = pw.v1;
+    }
+    printf("rows run together: %d words found, %d over two rows, last row ends at %.0f\n", found, tall, tail);
+    TEST_ASSERT_EQUAL(12, found);
+    TEST_ASSERT_EQUAL(0, tall);
+    TEST_ASSERT_TRUE(tail >= 10 + 22 * 5 + 30);   // the tail is still part of its word
+}
+
 static void test_blank_page() {
     memset(gray, 210, (size_t)gw * gh);
     TEST_ASSERT_FALSE(page_find(gray, gw, gh, &page));
@@ -461,6 +498,7 @@ int main() {
     RUN_TEST(test_last_row_at_card_edge);
     RUN_TEST(test_bold_writing_big);
     RUN_TEST(test_short_words_stacked_close);
+    RUN_TEST(test_rows_run_together);
     RUN_TEST(test_blank_page);
     return UNITY_END();
 }

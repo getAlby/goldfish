@@ -248,8 +248,8 @@ in `page_find`) read 1,932 supports, 1,426 `val` and 100 real words (from 1,829,
 aren't the same ones: some boxes that `page_find` had joined across two words
 become readable, as the wrong one. Graph paper stays near 4%: its strips are
 covered in grid. The first of them (a stroke a quarter of the row high) is in
-the firmware since the board's dim shots below; these pages and `val` haven't
-been measured with it.
+the firmware since the board's dim shots below; these pages haven't been
+measured with it, `val` and the real photos have (below).
 
 Like the generated `val` pages these are simulated: the ink is drawn, not
 photographed. Tune on them, but check against the real photos and a board.
@@ -264,7 +264,9 @@ box: `page_find` now cuts a blob at least twice a letter tall, and 1.7 times
 the letters beside it, at a thin neck between two rows. With that and the
 refine stroke above, Roland's shots read 40 of 72 words (was 19), all in
 their slots (was 12), 0 wrong; all board shots 738 words offered (was 713),
-4 not in the list (was 5), 625 in their slots (was 592). Most of what's left
+4 not in the list (was 5), 625 in their slots (was 592); `val` 1,433 right
+(was 1,337), 4 wrong (was 7); the 9 real photos 139 (was 121), 1 wrong either
+way. Most of what's left
 on the dim shots is found but read under the margin: the right word comes
 first on about 20 strips but less sure than `WR_MIN_MARGIN`, as blurred as
 they are (more than the training strips' blur, up to 1.5 pixels). Sharpening
@@ -272,7 +274,8 @@ the strip before reading lost words on every set.
 
 Fine-tuning `model/words.pt` for 20k steps with more blur
 (`train_words.py --data data/strips:0.6 data/strips_gpt:0.4 --blur 0.25:3.0`:
-a quarter of each batch blurred by 1 to 3 pixels on the GPU) reads, on the
+a quarter of each batch blurred by 1 to 3 pixels on the GPU; these runs, before
+a rounding fix, drew 1.4 to 3) reads, on the
 board's path with the reader above: all board shots 806 offered (from 738),
 5 not in the list (from 4), Roland's 45 (from 40); the 9 real photos 150 (from
 139), 1 wrong either way; `val` 1,423 (from 1,433), 5 wrong (from 4). A
@@ -280,13 +283,16 @@ quarter blurred up to 3.5 pixels read fewer on `val` (1,396). A fifth blurred
 up to 2.5 pixels (`--blur 0.2:2.5`, kept in `data/wm_blur3`) reads board
 shots 801 (3 not in the list), Roland's 45, the real photos 148 (2 wrong) and
 `val` 1,441 (4 wrong), but fails the same tests ("seat", and "pig" in
-`test_band_refine`). Both models rank words as the shipped one does, but
-are surer of everything: on the test page's strips the same best word's margin
-rises by 1.6 (median), so doubtful strips the shipped model left under
+`test_band_refine`). Both models mostly rank words as the shipped one does
+(run 3: the same best word on 193 of the test page's 220 strips), but are surer
+of everything: on those 193 the best word's margin rises by 1.6 (median), so doubtful strips the shipped model left under
 `WR_MIN_MARGIN` ("14. LEAF" with the number's ink, "PAG" cut short, a
 smudged "CAPABLE": 1.3 to 4.4) pass it (5.0 to 5.7). A blur-trained model
-needs its margin set again. Neither is in the firmware: on the synthetic test page it reads a word that isn't there
-("seat") from the 200-pixel preview (`test_board_sized_bands`), and reads so
-much more before `page_band_refine` that refine no longer adds the 5 words
-`test_band_refine` asks for.
+needs its margin set again, but raising it takes the gain back: run 3 at a
+margin of 6 (above the test page's worst wrong word, 5.7) reads board shots
+765 (2 not in the list), Roland's 42, the real photos 143 (2 wrong) and `val`
+1,404 (4 wrong). Neither is in the firmware. On the synthetic test page, run 2
+reads a word that isn't there ("seat", `test_board_sized_bands`) and so much
+more before `page_band_refine` that refine no longer adds the 5 words
+`test_band_refine` asks for; run 3 reads "seat" and "pig".
 

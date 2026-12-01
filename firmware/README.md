@@ -121,7 +121,9 @@ then takes one picture and finds the words (`src/app/page_reader.cpp`: the paper
 brightness, how dark the page's darkest strokes are (so a hard pencil or a thin pen
 still counts as ink, in a washed-out picture too), the photo's tilt, ruled and margin lines erased, the letter height (the median
 blob's, each blob counted by its ink, so a blurry still's camera grain doesn't
-shrink it until real letters count as too tall), blobs of ink grouped into words, a row number joined to its word, the corners and edges of
+shrink it until real letters count as too tall), two rows that blur runs together
+cut apart (a blob twice a letter tall, and 1.7 times the letters beside it, cut at
+a thin neck between the rows), blobs of ink grouped into words, a row number joined to its word, the corners and edges of
 a card or page on a dark table (and the table itself, darker bands on it
 included) and a heading over the list (a printed card's
 "FINGERPRINT" label, a title) left out, reading order by columns then rows, a column starting where several words start: columns are left-aligned, so a long word under the next column, a word broken into pieces, printed row numbers that stick to some words and not others, two words run together across a column, a title centred over the list and a fingerprint written above it move no word out of its slot), takes a second picture twice as sharp while you hold still (about
@@ -131,7 +133,10 @@ preview pixels each way, and the best match wins (a hand moves between
 frames, and the camera's two sizes needn't line up exactly). The first
 picture is small and misses faint letters, most often at a word's ends, so
 each word's box then grows along its row to the ink the sharper picture shows
-within a row height of it (never into the next piece of the row: two pieces
+within a row height of it, where that ink is a stroke at least a quarter of the
+row high (not camera grain, or a ruled line or a dark band of the sensor's
+running a little off the row, which would carry it on to the picture's edge;
+never into the next piece of the row: two pieces
 of one word, or a row number found apart from its word, are left as they are).
 In dim light the camera on Scan seed may expose up to 40 ms (other scans keep
 10 ms for animated QRs); once its gain is at the top as well, the first picture
@@ -512,7 +517,10 @@ pio test -e test
   frame's top darker still, gives no box on the table and at least 19 read; the
   demo word card cut off just under its last row still has both of that row's
   words; the page 400 pixels wide with marker-thick black strokes loses no word
-  to the table checks (20 found); a blank page has no words
+  to the table checks (20 found); two columns of rows 6 pixels apart, with a
+  letter of one row joined to the one below by a thin neck, still give 12
+  words and none over two rows, and a stroke-thick tail under the last row
+  stays part of its word; a blank page has no words
 
 ## Fuzzing
 
