@@ -212,6 +212,7 @@ static void flip_rows(uint8_t *f) {
         memcpy(a, b, CAM_W);
         memcpy(b, tmp, CAM_W);
     }
+    memset(tmp, 0, sizeof(tmp));   // a row of the picture, maybe of a seed
 }
 
 static void set_focus(bool on) {
