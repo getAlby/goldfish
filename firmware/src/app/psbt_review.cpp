@@ -42,7 +42,7 @@ const char *psbt_error_text(PsbtError e) {
         case PSBT_NEEDS_DESCRIPTOR: return "A multisig transaction needs its wallet's descriptor QR.";
         case PSBT_WRONG_WALLET: return "This transaction doesn't spend from the multisig wallet you loaded.";
         case PSBT_MIXED_NETWORK: return "It mixes mainnet and testnet coins. Make it from one wallet.";
-        case PSBT_OTHER_ACCOUNT: return "It pays this seed in another account than it spends from, where no wallet app would look.";
+        case PSBT_OTHER_ACCOUNT: return "It sends coins to a part of your wallet no wallet app looks at.";
     }
     return "";
 }
@@ -170,12 +170,12 @@ static void claim_place(const Claim &c, bool multi, uint32_t *account, int *chai
     *index = c.path[4];
 }
 
-// How far a wallet app's scan reaches on `chain` of `account`, going by the
-// inputs (all verified by then): indexes below *reach. False if no input is
-// from that account. See PSBT_GAP_LIMIT.
-static bool inputs_reach(bool multi, const uint8_t fp[4], uint32_t account, int chain, uint64_t *reach) {
+// How far a wallet app's scan reaches in `account`, going by the inputs (all
+// verified by then): indexes below *reach, on either chain. False if no input
+// is from that account. See PSBT_FREE_INDEXES.
+static bool inputs_reach(bool multi, const uint8_t fp[4], uint32_t account, uint64_t *reach) {
     bool same_account = false;
-    *reach = PSBT_GAP_LIMIT;
+    *reach = PSBT_FREE_INDEXES;
     for (size_t i = 0; i < psbt->num_inputs; i++) {
         Claim claims[MAX_CLAIMS];
         const size_t n_claims = find_claims(&psbt->inputs[i].keypaths, fp, claims);
@@ -185,7 +185,7 @@ static bool inputs_reach(bool multi, const uint8_t fp[4], uint32_t account, int 
             claim_place(claims[k], multi, &a, &ch, &index);
             if (a != account) continue;
             same_account = true;
-            if (ch == chain && uint64_t(index) + 1 + PSBT_GAP_LIMIT > *reach) *reach = uint64_t(index) + 1 + PSBT_GAP_LIMIT;
+            if (uint64_t(index) + 1 + PSBT_GAP_LIMIT > *reach) *reach = uint64_t(index) + 1 + PSBT_GAP_LIMIT;
         }
     }
     if (*reach > PSBT_SCAN_LIMIT) *reach = PSBT_SCAN_LIMIT;
@@ -373,7 +373,7 @@ PsbtError psbt_load(const uint8_t *data, size_t len, PsbtReview *r) {
         uint32_t account = 0;
         uint64_t reach = 0;
         if (verified) claim_place(claims[0], multi, &account, &chain, &o.index);
-        if (verified && !inputs_reach(multi, fp, account, chain, &reach)) {
+        if (verified && !inputs_reach(multi, fp, account, &reach)) {
             // Ours, but where no wallet app would look: any of 2^31 accounts.
             // Not signed, and not counted as coming back.
             if (r->error == PSBT_OK) r->error = PSBT_OTHER_ACCOUNT;

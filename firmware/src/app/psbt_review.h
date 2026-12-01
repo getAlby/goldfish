@@ -15,14 +15,17 @@
 #define PSBT_MAX_OUTPUTS 16
 
 // An output of ours is only useful where a wallet app will look for it. The
-// device keeps nothing, so it goes by the transaction itself: a wallet app
-// scans PSBT_GAP_LIMIT addresses past the last one used (BIP 44's gap limit,
-// Sparrow's default), and an input at index n shows n was used. An address of
-// ours is `far` unless its index is below PSBT_GAP_LIMIT, or no more than
-// PSBT_GAP_LIMIT past an input's on the same chain. From PSBT_SCAN_LIMIT on it
-// is far whatever the inputs say: a coin sent to a high index on purpose would
-// otherwise vouch for the next ones.
+// device keeps nothing, so it goes by the transaction itself. An address of
+// ours is `far` unless its index is below PSBT_FREE_INDEXES, or no more than
+// PSBT_GAP_LIMIT (BIP 44's gap limit, Sparrow's default) past an input's in the
+// same account: an input at index n shows the wallet got that far. Either chain
+// counts, since a wallet's receive and change indexes grow at different paces
+// and a coin from receive address 3 says nothing about how much change it has
+// made. Below PSBT_FREE_INDEXES a wallet app finds it with a raised gap limit.
+// From PSBT_SCAN_LIMIT on it is far whatever the inputs say: a coin sent to a
+// high index on purpose would otherwise vouch for the next ones.
 #define PSBT_GAP_LIMIT 20
+#define PSBT_FREE_INDEXES 100
 #define PSBT_SCAN_LIMIT 1000
 
 struct PsbtOutput {

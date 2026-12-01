@@ -236,7 +236,7 @@ def test_change_in_another_account_is_refused(dev):
     dev.tap("Scan QR")
     dev.scan_animated(psbt_parts(psbt))
     assert dev.screen == "PSBT_ERROR", dev.text()
-    assert "Can't sign this" in dev.text() and "another account" in dev.text()
+    assert "Can't sign this" in dev.text() and "no wallet app looks at" in dev.text()
 
 
 def test_psbt_joined_mid_animation(dev):

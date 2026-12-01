@@ -285,40 +285,37 @@ static void expect_ours(int chain, bool far, const char *path) {
     TEST_ASSERT_EQUAL(1, psbt_sign());
 }
 
-// A fresh wallet's scan covers the first PSBT_GAP_LIMIT addresses of a chain:
-// change or a receive address of ours past them, with no input to show the
-// wallet got that far, is flagged.
-void test_index_past_the_gap_limit_is_far() {
+// Below PSBT_FREE_INDEXES an address of ours is ordinary with no input to
+// vouch for it (a raised gap limit finds it); from there on it is flagged.
+void test_index_past_the_free_indexes_is_far() {
     load_seed(SINGLESIG_MNEMONIC);
     const uint32_t in[] = {H + 84, H, H, 0, 0};
-    const uint32_t c19[] = {H + 84, H, H, 1, 19}, c20[] = {H + 84, H, H, 1, 20};
-    // The input is receive address 0, which reaches one further on its own chain.
-    const uint32_t r20[] = {H + 84, H, H, 0, 20}, r21[] = {H + 84, H, H, 0, 21};
+    const uint32_t c99[] = {H + 84, H, H, 1, 99}, c100[] = {H + 84, H, H, 1, 100};
+    const uint32_t r99[] = {H + 84, H, H, 0, 99}, r100[] = {H + 84, H, H, 0, 100};
     const uint32_t huge[] = {H + 84, H, H, 1, 2000000000};
-    spend_with_change(in, c19); expect_ours(1, false, "m/84h/0h/0h/1/19");
-    spend_with_change(in, c20); expect_ours(1, true, "m/84h/0h/0h/1/20");
-    spend_with_change(in, r20); expect_ours(0, false, "m/84h/0h/0h/0/20");
-    spend_with_change(in, r21); expect_ours(0, true, "m/84h/0h/0h/0/21");
+    spend_with_change(in, c99); expect_ours(1, false, "m/84h/0h/0h/1/99");
+    spend_with_change(in, c100); expect_ours(1, true, "m/84h/0h/0h/1/100");
+    spend_with_change(in, r99); expect_ours(0, false, "m/84h/0h/0h/0/99");
+    spend_with_change(in, r100); expect_ours(0, true, "m/84h/0h/0h/0/100");
     spend_with_change(in, huge); expect_ours(1, true, "m/84h/0h/0h/1/2000000000");
     PsbtReview r;
     psbt_load(raw, raw_len, &r);
     TEST_ASSERT_EQUAL_UINT32(2000000000, r.outputs[1].index);
 }
 
-// An input at index n shows the wallet used n, so its scan reaches n +
-// PSBT_GAP_LIMIT on that chain, and only on that chain.
+// An input at index n shows the wallet got that far, so its scan reaches n +
+// PSBT_GAP_LIMIT, on either chain: receive and change grow at their own pace.
 void test_an_input_vouches_for_the_next_indexes() {
     load_seed(SINGLESIG_MNEMONIC);
     const uint32_t in_c150[] = {H + 84, H, H, 1, 150}, in_r150[] = {H + 84, H, H, 0, 150};
-    const uint32_t c60[] = {H + 84, H, H, 1, 60}, c170[] = {H + 84, H, H, 1, 170}, c171[] = {H + 84, H, H, 1, 171};
+    const uint32_t c170[] = {H + 84, H, H, 1, 170}, c171[] = {H + 84, H, H, 1, 171};
     const uint32_t r170[] = {H + 84, H, H, 0, 170}, r171[] = {H + 84, H, H, 0, 171};
-    spend_with_change(in_c150, c60); expect_ours(1, false, "m/84h/0h/0h/1/60");
     spend_with_change(in_c150, c170); expect_ours(1, false, "m/84h/0h/0h/1/170");
     spend_with_change(in_c150, c171); expect_ours(1, true, "m/84h/0h/0h/1/171");
     spend_with_change(in_r150, r170); expect_ours(0, false, "m/84h/0h/0h/0/170");
     spend_with_change(in_r150, r171); expect_ours(0, true, "m/84h/0h/0h/0/171");
-    spend_with_change(in_r150, c60); expect_ours(1, true, "m/84h/0h/0h/1/60");     // a receive coin says nothing of change
-    spend_with_change(in_c150, r170); expect_ours(0, true, "m/84h/0h/0h/0/170");
+    spend_with_change(in_r150, c170); expect_ours(1, false, "m/84h/0h/0h/1/170");
+    spend_with_change(in_c150, r171); expect_ours(0, true, "m/84h/0h/0h/0/171");
 }
 
 // A coin sent to a high index of ours on purpose must not vouch for the ones
@@ -980,7 +977,7 @@ int main() {
     RUN_TEST(test_foreign_script_with_our_derivation_is_suspicious);
     RUN_TEST(test_real_change_is_change);
     RUN_TEST(test_receive_address_is_self);
-    RUN_TEST(test_index_past_the_gap_limit_is_far);
+    RUN_TEST(test_index_past_the_free_indexes_is_far);
     RUN_TEST(test_an_input_vouches_for_the_next_indexes);
     RUN_TEST(test_no_input_vouches_past_the_scan_limit);
     RUN_TEST(test_output_in_another_account_rejected);

@@ -3309,10 +3309,13 @@ static void build_psbt_overview() {
     snprintf(rec, sizeof(rec), "%d", nrec);
     fmt_btc(review.fee, fee, sizeof(fee));
     fmt_btc(review.change, chg, sizeof(chg));
+    // Amber if some of it is far down its list: its address screen says why.
+    bool far_change = false;
+    for (int i = 0; i < review.n_outputs; i++) far_change = far_change || (review.outputs[i].is_change && review.outputs[i].far);
     const KvRow rows[] = {
         {nrec == 1 ? "Recipient" : "Recipients", rec, TEXT, false},
         {"Fee", fee, fee_color(TEXT), true},
-        {"Change", review.change ? chg : "None", review.change ? GREEN : TEXT_3, true},
+        {"Change", review.change ? chg : "None", review.change ? (far_change ? AMBER : GREEN) : TEXT_3, true},
     };
     kv_card(scroll_area(scr, BAR + 92), rows, 3);
 

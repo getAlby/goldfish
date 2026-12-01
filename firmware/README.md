@@ -265,12 +265,14 @@ witness script must also be the descriptor's.
 An address of ours also has to be where a wallet app will look for it. The
 device keeps nothing, so it goes by the transaction: wallet apps scan 20
 addresses past the last one used (BIP 44's gap limit), and an input at index n
-shows n was used. Change or a receive address of ours at index 20 or more, and
-more than 20 past every input on the same chain, is shown in amber with a
-warning and its derivation path, with Cancel next to Continue. From index 1000
-on it is warned about whatever is spent, so a coin sent to a high index can't
-vouch for the ones after it. Single-sig change in an account none of the
-inputs is from is refused. A transaction without outputs,
+shows the wallet got that far. Change or a receive address of ours at index 100
+or more, and more than 20 past every input in its account (on either chain:
+receive and change indexes grow at their own pace), is shown in amber with a
+warning and its derivation path, with Cancel next to Continue; the overview's
+Change turns amber too. Below 100 a wallet app finds it with a raised gap
+limit. From index 1000 on it is warned about whatever is spent, so a coin sent
+to a high index can't vouch for the ones after it. Single-sig change or a
+receive address in an account none of the inputs is from is refused. A transaction without outputs,
 an input that is already finalized, a full previous transaction that isn't the
 one spent or disagrees with the witness UTXO, and a redeem script (or a witness
 script on a single-sig input) are refused as invalid. More than 16 outputs are
@@ -433,9 +435,9 @@ pio test -e test
   payment; our signature checked against the transaction and against the hash
   embit signed; a cosigner's signature kept; no descriptor, a 3-of-3 of the
   same keys, and change that pays another script
-- Where our own outputs are: change and receive addresses at index 19, 20 and
+- Where our own outputs are: change and receive addresses at index 99, 100 and
   2,000,000,000 with a coin from address 0; inputs at index 150 vouching for
-  their own chain up to 170 and not for the other chain; nothing vouched for
+  both chains up to 170; nothing vouched for
   from index 1000; an output in another account refused, at any index
 - PSBT review: SeedSigner's single-sig testnet vector (₿25,000 in, ₿24,857 out,
   ₿143 fee), signing, wrong seed and garbage input; inputs with fingerprint
