@@ -141,7 +141,7 @@ def test_qr_held_still_does_not_read_words(dev):
     assert "That's a transaction" in dev.text()
 
 
-DEMO_PSBT = FIRMWARE / "sim" / "samples" / "mainpsbt_height_demise_base64.png"
+DEMO_PSBT = FIRMWARE / "sim" / "samples" / "mainpsbt_happy_gold_fish_base64.png"
 
 
 def sign_demo_transaction(dev):
@@ -180,7 +180,7 @@ def test_dim_light_reads_from_the_still(tmp_path):
     strips from it, not from the noisy sharper bands (SIM_DIM: the sim does
     the same). From the plain 240 px still a few words stay unread, but none
     is read wrong: each word read is the demo seed's own, in its place."""
-    seed = "height demise useless trap grow lion found off key clown transfer enroll".split()
+    seed = "happy gold fish swim round glass tank sign forget hello again satoshi".split()
     dev = Device(tmp_path, env={"SIM_DIM": "1"})
     try:
         dev.tap("Scan")
@@ -212,16 +212,16 @@ def test_wrong_word_elsewhere_gets_no_checksum_offer_on_the_last(dev):
     assert "All 12 read" in dev.text(), dev.text()
     assert "valid seed" in dev.text(), dev.text()
     dev.wait(200)   # past the fade-in
-    dev.tap("grow")
+    dev.tap("round")
     dev.wait_for(lambda: dev.screen == "PAGE_WORD", what="word 5 to open")
     dev.tap("Change")
-    type_words(dev, "group")
+    type_words(dev, "rough")
     dev.wait_for(lambda: dev.screen == "PAGE_REVIEW", what="the list to come back")
     assert "valid seed" not in dev.text(), dev.text()
     for _ in range(3):
         dev.scroll_down()
         dev.wait(500)
-    dev.tap("enroll")
+    dev.tap("satoshi")
     dev.wait_for(lambda: dev.screen == "PAGE_WORD", what="word 12 to open")
     dev.wait(500)   # the suggestion runs on a timer
     assert dev.screen == "PAGE_WORD"
@@ -230,7 +230,7 @@ def test_wrong_word_elsewhere_gets_no_checksum_offer_on_the_last(dev):
 
 def test_demo_seedqr_signs_the_demo_transaction(dev):
     dev.tap("Scan")
-    dev.show(Image.open(FIRMWARE / "sim" / "samples" / "testseed_height_demise_standard_12word.png").convert("L"))
+    dev.show(Image.open(FIRMWARE / "sim" / "samples" / "demoseed_happy_gold_fish_12word.png").convert("L"))
     dev.wait_for(lambda: dev.screen == "WALLET", what="the seed to load")
     sign_demo_transaction(dev)
 

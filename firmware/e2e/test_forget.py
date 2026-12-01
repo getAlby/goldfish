@@ -16,7 +16,7 @@ from flows import load_by_qr
 
 MNEMONIC = "crew marble private differ race truly blush basket crater affair prepare unique"
 DEMO_PAGE = FIRMWARE / "sim" / "samples" / "handwritten_page_demo.png"
-DEMO_WORDS = "height demise useless trap grow lion found off key clown transfer enroll".split()
+DEMO_WORDS = "happy gold fish swim round glass tank sign forget hello again satoshi".split()
 
 
 def _symbols():
@@ -79,7 +79,9 @@ def read_demo_page(dev):
 
 
 def words_in(pool):
-    return [w for w in DEMO_WORDS if w.encode() in pool]
+    # The app's own copy holds some of the demo words ("goldfish", "Forget
+    # seed", "Ready to sign"): those can't show a leak, the other eight can.
+    return [w for w in DEMO_WORDS if w not in ("gold", "fish", "sign", "forget") and w.encode() in pool]
 
 
 def test_seedqr_squares_go_with_forget(dev):

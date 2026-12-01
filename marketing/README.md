@@ -112,9 +112,9 @@ The laptop shows a generic wallet window (`renders/assets/laptop_screen.png`,
 drawn for these renders), not any real app's interface. The word cards
 (`renders/assets/word_card*.png`, drawn by `make_word_card.py` in one of the
 handwriting fonts `firmware/handwriting` trains on) are the real wallet word
-card from `cards/`: `word_card.png` holds SeedSigner's public height demise
-test seed, the seed the screens show after the scan clip (fingerprint
-`8b21 8e81`); `word_card_partial.png` has the first four words of the New seed
+card from `cards/`: `word_card.png` holds the project's demo seed "happy gold
+fish swim round glass tank sign forget hello again satoshi", the seed the
+screens show after the scan clip (fingerprint `963e e9d9`); `word_card_partial.png` has the first four words of the New seed
 screen's seed, half written down. Shared device code lives in
 `renders/device.py`.
 

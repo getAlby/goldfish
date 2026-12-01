@@ -589,12 +589,14 @@ cp sim/samples/handwritten_page_demo.png sim/camera.png
 ```
 
 `sim/samples` holds handwritten test backups (`handwritten_page_demo.png`, a
-word card from [`cards/`](../cards) with the 12 words of the height demise test seed;
+word card from [`cards/`](../cards) with the 12 words of the demo seed, "happy gold
+fish swim round glass tank sign forget hello again satoshi";
 `handwritten_page.png`, a page of 24 words),
 SeedSigner's public test SeedQRs, a photo of a stamped plate, and `testseed_height_demise_*` / `testpsbt_height_demise_base64.png`, a
 matching seed and testnet PSBT from SeedSigner's tests for trying the signing
-flow. `mainpsbt_height_demise_base64.png` is the same transaction on mainnet
-(made up by `sim/make_mainnet_psbt.py`); the screenshots use it.
+flow. `demoseed_happy_gold_fish_12word.png` is the demo seed's SeedQR and
+`mainpsbt_happy_gold_fish_base64.png` a made-up mainnet transaction of it
+(`sim/make_mainnet_psbt.py`); the screenshots and the website use them.
 
 Screenshots of the whole flow, no window:
 
@@ -617,7 +619,7 @@ camera and secure boot only show up on the real board.
 The same `src/app`, compiled to WebAssembly with Emscripten, with `src/web`
 in place of `src/sim`: the screen is a `<canvas>`, the pointer is the touch
 screen, and the camera sees a picture the page hands it (one of a few
-`sim/samples`: a filled-in word card of the test seed, `handwritten_page_demo.png`, which the
+`sim/samples`: a filled-in word card of the demo seed, `handwritten_page_demo.png`, which the
 firmware reads 12 of 12, and a transaction for it). It runs on the website's hero device
 after "Plug it in" ([`web/sim.js`](web/sim.js)); Unplug stops it and zeroes its
 memory. Needs `emcc` (emsdk 4.0.10).

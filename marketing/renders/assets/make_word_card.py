@@ -2,8 +2,8 @@
 cards/index.html (Wallet card, "For a print shop"), screenshotted in headless
 Chrome, with the words and the fingerprint written in by hand.
 
-word_card.png: SeedSigner's public height demise test seed (fingerprint
-8b218e81), the seed the device screens show after the scan clip.
+word_card.png: the project's demo seed "happy gold fish ... satoshi"
+(fingerprint 963ee9d9), the seed the device screens show after the scan clip.
 word_card_partial.png: the first four words of the New seed screenshot's
 seed, mid-way through writing it down; no fingerprint yet.
 
@@ -28,7 +28,7 @@ HAND = sys.argv[1]
 CARDS = os.path.abspath(os.path.join(ROOT, "cards", "index.html"))
 
 CARDS_OUT = {
-    "word_card.png": ("height demise useless trap grow lion found off key clown transfer enroll".split(), "8b218e81"),
+    "word_card.png": ("happy gold fish swim round glass tank sign forget hello again satoshi".split(), "963ee9d9"),
     "word_card_partial.png": ("unveil nice picture region".split(), ""),
 }
 

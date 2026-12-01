@@ -382,11 +382,11 @@ static void test_last_row_at_card_edge() {
     stbi_image_free(img);
     TEST_ASSERT_TRUE(page_find(low, lw, lh, &page));
     const float k = float(lw) / w;
-    bool lion = word_at(345 * k, 718 * k), enroll = word_at(880 * k, 733 * k);   // the last row, both columns
-    printf("card cut under its last row: %d words found, LION %s, ENROLL %s\n", page.n, lion ? "found" : "missed",
-           enroll ? "found" : "missed");
-    TEST_ASSERT_TRUE(lion);
-    TEST_ASSERT_TRUE(enroll);
+    bool glass = word_at(345 * k, 718 * k), satoshi = word_at(880 * k, 733 * k);   // the last row, both columns
+    printf("card cut under its last row: %d words found, GLASS %s, SATOSHI %s\n", page.n, glass ? "found" : "missed",
+           satoshi ? "found" : "missed");
+    TEST_ASSERT_TRUE(glass);
+    TEST_ASSERT_TRUE(satoshi);
     free(low);
 }
 

@@ -92,10 +92,10 @@ static bool cam_override;
 // transactions: printed by sim/make_mainnet_psbt.py.
 static const char *TWO_COINS_PSBT =
     "cHNidP8BAHsCAAAAAnzAMkzxf7Qnoa0Ik761ZCsq8/vlXUMxf1WspkrvHDGIAAAAAAD9////GUAKUluNBE13cLOldpQLcbavQzHi"
-    "EwkiYodNSxYxaNMAAAAAAP3///8BeJsAAAAAAAAWABTAzrzWw9PKjHXcXsYuvlUzDvkQ4gAAAAAAAQEfqGEAAAAAAAAWABQOgq6n"
-    "lJqVX9YwlzWtLLANMKuT5SIGA3/U8GK3tl27TQ9EYgoT79iV7Rey50AstMBfoQemBJKFGIshjoFUAACAAAAAgAAAAIAAAAAAAAAA"
-    "AAABAR+YOgAAAAAAABYAFBcKZHXnmdqsELN/lci4o3aUuZEHIgYCY4PTyA8qxSksIBzK9ghRgkLZJncM8FDr4Mc9LHkQ89oYiyGO"
-    "gVQAAIAAAACAAAAAgAAAAAABAAAAAAA=";
+    "EwkiYodNSxYxaNMAAAAAAP3///8BeJsAAAAAAAAWABTAzrzWw9PKjHXcXsYuvlUzDvkQ4gAAAAAAAQEfqGEAAAAAAAAWABQkKihQ"
+    "FcJESZUMYX5GLP5uVgVe/iIGAqnKpVFdix1TBMocuiVaZS6TtHusLQHVRODrZqgptptdGJY+6dlUAACAAAAAgAAAAIAAAAAAAAAA"
+    "AAABAR+YOgAAAAAAABYAFGraN5wG4DJAwLfl6f0kUPq5MbkvIgYDWhoDwajgza66hq9SYcWftgQQdQF1js+8HaFPjztcpA0Ylj7p"
+    "2VQAAIAAAACAAAAAgAAAAAABAAAAAAA=";
 
 static void cam_show_qr(const char *text) {
     static uint8_t qr[qrcodegen_BUFFER_LEN_MAX], tmp[qrcodegen_BUFFER_LEN_MAX];
@@ -357,11 +357,11 @@ static int run_shots(const char *dir) {
     ui_goto(UI_MULTISIG_KEY);  pump(300); save(dir, "5e_export_multisig");
     ui_goto(UI_WIPE_CONFIRM); pump(300); save(dir, "6_wipe_confirm");
 
-    // Transaction: SeedSigner's single-sig vector and its seed, on mainnet
-    // (sim/make_mainnet_psbt.py) so the screens carry no TESTNET label.
+    // Transaction: the demo seed's mainnet transaction (sim/make_mainnet_psbt.py),
+    // so the screens carry no TESTNET label.
     wallet_wipe();
     ui_goto(UI_SCAN_SEED);
-    setenv("SIM_CAMERA", "sim/samples/testseed_height_demise_standard_12word.png", 1);
+    setenv("SIM_CAMERA", "sim/samples/demoseed_happy_gold_fish_12word.png", 1);
     for (int i = 0; i < 100 && ui_current() == UI_SCAN_SEED; i++) pump(50);
     if (ui_current() != UI_WALLET) { fprintf(stderr, "test seed was not decoded\n"); return 1; }
     // Two coins without their previous transactions: the fee can't be checked.
@@ -372,7 +372,7 @@ static int run_shots(const char *dir) {
     pump(300); save(dir, "7a_psbt_no_previous_tx");
     cam_override = false;
     ui_goto(UI_SCAN);
-    setenv("SIM_CAMERA", "sim/samples/mainpsbt_height_demise_base64.png", 1);
+    setenv("SIM_CAMERA", "sim/samples/mainpsbt_happy_gold_fish_base64.png", 1);
     for (int i = 0; i < 100 && ui_current() == UI_SCAN; i++) pump(50);
     if (ui_current() != UI_PSBT_OVERVIEW) { save(dir, "debug_psbt_scan"); fprintf(stderr, "PSBT was not accepted (screen %d)\n", ui_current()); return 1; }
     pump(300); save(dir, "7_psbt_overview");
