@@ -487,6 +487,9 @@ before finalizing the transaction. Coins are made up; nothing is broadcast.
   words for them; fair rolls go straight on
 - Written words: a handwritten page held still on Scan seed is read without a
   tap, and Retake waits for the view to change; a QR held still isn't
+- Forget: no SeedQR squares left in the QR reader and no written words left
+  in LVGL's memory after Forget, after the seed loads, and after Back from the
+  word list (the one suite that reads the simulator's memory, through `/proc`)
 
 The simulator runs headless for this (`SIM_CONTROL=1`, commands on stdin, see
 `src/sim/main.cpp`), on a clock that only moves when the test says so. A

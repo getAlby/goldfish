@@ -35,7 +35,7 @@ static bool fresh_backup;                // Seed loaded screen follows a checked
 // copy of a word read from a written backup, the draw tasks that drew a
 // SeedQR's squares. After each screen change, once the screen before is
 // deleted, every free block is taken, zeroed and given back.
-static void lvgl_wipe_free(void *) {
+static void lvgl_wipe_free() {
     void *held = nullptr;
     for (;;) {
         lv_mem_monitor_t m;
@@ -56,10 +56,23 @@ static void lvgl_wipe_free(void *) {
     }
 }
 
-// SCREEN_LOADED comes just before the old screen is deleted: wipe right after.
-static void screen_loaded_cb(lv_event_t *) { lv_async_call(lvgl_wipe_free, nullptr); }
+// SCREEN_LOADED comes just before the old screen is deleted: wipe right after,
+// on a timer made once, so a nearly full pool can't skip it.
+static lv_timer_t *wipe_timer;
+static void wipe_timer_cb(lv_timer_t *t) {
+    lv_timer_pause(t);
+    lvgl_wipe_free();
+}
+static void screen_loaded_cb(lv_event_t *) {
+    lv_timer_reset(wipe_timer);
+    lv_timer_resume(wipe_timer);
+}
 
 static void show(lv_obj_t *scr) {
+    if (!wipe_timer) {
+        wipe_timer = lv_timer_create(wipe_timer_cb, 0, nullptr);
+        lv_timer_pause(wipe_timer);
+    }
     lv_obj_add_event_cb(scr, screen_loaded_cb, LV_EVENT_SCREEN_LOADED, nullptr);
     lv_screen_load_anim(scr, LV_SCR_LOAD_ANIM_FADE_IN, 120, 0, true);
 }
