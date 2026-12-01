@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <ctype.h>
 #include <string.h>
+#include <signal.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -38,9 +39,12 @@ extern "C" void __real_free(void *);
 extern "C" void *__real_calloc(size_t, size_t);
 extern "C" void *__real_realloc(void *, size_t);
 void sim_heap_outside(bool on);   // the window's buffers, off the app's heap
-#define STBI_MALLOC(n) __real_malloc(n)
+// stb grows a PNG's inflated data without limit, so a small crafted file could
+// take gigabytes; no buffer for a real camera picture comes near 64 MB.
+#define STBI_LIMIT(n) ((size_t)(n) <= (64u << 20))
+#define STBI_MALLOC(n) (STBI_LIMIT(n) ? __real_malloc(n) : nullptr)
 #define STBI_FREE(p) __real_free(p)
-#define STBI_REALLOC(p, n) __real_realloc(p, n)
+#define STBI_REALLOC(p, n) (STBI_LIMIT(n) ? __real_realloc(p, n) : nullptr)
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG
@@ -84,6 +88,15 @@ static void cam_load(const char *path) {
 
 // Script helper: show `text` as a QR code to the camera, instead of a file.
 static bool cam_override;
+// Two coins of the sample seed in one transaction, without their previous
+// transactions: printed by sim/make_mainnet_psbt.py.
+static const char *TWO_COINS_PSBT =
+    "cHNidP8BAHsCAAAAAnzAMkzxf7Qnoa0Ik761ZCsq8/vlXUMxf1WspkrvHDGIAAAAAAD9////GUAKUluNBE13cLOldpQLcbavQzHi"
+    "EwkiYodNSxYxaNMAAAAAAP3///8BeJsAAAAAAAAWABTAzrzWw9PKjHXcXsYuvlUzDvkQ4gAAAAAAAQEfqGEAAAAAAAAWABQOgq6n"
+    "lJqVX9YwlzWtLLANMKuT5SIGA3/U8GK3tl27TQ9EYgoT79iV7Rey50AstMBfoQemBJKFGIshjoFUAACAAAAAgAAAAIAAAAAAAAAA"
+    "AAABAR+YOgAAAAAAABYAFBcKZHXnmdqsELN/lci4o3aUuZEHIgYCY4PTyA8qxSksIBzK9ghRgkLZJncM8FDr4Mc9LHkQ89oYiyGO"
+    "gVQAAIAAAACAAAAAgAAAAAABAAAAAAA=";
+
 static void cam_show_qr(const char *text) {
     static uint8_t qr[qrcodegen_BUFFER_LEN_MAX], tmp[qrcodegen_BUFFER_LEN_MAX];
     if (!qrcodegen_encodeText(text, tmp, qr, qrcodegen_Ecc_LOW, qrcodegen_VERSION_MIN, qrcodegen_VERSION_MAX,
@@ -246,6 +259,10 @@ void platform_camera_still_free() {
     still = zoomed = nullptr;
 }
 
+void platform_camera_long_exposure(bool) {}
+// SIM_DIM: act as the board does in dim light, to test the app's path for it
+bool platform_camera_still_average() { return still && getenv("SIM_DIM"); }
+
 // ------------------------------------------------------------ screenshots
 static uint8_t shot_buf[240 * 320 * 2];
 static lv_display_t *shot_disp;
@@ -301,7 +318,8 @@ static int run_shots(const char *dir) {
     ui_goto(UI_SCAN_SEED);
     pump(300); save(dir, "2_scan_waiting");
     // The scan clip, one frame per 100 ms (2_scan_clip_NN, made into 2_scan.webp):
-    // the empty desk, then a written backup sliding in until it is whole in view.
+    // the empty desk, then a written backup sliding in until it is whole in view,
+    // held there until the shutter's ring is nearly full (STEADY_MS in ui.cpp).
     const char *card = "sim/samples/handwritten_page_demo.png";
     setenv("SIM_CAMERA", card, 1);   // the sharper picture, once held still
     {
@@ -314,9 +332,10 @@ static int run_shots(const char *dir) {
             save(dir, name);
             return true;
         };
-        for (int i = 0; i < 6; i++) if (!frame(400)) { fprintf(stderr, "no %s\n", card); return 1; }
-        for (int i = 20; i >= 0; i--) frame(260 * i * i / 400);   // eases in
-        for (int i = 0; i < 8; i++) frame(0);                       // held in view, not yet long enough to read
+        // the empty desk: shorter than HOLD_GRACE_MS, so no ring on it yet
+        for (int i = 0; i < 2; i++) if (!frame(400)) { fprintf(stderr, "no %s\n", card); return 1; }
+        for (int i = 17; i >= 0; i--) frame(260 * i * i / 400);   // eases in (from 20: off the edge before 17)
+        for (int i = 0; i < 29; i++) frame(0);                      // held in view, the ring nearly full
         if (ui_current() != UI_SCAN_SEED) { fprintf(stderr, "the clip's page was read too soon\n"); return 1; }
     }
     // Still held: the words are found, read and confirmed.
@@ -334,9 +353,8 @@ static int run_shots(const char *dir) {
     ui_goto(UI_NETWORK);      pump(300); save(dir, "5b_network");
     ui_goto(UI_EXPORT_XPUB);  pump(300); save(dir, "5c_export_vpub");
     wallet_set_testnet(false);
-    wallet_set_export_multisig(true);
-    ui_goto(UI_EXPORT_XPUB);  pump(300); save(dir, "5e_export_multisig");
-    wallet_set_export_multisig(false);
+    ui_goto(UI_MULTISIG_OPTIONS); pump(300); save(dir, "5g_multisig");
+    ui_goto(UI_MULTISIG_KEY);  pump(300); save(dir, "5e_export_multisig");
     ui_goto(UI_WIPE_CONFIRM); pump(300); save(dir, "6_wipe_confirm");
 
     // Transaction: SeedSigner's single-sig vector and its seed, on mainnet
@@ -346,6 +364,13 @@ static int run_shots(const char *dir) {
     setenv("SIM_CAMERA", "sim/samples/testseed_height_demise_standard_12word.png", 1);
     for (int i = 0; i < 100 && ui_current() == UI_SCAN_SEED; i++) pump(50);
     if (ui_current() != UI_WALLET) { fprintf(stderr, "test seed was not decoded\n"); return 1; }
+    // Two coins without their previous transactions: the fee can't be checked.
+    ui_goto(UI_SCAN);
+    cam_show_qr(TWO_COINS_PSBT);
+    for (int i = 0; i < 100 && ui_current() == UI_SCAN; i++) pump(50);
+    if (ui_current() != UI_PSBT_ERROR) { fprintf(stderr, "two coins without previous transactions were not refused (screen %d)\n", ui_current()); return 1; }
+    pump(300); save(dir, "7a_psbt_no_previous_tx");
+    cam_override = false;
     ui_goto(UI_SCAN);
     setenv("SIM_CAMERA", "sim/samples/mainpsbt_height_demise_base64.png", 1);
     for (int i = 0; i < 100 && ui_current() == UI_SCAN; i++) pump(50);
@@ -494,7 +519,7 @@ static int run_shots(const char *dir) {
     pump(300); save(dir, "37_passphrase_typed");
     ui_passphrase_key("123");  pump(300); save(dir, "38_passphrase_digits");
     ui_passphrase_key("#+=");  pump(300); save(dir, "39_passphrase_symbols");
-    ui_passphrase_key("OK");
+    ui_passphrase_key("OK"); ui_confirm(true);
     char pfp[9];
     wallet_fingerprint_hex(pfp);
     if (ui_current() != UI_WALLET || !wallet_has_passphrase() || strcmp(pfp, "b4e3f5ed")) {
@@ -508,7 +533,7 @@ static int run_shots(const char *dir) {
     pump(300); save(dir, "41_passphrase_full");
     for (int i = 0; i < 70; i++) ui_passphrase_key("Del");
     pump(300); save(dir, "42_passphrase_remove");
-    ui_passphrase_key("OK");
+    ui_passphrase_key("OK"); ui_confirm(true);
     wallet_fingerprint_hex(pfp);
     if (wallet_has_passphrase() || strcmp(pfp, "73c5da0a")) { fprintf(stderr, "passphrase was not removed\n"); return 1; }
 
@@ -564,6 +589,8 @@ static int run_shots(const char *dir) {
     if (!ui_swipe_sign()) { fprintf(stderr, "multisig signing failed\n"); return 1; }
     pump(400); save(dir, "48_multisig_signed");
     ui_goto(UI_WALLET);   pump(300); save(dir, "49_menu_multisig");
+    ui_goto(UI_MULTISIG_OPTIONS); pump(300); save(dir, "49b_multisig_in_use");
+    ui_goto(UI_MULTISIG_KEY);     pump(300); save(dir, "49c_multisig_key");
     ui_goto(UI_SCAN);
     cam_show_qr(MS_ADDR_CHANGE_4);
     for (int i = 0; i < 400 && !(ui_current() == UI_VERIFY_RESULT && verify_done()); i++) pump(30);
@@ -581,7 +608,7 @@ static int run_shots(const char *dir) {
     setenv("SIM_CAMERA", "sim/samples/handwritten_page.png", 1);
     ui_goto(UI_SCAN_SEED);
     pump(300); save(dir, "51_scan_page");
-    pump(1850); save(dir, "51a_page_hold_still");   // held still: it starts by itself, the words found before the sharp picture
+    pump(1850); save(dir, "51a_page_ring");   // held still: it starts by itself, the words found before the sharp picture
     for (int i = 0; i < 400 && ui_current() == UI_SCAN_SEED; i++) pump(20);   // hold still: the words, then the sharp picture
     pump(300); save(dir, "51b_page_found");
     if (!ui_page_found_read()) { fprintf(stderr, "no words found (screen %d)\n", ui_current()); return 1; }
@@ -631,19 +658,16 @@ static int run_shots(const char *dir) {
         i++, k++;
     }
     while (ui_page_count() > 24) { ui_page_open(24); ui_page_remove(); }
-    // The last word typed wrong: the checksum stops it, and its screen offers
-    // the word that fits, read again from its picture.
+    // The last word typed wrong: the checksum stops it. A known last word gets
+    // no word that fits offered (the misread could be anywhere), so it's typed.
     ui_page_open(23); ui_page_type();
     if (!ui_enter_word("zoo")) { fprintf(stderr, "zoo refused\n"); return 1; }
     if (ui_page_confirm()) { fprintf(stderr, "wrong last word accepted\n"); return 1; }
     ui_page_open(23);
-    for (int i = 0; i < 40 && ui_page_suggestion() < 0; i++) pump(50);
-    if (ui_page_suggestion() < 0 || strcmp(seed_word(ui_page_suggestion()), "test")) {
-        fprintf(stderr, "no checksum suggestion for the last word\n");
-        return 1;
-    }
-    pump(300); save(dir, "54b_page_suggestion");
-    ui_page_use_suggestion();
+    pump(500);
+    if (ui_page_suggestion() >= 0) { fprintf(stderr, "checksum suggestion for a known last word\n"); return 1; }
+    ui_page_type();
+    if (!ui_enter_word("test")) { fprintf(stderr, "test refused\n"); return 1; }
     pump(300); save(dir, "55_page_ready");
     if (!ui_page_confirm() || ui_current() != UI_WALLET || !wallet_has_seed()) {
         fprintf(stderr, "page seed did not load\n");
@@ -661,7 +685,7 @@ static int run_shots(const char *dir) {
 //
 //   widgets              what is on screen, one per line, tab separated:
 //                        kind x1 y1 x2 y2 flags text
-//                        kind: label, key (a keyboard key), slider, qr
+//                        kind: label, key (a keyboard key), slider, qr, arc (text: its value)
 //                        flags: "-", or "off" if scrolled out of view or disabled
 //   tap X Y              touch and release
 //   drag X1 Y1 X2 Y2     touch, move, release
@@ -690,10 +714,12 @@ static void dump_widgets(lv_obj_t *o, lv_area_t clip) {
     bool on = lv_area_intersect(&vis, &a, &clip);
     const char *kind = lv_obj_check_type(o, &lv_label_class) ? "label"
                      : lv_obj_check_type(o, &lv_slider_class) ? "slider"
-                     : lv_obj_check_type(o, &lv_qrcode_class) ? "qr" : nullptr;
+                     : lv_obj_check_type(o, &lv_qrcode_class) ? "qr"
+                     : lv_obj_check_type(o, &lv_arc_class) ? "arc" : nullptr;
     if (kind) {
         printf("%s\t%d\t%d\t%d\t%d\t%s\t", kind, (int)a.x1, (int)a.y1, (int)a.x2, (int)a.y2, on ? "-" : "off");
         if (kind[0] == 'l') dump_text(lv_label_get_text(o));
+        if (kind[0] == 'a') printf("%d", (int)lv_arc_get_value(o));
         putchar('\n');
     }
     if (lv_obj_check_type(o, &lv_buttonmatrix_class)) {
@@ -715,8 +741,43 @@ static void dump_widgets(lv_obj_t *o, lv_area_t clip) {
     }
 }
 
+// LVGL's warnings, to stderr (stdout is run_control()'s replies). Each
+// different one is printed once and then counted: LVGL waiting for memory
+// repeats the same two as fast as it can, megabytes a second. They carry a
+// time stamp, which is left out of the comparison.
+struct LogLine { char text[160]; unsigned times; };
+static LogLine log_seen[4];
+static int log_next;
+static void log_cb(lv_log_level_t, const char *msg) {
+    const char *text = msg;                       // "[Warn]\t(0.320, +0)\t the text"
+    for (int tabs = 0; *text && tabs < 2; text++) tabs += *text == '\t';
+    for (LogLine &l : log_seen)
+        if (l.times && !strncmp(text, l.text, sizeof(l.text) - 1)) { l.times++; return; }
+    LogLine &l = log_seen[log_next++ % 4];        // the oldest makes room
+    snprintf(l.text, sizeof(l.text), "%s", text);
+    l.times = 1;
+    fprintf(stderr, "[lvgl] %s", msg);
+}
+
+// A command that doesn't come back: the simulator gives up on itself, saying
+// on which one, so a test fails within seconds and nothing is left spinning.
+// SIM_WATCHDOG is the seconds it gets (real ones; 0: as long as it likes).
+static char control_line[1024];
+static int watchdog_s = 30;
+static void watchdog(int) {
+    char msg[1400];
+    int n = snprintf(msg, sizeof(msg), "simulator: stuck for %d s on \"%s\"\n", watchdog_s, control_line);
+    for (const LogLine &l : log_seen)
+        if (l.times && n < (int)sizeof(msg))
+            n += snprintf(msg + n, sizeof(msg) - n, "  LVGL warned %u times: %s", l.times, l.text);
+    if (write(STDERR_FILENO, msg, n > (int)sizeof(msg) ? sizeof(msg) : n) < 0) {}
+    _exit(70);
+}
+
 static int run_control() {
     fake_clock = true;
+    if (const char *s = getenv("SIM_WATCHDOG")) watchdog_s = atoi(s);
+    signal(SIGALRM, watchdog);
     headless_display();
     lv_indev_t *touch = lv_indev_create();
     lv_indev_set_type(touch, LV_INDEV_TYPE_POINTER);
@@ -729,9 +790,10 @@ static int run_control() {
     ui_build();
     pump(300);
 
-    static char line[1024];
-    while (fgets(line, sizeof(line), stdin)) {
+    char *line = control_line;
+    while (fgets(line, sizeof(control_line), stdin)) {
         line[strcspn(line, "\r\n")] = 0;
+        alarm(watchdog_s);
         const char *err = nullptr;
         int a, b, c, d;
         if (!strcmp(line, "widgets")) {
@@ -747,6 +809,8 @@ static int run_control() {
             touch_down = true;  pump(80);
         } else if (!strcmp(line, "release")) {
             touch_down = false; pump(300);
+        } else if (sscanf(line, "release %d", &a) == 1) {   // ... and only this long afterwards
+            touch_down = false; pump(a);
         } else if (sscanf(line, "drag %d %d %d %d", &a, &b, &c, &d) == 4) {
             touch_at.x = a; touch_at.y = b;
             touch_down = true; pump(80);
@@ -772,9 +836,12 @@ static int run_control() {
             if (!save_ppm(line + 5)) err = "cannot write the screenshot";
         } else if (!strcmp(line, "screen")) {
             printf("%d\n", (int)ui_current());
+        } else if (!strcmp(line, "hang")) {   // never comes back: for testing what catches that
+            for (volatile int i = 0;; i = i + 1) {}
         } else {
             err = "unknown command";
         }
+        alarm(0);
         if (err) printf("err %s\n", err);
         else puts("ok");
         fflush(stdout);
@@ -784,6 +851,7 @@ static int run_control() {
 
 int main() {
     lv_init();
+    lv_log_register_print_cb(log_cb);
     lv_tick_set_cb(now_ms);
 
     if (const char *dir = getenv("SIM_SHOTS")) return run_shots(dir);

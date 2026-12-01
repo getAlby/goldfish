@@ -6,7 +6,7 @@ audited.
 ## Reporting a vulnerability
 
 Report it privately through
-[GitHub's private vulnerability reporting](https://github.com/reneaaron/goldfish/security/advisories/new),
+[GitHub's private vulnerability reporting](https://github.com/getAlby/goldfish/security/advisories/new),
 not in a public issue. That goes for anything that could leak a seed or key,
 sign something the screen didn't show, accept a PSBT output that isn't what it
 claims, or get a different file onto the web flasher than the release built.
@@ -40,8 +40,8 @@ Each `v*` tag gets a GitHub release built by
 `SHA256SUMS` and a build provenance attestation:
 
 ```bash
-gh attestation verify firmware.uf2 --repo reneaaron/goldfish \
-  --signer-workflow reneaaron/goldfish/.github/workflows/release.yml --source-ref refs/tags/v0.1.0
+gh attestation verify firmware.uf2 --repo getAlby/goldfish \
+  --signer-workflow getAlby/goldfish/.github/workflows/release.yml --source-ref refs/tags/v0.1.0
 ```
 
 The build is reproducible, so building the tag yourself gives the same hash
