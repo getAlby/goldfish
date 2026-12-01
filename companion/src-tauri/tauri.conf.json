@@ -23,9 +23,13 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["deb", "appimage"],
-    "icon": ["icons/icon.png"],
+    "targets": ["deb", "appimage", "dmg", "nsis"],
+    "icon": ["icons/icon.png", "icons/icon.icns", "icons/icon.ico"],
     "category": "Finance",
-    "shortDescription": "Watch-only wallet for Goldfish"
+    "shortDescription": "Watch-only wallet for Goldfish",
+    "macOS": {
+      "signingIdentity": "-",
+      "entitlements": "Entitlements.plist"
+    }
   }
 }

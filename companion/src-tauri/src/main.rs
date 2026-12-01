@@ -102,6 +102,9 @@ struct App {
     scanner: PsbtScanner,
     signed: Option<Transaction>,
     camera: Option<Camera>,
+    /// counts scan starts and stops: a camera that took a while to open
+    /// (macOS's permission prompt) is dropped if the scan moved on meanwhile
+    scan_gen: u64,
     /// settings.age is there but not opened yet
     locked: bool,
     /// kept while the app runs, to lock the settings again on each save
@@ -553,7 +556,12 @@ fn open_psbt(path: String, state: State<Shared>) -> ScanEvent {
 /// `mode` "psbt": the signed transaction (emits "scan" with progress).
 #[tauri::command(async)]
 fn scan_start(mode: String, handle: AppHandle, state: State<Shared>) -> Res<()> {
-    let device = std::env::var("GOLDFISH_CAMERA").unwrap_or_else(|_| "/dev/video0".into());
+    let device = std::env::var("GOLDFISH_CAMERA").unwrap_or_else(|_| companion::camera::DEFAULT_DEVICE.into());
+    let gen = {
+        let mut app = state.lock().unwrap();
+        app.scan_gen += 1;
+        app.scan_gen
+    };
     let h = handle.clone();
     let preview_handle = handle.clone();
     let mut texts = TextScanner::default();
@@ -593,9 +601,17 @@ fn scan_start(mode: String, handle: AppHandle, state: State<Shared>) -> Res<()> 
         let _ = preview_handle.emit("preview", preview);
     })?;
     // Take any old camera out under the lock, but drop it after: its thread
-    // may be waiting on this same lock in its callback.
-    let old = std::mem::replace(&mut state.lock().unwrap().camera, Some(camera));
-    drop(old);
+    // may be waiting on this same lock in its callback. If the scan was
+    // stopped or started again while this camera opened, drop this one.
+    let unused = {
+        let mut app = state.lock().unwrap();
+        if app.scan_gen == gen {
+            std::mem::replace(&mut app.camera, Some(camera))
+        } else {
+            Some(camera)
+        }
+    };
+    drop(unused);
     Ok(())
 }
 
@@ -603,7 +619,11 @@ fn scan_start(mode: String, handle: AppHandle, state: State<Shared>) -> Res<()> 
 fn scan_stop(state: State<Shared>) {
     // Take it out first: the camera thread locks the state, so it can't be
     // joined while we hold the lock.
-    let camera = state.lock().unwrap().camera.take();
+    let camera = {
+        let mut app = state.lock().unwrap();
+        app.scan_gen += 1;
+        app.camera.take()
+    };
     drop(camera);
 }
 
