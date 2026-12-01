@@ -414,10 +414,39 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
                 if (i == j) continue;
                 const Blob &p = letters[i], &q = letters[j];
                 int gap = q.u0 - p.u1;
-                if (gap < -lh || gap > lh * 9 / 10) continue;
+                if (gap < -lh || gap > lh * 6 / 10) continue;
                 int ov = (p.v1 < q.v1 ? p.v1 : q.v1) - (p.v0 > q.v0 ? p.v0 : q.v0);
                 int mh = (p.v1 - p.v0) < (q.v1 - q.v0) ? (p.v1 - p.v0) : (q.v1 - q.v0);
                 if (ov * 5 >= mh * 2) lunite(i, j);
+            }
+        // Closer than 0.6 of a letter, not 0.9: columns written a word's gap
+        // apart ("5. basic  9. gravity") stay apart. A letter that sits a
+        // little further from the rest of its word would come off it, and
+        // alone it's too small to be kept: a small piece within 0.9 of a letter
+        // of the piece on its left is joined to it, unless something follows
+        // it as closely (then it's a row number, in front of its word). Not
+        // on a picture of noise (more letters than a few pages hold): each
+        // such pair looks at every letter, too slow for that many.
+        auto same_line = [&](const Blob &p, const Blob &q) {
+            int ov = (p.v1 < q.v1 ? p.v1 : q.v1) - (p.v0 > q.v0 ? p.v0 : q.v0);
+            int mh = (p.v1 - p.v0) < (q.v1 - q.v0) ? (p.v1 - p.v0) : (q.v1 - q.v0);
+            return ov * 5 >= mh * 2;
+        };
+        for (int i = 0; i < nl && nl <= 600; i++)
+            for (int j = 0; j < nl; j++) {
+                const Blob &p = letters[i], &q = letters[j];
+                int gap = q.u0 - p.u1;
+                if (i == j || gap <= lh * 6 / 10 || gap > lh * 9 / 10 || !same_line(p, q)) continue;
+                int s = lfind(j);
+                if (lfind(i) == s) continue;
+                int su0 = q.u0, su1 = q.u1;   // the piece on the right
+                for (int k = 0; k < nl; k++)
+                    if (lfind(k) == s) { su0 = letters[k].u0 < su0 ? letters[k].u0 : su0; su1 = letters[k].u1 > su1 ? letters[k].u1 : su1; }
+                if (su1 - su0 >= lh) continue;   // a word of its own
+                bool number = false;
+                for (int k = 0; k < nl && !number; k++)
+                    number = lfind(k) != s && letters[k].u0 > su1 && letters[k].u0 - su1 <= lh * 9 / 10 && same_line(q, letters[k]);
+                if (!number) lunite(i, j);
             }
         // A letter next to the table round the page (see the corners, below),
         // or (frame) next to the picture's border; pad: how far round it to look.
@@ -472,6 +501,7 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
             if (ww < lh * 8 / 10 || wh < lh / 2) continue;   // a lone speck or dash
             PageWord &pw = page->words[page->n++];
             pw.u0 = wb.u0 + umin; pw.u1 = wb.u1 + 1 + umin;
+            pw.u_text = pw.u0;
             pw.v0 = wb.v0 + vmin; pw.v1 = wb.v1 + 1 + vmin;
             pw.edge = !inside;
         }
@@ -591,7 +621,12 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
             qsort(st, n, sizeof(float), cmp_float);
             cr[c] = n ? st[n / 2] : cs[c];
         }
-        // each word belongs to the last column starting at or before it. One
+        // each word belongs to the last column starting at or before its
+        // letters: a row number joined in front ("12. GRAPE", where the other
+        // rows' numbers were too faint to find) can start it further left than
+        // its column's tolerance, into the column before. Unless what was
+        // joined in front starts a column itself: then it was a short word
+        // ("SPIKE  SMOKE"), and the box is cut at the next column below. One
         // that starts further in, is centred past the column's words and
         // shares no row with them (a title over the list) isn't one of its rows: it
         // gets a column of its own, after the others, so it moves no word
@@ -600,9 +635,12 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
         for (int i = 0; i < page->n; i++) {
             PageWord pw = page->words[i];
             if (nc && pw.u0 + tol < cs[0] && (pw.unsure || pw.edge)) continue;
+            float u = pw.u_text;
+            for (int c = 0; c < nc && u != pw.u0; c++)
+                if (fabsf(pw.u0 - cs[c]) <= tol && cs[c] + tol < pw.u_text) u = pw.u0;
             pw.column = 0;
             for (int c = 0; c < nc; c++)
-                if (cs[c] <= pw.u0 + tol) pw.column = c;
+                if (cs[c] <= u + tol) pw.column = c;
             if (nc && pw.u0 > cs[pw.column] + tol && (pw.u0 + pw.u1) / 2 > cr[pw.column]) {
                 // a word after its number ("22.  CERTAIN") shares a row with a piece at the start
                 bool on_row = false;
@@ -617,6 +655,20 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
         }
         page->n = kept;
         if (!page->n) goto done;
+        // those set apart, in order top to bottom (not in the order their
+        // letters happened to be grouped)
+        for (int i = 0; i < page->n; i++) {
+            PageWord &pw = page->words[i];
+            if (pw.column < nc) continue;
+            int rank = 0;
+            for (int j = 0; j < page->n; j++) {
+                const PageWord &q = page->words[j];
+                rank += j != i && q.column >= nc && (q.v0 < pw.v0 || (q.v0 == pw.v0 && j < i));
+            }
+            pw.column = nc + PAGE_MAX_WORDS + rank;   // past every nc + i, so none is taken twice
+        }
+        for (int i = 0; i < page->n; i++)
+            if (page->words[i].column >= nc + PAGE_MAX_WORDS) page->words[i].column -= PAGE_MAX_WORDS;
         // two words run together across a column's start ("MUFF FAUL" on a
         // narrow card): cut at the start
         for (int i = 0; i < page->n; i++) {
@@ -649,6 +701,34 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
                 a.edge = a.edge && b.edge;
                 page->words[j] = page->words[--page->n];
                 j = i;   // a has grown: look at the others again
+            }
+        // A piece above or below a word, within its width and touching it, is
+        // part of it, not a row of its own: a sliver under half a word tall (a
+        // descender, the tops of tall letters the threshold cut off), or a
+        // word broken across (its lower half fainter) when the two together are
+        // about a word tall. Two words of a column, however tight the rows,
+        // are more: even two without tall letters ("cream" over "ocean") are
+        // each over half a word tall, and their boxes don't overlap.
+        for (int i = 0; i < page->n; i++)
+            for (int j = 0; j < page->n; j++) {
+                if (i == j) continue;
+                PageWord &a = page->words[i], &b = page->words[j];
+                float ah = a.v1 - a.v0, bh = b.v1 - b.v0;
+                if (a.column != b.column || bh > ah) continue;
+                if (fminf(a.u1, b.u1) - fmaxf(a.u0, b.u0) < 0.8f * (b.u1 - b.u0)) continue;
+                if (fmaxf(a.v0, b.v0) - fminf(a.v1, b.v1) > 0.25f * mh) continue;
+                float v0 = fminf(a.v0, b.v0), v1 = fmaxf(a.v1, b.v1);
+                bool sliver = bh < 0.5f * mh;
+                // boxes that overlap are one word's pieces up to 1.3 words; two words
+                // without tall letters reach into each other's box no further than touching
+                bool overlap = fminf(a.v1, b.v1) > fmaxf(a.v0, b.v0);
+                if (!sliver && v1 - v0 > (overlap ? 1.3f : 1.1f) * fmaxf(mh, ah)) continue;
+                if (!sliver) { a.v0 = v0; a.v1 = v1; a.u0 = fminf(a.u0, b.u0); a.u1 = fmaxf(a.u1, b.u1); }
+                a.unsure = a.unsure && b.unsure;
+                a.edge = a.edge && b.edge;
+                page->words[j] = page->words[--page->n];
+                i = -1;   // indexes moved: start over (a page has few words)
+                break;
             }
         // A row above the list: the columns of a backup start on the same row
         // (1 and 7 side by side). A column's first piece that sits a row or so

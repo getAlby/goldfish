@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>What's new · Goldfish</title>
 <meta name="description" content="Recent changes to Goldfish, the stateless camera signer, and Dove, its wallet app, week by week.">
-<link rel="canonical" href="https://getalby.github.io/goldfish/changelog/">
+<link rel="canonical" href="https://goldfish.getalby.com/changelog/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Goldfish">
 <meta property="og:title" content="What's new · Goldfish">
 <meta property="og:description" content="Recent changes to Goldfish, the stateless camera signer, and Dove, its wallet app, week by week.">
-<meta property="og:url" content="https://getalby.github.io/goldfish/changelog/">
-<meta property="og:image" content="https://getalby.github.io/goldfish/img/social/changelog.png">
+<meta property="og:url" content="https://goldfish.getalby.com/changelog/">
+<meta property="og:image" content="https://goldfish.getalby.com/img/social/changelog.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="The Goldfish mark, a fish made of QR code squares">
@@ -198,12 +198,21 @@
   <section class="week" id="nov-30" data-week="2026-11-30">
     <div class="when"><h2><span class="ago"></span><span class="dates">30 November</span></h2></div>
 
+    <article class="big ink">
+      <div>
+        <p class="kicker">Scan seed</p>
+        <h3>Your handwriting, read in more places.</h3>
+        <p>Dim rooms, blurry photos, three columns, a title above the list: Goldfish reads far more of your words now. When it's too dark it asks for more light, and a new camera button takes the picture when you're ready.</p>
+      </div>
+      <div class="device"><div class="glass"><img src="../img/screens/3_seed_loaded.png" alt="Ready to sign: the seed read from a handwritten backup, fingerprint 8b21 8e81" loading="lazy"></div></div>
+    </article>
+
     <div class="also">
-      <div class="grp "><h4>Goldfish</h4><ul>
-        <li><b>Words in their place.</b> On a card with three columns, or with a title or the fingerprint written above the list, Check words keeps each word in its slot far more often.</li>
-        <li><b>Grainy pictures.</b> A slightly blurry, grainy picture loses its real words to the specks around them far less often.</li>
-        <li><b>Too dark to read.</b> If a dim room turns your page into dozens of boxes, Goldfish asks for more light instead of reading them.</li>
-        <li><b>Shaky hands?</b> Scan seed has a camera button now: tap it to take the picture at once, no need to hold still.</li>
+      <div class="grp d"><h4>Dove</h4><ul>
+        <li><b>The fee rate you type</b> in Send or Speed up stays put, even when the suggested fees arrive afterwards.</li>
+      </ul></div>
+      <div class="grp s"><h4>Site and case</h4><ul>
+        <li><b>The <a href="../flasher/">flasher</a></b> says "Flashed" only when the whole file was copied and the board restarted, and asks to be opened in its own tab when another site shows it inside a frame.</li>
       </ul></div>
     </div>
   </section>
@@ -250,22 +259,22 @@
 
     <div class="also">
       <div class="grp "><h4>Goldfish</h4><ul>
-        <li><b>Clear refusals.</b> If it can't sign, Goldfish says why and what to change.</li>
-        <li><b>Key bubbles.</b> See the key under your finger as you type.</li>
-        <li><b>One scan screen</b> for a SeedQR or written words.</li>
-        <li><b>Short words</b> like "day" are read properly.</li>
-        <li><b>Boxes that fit.</b> Words found boxes whole words, faint first and last letters too, and more words are read.</li>
-        <li><b>Pale ink.</b> Words in a thin pen or light pencil are found far more often, even when the picture looks washed out.</li>
-        <li><b>No boxes on the table.</b> Hold your page over a dark table and Words found boxes your words, not the table or the page's edge.</li>
+        <li><b>When Goldfish can't sign,</b> it says why and what to change.</li>
+        <li><b>Typing on the keyboard:</b> the key under your finger pops up above it, so you see what you hit.</li>
+        <li><b>Load a seed</b> has one scan screen for both a SeedQR and handwritten words.</li>
+        <li><b>Short handwritten words</b> like "day" are read properly.</li>
+        <li><b>Handwritten words with faint first or last letters</b> are boxed whole now, so more of them are read.</li>
+        <li><b>Backups in thin pen or light pencil</b> are read far more often, even when the photo looks washed out.</li>
+        <li><b>Scanning a page on a dark table:</b> Goldfish picks out your words, not the table or the page's edge.</li>
       </ul></div>
       <div class="grp d"><h4>Dove</h4><ul>
-        <li><b>Backup step</b> for your multisig setup in the first-use wizard.</li>
+        <li><b>Multisig setup</b> has a backup step in the first-use wizard.</li>
         <li><b>Print a backup sheet</b> for your multisig wallet: every signer's key, the descriptor and how to get your coins back. Or save the descriptor as a file.</li>
         <li><b>Update Goldfish</b> straight from Dove, checked against the release.</li>
         <li><b>Optional password</b> to lock Dove's saved settings.</li>
         <li><b>New address</b> on Receive: a fresh one for every payer, so no two payers share an address.</li>
         <li><b>Broadcast over Tor,</b> built in, so the network can't tell a payment came from your computer.</li>
-        <li><b>Used before?</b> Review warns when you pay an address you've used or paid before, since that links your payments together.</li>
+        <li><b>Address reuse warning:</b> Review warns when you pay an address you've used or paid before, since that links your payments together.</li>
       </ul></div>
       <div class="grp s"><h4>Site and case</h4><ul>
         <li><b>Try it live</b> on the <a href="../">home page</a>, in four case colours.</li>
@@ -335,7 +344,7 @@
     <div class="also">
       <div class="grp "><h4>Goldfish</h4><ul>
         <li><b>Faster scanning,</b> animated QR codes too.</li>
-        <li><b>Handwriting</b> read right on the board, from one photo.</li>
+        <li><b>Handwritten backups</b> are read on the device itself, from one photo.</li>
         <li><b>Reproducible builds,</b> so you can check what you flash.</li>
       </ul></div>
       <div class="grp s"><h4>Site</h4><ul>

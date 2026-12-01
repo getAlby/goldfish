@@ -17,7 +17,8 @@ name: Website
 # checked here against its SHA256SUMS and build attestation; until the first
 # release exists it offers the commit being deployed. Runs on pushes to main
 # that touch the site and after each Release run. Needs, once, in the repo
-# settings: Pages > Source: GitHub Actions.
+# settings: Pages > Source: GitHub Actions, and Custom domain: goldfish.getalby.com
+# (DNS: CNAME goldfish -> getalby.github.io).
 
 on:
   push:

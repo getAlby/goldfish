@@ -39,9 +39,12 @@ extern "C" void __real_free(void *);
 extern "C" void *__real_calloc(size_t, size_t);
 extern "C" void *__real_realloc(void *, size_t);
 void sim_heap_outside(bool on);   // the window's buffers, off the app's heap
-#define STBI_MALLOC(n) __real_malloc(n)
+// stb grows a PNG's inflated data without limit, so a small crafted file could
+// take gigabytes; no buffer for a real camera picture comes near 64 MB.
+#define STBI_LIMIT(n) ((size_t)(n) <= (64u << 20))
+#define STBI_MALLOC(n) (STBI_LIMIT(n) ? __real_malloc(n) : nullptr)
 #define STBI_FREE(p) __real_free(p)
-#define STBI_REALLOC(p, n) __real_realloc(p, n)
+#define STBI_REALLOC(p, n) (STBI_LIMIT(n) ? __real_realloc(p, n) : nullptr)
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG
@@ -256,6 +259,10 @@ void platform_camera_still_free() {
     still = zoomed = nullptr;
 }
 
+void platform_camera_long_exposure(bool) {}
+// SIM_DIM: act as the board does in dim light, to test the app's path for it
+bool platform_camera_still_average() { return still && getenv("SIM_DIM"); }
+
 // ------------------------------------------------------------ screenshots
 static uint8_t shot_buf[240 * 320 * 2];
 static lv_display_t *shot_disp;
@@ -346,9 +353,8 @@ static int run_shots(const char *dir) {
     ui_goto(UI_NETWORK);      pump(300); save(dir, "5b_network");
     ui_goto(UI_EXPORT_XPUB);  pump(300); save(dir, "5c_export_vpub");
     wallet_set_testnet(false);
-    wallet_set_export_multisig(true);
-    ui_goto(UI_EXPORT_XPUB);  pump(300); save(dir, "5e_export_multisig");
-    wallet_set_export_multisig(false);
+    ui_goto(UI_MULTISIG_OPTIONS); pump(300); save(dir, "5g_multisig");
+    ui_goto(UI_MULTISIG_KEY);  pump(300); save(dir, "5e_export_multisig");
     ui_goto(UI_WIPE_CONFIRM); pump(300); save(dir, "6_wipe_confirm");
 
     // Transaction: SeedSigner's single-sig vector and its seed, on mainnet
@@ -513,7 +519,7 @@ static int run_shots(const char *dir) {
     pump(300); save(dir, "37_passphrase_typed");
     ui_passphrase_key("123");  pump(300); save(dir, "38_passphrase_digits");
     ui_passphrase_key("#+=");  pump(300); save(dir, "39_passphrase_symbols");
-    ui_passphrase_key("OK");
+    ui_passphrase_key("OK"); ui_confirm(true);
     char pfp[9];
     wallet_fingerprint_hex(pfp);
     if (ui_current() != UI_WALLET || !wallet_has_passphrase() || strcmp(pfp, "b4e3f5ed")) {
@@ -527,7 +533,7 @@ static int run_shots(const char *dir) {
     pump(300); save(dir, "41_passphrase_full");
     for (int i = 0; i < 70; i++) ui_passphrase_key("Del");
     pump(300); save(dir, "42_passphrase_remove");
-    ui_passphrase_key("OK");
+    ui_passphrase_key("OK"); ui_confirm(true);
     wallet_fingerprint_hex(pfp);
     if (wallet_has_passphrase() || strcmp(pfp, "73c5da0a")) { fprintf(stderr, "passphrase was not removed\n"); return 1; }
 
@@ -583,6 +589,8 @@ static int run_shots(const char *dir) {
     if (!ui_swipe_sign()) { fprintf(stderr, "multisig signing failed\n"); return 1; }
     pump(400); save(dir, "48_multisig_signed");
     ui_goto(UI_WALLET);   pump(300); save(dir, "49_menu_multisig");
+    ui_goto(UI_MULTISIG_OPTIONS); pump(300); save(dir, "49b_multisig_in_use");
+    ui_goto(UI_MULTISIG_KEY);     pump(300); save(dir, "49c_multisig_key");
     ui_goto(UI_SCAN);
     cam_show_qr(MS_ADDR_CHANGE_4);
     for (int i = 0; i < 400 && !(ui_current() == UI_VERIFY_RESULT && verify_done()); i++) pump(30);
@@ -600,7 +608,7 @@ static int run_shots(const char *dir) {
     setenv("SIM_CAMERA", "sim/samples/handwritten_page.png", 1);
     ui_goto(UI_SCAN_SEED);
     pump(300); save(dir, "51_scan_page");
-    pump(1850); save(dir, "51a_page_hold_still");   // held still: it starts by itself, the words found before the sharp picture
+    pump(1850); save(dir, "51a_page_ring");   // held still: it starts by itself, the words found before the sharp picture
     for (int i = 0; i < 400 && ui_current() == UI_SCAN_SEED; i++) pump(20);   // hold still: the words, then the sharp picture
     pump(300); save(dir, "51b_page_found");
     if (!ui_page_found_read()) { fprintf(stderr, "no words found (screen %d)\n", ui_current()); return 1; }
@@ -677,7 +685,7 @@ static int run_shots(const char *dir) {
 //
 //   widgets              what is on screen, one per line, tab separated:
 //                        kind x1 y1 x2 y2 flags text
-//                        kind: label, key (a keyboard key), slider, qr
+//                        kind: label, key (a keyboard key), slider, qr, arc (text: its value)
 //                        flags: "-", or "off" if scrolled out of view or disabled
 //   tap X Y              touch and release
 //   drag X1 Y1 X2 Y2     touch, move, release
@@ -706,10 +714,12 @@ static void dump_widgets(lv_obj_t *o, lv_area_t clip) {
     bool on = lv_area_intersect(&vis, &a, &clip);
     const char *kind = lv_obj_check_type(o, &lv_label_class) ? "label"
                      : lv_obj_check_type(o, &lv_slider_class) ? "slider"
-                     : lv_obj_check_type(o, &lv_qrcode_class) ? "qr" : nullptr;
+                     : lv_obj_check_type(o, &lv_qrcode_class) ? "qr"
+                     : lv_obj_check_type(o, &lv_arc_class) ? "arc" : nullptr;
     if (kind) {
         printf("%s\t%d\t%d\t%d\t%d\t%s\t", kind, (int)a.x1, (int)a.y1, (int)a.x2, (int)a.y2, on ? "-" : "off");
         if (kind[0] == 'l') dump_text(lv_label_get_text(o));
+        if (kind[0] == 'a') printf("%d", (int)lv_arc_get_value(o));
         putchar('\n');
     }
     if (lv_obj_check_type(o, &lv_buttonmatrix_class)) {

@@ -41,6 +41,7 @@ const char *psbt_error_text(PsbtError e) {
         case PSBT_SUSPICIOUS: return "An address claims to be your change but isn't. The transaction may have been tampered with.";
         case PSBT_NEEDS_DESCRIPTOR: return "A multisig transaction needs its wallet's descriptor QR.";
         case PSBT_WRONG_WALLET: return "This transaction doesn't spend from the multisig wallet you loaded.";
+        case PSBT_MIXED_NETWORK: return "It mixes mainnet and testnet coins. Make it from one wallet.";
         case PSBT_NO_PREVIOUS_TX: return "The fee can't be checked when several coins are spent at once. Spend one coin at a time.";
     }
     return "";
@@ -251,7 +252,11 @@ PsbtError psbt_load(const uint8_t *data, size_t len, PsbtReview *r) {
         const size_t n_claims = find_claims(&in.keypaths, fp, claims);
         if (n_claims == 0) return r->error = why_not_ours(&in.keypaths);
         if (n_claims > MAX_CLAIMS) return r->error = PSBT_PARSE_FAILED;
-        if (claims[0].path_len >= 2) r->testnet = (claims[0].path[1] & 0x7FFFFFFF) == 1;
+        // One network for the whole transaction: it decides every address and
+        // label shown, so inputs from both coin types are refused, in any order.
+        const bool testnet = claims[0].path_len >= 2 && (claims[0].path[1] & 0x7FFFFFFF) == 1;
+        if (i && testnet != r->testnet) return r->error = PSBT_MIXED_NETWORK;
+        r->testnet = testnet;
 
         // Anything but ALL leaves outputs or other inputs out of the signature,
         // so what is shown here would not be what gets signed.

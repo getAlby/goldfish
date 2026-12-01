@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>First use · Goldfish</title>
 <meta name="description" content="Using a Goldfish signer for the first time: set up a seed, connect it to Sparrow, verify a receive address, and sign a transaction.">
-<link rel="canonical" href="https://getalby.github.io/goldfish/start/">
+<link rel="canonical" href="https://goldfish.getalby.com/start/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Goldfish">
 <meta property="og:title" content="First use · Goldfish">
 <meta property="og:description" content="Using a Goldfish signer for the first time: set up a seed, connect it to Sparrow, verify a receive address, and sign a transaction.">
-<meta property="og:url" content="https://getalby.github.io/goldfish/start/">
-<meta property="og:image" content="https://getalby.github.io/goldfish/img/social/start.png">
+<meta property="og:url" content="https://goldfish.getalby.com/start/">
+<meta property="og:image" content="https://goldfish.getalby.com/img/social/start.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Three Goldfish screens: the home screen, a wallet QR code and slide to sign">
@@ -193,9 +193,11 @@
       <h3>From Sparrow to Goldfish</h3>
       <ol>
         <li>In Sparrow, paste the address you want to send to and prepare the transaction.
-            If Goldfish says to spend one coin at a time, pick a single coin in Sparrow's
-            <b>UTXOs</b> tab and send from that: it can't check the fee of several coins from
-            what Sparrow's QR code carries.</li>
+            Goldfish signs a payment from Sparrow only if it spends a single coin: Sparrow's QR
+            code leaves out what Goldfish needs to check the fee of several. So pick one coin in
+            Sparrow's <b>UTXOs</b> tab and send from that. For now that means you can't pay more
+            than your biggest coin from Sparrow. <a href="../wallet/">Dove</a>, the wallet app
+            for Goldfish, sends what it needs and can spend several coins.</li>
         <li>Press <b>Show QR</b> and choose <b>low density</b>. That makes an animated QR code
             that Goldfish can scan more easily.</li>
         <li>On Goldfish, tap <b>Scan QR</b> and hold it up to the code until it has all the parts.</li>

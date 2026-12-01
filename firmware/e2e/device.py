@@ -172,6 +172,10 @@ class Device:
     def has_key(self, text):
         return any(w.kind == "key" and w.text == text and w.on for w in self.widgets())
 
+    def ring(self):
+        """How full the Scan seed shutter's ring is (0..100)."""
+        return int(next(w for w in self.widgets() if w.kind == "arc").text)
+
     def slide(self):
         """Slide the "Slide to sign" knob all the way."""
         s = next(w for w in self.widgets() if w.kind == "slider")
