@@ -44,7 +44,8 @@ the guides still use Sparrow.
   format with a scrypt passphrase, and `settings.json` is deleted. Dove asks for the password on start and keeps it in memory
   while it runs, to encrypt again on each save. Forgot it? "Start over" on
   the unlock screen deletes `settings.age`; link the wallet again from the
-  signer. What the password protects is privacy (balance, addresses, history
+  signer (a multisig wallet also needs its backup sheet or descriptor file,
+  which the prompt says). What the password protects is privacy (balance, addresses, history
   for anyone who gets the disk), not coins: the file only ever holds a
   watch-only key. It does not hide anything from the server, which still sees
   every address Dove asks about, and a deleted `settings.json` may stay
