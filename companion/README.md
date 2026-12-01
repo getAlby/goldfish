@@ -89,6 +89,9 @@ the guides still use Sparrow.
   says so, keeps the transaction, and offers to send it through the server
   instead. Your own server (.onion, .local or a private address) and regtest
   get it directly, without Tor.
+- Sent shows the transaction ID with a Copy button and no block explorer
+  link: opening one from this computer right after the broadcast would tie
+  its IP to the transaction. Activity shows it confirm.
 - Finding payments, in Settings: Private (the peer-to-peer network below,
   `p2p://` through the built-in Tor), My own node (the fields above) or
   Public server. Private is the default: no setting, and settings saved

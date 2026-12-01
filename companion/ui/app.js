@@ -981,8 +981,9 @@ async function broadcast(viaServer) {
     show("sent");
     $("sent-txid").textContent = groups(txid);
     $("sent-copy").dataset.text = txid;
-    const base = current?.network === "bitcoin" ? "https://mempool.space/tx/" : "https://mempool.space/signet/tx/";
-    $("sent-explorer").onclick = () => window.__TAURI__.opener.openUrl(base + txid).catch(error);
+    // No link to a block explorer: opening it from this computer right
+    // after the broadcast would tie its IP to the transaction, which is
+    // what sending over Tor avoids. The ID can be looked up anywhere.
     sync();
   } catch (_) {
     // shown in the error line; Tor may be blocked here, so offer the server
