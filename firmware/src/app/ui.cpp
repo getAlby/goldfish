@@ -1300,18 +1300,24 @@ static void build_key(const char *bar, lv_event_cb_t back, const char *xpub, con
         lv_obj_align(c, LV_ALIGN_TOP_MID, 0, BAR + 2);
         lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(c, key_details_cb, LV_EVENT_CLICKED, nullptr);
-        // The fingerprint (its icon says what it is), then the path under it:
-        // side by side they don't fit a multisig path.
-        char line[24];
-        snprintf(line, sizeof(line), ICON_FINGERPRINT " %.4s %.4s", fp, fp + 4);
-        lv_obj_align(text(c, line, &inter_15, TEXT, LV_TEXT_ALIGN_LEFT), LV_ALIGN_TOP_LEFT, 0, 0);
-        lv_obj_align(text(c, path, &inter_15, TEXT_2, LV_TEXT_ALIGN_LEFT), LV_ALIGN_TOP_LEFT, 0, 20);
-        lv_obj_t *box = lv_obj_create(c);   // address_chunks puts its caption room at the top
+        // Fingerprint and path as rows, a rule, then the key in groups of
+        // four spread over the card's width.
+        char fps[10];
+        snprintf(fps, sizeof(fps), "%.4s %.4s", fp, fp + 4);
+        int y = kv(c, 0, "Fingerprint", fps);
+        y += 8 + kv(c, y + 8, "Path", path) + 12;
+        divider(c, y);
+        lv_obj_t *box = lv_obj_create(c);   // address_chunks keeps 20 px for a caption at the top
         lv_obj_remove_style_all(box);
         lv_obj_set_size(box, lv_pct(100), LV_SIZE_CONTENT);
-        lv_obj_align(box, LV_ALIGN_TOP_LEFT, 0, 46);
-        lv_obj_align(caption(box, "KEY"), LV_ALIGN_TOP_LEFT, 0, 0);
+        lv_obj_align(box, LV_ALIGN_TOP_LEFT, 0, y + 12 - 20);
         address_chunks(box, key);
+        lv_obj_t *grid = lv_obj_get_child(box, -1);
+        lv_obj_set_style_flex_main_place(grid, LV_FLEX_ALIGN_SPACE_BETWEEN, 0);
+        lv_obj_set_style_pad_row(grid, 6, 0);
+        // All groups as wide as a full one, so a short last group keeps the columns.
+        int cw = lv_obj_get_width(lv_obj_get_child(grid, 0));
+        for (uint32_t i = 0; i < lv_obj_get_child_count(grid); i++) lv_obj_set_width(lv_obj_get_child(grid, i), cw);
         show(scr);
         return;
     }
