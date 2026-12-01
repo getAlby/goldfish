@@ -480,6 +480,45 @@ static void test_rows_run_together() {
     TEST_ASSERT_TRUE(tail >= 10 + 22 * 5 + 30);   // the tail is still part of its word
 }
 
+// Grain on a dark still pulls the page's letter height down (here to 9, by
+// dashes of grain between the columns), so every letter of an ordinary row is
+// twice that. Letters with a thin waist ("8", "B", "X") are as tall as the
+// letters beside them, so they aren't cut in half.
+static void test_grain_lowers_letter_height() {
+    const int W = 240, H = 180;
+    static uint8_t img[W * H];
+    memset(img, 210, sizeof(img));
+    auto box = [&](int x0, int y0, int x1, int y1) {
+        for (int yy = y0; yy < y1; yy++)
+            for (int xx = x0; xx < x1; xx++) img[yy * W + xx] = 40;
+    };
+    auto word = [&](int x, int y) {   // three letters, each two blocks joined by a thin waist
+        for (int l = 0; l < 3; l++) {
+            box(x + l * 11, y, x + l * 11 + 8, y + 8);
+            box(x + l * 11 + 3, y + 8, x + l * 11 + 5, y + 12);
+            box(x + l * 11, y + 12, x + l * 11 + 8, y + 20);
+        }
+    };
+    for (int r = 0; r < 6; r++) {
+        word(20, 10 + 28 * r);
+        word(130, 10 + 28 * r);
+    }
+    const int dash_x[9] = {76, 88, 100, 112, 184, 196, 208, 220, 232};
+    for (int c = 0; c < 9; c++)   // grain: dashes 2 x 9, too narrow to be words
+        for (int y = 0; y + 9 <= H; y += 10) box(dash_x[c], y, dash_x[c] + 2, y + 9);
+    TEST_ASSERT_TRUE(page_find(img, W, H, &page));
+    int found = 0, short_ = 0;
+    for (int i = 0; i < page.n; i++) {
+        const PageWord &pw = page.words[i];
+        if (pw.guessed) continue;
+        found++;
+        short_ += pw.v1 - pw.v0 < 16;   // half a letter: a word cut at its waist
+    }
+    printf("grain lowers the letter height: %d words found, %d cut at the waist\n", found, short_);
+    TEST_ASSERT_EQUAL(12, found);
+    TEST_ASSERT_EQUAL(0, short_);
+}
+
 static void test_blank_page() {
     memset(gray, 210, (size_t)gw * gh);
     TEST_ASSERT_FALSE(page_find(gray, gw, gh, &page));
@@ -499,6 +538,7 @@ int main() {
     RUN_TEST(test_bold_writing_big);
     RUN_TEST(test_short_words_stacked_close);
     RUN_TEST(test_rows_run_together);
+    RUN_TEST(test_grain_lowers_letter_height);
     RUN_TEST(test_blank_page);
     return UNITY_END();
 }

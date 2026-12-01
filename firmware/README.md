@@ -520,7 +520,9 @@ pio test -e test
   to the table checks (20 found); two columns of rows 6 pixels apart, with a
   letter of one row joined to the one below by a thin neck, still give 12
   words and none over two rows, and a stroke-thick tail under the last row
-  stays part of its word; a blank page has no words
+  stays part of its word; with grain pulling the page's letter height down to
+  half a letter, letters with a thin waist aren't cut (12 words, none half
+  height); a blank page has no words
 
 ## Fuzzing
 

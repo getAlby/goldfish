@@ -274,8 +274,10 @@ the strip before reading lost words on every set.
 
 Fine-tuning `model/words.pt` for 20k steps with more blur
 (`train_words.py --data data/strips:0.6 data/strips_gpt:0.4 --blur 0.25:3.0`:
-a quarter of each batch blurred by 1 to 3 pixels on the GPU; these runs, before
-a rounding fix, drew 1.4 to 3) reads, on the
+a quarter of each batch blurred by 1 to 3 pixels on the GPU; the runs here,
+before a rounding fix, took each blur up to the next of six levels, so the least
+was a fifth of the way to the most: 1.4 to 3 here, 1.5 to 3.5 and 1.3 to 2.5
+for the runs below) reads, on the
 board's path with the reader above: all board shots 806 offered (from 738),
 5 not in the list (from 4), Roland's 45 (from 40); the 9 real photos 150 (from
 139), 1 wrong either way; `val` 1,423 (from 1,433), 5 wrong (from 4). A
