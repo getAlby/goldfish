@@ -329,17 +329,21 @@ static int run_shots(const char *dir) {
     pump(300); save(dir, "2_scan_waiting");
     // The scan clip, one frame per 100 ms (2_scan_clip_NN, made into 2_scan.webp):
     // the empty desk, then a written backup sliding in until it is whole in view,
-    // held there until the shutter's ring is nearly full (STEADY_MS in ui.cpp).
+    // held there until the shutter fires, the words found boxed, read, and the
+    // list that ends on "Matches my backup".
     const char *card = "sim/samples/handwritten_page_demo.png";
     setenv("SIM_CAMERA", card, 1);   // the sharper picture, once held still
     {
         int f = 0;
         char name[32];
-        auto frame = [&](int dx) {
-            if (!cam_show_page(card, dx)) return false;
+        auto shot = [&]() {
             pump(100);
             snprintf(name, sizeof(name), "2_scan_clip_%02d", f++);
             save(dir, name);
+        };
+        auto frame = [&](int dx) {
+            if (!cam_show_page(card, dx)) return false;
+            shot();
             return true;
         };
         // the empty desk: shorter than HOLD_GRACE_MS, so no ring on it yet
@@ -347,12 +351,17 @@ static int run_shots(const char *dir) {
         for (int i = 17; i >= 0; i--) frame(260 * i * i / 400);   // eases in (from 20: off the edge before 17)
         for (int i = 0; i < 29; i++) frame(0);                      // held in view, the ring nearly full
         if (ui_current() != UI_SCAN_SEED) { fprintf(stderr, "the clip's page was read too soon\n"); return 1; }
+        // still held: the picture is taken and the words found are boxed. The
+        // file camera from here: the same view, and the only one with a still.
+        cam_override = false;
+        for (int i = 0; i < 80 && ui_current() == UI_SCAN_SEED; i++) shot();
+        if (ui_current() != UI_PAGE_FOUND) { fprintf(stderr, "no words found on the demo page (screen %d)\n", ui_current()); return 1; }
+        for (int i = 0; i < 15; i++) shot();
+        if (!ui_page_found_read()) { fprintf(stderr, "no words found on the demo page (screen %d)\n", ui_current()); return 1; }
+        for (int i = 0; i < 100 && ui_current() == UI_PAGE_READING; i++) shot();
+        for (int i = 0; i < 25; i++) shot();   // the list, on Matches my backup
     }
-    // Still held: the words are found, read and confirmed.
-    cam_override = false;
-    for (int i = 0; i < 400 && ui_current() == UI_SCAN_SEED; i++) pump(20);
-    if (!ui_page_found_read()) { fprintf(stderr, "no words found on the demo page (screen %d)\n", ui_current()); return 1; }
-    for (int i = 0; i < 400 && ui_current() == UI_PAGE_READING; i++) pump(20);
+    // The words read are confirmed.
     if (!ui_page_confirm()) { fprintf(stderr, "the demo page did not read 12 of 12\n"); return 1; }
     if (ui_current() != UI_WALLET) { fprintf(stderr, "the demo page's seed was not loaded\n"); return 1; }
     pump(300); save(dir, "3_seed_loaded");
