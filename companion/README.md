@@ -6,7 +6,7 @@ transactions as PSBTs, shows them to Goldfish as QR codes, reads the signed
 PSBT back from Goldfish's screen and broadcasts it. Draft brand name **Dove**
 (`marketing/companion/`).
 
-Status: 0.1, in Tauri 2, Linux desktop only: single-sig native segwit
+Status: 0.2, in Tauri 2, Linux desktop only: single-sig native segwit
 (`84h`) or `wsh(sortedmulti)` multisig, signet or mainnet. Not for real funds;
 the guides still use Sparrow.
 
@@ -23,10 +23,24 @@ the guides still use Sparrow.
 ## What it does
 
 - First use is a short wizard: welcome, one signer or multisig, link (scan
-  or paste), for multisig a backup step (the descriptor as text with a Copy
-  button: the seeds alone don't bring a multisig wallet back), server (public or your own node, checked before it's saved),
+  or paste), for multisig a backup step (the seeds alone don't bring a
+  multisig wallet back), server (public or your own node, checked before it's saved),
   then a check on Goldfish: the first address for one signer, the
   descriptor for multisig.
+- Multisig backup, in that wizard step and in Settings → Backup: copy the
+  descriptor, save it as a `.txt` (one line, with its checksum, the way wallet
+  apps import it), or save a backup sheet to print: an HTML page that opens
+  in the browser, with the wallet type (M of N, `wsh(sortedmulti)`), the
+  network and each cosigner's fingerprint and path on page 1 with short
+  recovery steps, and on page 2 the descriptor's text, the first receive
+  address and the descriptor again as numbered QR codes: the parts of a `bytes`
+  UR (as Dove animates a long descriptor on screen), each a code of its own, since one code
+  with a whole multisig descriptor is too dense for Goldfish's camera. Dove's
+  Scan a key or descriptor and Goldfish's Scan QR read them in any order. The
+  steps: check the address and each signer's fingerprint before funding, and
+  a signer whose seed had a BIP-39 passphrase needs that exact passphrase too
+  (it never goes on the sheet). It holds no seed or private key but shows the
+  balance and history, and says so.
 - The watch-only key and the server are saved in `settings.json` in the app's
   data folder (`~/.local/share/dev.goldfish.companion/` on Linux), so the
   wallet reopens on start. Settings → Forget this wallet removes the key.
@@ -36,7 +50,8 @@ the guides still use Sparrow.
   format with a scrypt passphrase, and `settings.json` is deleted. Dove asks for the password on start and keeps it in memory
   while it runs, to encrypt again on each save. Forgot it? "Start over" on
   the unlock screen deletes `settings.age`; link the wallet again from the
-  signer. What the password protects is privacy (balance, addresses, history
+  signer (a multisig wallet also needs its backup sheet or descriptor file,
+  which the prompt says). What the password protects is privacy (balance, addresses, history
   for anyone who gets the disk), not coins: the file only ever holds a
   watch-only key. It does not hide anything from the server, which still sees
   every address Dove asks about, and a deleted `settings.json` may stay
@@ -49,14 +64,55 @@ the guides still use Sparrow.
   normal. Empty means a public Electrum server (Blockstream on mainnet,
   mempool.space on signet): Esplora on mempool.space hangs on `/blocks` in
   the client's HTTP library.
+- Receive shows the newest address handed out until coins reach it, then
+  the next one; New address hands out a fresh one for each payer, so two
+  payments can't be linked by their address. The newest one handed out is
+  saved with the settings, so a restart doesn't show an older one again.
+  New address stops at 20 unused in a row (`GAP_LIMIT`): wallets restoring
+  from the seed (Sparrow by default) stop looking after 20 unused addresses
+  in a row, so coins sent beyond that could be missed. Dove's own sync
+  looks through every address it handed out, plus 20 more.
+- Broadcast: not through that server, but straight to Bitcoin's p2p
+  network over Tor built into Dove, so peers and anyone watching the network
+  can't tell which IP it came from. The server still sees it at the next
+  sync, since it knows the wallet's addresses. Tor is arti (it keeps its
+  state in the app's data folder, `tor/`); it starts when a payment is made,
+  so it's up by the time the signed PSBT comes back, and never for a wallet
+  that's only looked at. The broadcast runs a short-lived bdk_kyoto node
+  that follows headers from the wallet's last block. Each peer connection
+  gets its own Tor circuit. The transaction goes to one random peer; it
+  counts as sent once it comes back over a second connection that listens
+  to what the network relays, and goes out again to a random peer otherwise
+  (three rounds of a minute). If Tor or the peers can't be reached, Dove
+  says so, keeps the transaction, and offers to send it through the server
+  instead. Your own server (.onion, .local or a private address) and regtest
+  get it directly, without Tor.
 - Multisig: link from the wallet's descriptor (`<0;1>`, `{0,1}` or `0`
   children, checksum checked when present) or from the cosigners' keys plus
-  the signatures needed; Goldfish's multisig Connect wallet key (`Vpub`) is
+  the signatures needed; Goldfish's key from Multisig -> Show my key (`Vpub`) is
   one of them. "Connect your signers" shows the descriptor for Goldfish's Scan
   QR (a text QR, or an animated `bytes` UR when long); Goldfish keeps it in
   RAM only, so it is connected again whenever it is plugged in. Each
   cosigner's signed PSBT is merged in, and the QR then carries the
   signatures so far for the next one; Broadcast once enough have signed.
+- A signer without a camera: the Review screen's ⋮ menu copies the PSBT
+  (with the signatures so far) as base64 or saves it as a binary `.psbt`,
+  and takes the signed one back from a file (a PSBT, binary, base64 or hex,
+  or the finished transaction, such as a Coldcard's `.txn`) or pasted text,
+  like a scan. Inputs the other wallet already finalized count once their
+  signatures check out.
+  For Sparrow with a USB device (Trezor, Ledger) or a Coldcard's SD card.
+  Exports add each input's previous transaction, which Trezor and Ledger
+  require. Goldfish's QR carries them only when several coins are spent
+  (Goldfish then needs them to check the fee); what an export added is
+  dropped again on the way back. Untested with a real device so far; hardware wallets may also need
+  the multisig wallet registered on them first.
+- Address reuse: the Review screen warns, without blocking, when the
+  address you pay was paid before: one of this wallet's receive addresses
+  that already received, or one it already sent to. Paying it again links
+  those payments together. Your own unused addresses and a Speed up of the
+  same payment don't warn. It goes by the wallet's own history, so a payment
+  someone else made to that address isn't seen.
 - Fees: Fast / Normal / Slow suggestions from the server (next block, ~1 hour,
   ~1 day), fractional sat/vB, and Speed up (RBF) on a pending send, which
   Goldfish signs like any other transaction.
@@ -119,7 +175,7 @@ from the main checkout rather than a worktree).
 
 ## Release
 
-A `dove-v*` tag (`dove-v0.1.0`) runs `.github/workflows/companion-release.yml`:
+A `dove-v*` tag (`dove-v0.2.0`) runs `.github/workflows/companion-release.yml`:
 it checks the tag against the version in `Cargo.toml` and `tauri.conf.json`
 (bump both, and `Cargo.lock`, first), runs the tests, builds the `.deb` and
 the AppImage with `cargo tauri build` (the tools Tauri downloads for the
@@ -130,8 +186,8 @@ Goldfish's, whose tags are `v*`. These builds aren't reproducible, unlike the
 firmware.
 
 ```bash
-gh attestation verify dove-0.1.0-x86_64.AppImage --repo reneaaron/goldfish \
-  --signer-workflow reneaaron/goldfish/.github/workflows/companion-release.yml --source-ref refs/tags/dove-v0.1.0
+gh attestation verify dove-0.2.0-x86_64.AppImage --repo getAlby/goldfish \
+  --signer-workflow getAlby/goldfish/.github/workflows/companion-release.yml --source-ref refs/tags/dove-v0.2.0
 ```
 
 ## Not done yet

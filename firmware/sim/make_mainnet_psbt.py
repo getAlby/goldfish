@@ -1,8 +1,9 @@
-"""Writes sim/samples/mainpsbt_height_demise_base64.png: the same transaction as
-SeedSigner's testnet vector (testpsbt_height_demise_base64.png), on mainnet, so
-the screenshots in docs/screens show no TESTNET label.
+"""Writes sim/samples/mainpsbt_happy_gold_fish_base64.png: a mainnet transaction
+of the project's demo seed "happy gold fish swim round glass tank sign forget
+hello again satoshi" (demoseed_happy_gold_fish_12word.png, fingerprint
+963ee9d9), for the screenshots in docs/screens and the landing page.
 
-Spends a made-up 25,000-sat coin of the public test seed "height demise ..."
+Spends a made-up 25,000-sat coin of that seed
 (m/84'/0'/0'/0/0) to two addresses of the public BIP-39 test seed "abandon ...
 about": 15,000 to its P2SH-P2WPKH and 9,857 to its P2WPKH address, fee 143,
 no change. The coin doesn't exist; nothing here is real funds.
@@ -19,14 +20,14 @@ from embit.psbt import PSBT, DerivationPath
 from embit.transaction import Transaction, TransactionInput, TransactionOutput
 
 NET = NETWORKS["main"]
-OUT = "sim/samples/mainpsbt_height_demise_base64.png"
+OUT = "sim/samples/mainpsbt_happy_gold_fish_base64.png"
 
 
 def root(mnemonic):
     return bip32.HDKey.from_seed(bip39.mnemonic_to_seed(mnemonic))
 
 
-ours = root("height demise useless trap grow lion found off key clown transfer enroll")
+ours = root("happy gold fish swim round glass tank sign forget hello again satoshi")
 theirs = root("abandon " * 11 + "about")
 
 path = "m/84h/0h/0h/0/0"
@@ -49,3 +50,17 @@ qr.add_data(text)
 qr.make(fit=True)
 qr.make_image().convert("1").save(OUT)
 print(OUT, len(text), "chars,", p2sh.address(NET), p2wpkh.address(NET))
+
+# Two made-up coins of the same seed in one transaction, without their previous
+# transactions, as Sparrow's QR sends them: what SIM_SHOTS shows for the
+# refusal (TWO_COINS_PSBT in src/sim/main.cpp).
+path1 = "m/84h/0h/0h/0/1"
+key1 = ours.derive(path1).key.get_public_key()
+two = PSBT(Transaction(version=2,
+                       vin=[TransactionInput(hashlib.sha256(b"sample coin %d" % i).digest(), 0, sequence=0xFFFFFFFD) for i in (0, 1)],
+                       vout=[TransactionOutput(39800, p2wpkh)]))
+two.inputs[0].witness_utxo = coin
+two.inputs[0].bip32_derivations[key] = DerivationPath(ours.my_fingerprint, bip32.parse_path(path))
+two.inputs[1].witness_utxo = TransactionOutput(15000, script.p2wpkh(key1))
+two.inputs[1].bip32_derivations[key1] = DerivationPath(ours.my_fingerprint, bip32.parse_path(path1))
+print("TWO_COINS_PSBT", two.to_string())

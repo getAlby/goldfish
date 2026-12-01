@@ -10,8 +10,12 @@
 //   2. tilt: the angle (within +-15 degrees) at which ink rows line up best
 //   3. rows: where ink lies along that angle; ruled lines are too thin to count
 //   4. words: within a row, ink separated by a gap wider than the row height
-//   5. order: columns left to right (where words sit across rows), then rows
-//      top to bottom
+//   5. order: columns left to right, then rows top to bottom. A column starts
+//      where several words start (columns are left-aligned; a long word may
+//      reach under the next one), and starts closer than a word is wide are
+//      one (a printed row number joins some words, not others); specks far smaller than the page's words
+//      are dropped, pieces of one word in a column's row joined, and two
+//      words run together across a column's start cut apart
 //   6. not words: a short piece on the dark table's edge (a card's corner),
 //      and a heading over a column (a card's printed "FINGERPRINT", a title)
 //   7. gaps: where a column skips a row (a word too faint to find), a guessed
@@ -27,7 +31,8 @@
 
 struct PageWord {
     float u0, u1, v0, v1;   // the word's box along the tilt (u across, v down)
-    int column, row;        // reading order
+    float u_text;           // where its letters start: u0 without a row number joined in front
+    int column;             // reading order: columns, then top to bottom within one
     bool guessed;           // no ink found here, but the rows around it leave a gap for a word
     bool unsure;            // as narrow as a stray, kept for a short word that reaches up and down ("day"): a word only if read
     bool edge;              // every letter is next to the table round the page: a corner if short, kept only in a column
@@ -62,5 +67,9 @@ int page_strip_band(const uint8_t *band, int y0, int rows, int zoom, int dx, int
 #define PAGE_SHIFT 6
 void page_band_shift(const uint8_t *ref, int rw, int rh, const uint8_t *band, int y0, int rows, int zoom,
                      const Page *page, int i, int *dx, int *dy);
+// Word i widened to the ink along its row in the band (moved by dx, dy, as
+// page_band_shift found): the preview misses faint letters, most often at a
+// word's ends. Never into another piece of the row. Before page_strip_band.
+void page_band_refine(const uint8_t *band, int y0, int rows, int zoom, int dx, int dy, Page *page, int i);
 // Corners of a word's box in image pixels (x0, y0 .. x3, y3), for drawing it.
 void page_corners(const Page *page, int i, float xy[8]);

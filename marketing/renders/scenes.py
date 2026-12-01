@@ -3,8 +3,8 @@ with a written word backup, close-ups). Device geometry and screens come from
 device.py, i.e. the real case STL and the firmware's simulator screenshots.
 
 The laptop shows a generic wallet window (assets/laptop_screen.png), not any
-real app's UI. The word card carries SeedSigner's public height demise test seed
-(the seed the device screens show, fingerprint 8b218e81); the half-written
+real app's UI. The word card carries the project's demo seed "happy gold fish ... satoshi"
+(the seed the device screens show, fingerprint 963ee9d9); the half-written
 one has the New seed screenshot's first four words (assets/make_word_card.py).
 
 Run from the repo root:

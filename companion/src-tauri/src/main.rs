@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use std::path::PathBuf;
 
 use bdk_wallet::bitcoin::{Psbt, Transaction};
-use bdk_wallet::{KeychainKind, Wallet};
+use bdk_wallet::{AddressInfo, KeychainKind, Wallet};
 use companion::camera::Camera;
 use companion::*;
 use age::secrecy::{ExposeSecret, SecretString};
@@ -21,6 +21,10 @@ use tauri::{AppHandle, Emitter, Manager, State};
 struct Settings {
     key: Option<String>,
     server: ServerConfig,
+    /// The newest receive address handed out, so a restart doesn't show an
+    /// older one again before any coins have reached it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    receive_index: Option<u32>,
 }
 
 fn settings_path(h: &AppHandle, ext: &str) -> Res<PathBuf> {
@@ -77,6 +81,9 @@ fn open_settings(app: &mut App, settings: Settings) {
     if let Some(key) = settings.key.clone() {
         if let Ok(account) = parse_wallet(&key) {
             app.wallet = account.wallet().ok();
+            if let (Some(w), Some(i)) = (app.wallet.as_mut(), settings.receive_index) {
+                let _ = w.reveal_addresses_to(KeychainKind::External, i);
+            }
             app.account = app.wallet.as_ref().map(|_| account);
         }
     }
@@ -126,6 +133,9 @@ fn link_account(app: &mut App, account: Account) -> Res<Overview> {
     (app.account, app.wallet) = (Some(account), Some(wallet));
     (app.unsigned, app.encoder, app.signed) = (None, None, None);
     app.scanner = PsbtScanner::default();
+    if app.settings.key.as_ref() != Some(&saved) {
+        app.settings.receive_index = None;
+    }
     app.settings.key = Some(saved);
     Ok(overview)
 }
@@ -169,6 +179,34 @@ fn wallet_descriptor(state: State<Shared>) -> Res<ShowWallet> {
     let qr = if a.descriptor.len() <= STATIC_DESCRIPTOR_MAX { Some(qr_svg(&a.descriptor)?) } else { None };
     app.wallet_encoder = if qr.is_none() { Some(text_encoder(&a.descriptor)?) } else { None };
     Ok(ShowWallet { descriptor: a.descriptor.clone(), kind: a.kind(), fingerprints: a.fingerprints.clone(), first_address, qr })
+}
+
+/// Multisig backup, saved at `path`: the descriptor as a text file, or the
+/// sheet to print (`date` is today's, from the page), which then opens in
+/// the browser.
+fn backup(state: &State<Shared>, date: &str) -> Res<BackupSheet> {
+    let mut app = state.lock().unwrap();
+    backup_sheet(loaded(&mut app)?.0, date)
+}
+
+/// The save dialog doesn't always add the filter's extension; the sheet
+/// needs `.html` to open in the browser.
+fn with_extension(path: String, ext: &str) -> PathBuf {
+    let p = PathBuf::from(path);
+    if p.extension().is_some() { p } else { p.with_extension(ext) }
+}
+
+#[tauri::command]
+fn save_descriptor(path: String, state: State<Shared>) -> Res<()> {
+    let path = with_extension(path, "txt");
+    std::fs::write(&path, backup(&state, "")?.text()).map_err(|e| format!("Couldn't save the file: {e}"))
+}
+
+#[tauri::command]
+fn save_backup_sheet(path: String, date: String, state: State<Shared>) -> Res<()> {
+    let path = with_extension(path, "html");
+    std::fs::write(&path, backup(&state, &date)?.html()).map_err(|e| format!("Couldn't save the file: {e}"))?;
+    tauri_plugin_opener::open_path(&path, None::<&str>).map_err(|e| format!("Saved, but couldn't open it: {e}"))
 }
 
 #[tauri::command]
@@ -262,7 +300,7 @@ fn forget_wallet(handle: AppHandle, state: State<Shared>) -> Res<()> {
         let mut app = state.lock().unwrap();
         unlocked(&app)?;
         (app.account, app.wallet, app.unsigned, app.encoder, app.signed) = (None, None, None, None, None);
-        app.settings.key = None;
+        (app.settings.key, app.settings.receive_index) = (None, None);
     }
     save_settings(&handle)
 }
@@ -319,16 +357,41 @@ struct Receive {
     address: String,
     index: u32,
     qr: String,
+    /// false once GAP_LIMIT addresses are waiting unused
+    more: bool,
 }
 
-#[tauri::command]
-fn receive_address(state: State<Shared>) -> Res<Receive> {
-    let mut app = state.lock().unwrap();
-    let (_, w) = loaded(&mut app)?;
-    let info = w.next_unused_address(KeychainKind::External);
-    let address = info.address.to_string();
-    // The QR is what Goldfish's Scan QR reads to verify the address is its own.
-    Ok(Receive { qr: qr_svg(&address)?, address, index: info.index })
+/// Show the address `pick` chooses, saving how far addresses have been
+/// handed out when that grew.
+fn show_receive(handle: AppHandle, state: State<Shared>, pick: fn(&mut Wallet) -> Res<AddressInfo>) -> Res<Receive> {
+    let (receive, grew) = {
+        let mut app = state.lock().unwrap();
+        let (_, w) = loaded(&mut app)?;
+        let info = pick(w)?;
+        let more = unused_in_a_row(w) < GAP_LIMIT;
+        let address = info.address.to_string();
+        // The QR is what Goldfish's Scan QR reads to verify the address is its own.
+        let receive = Receive { qr: qr_svg(&address)?, address, index: info.index, more };
+        let grew = app.settings.receive_index < Some(info.index);
+        if grew {
+            app.settings.receive_index = Some(info.index);
+        }
+        (receive, grew)
+    };
+    if grew {
+        save_settings(&handle)?;
+    }
+    Ok(receive)
+}
+
+#[tauri::command(async)]
+fn receive_address(handle: AppHandle, state: State<Shared>) -> Res<Receive> {
+    show_receive(handle, state, |w| Ok(companion::receive_address(w)))
+}
+
+#[tauri::command(async)]
+fn new_receive_address(handle: AppHandle, state: State<Shared>) -> Res<Receive> {
+    show_receive(handle, state, companion::new_receive_address)
 }
 
 #[tauri::command]
@@ -359,6 +422,18 @@ fn to_sign(app: &mut App, psbt: Psbt) -> Res<Review> {
     app.scanner = PsbtScanner::default();
     app.signed = None;
     app.sigs = Signatures { needed: app.account.as_ref().map(|a| a.threshold).unwrap_or(1), ..Default::default() };
+    // start Tor while the PSBT goes to the signer and back, so Broadcast
+    // doesn't wait for it; only once a payment is on the way, not for
+    // someone just looking at the wallet
+    static WARMING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if over_tor(app) && !WARMING.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        std::thread::spawn(|| {
+            if let Err(e) = tor::proxy() {
+                eprintln!("tor: {e}");
+            }
+            WARMING.store(false, std::sync::atomic::Ordering::Relaxed);
+        });
+    }
     Ok(review)
 }
 
@@ -397,6 +472,11 @@ fn feed(app: &mut App, text: &str) -> ScanEvent {
     };
     let Some(signed) = got else { return app_progress(app) };
     app.scanner = PsbtScanner::default();
+    take_signed(app, signed)
+}
+
+/// A signed PSBT, whole: from the camera, pasted text or a file.
+fn take_signed(app: &mut App, signed: Psbt) -> ScanEvent {
     let needed = app.account.as_ref().map(|a| a.threshold).unwrap_or(1);
     let result = match (&app.wallet, &mut app.unsigned) {
         (Some(w), Some(psbt)) => add_signatures(w, psbt, signed, needed),
@@ -436,6 +516,39 @@ fn scan_text(text: String, state: State<Shared>) -> ScanEvent {
     feed(&mut state.lock().unwrap(), &text)
 }
 
+/// The PSBT to sign, with the signatures so far, for a signer that isn't
+/// Goldfish: as base64 text to copy, or saved as a binary .psbt at `path`.
+fn export(app: &App) -> Res<Psbt> {
+    let psbt = app.unsigned.as_ref().ok_or("nothing to sign")?;
+    let w = app.wallet.as_ref().ok_or("no wallet")?;
+    Ok(psbt_for_export(w, psbt))
+}
+
+#[tauri::command]
+fn psbt_text(state: State<Shared>) -> Res<String> {
+    Ok(psbt_base64(&export(&state.lock().unwrap())?))
+}
+
+#[tauri::command]
+fn save_psbt(path: String, state: State<Shared>) -> Res<()> {
+    let psbt = export(&state.lock().unwrap())?;
+    std::fs::write(&path, psbt.serialize()).map_err(|e| format!("Couldn't save the file: {e}"))
+}
+
+/// A signed PSBT file from another signer (Sparrow, a Coldcard's SD card).
+#[tauri::command]
+fn open_psbt(path: String, state: State<Shared>) -> ScanEvent {
+    let read = std::fs::read(&path).map_err(|e| format!("Couldn't open the file: {e}"));
+    let mut app = state.lock().unwrap();
+    let Some(unsigned) = &app.unsigned else {
+        return ScanEvent { error: Some("nothing to sign".into()), ..Default::default() };
+    };
+    match read.and_then(|b| signed_from_file(&b, unsigned)) {
+        Ok(signed) => take_signed(&mut app, signed),
+        Err(e) => ScanEvent { error: Some(e), ..Default::default() },
+    }
+}
+
 /// `mode` "key": Goldfish's Connect wallet QR (emits "key" with the wallet).
 /// `mode` "psbt": the signed transaction (emits "scan" with progress).
 #[tauri::command(async)]
@@ -443,12 +556,18 @@ fn scan_start(mode: String, handle: AppHandle, state: State<Shared>) -> Res<()> 
     let device = std::env::var("GOLDFISH_CAMERA").unwrap_or_else(|_| "/dev/video0".into());
     let h = handle.clone();
     let preview_handle = handle.clone();
+    let mut texts = TextScanner::default();
     let camera = Camera::start(&device, move |text| {
         let shared = h.state::<Shared>();
         if mode == "text" {
-            // a cosigner's key or a descriptor, for the page to place
-            let _ = h.emit("text", text);
-            return true;
+            // a cosigner's key or a descriptor (the backup sheet's in parts), for the page to place
+            return match texts.receive(&text) {
+                Ok(Some(text)) => {
+                    let _ = h.emit("text", text);
+                    true
+                }
+                Ok(None) | Err(_) => false,   // more parts to come, or a damaged one: keep looking
+            };
         }
         if mode == "key" {
             let linked = link(&mut shared.lock().unwrap(), &text);
@@ -488,10 +607,35 @@ fn scan_stop(state: State<Shared>) {
     drop(camera);
 }
 
+/// Whether Broadcast goes to peers over the built-in Tor (see p2p.rs): not
+/// for your own server, which gets it itself, nor on regtest, which has no
+/// public peers.
+fn over_tor(app: &App) -> bool {
+    !app.settings.server.own_server() && app.wallet.as_ref().is_some_and(|w| w.network() != bdk_wallet::bitcoin::Network::Regtest)
+}
+
+/// Wait until Tor is up (at once if it already is), for the Signed screen to
+/// say what it's waiting on. False when Broadcast won't use Tor.
 #[tauri::command(async)]
-fn broadcast_signed(state: State<Shared>) -> Res<String> {
-    let tx = state.lock().unwrap().signed.clone().ok_or("nothing signed")?;
-    let txid = backend(&state)?.broadcast(&tx)?;
+fn tor_ready(state: State<Shared>) -> Res<bool> {
+    if !over_tor(&state.lock().unwrap()) {
+        return Ok(false);
+    }
+    tor::proxy().map(|_| true)
+}
+
+/// `via_server`: through the wallet's server after all, when Tor or the
+/// peers couldn't be reached and the user chose to.
+#[tauri::command(async)]
+fn broadcast_signed(via_server: bool, state: State<Shared>) -> Res<String> {
+    let (tx, network, start, tor) = {
+        let mut app = state.lock().unwrap();
+        let tor = !via_server && over_tor(&app);
+        let tx = app.signed.clone().ok_or("nothing signed")?;
+        let w = loaded(&mut app)?.1;
+        (tx, w.network(), p2p::start(w), tor)
+    };
+    let txid = if tor { p2p::broadcast(network, start, Some(tor::proxy()?), &tx)? } else { backend(&state)?.broadcast(&tx)? };
     let mut app = state.lock().unwrap();
     if let Some(w) = app.wallet.as_mut() {
         w.apply_unconfirmed_txs([(tx, std::time::UNIX_EPOCH.elapsed().unwrap().as_secs())]);
@@ -527,8 +671,12 @@ fn firmware_install(state: State<Shared>) -> Res<()> {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .manage(Shared::default())
         .setup(|app| {
+            if let Ok(dir) = app.path().app_data_dir() {
+                tor::set_dir(dir.join("tor"));
+            }
             // Reopen the saved watch-only wallet, if any; a locked one waits
             // for the password.
             let shared = app.state::<Shared>();
@@ -549,17 +697,24 @@ fn main() {
             link_multisig,
             wallet_descriptor,
             next_wallet_frame,
+            save_descriptor,
+            save_backup_sheet,
             set_server,
             fee_rates,
             create_bump,
             import_key,
             sync,
             receive_address,
+            new_receive_address,
             create_send,
             next_frame,
             scan_text,
+            psbt_text,
+            save_psbt,
+            open_psbt,
             scan_start,
             scan_stop,
+            tor_ready,
             broadcast_signed,
             firmware_check,
             firmware_drive,

@@ -51,7 +51,7 @@ $(OUT)/img/%: $(FW)/web/img/%
 	@mkdir -p $(@D)
 	cp $< $@
 
-SAMPLES := testseed_height_demise_standard_12word.png mainpsbt_height_demise_base64.png \
+SAMPLES := demoseed_happy_gold_fish_12word.png mainpsbt_happy_gold_fish_base64.png \
            handwritten_page_demo.png
 samples: $(addprefix $(OUT)/samples/,$(SAMPLES))
 $(OUT)/samples/%: $(FW)/sim/samples/%

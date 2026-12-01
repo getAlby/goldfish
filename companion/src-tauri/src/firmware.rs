@@ -11,7 +11,7 @@ use serde::Serialize;
 
 use crate::Res;
 
-const REPO: &str = "reneaaron/goldfish";
+const REPO: &str = "getAlby/goldfish";
 const TIMEOUT_S: u64 = 60;
 /// UF2 block: magic at 0 and 4, flags at 8, family ID at 28, magic at 508.
 const UF2_MAGIC0: u32 = 0x0A32_4655;

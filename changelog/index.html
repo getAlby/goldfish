@@ -5,6 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>What's new · Goldfish</title>
 <meta name="description" content="Recent changes to Goldfish, the stateless camera signer, and Dove, its wallet app, week by week.">
+<link rel="canonical" href="https://goldfish.getalby.com/changelog/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Goldfish">
+<meta property="og:title" content="What's new · Goldfish">
+<meta property="og:description" content="Recent changes to Goldfish, the stateless camera signer, and Dove, its wallet app, week by week.">
+<meta property="og:url" content="https://goldfish.getalby.com/changelog/">
+<meta property="og:image" content="https://goldfish.getalby.com/img/social/changelog.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The Goldfish mark, a fish made of QR code squares">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' shape-rendering='crispEdges'%3E%3Crect x='8' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='11' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='20' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='26' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='2' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='20' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='23' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='20' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='26' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='8' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='11' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='5' y='11' width='9' height='9' fill='%2314222B'/%3E%3Crect x='6' y='12' width='7' height='7' fill='%23FFFFFF'/%3E%3Crect x='8' y='14' width='3' height='3' fill='%2314222B'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -26,16 +37,7 @@
   a { color: var(--accent); }
 
   .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
-  nav { display: flex; align-items: center; gap: 4px; height: 64px; }
-  .brand { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 700; letter-spacing: -0.01em;
-           color: inherit; text-decoration: none; margin-right: auto; }
-  .brand svg { width: 40px; height: 23px; }
-  nav a.link { color: var(--muted); font-size: 15px; font-weight: 500; text-decoration: none; padding: 8px 12px; border-radius: 8px; }
-  nav a.link:hover, nav a.link.here { color: var(--text); background: var(--raised); }
-  nav a.link.try { background: var(--text); color: var(--bg); font-weight: 600; margin-left: 8px; }
-  nav a.link.try:hover { opacity: .88; }
-  nav a.link svg { width: 20px; height: 20px; display: block; }
-  @media (max-width: 640px) { nav a.link.wide { display: none; } }
+  /* layout:css */
 
   main.wrap { padding-top: 16px; padding-bottom: 96px; }
   h1 { font-size: clamp(40px, 7vw, 64px); font-weight: 700; letter-spacing: -0.03em; line-height: 1; margin: 0; }
@@ -151,46 +153,7 @@
 </head>
 <body>
 
-<header class="wrap">
-  <nav>
-    <a class="brand" href="../">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 94 54" aria-hidden="true">
-        <rect x="20" y="0" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="30" y="0" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="40" y="0" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="50" y="0" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="40" y="10" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="50" y="10" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="60" y="10" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="80" y="10" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="0" y="20" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="40" y="20" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="50" y="20" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="60" y="20" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="70" y="20" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="40" y="30" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="50" y="30" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="60" y="30" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="80" y="30" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="20" y="40" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="30" y="40" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="40" y="40" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="50" y="40" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="10" y="10" width="29" height="29" rx="3" fill="#14222B"/>
-        <rect x="15" y="15" width="19" height="19" rx="1.5" fill="#FFFFFF"/>
-        <rect x="20" y="20" width="9" height="9" rx="1" fill="#14222B"/>
-      </svg>
-      goldfish
-    </a>
-    <a class="link wide" href="../#how">How it works</a>
-    <a class="link wide" href="../#build">Build one</a>
-    <a class="link wide" href="../wallet/">Wallet</a>
-    <a class="link try" href="../#plug">Try it</a>
-    <a class="link" href="https://github.com/reneaaron/goldfish" aria-label="GitHub">
-      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.73.5.1.68-.22.68-.49l-.01-1.9c-2.78.62-3.37-1.21-3.37-1.21-.46-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.62.07-.62 1 .07 1.53 1.06 1.53 1.06.9 1.56 2.34 1.11 2.91.85.09-.66.35-1.11.63-1.37-2.22-.26-4.56-1.14-4.56-5.07 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.36 9.36 0 0 1 12 6.96c.85 0 1.71.12 2.51.34 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.94-2.34 4.81-4.57 5.06.36.32.68.94.68 1.9l-.01 2.82c0 .27.18.59.69.49A10.03 10.03 0 0 0 22 12.25C22 6.58 17.52 2 12 2z"/></svg>
-    </a>
-  </nav>
-</header>
+<!-- layout:header -->
 
 <main class="wrap">
   <header class="intro">
@@ -231,6 +194,35 @@
       </div>
     </div>
   </header>
+
+  <section class="week" id="nov-30" data-week="2026-11-30">
+    <div class="when"><h2><span class="ago"></span><span class="dates">30 November</span></h2></div>
+
+    <article class="big ink">
+      <div>
+        <p class="kicker">Scan seed</p>
+        <h3>Your handwriting, read in more places.</h3>
+        <p>Dim rooms, blurry photos, three columns, a title above the list: Goldfish reads far more of your words now. When it's too dark it asks for more light, and a new camera button takes the picture when you're ready.</p>
+      </div>
+      <div class="device"><div class="glass"><img src="../img/screens/3_seed_loaded.png" alt="Ready to sign: the seed read from a handwritten backup, fingerprint 8b21 8e81" loading="lazy"></div></div>
+    </article>
+
+    <div class="also">
+      <div class="grp "><h4>Goldfish</h4><ul>
+        <li><b>Scan QR</b> zooms in 2x when you tap the picture, so a wallet descriptor printed on paper reads too, and it gives paper more light when nothing reads at first.</li>
+      </ul></div>
+      <div class="grp d"><h4>Dove</h4><ul>
+        <li><b>The fee rate you type</b> in Send or Speed up stays put, even when the suggested fees arrive afterwards.</li>
+        <li><b>The multisig backup sheet</b> puts the descriptor on a page of its own, as a few numbered QR codes instead of one dense one, and Dove's Scan a key or descriptor reads them in any order.</li>
+      </ul></div>
+      <div class="grp s"><h4>Site and case</h4><ul>
+        <li><b>The <a href="../flasher/">flasher</a></b> says "Flashed" only when the whole file was copied and the board restarted, and asks to be opened in its own tab when another site shows it inside a frame.</li>
+      </ul></div>
+      <div class="grp d"><h4>Dove</h4><ul>
+        <li><b>The multisig backup sheet</b> reminds you that a seed with a passphrase needs that exact passphrase to sign, and to check each signer's fingerprint before you fund the wallet.</li>
+      </ul></div>
+    </div>
+  </section>
 
   <section class="week" id="nov-23" data-week="2026-11-23">
     <div class="when"><h2><span class="ago"></span><span class="dates">23–27 November</span></h2></div>
@@ -274,15 +266,22 @@
 
     <div class="also">
       <div class="grp "><h4>Goldfish</h4><ul>
-        <li><b>Clear refusals.</b> If it can't sign, Goldfish says why and what to change.</li>
-        <li><b>Key bubbles.</b> See the key under your finger as you type.</li>
-        <li><b>One scan screen</b> for a SeedQR or written words.</li>
-        <li><b>Short words</b> like "day" are read properly.</li>
+        <li><b>When Goldfish can't sign,</b> it says why and what to change.</li>
+        <li><b>Typing on the keyboard:</b> the key under your finger pops up above it, so you see what you hit.</li>
+        <li><b>Load a seed</b> has one scan screen for both a SeedQR and handwritten words.</li>
+        <li><b>Short handwritten words</b> like "day" are read properly.</li>
+        <li><b>Handwritten words with faint first or last letters</b> are boxed whole now, so more of them are read.</li>
+        <li><b>Backups in thin pen or light pencil</b> are read far more often, even when the photo looks washed out.</li>
+        <li><b>Scanning a page on a dark table:</b> Goldfish picks out your words, not the table or the page's edge.</li>
       </ul></div>
       <div class="grp d"><h4>Dove</h4><ul>
-        <li><b>Backup step</b> for your multisig setup in the first-use wizard.</li>
+        <li><b>Multisig setup</b> has a backup step in the first-use wizard.</li>
+        <li><b>Print a backup sheet</b> for your multisig wallet: every signer's key, the descriptor and how to get your coins back. Or save the descriptor as a file.</li>
         <li><b>Update Goldfish</b> straight from Dove, checked against the release.</li>
         <li><b>Optional password</b> to lock Dove's saved settings.</li>
+        <li><b>New address</b> on Receive: a fresh one for every payer, so no two payers share an address.</li>
+        <li><b>Broadcast over Tor,</b> built in, so the network can't tell a payment came from your computer.</li>
+        <li><b>Address reuse warning:</b> Review warns when you pay an address you've used or paid before, since that links your payments together.</li>
       </ul></div>
       <div class="grp s"><h4>Site and case</h4><ul>
         <li><b>Try it live</b> on the <a href="../">home page</a>, in four case colours.</li>
@@ -352,7 +351,7 @@
     <div class="also">
       <div class="grp "><h4>Goldfish</h4><ul>
         <li><b>Faster scanning,</b> animated QR codes too.</li>
-        <li><b>Handwriting</b> read right on the board, from one photo.</li>
+        <li><b>Handwritten backups</b> are read on the device itself, from one photo.</li>
         <li><b>Reproducible builds,</b> so you can check what you flash.</li>
       </ul></div>
       <div class="grp s"><h4>Site</h4><ul>
@@ -384,6 +383,8 @@
   </section>
 
 </main>
+
+<!-- layout:footer -->
 
 <script>
 // The fish in the header thinks and blows bubbles like the screensaver (firmware/src/app/ui.cpp,
