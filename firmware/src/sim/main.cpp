@@ -91,11 +91,11 @@ static bool cam_override;
 // The sample coin spent with change that is ours, but far down its list
 // (m/84h/0h/0h/1/5000): printed by sim/make_mainnet_psbt.py.
 static const char *FAR_CHANGE_PSBT =
-    "cHNidP8BAHECAAAAAX9KSGz5oxAfUznDyYtT6nbUSau9/4aIzfxsyPwcTfyXAAAAAAD9////Apg6AAAAAAAAFgAUwM681sPTyox1"
-    "3F7GLr5VMw75EOKBJgAAAAAAABYAFCWUziq+sVDBpQ7nDa0JK6CFMwpBAAAAAAABAFICAAAAAQ1XXgnMD/ykaiPLlMe/K122Vs6S"
-    "L9a+muHCNRq/8+w2AAAAAAD/////AahhAAAAAAAAFgAUDoKup5SalV/WMJc1rSywDTCrk+UAAAAAIgYDf9TwYre2XbtND0RiChPv"
-    "2JXtF7LnQCy0wF+hB6YEkoUYiyGOgVQAAIAAAACAAAAAgAAAAAAAAAAAAAAiAgIGKLhQG0y2yeuLTKKGFlpmEBGP5k4xaJmB2wtM"
-    "V0s1XxiLIY6BVAAAgAAAAIAAAACAAQAAAIgTAAAA";
+    "cHNidP8BAHECAAAAAeRS44leoqudx7l8zmxYgAlTKWAG4k0QuAyfoJjgLrm/AAAAAAD9////Apg6AAAAAAAAFgAUwM681sPTyox1"
+    "3F7GLr5VMw75EOKBJgAAAAAAABYAFGN+8+nOzKS9ObUdNUbV0m4jiPDjAAAAAAABAFICAAAAAQ1XXgnMD/ykaiPLlMe/K122Vs6S"
+    "L9a+muHCNRq/8+w2AAAAAAD/////AahhAAAAAAAAFgAUJCooUBXCREmVDGF+Riz+blYFXv4AAAAAIgYCqcqlUV2LHVMEyhy6JVpl"
+    "LpO0e6wtAdVE4OtmqCm2m10Ylj7p2VQAAIAAAACAAAAAgAAAAAAAAAAAAAAiAgJ18AyvBVuLuOuRNT+8esiKSrGqIp5lpCCsrZqx"
+    "KlSBRRiWPunZVAAAgAAAAIAAAACAAQAAAIgTAAAA";
 
 // Two coins of the sample seed in one transaction, without their previous
 // transactions: printed by sim/make_mainnet_psbt.py.
