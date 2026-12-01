@@ -161,7 +161,9 @@ static size_t choose_fragments(uint32_t seq, uint32_t seq_len, uint32_t checksum
     int n = int(seq_len);
     double sum = 0;
     for (int i = 0; i < n; i++) sum += 1.0 / (i + 1);
-    for (int i = 0; i < n; i++) P[i] = (1.0 / (i + 1)) * n / sum;
+    // aliases start at 0 as in the reference: entries left at prob 1.0 get none,
+    // and a draw of exactly 1.0 reads them
+    for (int i = 0; i < n; i++) { P[i] = (1.0 / (i + 1)) * n / sum; alias[i] = 0; }
     int ns = 0, nl = 0;
     for (int i = n - 1; i >= 0; i--) { if (P[i] < 1.0) S[ns++] = i; else L[nl++] = i; }
     while (ns && nl) {
