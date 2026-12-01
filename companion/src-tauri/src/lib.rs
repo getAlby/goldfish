@@ -15,7 +15,7 @@ use bdk_electrum::BdkElectrumClient;
 use bdk_esplora::{esplora_client, EsploraExt};
 use bdk_wallet::bitcoin::{
     absolute, base58, bip32::Xpub, transaction, Address, Amount, BlockHash, FeeRate, Network,
-    OutPoint, Psbt, Transaction, TxIn, TxOut, Txid,
+    OutPoint, Psbt, ScriptBuf, Transaction, TxIn, TxOut, Txid,
 };
 use bdk_wallet::chain::spk_client::{FullScanRequest, FullScanResponse};
 use bdk_wallet::chain::{BlockId, ConfirmationBlockTime, TxUpdate};
@@ -138,7 +138,7 @@ pub fn parse_key_export(text: &str) -> Res<Account> {
 }
 
 /// A `threshold`-of-n `wsh(sortedmulti)` wallet from its cosigners' keys,
-/// each `[fingerprint/path]key` (Goldfish's multisig Connect wallet key is one).
+/// each `[fingerprint/path]key` (Goldfish's key from Multisig -> Show my key is one).
 pub fn multisig_from_keys(threshold: usize, keys: &[&str]) -> Res<Account> {
     let keys = keys.iter().filter(|k| !k.trim().is_empty()).map(|k| Key::parse(k)).collect::<Res<Vec<_>>>()?;
     let n = keys.len();
@@ -259,9 +259,242 @@ impl Account {
     }
 }
 
+// ------------------------------------------------------------ backup
+
+/// One cosigner's key, as a backup lists it.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Cosigner {
+    pub fingerprint: String,
+    /// `m/48h/1h/0h/2h`
+    pub path: String,
+    /// xpub (mainnet) or tpub (test networks) spelling
+    pub xpub: String,
+}
+
+/// What a multisig wallet's backup holds, beside the seeds: everything a
+/// wallet app needs to find the coins again, and nothing that spends them.
+#[derive(Serialize, Clone, Debug)]
+pub struct BackupSheet {
+    pub threshold: usize,
+    pub cosigners: Vec<Cosigner>,
+    /// "Mainnet" or "Signet"
+    pub network: String,
+    pub descriptor: String,
+    pub first_address: String,
+    /// the day the sheet was made, `YYYY-MM-DD`
+    pub date: String,
+}
+
+/// The backup of a multisig `account`, made on `date`.
+pub fn backup_sheet(account: &Account, date: &str) -> Res<BackupSheet> {
+    if !account.is_multisig() {
+        return Err("one signer's seed is its own backup: there's nothing else to save".into());
+    }
+    let body = account.descriptor.split('#').next().unwrap_or_default();
+    let inner = body.strip_prefix("wsh(sortedmulti(").and_then(|b| b.strip_suffix("))")).ok_or("not a sortedmulti descriptor")?;
+    let cosigners = inner
+        .split(',')
+        .skip(1)
+        .map(|k| {
+            let k = Key::parse(k)?;
+            Ok(Cosigner { fingerprint: k.fingerprint, path: format!("m/{}", k.path), xpub: k.xpub.to_string() })
+        })
+        .collect::<Res<Vec<_>>>()?;
+    let first_address = account.wallet()?.peek_address(KeychainKind::External, 0).address.to_string();
+    Ok(BackupSheet {
+        threshold: account.threshold,
+        cosigners,
+        network: if account.network == Network::Bitcoin { "Mainnet" } else { "Signet" }.into(),
+        descriptor: account.descriptor.clone(),
+        first_address,
+        date: date.to_string(),
+    })
+}
+
+fn escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+impl BackupSheet {
+    /// The descriptor file: one line, with its checksum, the way wallet apps
+    /// import it.
+    pub fn text(&self) -> String {
+        format!("{}\n", self.descriptor)
+    }
+
+    /// A page to print: self-contained, no requests. It looks like Goldfish's
+    /// printable cards (`cards/index.html`): the same ink, greys, alert,
+    /// boxed strips, numbered steps and storing tips, in mm for print.
+    pub fn html(&self) -> String {
+        let (m, n) = (self.threshold, self.cosigners.len());
+        // keys in groups of four, easier to copy by hand; spans add no spaces when copied
+        let grouped = |s: &str| -> String {
+            s.as_bytes().chunks(4).map(|c| format!("<i>{}</i>", escape(std::str::from_utf8(c).unwrap_or_default()))).collect()
+        };
+        let signers: String = self
+            .cosigners
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                format!(
+                    r#"<div class="signer"><span class="no">{no}</span>
+  <div><span class="cap">Fingerprint</span><span class="mono fp">{fp}</span></div>
+  <div><span class="cap">Path</span><span class="mono">{path}</span></div>
+  <div><span class="cap">Note</span><span class="line"></span></div>
+</div>
+"#,
+                    no = i + 1,
+                    fp = grouped(&c.fingerprint),
+                    path = escape(&c.path),
+                )
+            })
+            .collect();
+        // the descriptor to scan back in: each part of the `bytes` UR Dove
+        // animates, as a code of its own. One code with the whole descriptor
+        // is too dense for Goldfish's 240x180 camera view.
+        let mut encoder = text_encoder(&self.descriptor).ok();
+        let parts = encoder.as_ref().map_or(0, |e| e.fragment_count());
+        let codes: String = (1..=parts)
+            .filter_map(|i| {
+                let part = encoder.as_mut()?.next_part().ok()?;
+                qr_svg(&part).ok().map(|s| format!("<figure>{s}<figcaption>{i} of {parts}</figcaption></figure>"))
+            })
+            .collect();
+        let codes = if codes.is_empty() {
+            String::new()
+        } else {
+            format!("\n  <div><span class=\"cap\">Scan each code, in any order, with Dove or Goldfish</span><div class=\"codes\">{codes}</div></div>")
+        };
+        let fewer = if m < n { format!(" With only {m} of the {n} seeds, you need this sheet too.") } else { String::new() };
+        format!(
+            r##"<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multisig wallet backup ({m} of {n})</title>
+<style>
+  /* The look of Goldfish's printable cards (cards/index.html): ink for what
+     matters, --grey for text and labels, --line for rules and boxes. */
+  :root {{
+    --ink: #14222B; --grey: #7a766e; --line: #d2cdc4;
+    --bg: #FFFFFF; --raised: #EDF2F4; --rule: #D9E2E6; --muted: #5A6B75;
+    --sans: Inter, "Helvetica Neue", Arial, ui-sans-serif, system-ui, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+    --pw: 210mm; --ph: 279.4mm; /* A4's width and Letter's height: fits either paper */
+  }}
+  * {{ box-sizing: border-box; }}
+  body {{ margin: 0; background: var(--raised); color: var(--ink); font: 15px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }}
+  .bar {{ max-width: var(--pw); margin: 0 auto; padding: 32px 0 24px; display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; }}
+  .bar p {{ margin: 0; color: var(--muted); }}
+  .print {{ display: inline-flex; align-items: center; gap: 10px; height: 50px; padding: 0 24px; border: 0; border-radius: 12px;
+           background: var(--ink); color: #fff; font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }}
+  .print svg {{ width: 18px; height: 18px; }}
+  .sheet {{ background: #fff; width: var(--pw); min-height: var(--ph); margin: 0 auto 72px; padding: 12mm 14mm;
+           box-shadow: 0 2px 16px rgb(20 34 43 / .14); display: flex; flex-direction: column; gap: 3.5mm; }}
+  @media (max-width: 860px) {{ .sheet {{ zoom: .5; }} .bar {{ padding: 24px 16px; }} }}
+  @media print {{
+    /* margins on the paper, so a long sheet that runs onto page 2 has them too */
+    @page {{ margin: 12mm 0; size: 210mm 279.4mm; }}
+    body {{ background: #fff; }}
+    .bar {{ display: none; }}
+    .sheet {{ box-shadow: none; margin: 0; zoom: 1; padding: 0 14mm; min-height: calc(var(--ph) - 24mm); }}
+    * {{ -webkit-print-color-adjust: exact; print-color-adjust: exact; }}
+  }}
+
+  .cap {{ font-size: 2.6mm; letter-spacing: .14em; text-transform: uppercase; color: var(--grey); }}
+  .mono {{ font-family: var(--mono); font-size: 3mm; color: var(--ink); word-break: break-all; }}
+  .mono i {{ font-style: normal; margin-right: .9mm; }}
+  .alert {{ display: flex; align-items: center; gap: 3mm; padding-bottom: 3.5mm; border-bottom: .3mm solid var(--ink);
+           font-size: 3.6mm; font-weight: 600; }}
+  .alert::before {{ content: "!"; flex: none; width: 5.6mm; height: 5.6mm; border-radius: 50%; background: var(--ink); color: #fff;
+                   display: flex; align-items: center; justify-content: center; font-size: 3.4mm; font-weight: 700; }}
+  .alert span {{ font-weight: 400; color: var(--grey); }}
+  h1 {{ margin: 0; font-size: 7mm; font-weight: 700; letter-spacing: -0.01em; line-height: 1.1; }}
+  .sec {{ color: var(--ink); font-weight: 600; margin: 0 0 -2mm; }}
+
+  /* boxed strips with hairline dividers, as on the cards */
+  .strip {{ display: grid; grid-template-columns: repeat(4, auto); border: .3mm solid var(--line); border-radius: 2mm; }}
+  .strip > div {{ padding: 2.6mm 4mm 3mm; display: flex; flex-direction: column; gap: 1.2mm; font-size: 3.2mm; min-width: 0; }}
+  .strip > div + div {{ border-left: .2mm solid var(--line); }}
+  .strip .wide {{ grid-column: 1 / -1; border-left: 0; border-top: .2mm solid var(--line); }}
+  .line {{ display: block; height: 5mm; border-bottom: .2mm solid var(--line); }}
+
+  /* one row per signer: their public keys are in the descriptor, in full */
+  .signers {{ display: flex; flex-direction: column; gap: 2mm; }}
+  .signer {{ display: grid; grid-template-columns: 9mm 32mm 38mm 1fr; border: .3mm solid var(--line); border-radius: 2mm; break-inside: avoid; }}
+  .signer > div {{ padding: 2mm 3.5mm 2.2mm; display: flex; flex-direction: column; gap: 1mm; border-left: .2mm solid var(--line); min-width: 0; }}
+  .signer .no {{ display: flex; align-items: center; justify-content: center; font-size: 3.2mm; font-weight: 600; }}
+  .signer .fp {{ font-size: 3.6mm; font-weight: 600; }}
+
+  .desc {{ border: .3mm solid var(--line); border-radius: 2mm; }}
+  .desc > div {{ padding: 3mm 4mm; display: flex; flex-direction: column; gap: 1.2mm; min-width: 0; }}
+  .desc > div + div {{ border-top: .2mm solid var(--line); }}
+  .desc > div {{ break-inside: avoid; }}   /* the text, and all the codes, each on one page */
+  .codes {{ display: flex; flex-wrap: wrap; gap: 3mm 6mm; }}
+  .codes figure {{ margin: 0; text-align: center; font-size: 2.8mm; color: var(--grey); break-inside: avoid; }}
+  .codes svg {{ width: 52mm; height: auto; display: block; }}
+  /* the descriptor on a page of its own: text, first address and every code */
+  .keep {{ display: flex; flex-direction: column; gap: 1.5mm; break-before: page; }}
+  .keep .sec {{ margin: 0; break-after: avoid; }}
+  .desc .mono {{ font-size: 2.7mm; line-height: 1.45; }}
+
+  .steps {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 6mm; margin: 0; padding: 0; list-style: none;
+           counter-reset: step; font-size: 2.9mm; line-height: 1.45; color: var(--grey); break-inside: avoid; }}
+  .steps li {{ counter-increment: step; display: grid; grid-template-columns: 6mm 1fr; grid-template-rows: min-content 1fr; column-gap: 2mm; }}
+  .steps li::before {{ content: counter(step); grid-row: 1 / 3; width: 5.4mm; height: 5.4mm; border-radius: 50%;
+                      border: .25mm solid var(--ink); color: var(--ink); font-size: 2.8mm; font-weight: 600;
+                      display: flex; align-items: center; justify-content: center; }}
+  .steps strong, .store strong {{ color: var(--ink); font-weight: 600; font-size: 3.1mm; }}
+  .store {{ padding-top: 3mm; border-top: .2mm solid var(--line); display: grid; grid-template-columns: repeat(3, 1fr);
+           gap: 2.5mm 6mm; font-size: 2.6mm; line-height: 1.4; color: var(--grey); break-inside: avoid; }}
+  .store > .cap {{ grid-column: 1 / -1; color: var(--ink); font-weight: 600; }}
+  .store > div {{ display: grid; grid-template-columns: 6mm 1fr; grid-template-rows: min-content 1fr; column-gap: 2.5mm; }}
+  .store svg {{ width: 6mm; height: 6mm; grid-row: 1 / 3; fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }}
+  .store strong {{ font-size: 2.85mm; }}
+</style></head><body>
+<div class="bar"><p>Print it, then keep a copy with each seed backup.</p>
+<button class="print" onclick="print()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/></svg>Print</button></div>
+<main class="sheet">
+<div class="alert">This sheet can't spend your bitcoin, but it shows all of it. <span>No seed or private key is on it. Keep it private.</span></div>
+<h1>Multisig wallet backup</h1>
+<div class="strip">
+  <div><span class="cap">Type</span><span>{m} of {n}, <span class="mono">wsh(sortedmulti)</span></span></div>
+  <div><span class="cap">Network</span><span>{network}</span></div>
+  <div><span class="cap">Made</span><span>{date}</span></div>
+  <div><span class="cap">Label</span><span class="line"></span></div>
+</div>
+<span class="cap sec">Signers</span>
+<div class="signers">
+{signers}</div>
+<ol class="steps">
+  <li><strong>Add the wallet</strong><span>In Dove, scan the codes on page 2, in any order. In another wallet app, open the descriptor file or type it in.</span></li>
+  <li><strong>Check before funding</strong><span>The first address, and each seed's fingerprint with its passphrase if it has one, must match this sheet.</span></li>
+  <li><strong>Sign with any {m}</strong><span>Any {m} of the {n} seeds sign, with their passphrases if any.{fewer}</span></li>
+</ol>
+<div class="store">
+  <span class="cap">Storing it</span>
+  <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20s-4.5-4.6-4.5-8.3a4.5 4.5 0 0 1 9 0C11.5 15.4 7 20 7 20z"/><circle cx="7" cy="11.7" r="1.5"/><path d="M17 15s-4.5-4.6-4.5-8.3a4.5 4.5 0 0 1 9 0C21.5 10.4 17 15 17 15z"/><circle cx="17" cy="6.7" r="1.5"/></svg><strong>One with each seed</strong><span>Then any {m} of the places, and any passphrases, hold all you need.</span></div>
+  <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.5"/><path d="M4 20 20 4"/></svg><strong>Private, not secret</strong><span>It can't move coins, but it shows your balance and every payment.</span></div>
+  <div><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9.5" r="2.5"/><path d="M15.5 14.4A5 5 0 0 1 21 19"/></svg><strong>Plan for heirs</strong><span>Someone you trust should know this sheet and the seeds exist, and where.</span></div>
+</div>
+<div class="keep"><span class="cap sec">Descriptor, {m} of {n}, {network}</span>
+<div class="desc">
+  <div><span class="mono">{descriptor}</span>
+  <span class="cap" style="margin-top:2mm">First address</span><span class="mono">{address}</span></div>{codes}
+</div></div>
+</main>
+</body></html>
+"##,
+            network = self.network,
+            date = escape(&self.date),
+            address = grouped(&self.first_address),
+            descriptor = escape(&self.descriptor),
+        )
+    }
+}
+
 // ------------------------------------------------------------ chain
 
-/// Where the wallet syncs and broadcasts: an Esplora API (`https://…`), an
+/// Where the wallet syncs, and broadcasts when it's your own server (else
+/// they go to peers over Tor, see [`p2p`]): an Esplora API (`https://…`), an
 /// Electrum server (`ssl://host:port`, `tcp://host:port`), or Bitcoin's
 /// peer-to-peer network with compact block filters (`p2p://`, or
 /// `p2p://host:port` for your own node), optionally through a proxy. Empty
@@ -306,6 +539,17 @@ fn own_host(host: &str) -> bool {
 }
 
 impl ServerConfig {
+    /// Your own server (on .onion, .local or a private address): broadcasts
+    /// go to it, not over the built-in Tor, since it already knows the
+    /// wallet and it's how a regtest or local-only setup reaches its node.
+    pub fn own_server(&self) -> bool {
+        let url = self.url.trim();
+        let rest = ["ssl://", "tcp://", "https://", "http://"].iter().find_map(|p| url.strip_prefix(p)).unwrap_or("");
+        let authority = rest.split('/').next().unwrap_or("");
+        let host = authority.rsplit_once(':').filter(|(_, port)| port.chars().all(|c| c.is_ascii_digit())).map_or(authority, |(h, _)| h);
+        !host.is_empty() && own_host(host)
+    }
+
     pub fn connect(&self, network: Network) -> Res<Backend> {
         let url = self.url.trim();
         let url = if url.is_empty() { default_server(network) } else { url };
@@ -368,6 +612,8 @@ impl Backend {
         }
     }
 
+    /// Through the server instead of over Tor: for your own server, or when
+    /// Tor or the peers can't be reached and you choose to.
     pub fn broadcast(&self, tx: &Transaction) -> Res<Txid> {
         match self {
             Backend::Esplora(c) => c.broadcast(tx).map_err(err)?,
@@ -500,6 +746,43 @@ pub fn overview(account: &Account, wallet: &Wallet) -> Overview {
     }
 }
 
+// ------------------------------------------------------------ receiving
+
+/// Unused receive addresses in a row that other wallets, and a restore from
+/// the seed, keep looking through: Sparrow's default, and Dove's own scan
+/// (which also covers every address it has handed out).
+pub const GAP_LIMIT: u32 = 20;
+
+/// Receive addresses handed out after the last one that got paid.
+pub fn unused_in_a_row(wallet: &Wallet) -> u32 {
+    let Some(last) = wallet.derivation_index(KeychainKind::External) else { return 0 };
+    match wallet.spk_index().last_used_index(KeychainKind::External) {
+        Some(used) => last.saturating_sub(used),
+        None => last + 1,
+    }
+}
+
+/// The address Receive shows: the newest one handed out while nothing has
+/// paid to it, else the next one. Never an older unused one, which may
+/// already have gone to someone else.
+pub fn receive_address(wallet: &mut Wallet) -> bdk_wallet::AddressInfo {
+    if let Some(last) = wallet.derivation_index(KeychainKind::External) {
+        if !wallet.spk_index().is_used(KeychainKind::External, last) {
+            return wallet.peek_address(KeychainKind::External, last);
+        }
+    }
+    wallet.reveal_next_address(KeychainKind::External)
+}
+
+/// A fresh address for the next payer, unless GAP_LIMIT are already waiting
+/// unused: past that, a restore elsewhere could miss coins sent to it.
+pub fn new_receive_address(wallet: &mut Wallet) -> Res<bdk_wallet::AddressInfo> {
+    if unused_in_a_row(wallet) >= GAP_LIMIT {
+        return Err(format!("{GAP_LIMIT} addresses are waiting unused: use one first"));
+    }
+    Ok(wallet.reveal_next_address(KeychainKind::External))
+}
+
 // ------------------------------------------------------------ spending
 
 #[derive(Serialize, Clone)]
@@ -508,6 +791,9 @@ pub struct Recipient {
     pub sat: u64,
     /// one of this wallet's own receive addresses (a send to yourself)
     pub yours: bool,
+    /// paid before: one of ours that already received, or one this wallet
+    /// already sent to. Paying it again links those payments together.
+    pub reused: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -543,7 +829,8 @@ pub fn build_bump(wallet: &mut Wallet, txid: &str, sat_per_vb: f64) -> Res<Psbt>
         e => e.to_string(),
     })?;
     builder.fee_rate(fee_rate(sat_per_vb)?).only_witness_utxo();
-    builder.finish().map_err(spend_error)
+    let psbt = builder.finish().map_err(spend_error)?;
+    Ok(for_goldfish(wallet, psbt))
 }
 
 pub fn build_psbt(wallet: &mut Wallet, to: &str, amount_sat: u64, sat_per_vb: f64) -> Res<Psbt> {
@@ -563,10 +850,19 @@ pub fn build_psbt(wallet: &mut Wallet, to: &str, amount_sat: u64, sat_per_vb: f6
     builder
         .add_recipient(address.script_pubkey(), Amount::from_sat(amount_sat))
         .fee_rate(fee_rate)
-        // Witness UTXOs only: a smaller PSBT, fewer QR frames. Goldfish
-        // checks the amount it signs for against the witness UTXO.
+        // Previous transactions are added by for_goldfish, only when needed.
         .only_witness_utxo();
-    builder.finish().map_err(spend_error)
+    let psbt = builder.finish().map_err(spend_error)?;
+    Ok(for_goldfish(wallet, psbt))
+}
+
+/// What Goldfish needs to check the fee. A segwit signature covers only its
+/// own input's amount, so with several inputs Goldfish refuses any whose
+/// whole previous transaction is missing: amounts given falsely over two
+/// signings could otherwise hide a fee. A single coin's amount is in its
+/// only signature, so it stays bare for a shorter QR.
+fn for_goldfish(wallet: &Wallet, psbt: Psbt) -> Psbt {
+    if psbt.inputs.len() > 1 { psbt_for_export(wallet, &psbt) } else { psbt }
 }
 
 /// BDK's errors in words: the two a person can act on.
@@ -585,6 +881,23 @@ fn spend_error(e: bdk_wallet::error::CreateTxError) -> String {
     }
 }
 
+/// Whether `script` already got paid in this wallet's history: any output to
+/// it if it's ours, a send of ours if it isn't. Transactions sharing an input
+/// with `psbt` don't count, so a fee bump doesn't warn about its own payment.
+fn used_before(wallet: &Wallet, psbt: &Psbt, script: &ScriptBuf, ours: bool) -> bool {
+    let spends = |tx: &Transaction| {
+        tx.input
+            .iter()
+            .any(|i| psbt.unsigned_tx.input.iter().any(|p| p.previous_output == i.previous_output))
+    };
+    wallet.transactions().any(|t| {
+        let tx = &t.tx_node.tx;
+        tx.output.iter().any(|o| &o.script_pubkey == script)
+            && !spends(tx)
+            && (ours || wallet.sent_and_received(tx).0.to_sat() > 0)
+    })
+}
+
 pub fn review(wallet: &Wallet, psbt: &Psbt, frames: usize) -> Review {
     let mut recipients = vec![];
     let mut change_sat = 0;
@@ -598,7 +911,8 @@ pub fn review(wallet: &Wallet, psbt: &Psbt, frames: usize) -> Review {
             let address = Address::from_script(&out.script_pubkey, wallet.network())
                 .map(|a| a.to_string())
                 .unwrap_or_else(|_| out.script_pubkey.to_hex_string());
-            recipients.push(Recipient { address, sat: out.value.to_sat(), yours: ours.is_some() });
+            let reused = used_before(wallet, psbt, &out.script_pubkey, ours.is_some());
+            recipients.push(Recipient { address, sat: out.value.to_sat(), yours: ours.is_some(), reused });
         }
     }
     Review {
@@ -638,15 +952,54 @@ fn verify_signatures(psbt: &Psbt) -> Res<()> {
     Ok(())
 }
 
+/// Inputs another wallet already finalized (Sparrow, once it has enough
+/// signatures), back to partial signatures: each one in the witness must
+/// check out against one of `ours`' keys for that input, and the witness must
+/// end in our own script (or key, for one signer). The finished witness is
+/// dropped; ours is built again from our script on finalizing, so a witness
+/// in the wrong shape can't slip through or stick.
+fn unfinalize(merged: &mut Psbt, ours: &Psbt) -> Res<()> {
+    let bad = || "A signer sent back a finished transaction that doesn't check out. Sign again on that device.".to_string();
+    let secp = bdk_wallet::bitcoin::secp256k1::Secp256k1::verification_only();
+    let mut cache = bdk_wallet::bitcoin::sighash::SighashCache::new(&ours.unsigned_tx);
+    for (i, (input, our)) in merged.inputs.iter_mut().zip(&ours.inputs).enumerate() {
+        let Some(witness) = input.final_script_witness.take() else { continue };
+        input.final_script_sig = None;
+        let items: Vec<&[u8]> = witness.iter().collect();
+        let (last, sigs) = items.split_last().ok_or_else(bad)?;
+        let script_ok = match &our.witness_script {
+            Some(script) => script.as_bytes() == *last,
+            None => our.bip32_derivation.keys().any(|k| k.serialize()[..] == **last),
+        };
+        if !script_ok {
+            return Err(bad());
+        }
+        let (msg, _) = ours.sighash_ecdsa(i, &mut cache).map_err(err)?;
+        for sig in sigs.iter().filter(|s| !s.is_empty()) {
+            let sig = bdk_wallet::bitcoin::ecdsa::Signature::from_slice(sig).map_err(|_| bad())?;
+            let pk = our.bip32_derivation.keys().find(|pk| secp.verify_ecdsa(&msg, &sig.signature, pk).is_ok()).ok_or_else(bad)?;
+            input.partial_sigs.insert(bdk_wallet::bitcoin::PublicKey::new(*pk), sig);
+        }
+    }
+    Ok(())
+}
+
 /// Merge a signed copy of `psbt` (from Goldfish or another cosigner) into
 /// it. Once `needed` keys have signed every input, also the finished
 /// transaction, ready to broadcast.
-pub fn add_signatures(wallet: &Wallet, psbt: &mut Psbt, signed: Psbt, needed: usize) -> Res<(Signatures, Option<Transaction>)> {
+pub fn add_signatures(wallet: &Wallet, psbt: &mut Psbt, mut signed: Psbt, needed: usize) -> Res<(Signatures, Option<Transaction>)> {
     if signed.unsigned_tx.compute_txid() != psbt.unsigned_tx.compute_txid() {
-        return Err("That's a different transaction. Sign this one on Goldfish, then scan again.".into());
+        return Err("That's a different transaction. Sign this one, then bring it back.".into());
+    }
+    // previous transactions an export added: not on to the next QR
+    for (input, ours) in signed.inputs.iter_mut().zip(&psbt.inputs) {
+        if ours.non_witness_utxo.is_none() {
+            input.non_witness_utxo = None;
+        }
     }
     let mut merged = psbt.clone();
     merged.combine(signed).map_err(err)?;
+    unfinalize(&mut merged, psbt)?;
     verify_signatures(&merged)?;
     *psbt = merged;
     let per_input: Vec<std::collections::BTreeSet<String>> = psbt
@@ -680,7 +1033,7 @@ pub fn fund_for_demo(wallet: &mut Wallet, sat: u64) {
         input: vec![TxIn {
             previous_output: OutPoint::new(
                 "0707070707070707070707070707070707070707070707070707070707070707".parse().unwrap(),
-                0,
+                sat as u32, // another amount, another coin
             ),
             ..Default::default()
         }],
@@ -764,11 +1117,14 @@ pub fn part_indices(part: &str) -> Option<(usize, usize)> {
 }
 
 /// Upper case, as Sparrow shows it: QR alphanumeric mode, a smaller code.
+/// Square modules and finder eyes, as plain as Goldfish's camera needs them
+/// (rounded eyes stop it reading the code); only the ink is Dove's navy.
 pub fn qr_svg(text: &str) -> Res<String> {
     let text = if text.to_lowercase().starts_with("ur:") { text.to_uppercase() } else { text.to_string() };
     let code = qrcode::QrCode::with_error_correction_level(text, qrcode::EcLevel::L).map_err(err)?;
     Ok(code
         .render::<qrcode::render::svg::Color>()
+        .dark_color(qrcode::render::svg::Color("#14222B"))
         .min_dimensions(320, 320)
         .quiet_zone(true)
         .build())
@@ -834,12 +1190,98 @@ impl PsbtScanner {
     }
 }
 
+/// Collects a cosigner's key or a descriptor from what the camera reads: the
+/// text of one QR, or a `bytes` UR in parts, as the backup sheet prints the
+/// descriptor (scanned in any order).
+#[derive(Default)]
+pub struct TextScanner {
+    decoder: ur::Decoder,
+    total: usize,
+}
+
+impl TextScanner {
+    /// Feed one decoded QR. Ok(Some) once the whole text is in.
+    pub fn receive(&mut self, text: &str) -> Res<Option<String>> {
+        let t = text.trim();
+        let lower = t.to_lowercase();
+        if !lower.starts_with("ur:bytes/") {
+            return Ok(Some(t.to_string()));
+        }
+        let cbor = match part_indices(&lower) {
+            None => ur::decode(&lower).map_err(err)?.1,
+            Some((_, n)) => {
+                // parts of another text: start over with them
+                if self.total != n {
+                    *self = Self { total: n, ..Self::default() };
+                }
+                if self.decoder.receive(&lower).is_err() {
+                    // a part of another text with as many parts starts over
+                    // with it; a damaged one is skipped, keeping what we have
+                    let mut fresh = ur::Decoder::default();
+                    fresh.receive(&lower).map_err(err)?;
+                    *self = Self { decoder: fresh, total: n };
+                }
+                match self.decoder.message().map_err(err)? {
+                    Some(m) if self.decoder.complete() => m,
+                    _ => return Ok(None),
+                }
+            }
+        };
+        String::from_utf8(cbor_unbytes(&cbor)?.to_vec()).map(Some).map_err(err)
+    }
+}
+
 pub fn psbt_base64(psbt: &Psbt) -> String {
     B64.encode(psbt.serialize())
 }
 
 pub fn psbt_from_base64(s: &str) -> Res<Psbt> {
     Psbt::deserialize(&B64.decode(s.trim()).map_err(err)?).map_err(err)
+}
+
+/// `psbt` for a signer that isn't Goldfish (a .psbt file, or copied as
+/// text): with each input's whole previous transaction, which Trezor and
+/// Ledger ask for. Goldfish's QR has them only with several inputs
+/// (for_goldfish), to stay small.
+pub fn psbt_for_export(wallet: &Wallet, psbt: &Psbt) -> Psbt {
+    let mut out = psbt.clone();
+    for (input, txin) in out.inputs.iter_mut().zip(&psbt.unsigned_tx.input) {
+        if input.non_witness_utxo.is_none() {
+            input.non_witness_utxo = wallet.get_tx(txin.previous_output.txid).map(|t| (*t.tx_node.tx).clone());
+        }
+    }
+    out
+}
+
+/// A signed file from another wallet, for `unsigned`: a PSBT, binary
+/// (Sparrow, Coldcard), base64 or hex, or the finished transaction itself
+/// (Coldcard's .txn once it completes the signatures), binary or hex. A
+/// finished transaction comes back as `unsigned` with each input finalized.
+pub fn signed_from_file(bytes: &[u8], unsigned: &Psbt) -> Res<Psbt> {
+    use bdk_wallet::bitcoin::hex::FromHex;
+    let not = || "That file isn't a signed transaction.".to_string();
+    let text = std::str::from_utf8(bytes).map(str::trim).unwrap_or("");
+    let raw = match Vec::<u8>::from_hex(text) {
+        Ok(raw) if !raw.is_empty() => raw,
+        _ if text.starts_with("cHNidP") => return psbt_from_base64(text).map_err(|_| not()),
+        _ => bytes.to_vec(),
+    };
+    if raw.starts_with(b"psbt\xff") {
+        return Psbt::deserialize(&raw).map_err(|_| not());
+    }
+    let tx: Transaction = bdk_wallet::bitcoin::consensus::encode::deserialize(&raw).map_err(|_| not())?;
+    if tx.compute_txid() != unsigned.unsigned_tx.compute_txid() {
+        // another of this wallet's transactions, or just not one at all
+        let ours = tx.input.iter().any(|i| unsigned.unsigned_tx.input.iter().any(|u| u.previous_output == i.previous_output));
+        return Err(if ours { "That's a different transaction. Sign this one, then bring it back.".into() } else { not() });
+    }
+    let mut psbt = unsigned.clone();
+    for (input, txin) in psbt.inputs.iter_mut().zip(&tx.input) {
+        if !txin.witness.is_empty() {
+            input.final_script_witness = Some(txin.witness.clone());
+        }
+    }
+    Ok(psbt)
 }
 
 /// scrypt's cost for the password: 2^18 (256 MiB; well under a second on a
@@ -944,6 +1386,17 @@ mod tests {
         assert_eq!(got.unwrap(), psbt);
     }
     #[test]
+    fn own_server_broadcasts_itself() {
+        let own = |url: &str| ServerConfig { url: url.into(), proxy: String::new() }.own_server();
+        for u in ["ssl://abc.onion:50002", "tcp://192.168.1.20:50001", "http://umbrel.local:3002/api", "tcp://[::1]:60401", "https://[fd00::1]/api"] {
+            assert!(own(u), "{u}");
+        }
+        for u in ["", "ssl://electrum.blockstream.info:50002", "https://mempool.space/api", "ssl://8.8.8.8:50002"] {
+            assert!(!own(u), "{u}");
+        }
+    }
+
+    #[test]
     fn own_hosts_skip_domain_check() {
         for h in ["abc.onion", "umbrel.local", "localhost", "192.168.1.20", "10.0.0.5", "127.0.0.1", "[::1]", "[fd00::1]"] {
             assert!(own_host(h), "{h}");
@@ -982,19 +1435,23 @@ mod tests {
         assert!(network_mismatch("00".repeat(32).parse::<BlockHash>().unwrap(), Network::Signet).is_none());
     }
 
-    #[test]
-    fn pending_send_can_be_bumped() {
-        // A wallet that can sign for itself stands in for Goldfish here.
+    /// A wallet that can sign for itself stands in for Goldfish here.
+    fn signing_wallet() -> Wallet {
         let seed = bdk_wallet::bip39::Mnemonic::parse(
             "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
         )
         .unwrap()
         .to_seed("");
         let root = Xpriv::new_master(NetworkKind::Test, &seed).unwrap();
-        let mut w = Wallet::create(format!("wpkh({root}/84h/1h/0h/0/*)"), format!("wpkh({root}/84h/1h/0h/1/*)"))
+        Wallet::create(format!("wpkh({root}/84h/1h/0h/0/*)"), format!("wpkh({root}/84h/1h/0h/1/*)"))
             .network(Network::Signet)
             .create_wallet_no_persist()
-            .unwrap();
+            .unwrap()
+    }
+
+    #[test]
+    fn pending_send_can_be_bumped() {
+        let mut w = signing_wallet();
         fund_for_demo(&mut w, 100_000);
         let to = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl"; // someone else
         let mut psbt = build_psbt(&mut w, to, 30_000, 1.5).unwrap();
@@ -1018,6 +1475,80 @@ mod tests {
         assert_eq!(bump.unsigned_tx.input[0].previous_output, old_input);
         assert!(bump.fee().unwrap() > old_fee);
         assert!(build_bump(&mut w, &txid.to_string(), 0.0).is_err());
+    }
+
+    #[test]
+    fn reused_addresses_are_flagged() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        let reused = |w: &mut Wallet, to: &str| {
+            let psbt = build_psbt(w, to, 10_000, 1.0).unwrap();
+            let r = review(w, &psbt, 1);
+            (r.recipients[0].yours, r.recipients[0].reused)
+        };
+        // our receive address 0 got the funding; address 5 never got anything
+        let funded = w.peek_address(KeychainKind::External, 0).address.to_string();
+        let fresh = w.peek_address(KeychainKind::External, 5).address.to_string();
+        assert_eq!(reused(&mut w, &funded), (true, true));
+        assert_eq!(reused(&mut w, &fresh), (true, false));
+
+        // BIP 173's test vectors: someone else, and someone never paid
+        let to = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx";
+        let other = "tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sl5k7";
+        assert_eq!(reused(&mut w, to), (false, false));
+        let mut psbt = build_psbt(&mut w, to, 30_000, 1.5).unwrap();
+        #[allow(deprecated)]
+        let signed = w.sign(&mut psbt, SignOptions { trust_witness_utxo: true, ..Default::default() }).unwrap();
+        assert!(signed);
+        let tx = psbt.extract_tx().unwrap();
+        let txid = tx.compute_txid();
+        w.apply_unconfirmed_txs([(tx, 2)]);
+        assert_eq!(reused(&mut w, to), (false, true));
+        assert_eq!(reused(&mut w, other), (false, false));
+
+        // a fee bump pays the same recipient again by design: no warning
+        let bump = build_bump(&mut w, &txid.to_string(), 5.0).unwrap();
+        assert!(!review(&w, &bump, 1).recipients[0].reused);
+    }
+
+    #[test]
+    fn receive_keeps_the_newest_address_until_it_is_paid() {
+        let mut w = abandon_account().wallet().unwrap();
+        assert_eq!(receive_address(&mut w).index, 0);
+        assert_eq!(receive_address(&mut w).index, 0, "showing it again hands out nothing new");
+        assert_eq!(new_receive_address(&mut w).unwrap().index, 1);
+        assert_eq!(receive_address(&mut w).index, 1, "not back to the unused #0");
+        assert_eq!(unused_in_a_row(&w), 2);
+
+        // #0 gets paid: #1 is still waiting
+        fund_for_demo(&mut w, 10_000);
+        assert_eq!(unused_in_a_row(&w), 1);
+        assert_eq!(receive_address(&mut w).index, 1);
+    }
+
+    #[test]
+    fn new_addresses_stop_at_the_gap_limit() {
+        let mut w = abandon_account().wallet().unwrap();
+        receive_address(&mut w);
+        for i in 1..GAP_LIMIT {
+            assert_eq!(new_receive_address(&mut w).unwrap().index, i);
+        }
+        assert_eq!(unused_in_a_row(&w), GAP_LIMIT);
+        assert!(new_receive_address(&mut w).is_err());
+        assert_eq!(w.derivation_index(KeychainKind::External), Some(GAP_LIMIT - 1));
+
+        // a payment to #0 makes room for one more
+        fund_for_demo(&mut w, 10_000);
+        assert_eq!(new_receive_address(&mut w).unwrap().index, GAP_LIMIT);
+        assert!(new_receive_address(&mut w).is_err());
+    }
+
+    #[test]
+    fn a_paid_newest_address_is_replaced() {
+        let mut w = abandon_account().wallet().unwrap();
+        fund_for_demo(&mut w, 10_000); // pays #0, as a sync would find it
+        assert_eq!(unused_in_a_row(&w), 0);
+        assert_eq!(receive_address(&mut w).index, 1);
     }
 
     fn abandon_account() -> Account {
@@ -1109,6 +1640,116 @@ mod tests {
     }
 
     #[test]
+    fn multisig_backup_lists_every_cosigner() {
+        let c = three_cosigners();
+        let keys: Vec<&str> = c.iter().map(|(_, k)| k.as_str()).collect();
+        let a = multisig_from_keys(2, &keys).unwrap();
+        let b = backup_sheet(&a, "2026-11-28").unwrap();
+        assert_eq!((b.threshold, b.cosigners.len(), b.network.as_str()), (2, 3, "Signet"));
+        assert_eq!(b.first_address, a.wallet().unwrap().peek_address(KeychainKind::External, 0).address.to_string());
+        for (i, k) in keys.iter().enumerate() {
+            let cs = &b.cosigners[i];
+            assert!(cs.xpub.starts_with("tpub") && cs.path == "m/48h/1h/0h/2h", "{cs:?}");
+            assert!(a.descriptor.contains(&format!("[{}/{}]{}/<0;1>/*", cs.fingerprint, &cs.path[2..], cs.xpub)));
+            assert!(k.starts_with(&format!("[{}/", cs.fingerprint)));
+        }
+
+        // the file is the descriptor with its checksum, and reads back as the same wallet
+        assert_eq!(b.text().trim(), a.descriptor);
+        assert_eq!(parse_wallet(&b.text()).unwrap().descriptor, a.descriptor);
+
+        // the sheet: every key, the first address, the descriptor (its <0;1> escaped), no secrets
+        let html = b.html();
+        // keys and address come in groups of four: strip the tags to find them whole
+        let plain = html.replace("<i>", "").replace("</i>", "");
+        for cs in &b.cosigners {
+            assert!(plain.contains(&cs.fingerprint) && plain.contains(&cs.xpub));
+        }
+        assert!(plain.contains(&b.first_address) && html.contains("2026-11-28") && html.contains("Sign with any 2"));
+        assert!(html.contains(&a.descriptor.replace('<', "&lt;").replace('>', "&gt;")) && !html.contains("<0;1>"));
+        assert!(html.contains("No seed or private key") && html.contains("only 2 of the 3 seeds") && html.contains("<svg"));
+        // a seed with a passphrase needs it too, and the restored fingerprints are checked first
+        assert!(html.contains("Any 2 of the 3 seeds sign, with their passphrases if any.") && html.contains("and any passphrases, hold all you need"));
+        assert!(html.contains("each seed's fingerprint with its passphrase if it has one, must match this sheet"));
+        assert!(html.contains(&format!("<i>{}</i><i>{}</i>", &b.cosigners[0].fingerprint[..4], &b.cosigners[0].fingerprint[4..])));
+        assert!(!html.contains("tprv") && !html.contains("src=") && !html.contains("<link"));
+
+        // n of n: no "only" line; one signer: nothing to back up
+        let all = backup_sheet(&multisig_from_keys(3, &keys).unwrap(), "2026-11-28").unwrap();
+        assert!(!all.html().contains("only 3 of the 3"));
+        assert!(backup_sheet(&abandon_account(), "2026-11-28").is_err());
+    }
+
+    #[test]
+    fn the_sheet_prints_the_descriptor_in_parts_goldfish_can_read() {
+        let mut c = three_cosigners();
+        c.push(cosigner("abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"));
+        c.push(cosigner("letter advice cage absurd amount doctor acoustic avoid letter advice cage above"));
+        let keys: Vec<&str> = c.iter().map(|(_, k)| k.as_str()).collect();
+        for (m, n) in [(2, 3), (3, 5)] {
+            // each part of the descriptor's bytes UR, a small code of its own,
+            // and together they give the descriptor back
+            let sheet = backup_sheet(&multisig_from_keys(m, &keys[..n]).unwrap(), "2026-12-01").unwrap();
+            let html = sheet.html();
+            let mut encoder = text_encoder(&sheet.descriptor).unwrap();
+            let parts = encoder.fragment_count();
+            assert!(parts > 1 && html.contains(&format!("1 of {parts}<")) && html.contains(&format!("{parts} of {parts}<")));
+            assert!(html.contains("Scan each code, in any order, with Dove or Goldfish") && html.matches("<figure>").count() == parts);
+            let mut decoder = ur::Decoder::default();
+            for part in (0..parts).map(|_| encoder.next_part().unwrap()).collect::<Vec<_>>().iter().rev() {
+                assert!(html.contains(&qr_svg(part).unwrap()));
+                // version 10 at most: the board reads it well short of filling its view
+                assert!(qrcode::QrCode::with_error_correction_level(part.to_uppercase(), qrcode::EcLevel::L).unwrap().width() <= 57);
+                decoder.receive(part).unwrap();
+            }
+            assert_eq!(cbor_unbytes(&decoder.message().unwrap().unwrap()).unwrap(), sheet.descriptor.as_bytes());
+            // Dove's own scanner reads them too, in any order, and the text links
+            let mut scanner = TextScanner::default();
+            let mut encoder = text_encoder(&sheet.descriptor).unwrap();
+            let mut parts: Vec<String> = (0..parts).map(|_| encoder.next_part().unwrap().to_uppercase()).collect();
+            parts.rotate_left(2);
+            let last = parts.pop().unwrap();
+            for part in &parts {
+                assert_eq!(scanner.receive(part).unwrap(), None);
+            }
+            let text = scanner.receive(&last).unwrap().unwrap();
+            assert_eq!(parse_wallet(&text).unwrap().descriptor, sheet.descriptor);
+        }
+    }
+
+    #[test]
+    fn the_text_scanner_passes_plain_text_and_starts_over_on_other_parts() {
+        let mut scanner = TextScanner::default();
+        assert_eq!(scanner.receive("  [d4ff2c22/48h/1h/0h/2h]tpubABC \n").unwrap().as_deref(), Some("[d4ff2c22/48h/1h/0h/2h]tpubABC"));
+        let long = "x".repeat(450);
+        let mut a = text_encoder(&long).unwrap();
+        let mut b = text_encoder(&"y".repeat(450)).unwrap();
+        assert_eq!(a.fragment_count(), b.fragment_count());
+        assert_eq!(scanner.receive(&a.next_part().unwrap()).unwrap(), None);
+        // a part of another text of the same length: that one from here on
+        let mut got = None;
+        for _ in 0..b.fragment_count() {
+            got = scanner.receive(&b.next_part().unwrap()).unwrap();
+        }
+        assert_eq!(got.as_deref(), Some("y".repeat(450).as_str()));
+
+        // a damaged part is skipped: the parts already read are kept
+        let mut scanner = TextScanner::default();
+        let mut c = text_encoder(&long).unwrap();
+        let parts: Vec<String> = (0..c.fragment_count()).map(|_| c.next_part().unwrap()).collect();
+        assert_eq!(scanner.receive(&parts[0]).unwrap(), None);
+        let mut damaged = parts[1].clone();
+        let at = damaged.len() - 3;
+        damaged.replace_range(at..at + 1, if &damaged[at..at + 1] == "a" { "b" } else { "a" });
+        assert!(scanner.receive(&damaged).is_err());
+        let mut got = None;
+        for part in &parts[1..] {
+            got = scanner.receive(part).unwrap();
+        }
+        assert_eq!(got.as_deref(), Some(long.as_str()));
+    }
+
+    #[test]
     fn two_of_three_collects_signatures() {
         let secp = Secp256k1::new();
         let c = three_cosigners();
@@ -1180,6 +1821,93 @@ mod tests {
         signed.inputs[0].partial_sigs.insert(bdk_wallet::bitcoin::PublicKey::new(other), sig);
         assert!(add_signatures(&w, &mut psbt, signed, 2).unwrap_err().contains("doesn't check out"));
         assert!(psbt.inputs[0].partial_sigs.is_empty(), "nothing merged");
+    }
+
+    #[test]
+    fn several_coins_carry_their_previous_transactions() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        fund_for_demo(&mut w, 50_000);
+        let to = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl";
+        // both coins: each input with the transaction that made its coin
+        let both = build_psbt(&mut w, to, 120_000, 1.0).unwrap();
+        assert_eq!(both.inputs.len(), 2);
+        for (input, txin) in both.inputs.iter().zip(&both.unsigned_tx.input) {
+            let prev = input.non_witness_utxo.as_ref().expect("Goldfish refuses several coins without them");
+            assert_eq!(prev.compute_txid(), txin.previous_output.txid);
+        }
+        // one coin: its amount is in its only signature, the QR stays small
+        let one = build_psbt(&mut w, to, 30_000, 1.0).unwrap();
+        assert_eq!(one.inputs.len(), 1);
+        assert!(one.inputs[0].non_witness_utxo.is_none());
+    }
+
+    #[test]
+    fn a_cosigner_signs_from_a_file() {
+        let secp = Secp256k1::new();
+        let c = three_cosigners();
+        let keys: Vec<&str> = c.iter().map(|(_, k)| k.as_str()).collect();
+        let mut w = multisig_from_keys(2, &keys).unwrap().wallet().unwrap();
+        fund_for_demo(&mut w, 100_000);
+        let mut psbt = build_psbt(&mut w, "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl", 30_000, 2.0).unwrap();
+        assert!(psbt.inputs[0].non_witness_utxo.is_none());
+        let export = psbt_for_export(&w, &psbt);
+        assert!(export.inputs[0].non_witness_utxo.is_some(), "the previous transaction, for Trezor and Ledger");
+        // read back as a binary file, base64 and hex
+        assert_eq!(signed_from_file(&export.serialize(), &psbt).unwrap(), export);
+        assert_eq!(signed_from_file(format!("{}\n", psbt_base64(&export)).as_bytes(), &psbt).unwrap(), export);
+        let hex: String = export.serialize().iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(signed_from_file(hex.as_bytes(), &psbt).unwrap(), export);
+        assert_eq!(signed_from_file(b"hello", &psbt).unwrap_err(), "That file isn't a signed transaction.");
+        let mut signed = export;
+        signed.sign(&c[1].0, &secp).unwrap();
+        let (sigs, tx) = add_signatures(&w, &mut psbt, signed, 2).unwrap();
+        assert_eq!((sigs.have, tx.is_none()), (1, true));
+        assert!(psbt.inputs[0].non_witness_utxo.is_none(), "the next QR stays small");
+    }
+
+    /// Sparrow (or a Coldcard) adds the last signature and finalizes: the
+    /// finished inputs count, after their signatures are checked.
+    #[test]
+    fn a_finalized_psbt_or_transaction_completes_the_signatures() {
+        let secp = Secp256k1::new();
+        let c = three_cosigners();
+        let keys: Vec<&str> = c.iter().map(|(_, k)| k.as_str()).collect();
+        let mut w = multisig_from_keys(2, &keys).unwrap().wallet().unwrap();
+        fund_for_demo(&mut w, 100_000);
+        let unsigned = build_psbt(&mut w, "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl", 30_000, 2.0).unwrap();
+        let mut first = unsigned.clone();
+        first.sign(&c[0].0, &secp).unwrap();
+        let mut ours = unsigned.clone();
+        add_signatures(&w, &mut ours, first, 2).unwrap();
+        // the other wallet signs and finalizes: no partial signatures left
+        let mut finished = ours.clone();
+        finished.sign(&c[1].0, &secp).unwrap();
+        assert!(w.finalize_psbt(&mut finished, SignOptions { trust_witness_utxo: true, ..Default::default() }).unwrap());
+        assert!(finished.inputs[0].partial_sigs.is_empty());
+        let tx = finished.clone().extract_tx().unwrap();
+        let (sigs, done) = add_signatures(&w, &mut ours.clone(), finished.clone(), 2).unwrap();
+        assert_eq!(sigs.have, 2);
+        assert_eq!(done.unwrap().compute_wtxid(), tx.compute_wtxid());
+        // the finished transaction as a file (Coldcard's .txn), hex
+        let hex: String = bdk_wallet::bitcoin::consensus::encode::serialize(&tx).iter().map(|b| format!("{b:02x}")).collect();
+        let from_txn = signed_from_file(hex.as_bytes(), &unsigned).unwrap();
+        let (sigs, done) = add_signatures(&w, &mut ours.clone(), from_txn, 2).unwrap();
+        assert_eq!((sigs.have, done.unwrap().compute_wtxid()), (2, tx.compute_wtxid()));
+        // the signatures in the wrong order: rebuilt from our script, it still completes
+        let mut swapped = finished.clone();
+        let mut items: Vec<Vec<u8>> = swapped.inputs[0].final_script_witness.as_ref().unwrap().to_vec();
+        items.swap(1, 2);
+        swapped.inputs[0].final_script_witness = Some(items.into());
+        let (_, done) = add_signatures(&w, &mut ours.clone(), swapped, 2).unwrap();
+        assert_eq!(done.unwrap().compute_wtxid(), tx.compute_wtxid());
+        // a finalized witness with a signature that doesn't check out is refused
+        let mut forged = finished;
+        let mut items: Vec<Vec<u8>> = forged.inputs[0].final_script_witness.as_ref().unwrap().to_vec();
+        let n = items[1].len();
+        items[1][n - 3] ^= 1;
+        forged.inputs[0].final_script_witness = Some(items.into());
+        assert!(add_signatures(&w, &mut ours.clone(), forged, 2).unwrap_err().contains("doesn't check out"));
     }
 
     #[test]

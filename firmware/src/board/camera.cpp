@@ -71,14 +71,18 @@ static const uint16_t init_regs[][2] = {
     {0x3039, 0x00}, {0x3034, 0x1a}, {0x3035, 0x11}, {0x3036, 0x0b}, {0x3037, 0x01}, {0x3108, 0x16},
     {0x3824, 0x04}, {0x460c, 0x22}, {0x3103, 0x13}, {DELAY, 50},
     // Banding filter for this line time (SCLK 41.25MHz / HTS 1896 = 46us), as
-    // ov5640_set_bandingfilter: 50Hz step 217 lines (10ms), 60Hz 180, and
-    // (VTS - 4) / step of them at most. Waveshare's 295/246 were for other clocks.
-    {0x3a08, 0x00}, {0x3a09, 0xd9}, {0x3a0a, 0x00}, {0x3a0b, 0xb4}, {0x3a0e, 0x04}, {0x3a0d, 0x05},
+    // ov5640_set_bandingfilter: 50Hz step 217 lines (10ms), 60Hz 180.
+    // Waveshare's 295/246 were for other clocks.
     // Short shutter for animated QRs (Sparrow shows a new one every 200ms):
-    // auto exposure may use at most one 50Hz step, 10ms, and makes up the
-    // rest with gain (up to 15.5x, 0x3a18/19). Not shorter: paper in room
-    // light needs the light, and below one step mains flicker stripes it.
-    {0x3a02, 0x00}, {0x3a03, 0xd9}, {0x3a14, 0x00}, {0x3a15, 0xd9},
+    // auto exposure may use at most one band, 10ms, and makes up the rest with
+    // gain (up to 15.5x, 0x3a18/19). Not shorter: paper in room light needs
+    // the light, and below one step mains flicker stripes it. Scan seed allows
+    // four (platform_camera_long_exposure): a seed holds still.
+    // The band count (0x3a0e, 0x3a0d) is what limits it: in the dark, auto
+    // exposure jumps straight to that many bands, past the max exposure
+    // registers 0x3a02/03 and 0x3a14/15 (measured on the board: 868 lines with
+    // 4 bands and those at 217), so they stay at Waveshare's VTS.
+    {0x3a08, 0x00}, {0x3a09, 0xd9}, {0x3a0a, 0x00}, {0x3a0b, 0xb4}, {0x3a0e, 0x01}, {0x3a0d, 0x01},
     // Output format Y8: one byte per pixel (Waveshare uses RGB565: 0x501f=0x01, 0x4300=0x61)
     {0x501f, 0x00}, {0x4300, 0x10}, {DELAY, 50},
 };
@@ -120,6 +124,8 @@ static bool still_held;        // the app has `frame` as its still: stopping lea
 static bool zoomed;            // the sensor outputs CAM_W * CAM_ZOOM x CAM_H * CAM_ZOOM
 static volatile uint32_t armed_ms;
 static bool asleep;
+static bool long_exp;          // Scan seed: up to 4 bands of exposure, not 1
+static bool qr_zoom;           // Scan QR: frames are the middle of the zoomed picture
 static char cam_err[40];   // shown on the scan screen, see platform_camera_error()
 
 // Wait for the start of a frame, drop X + 1 bytes (none if X is 0: a band
@@ -156,6 +162,7 @@ static bool camera_init() {
         if (init_regs[i][0] == DELAY) delay(init_regs[i][1]);
         else wr(init_regs[i][0], init_regs[i][1]);
     }
+    if (long_exp) { wr(0x3a0e, 4); wr(0x3a0d, 4); }
 
     // (jmp targets are relative to the program: adding it relocates them)
     prog_instr[0] = pio_encode_wait_gpio(false, PIN_CAM_VSYNC);
@@ -206,6 +213,7 @@ static void flip_rows(uint8_t *f) {
         memcpy(a, b, CAM_W);
         memcpy(b, tmp, CAM_W);
     }
+    memset(tmp, 0, sizeof(tmp));   // a row of the picture, maybe of a seed
 }
 
 static void set_focus(bool on) {
@@ -269,6 +277,54 @@ static void stop_capture() {
     state = CAM_IDLE;
 }
 
+static bool wait_frames(int n);
+
+// Scan QR's zoom: the middle 180 rows of the zoomed (CAM_ZOOM times) picture
+// at its full width fill both slots of `frame` exactly; its middle CAM_W
+// columns are then the view's middle at twice the size. Waited for, like a band.
+static const uint8_t *zoom_frame(int *width, int *height) {
+    const int zw = CAM_W * CAM_ZOOM, zh = CAM_H * CAM_ZOOM;
+    static_assert(CAM_W * CAM_ZOOM * OUT_H == sizeof(frame), "the zoomed rows fill frame");
+    stop_capture();
+    bool settle = !zoomed;
+    if (!zoomed) {
+        set_size(zw, zh);
+        zoomed = true;
+    }
+    if (settle && !wait_frames(2)) {
+        snprintf(cam_err, sizeof(cam_err), "No image within 1s");
+        return nullptr;
+    }
+    restart_sm(uint32_t(zh - OUT_H) / 2 * zw);
+    dma_channel_config dc = dma_channel_get_default_config(dma_ch);
+    channel_config_set_read_increment(&dc, false);
+    channel_config_set_write_increment(&dc, true);
+    channel_config_set_transfer_data_size(&dc, DMA_SIZE_8);
+    channel_config_set_dreq(&dc, pio_get_dreq(pio, sm, false));
+    dma_channel_configure(dma_ch, &dc, frame, &pio->rxf[sm], sizeof(frame), true);
+    pio_sm_set_enabled(pio, sm, true);
+    uint32_t t0 = millis();
+    while (dma_channel_is_busy(dma_ch) && millis() - t0 < 1000) {}
+    bool ok = !dma_channel_is_busy(dma_ch);
+    dma_channel_abort(dma_ch);
+    pio_sm_set_enabled(pio, sm, false);
+    if (!ok) {
+        snprintf(cam_err, sizeof(cam_err), "No image within 1s");
+        return nullptr;
+    }
+    for (int y = 0; y < OUT_H; y++)   // each row moves down, never over one still to come
+        memmove(frame + y * CAM_W, frame + y * zw + (zw - CAM_W) / 2, CAM_W);
+    memset(frame + SLOT, 0, SLOT);    // the rest of the picture
+    flip_rows(frame);
+    shown = 0;
+    cam_err[0] = 0;
+    *width = CAM_W;
+    *height = OUT_H;
+    return frame;
+}
+
+void platform_camera_zoom(bool on) { qr_zoom = on; }
+
 const uint8_t *platform_camera_frame(int *width, int *height) {
     if (state == CAM_OFF) state = camera_init() ? CAM_IDLE : CAM_FAILED;
     if (state == CAM_FAILED) return nullptr;
@@ -277,6 +333,7 @@ const uint8_t *platform_camera_frame(int *width, int *height) {
         wr(0x3008, 0x02);
         asleep = false;
     }
+    if (qr_zoom) return zoom_frame(width, height);
     if (zoomed) {   // back from reading a page; the first frame may be torn, the preview shrugs it off
         set_size(CAM_W, CAM_H);
         zoomed = false;
@@ -308,6 +365,54 @@ const uint8_t *platform_camera_frame(int *width, int *height) {
 
 const char *platform_camera_error() { return cam_err[0] ? cam_err : nullptr; }
 
+// The band count is the real limit on auto exposure (see init_regs); it takes
+// effect within a frame or two, also while the camera runs.
+void platform_camera_long_exposure(bool on) {
+    long_exp = on;
+    if (state == CAM_OFF || state == CAM_FAILED) return;   // camera_init applies it
+    wr(0x3a0e, on ? 4 : 1);
+    wr(0x3a0d, on ? 4 : 1);
+}
+
+// One preview frame into dst, waited for (no interrupt), the right way up.
+// 1, or 0 for a blank one (see platform_camera_band), -1 for none within 1s.
+static int grab(uint8_t *dst) {
+    restart_sm(OUT_Y * CAM_W);
+    dma_channel_config dc = dma_channel_get_default_config(dma_ch);
+    channel_config_set_read_increment(&dc, false);
+    channel_config_set_write_increment(&dc, true);
+    channel_config_set_transfer_data_size(&dc, DMA_SIZE_8);
+    channel_config_set_dreq(&dc, pio_get_dreq(pio, sm, false));
+    dma_channel_configure(dma_ch, &dc, dst, &pio->rxf[sm], SLOT, true);
+    pio_sm_set_enabled(pio, sm, true);
+    uint32_t t0 = millis();
+    while (dma_channel_is_busy(dma_ch) && millis() - t0 < 1000) {}
+    bool ok = !dma_channel_is_busy(dma_ch);
+    dma_channel_abort(dma_ch);
+    pio_sm_set_enabled(pio, sm, false);
+    if (!ok) return -1;
+    uint8_t lo = 255, hi = 0;
+    for (int i = 0; i < SLOT; i += 7) { lo = dst[i] < lo ? dst[i] : lo; hi = dst[i] > hi ? dst[i] : hi; }
+    if (hi - lo < 8 && hi < 40) return 0;
+    flip_rows(dst);
+    return 1;
+}
+
+// Dim light: how many frames the still should be the mean of. One while the
+// gain is below its cap (auto exposure still has room); at the cap, more the
+// darker the picture, as noise falls with the square root of the count: on
+// the board, paper at ~45 of 255 (40ms, 15.5x) read best from 8, at ~65 from 4.
+static int still_frames(const uint8_t *f) {
+    uint8_t hi = 0, lo = 0;
+    if (!rd(0x350A, &hi) || !rd(0x350B, &lo) || ((hi & 0x03) << 8 | lo) < 0xF8) return 1;
+    uint32_t sum = 0, k = 0;
+    for (int i = 0; i < SLOT; i += 7, k++) sum += f[i];
+    uint32_t mean = sum / k;
+    if (mean < 46) return 8;
+    int n = int(130 * 130 / (mean * mean));
+    return n < 2 ? 2 : n > 8 ? 8 : n;
+}
+
 // A still: the last frame the preview showed, moved to the start of the frame
 // buffer, which is lent to the app: there's no RAM for a copy. The capture
 // under way into the other slot is dropped.
@@ -333,6 +438,29 @@ uint8_t *platform_camera_still(int *width, int *height, size_t *room) {
 void platform_camera_still_free() {
     if (still_held) memset(frame, 0, sizeof(frame));
     still_held = false;
+}
+
+// Dim light (still_frames): more frames into the other slot, waited for
+// (~45ms each, at most 8), added to a running mean in the still. A camera
+// that sends nothing ends it at once: retries are for blank frames only.
+bool platform_camera_still_average() {
+    if (!still_held || state == CAM_OFF || state == CAM_FAILED || asleep || zoomed) return false;
+    int n = still_frames(frame);
+    if (n < 2) return false;
+    stop_capture();
+    int k = 1;
+    for (int tries = 0; k < n && tries < n + 2; tries++) {
+        int r = grab(frame + SLOT);
+        if (r < 0) break;
+        if (!r) continue;
+        k++;
+        for (int i = 0; i < SLOT; i++) {   // the mean of k frames, rounded
+            int d = frame[SLOT + i] - frame[i];
+            frame[i] = uint8_t(frame[i] + (d >= 0 ? d + k / 2 : d - k / 2) / k);
+        }
+    }
+    memset(frame + SLOT, 0, sizeof(frame) - SLOT);
+    return k > 1;
 }
 
 // Waits for n frames to start (VSYNC rising), with a timeout.

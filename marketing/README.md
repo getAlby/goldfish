@@ -112,9 +112,9 @@ The laptop shows a generic wallet window (`renders/assets/laptop_screen.png`,
 drawn for these renders), not any real app's interface. The word cards
 (`renders/assets/word_card*.png`, drawn by `make_word_card.py` in one of the
 handwriting fonts `firmware/handwriting` trains on) are the real wallet word
-card from `cards/`: `word_card.png` holds SeedSigner's public height demise
-test seed, the seed the screens show after the scan clip (fingerprint
-`8b21 8e81`); `word_card_partial.png` has the first four words of the New seed
+card from `cards/`: `word_card.png` holds the project's demo seed "happy gold
+fish swim round glass tank sign forget hello again satoshi", the seed the
+screens show after the scan clip (fingerprint `963e e9d9`); `word_card_partial.png` has the first four words of the New seed
 screen's seed, half written down. Shared device code lives in
 `renders/device.py`.
 
@@ -123,6 +123,10 @@ colours, not tested prints. Screens show example
 data from SeedSigner's public test vectors; the transaction is SeedSigner's
 test transaction redone on mainnet (`firmware/sim/make_mainnet_psbt.py`), with a
 made-up coin.
+
+## Link previews
+
+Each site page has `og:` and `twitter:` tags pointing at its own 1200×630 card in `landing/img/social/` (served at `/img/social/`). `social/card.html` lays out one card per page (title, one line, and the picture that page is about: its own photo, drawing, real screens or a render); `social/make.sh` screenshots them all with headless Chrome. Rerun it after changing a page's title, a picture it uses, or the cards' layout in `cards/index.html` (the Backup cards card copies the real wallet-size cards from there). A new page gets an entry in `card.html`'s `PAGES`, in `make.sh`'s list, and the same tags in its `<head>`.
 
 ## Copy guidelines
 

@@ -5,6 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Goldfish: sign and forget</title>
 <meta name="description" content="Goldfish is a Bitcoin signer you build from an off-the-shelf board and a printed case. Load your seed from your written words, sign, unplug. Nothing is saved.">
+<link rel="canonical" href="https://goldfish.getalby.com/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Goldfish">
+<meta property="og:title" content="Goldfish: sign and forget">
+<meta property="og:description" content="Goldfish is a Bitcoin signer you build from an off-the-shelf board and a printed case. Load your seed from your written words, sign, unplug. Nothing is saved.">
+<meta property="og:url" content="https://goldfish.getalby.com/">
+<meta property="og:image" content="https://goldfish.getalby.com/img/social/landing.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A Goldfish signer showing its home screen">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' shape-rendering='crispEdges'%3E%3Crect x='8' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='11' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='20' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='26' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='2' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='20' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='23' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='20' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='26' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='8' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='11' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='5' y='11' width='9' height='9' fill='%2314222B'/%3E%3Crect x='6' y='12' width='7' height='7' fill='%23FFFFFF'/%3E%3Crect x='8' y='14' width='3' height='3' fill='%2314222B'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -38,28 +49,7 @@
   h3 { font-size: 18px; font-weight: 600; }
   .lede { color: var(--muted); max-width: 52ch; margin-top: 10px; }
 
-  /* ---- nav */
-  nav { display: flex; align-items: center; gap: 4px; height: 64px; }
-  .brand { display: flex; align-items: center; gap: 10px; font-size: 22px; letter-spacing: -0.01em; text-decoration: none; }
-  .brand svg { width: 40px; height: 23px; }
-  /* "What's new?": a thought from the fish in the logo, as on the screensaver (ui.cpp) and /changelog/ */
-  .thought { display: flex; align-items: center; gap: 3px; margin: 0 auto 0 6px; text-decoration: none; color: var(--text);
-             animation: thought-bob 4s ease-in-out infinite; }
-  .thought i { flex: none; border: 1.5px solid #B9C4CA; border-radius: 50%; }
-  .thought i:nth-of-type(1) { width: 5px; height: 5px; translate: 0 5px; }
-  .thought i:nth-of-type(2) { width: 8px; height: 8px; translate: 0 1px; }
-  .thought span { margin-left: 2px; padding: 5px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg);
-                  font-size: 14px; font-weight: 500; white-space: nowrap; box-shadow: 0 2px 10px rgba(20, 34, 43, .06);
-                  transition: border-color .15s, box-shadow .15s; }
-  .thought:hover span { border-color: #B9C4CA; box-shadow: 0 4px 14px rgba(20, 34, 43, .12); }
-  @keyframes thought-bob { 50% { translate: 0 -3px; } }
-  @media (prefers-reduced-motion: reduce) { .thought { animation: none; } }
-  @media (max-width: 520px) { .thought { display: none; } }
-  nav a.link { color: var(--muted); font-size: 15px; font-weight: 500; text-decoration: none; padding: 8px 12px; border-radius: 8px; }
-  nav a.link:hover { color: var(--text); background: var(--raised); }
-  nav a.link.try { background: var(--text); color: var(--bg); font-weight: 600; margin-left: 8px; }
-  nav a.link.try:hover { opacity: .88; }
-  nav a.link svg { width: 20px; height: 20px; display: block; }
+  /* layout:css */
 
   /* ---- a device: printed case, black glass, the firmware's screen */
   /* The case has its glass on top, edge to edge: from the front you see black glass,
@@ -114,9 +104,8 @@
   /* Plugged in and booted: the notes about the hardware make way for one saying it's live */
   .hero-fig .notes .live, .hero-fig.on .notes .idle { opacity: 0; }
   .hero-fig.on:not(.booting) .notes .live { opacity: 1; }
-  /* Unplugged: "plug me in!" points at the port and plugs it in; plugged, it's "power via USB" */
+  /* Plugged in: "power via USB" points at the cable */
   .hero-fig:not(.on) .notes .wired { opacity: 0; }
-  .hero-fig:not(.on):not(.away) .notes text.plugme { pointer-events: auto; cursor: pointer; }   /* turned away: the notes about the front would point at nothing */
   .swatches { display: flex; align-items: center; justify-content: center; gap: 10px; height: 22px; margin-bottom: 20px; font-size: 14px; color: var(--faint); }
   .swatches button { width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 0; background: var(--sw); cursor: pointer;
     box-shadow: inset 0 0 0 1px rgba(20, 34, 43, .15); }
@@ -129,7 +118,15 @@
   .hero-fig.on.front .turn canvas { display: block; }
   /* Unplugged and facing you: a tap on the dark screen plugs it in (see up() below) */
   .screen-hit { position: absolute; left: 12.57%; top: 17.69%; width: 74.86%; height: 63.05%; display: none; cursor: pointer; }
-  .hero-fig.front:not(.on) .screen-hit { display: block; }
+  .hero-fig.front:not(.on) .screen-hit { display: flex; }
+  /* ...and says so, in the notes' hand, on the dark glass */
+  .screen-hit { align-items: center; justify-content: center; }
+  .screen-hit span {
+    display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 16px; border-radius: 99px;
+    background: var(--bg); color: var(--text); font-size: 14px; font-weight: 600;
+  }
+  .screen-hit svg { width: 15px; height: 15px; }
+  .screen-hit:hover span { opacity: .88; }
   /* While the firmware (~2 MB) downloads and boots: a spinner on the blank screen */
   .boot {
     position: absolute; left: 12.57%; top: 17.69%; width: 74.86%; height: 63.05%;
@@ -144,18 +141,8 @@
   }
   @keyframes boot-spin { to { rotate: 1turn; } }
   .hero-fig.on.front.booting .boot { display: flex; }
-  .power { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 14px; font-size: 14px; color: var(--faint); }
-  .power > button {
-    height: 34px; padding: 0 14px; border: 1px solid var(--line); border-radius: 99px; background: var(--bg);
-    font: inherit; font-weight: 600; color: var(--text); cursor: pointer;
-  }
-  .power > button { display: inline-flex; align-items: center; gap: 8px; }
-  .power > button svg { width: 16px; height: 16px; }
-  /* Plug it in is the page's way in: a primary button right under the device */
-  .power { margin-top: 46px; }
-  .power > button { height: 46px; padding: 0 22px; border-color: var(--text); background: var(--text); color: var(--bg); font-size: 16px; }
-  .power > button svg { width: 18px; height: 18px; }
-  .power > button:hover { border-color: var(--text); opacity: .88; }
+  /* The way in is the pill on the dark screen; this button stays for keyboards and screen readers only */
+  .power { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .hero-fig.on .power { display: none; }
   .hero-fig.on .swatches { visibility: hidden; }   /* keeps its room, so the device doesn't jump */
   /* Plugged in: two things to try. Picking a picture holds it up to the camera. */
@@ -301,9 +288,6 @@
   .faq details p { color: var(--muted); font-size: 16px; max-width: 64ch; padding-bottom: 20px; }
   .faq details p a { color: var(--accent); text-underline-offset: 3px; }
 
-  footer { border-top: 1px solid var(--line); padding: 32px 0 48px; color: var(--faint); font-size: 14px; }
-  footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
-  footer a:hover { color: var(--text); }
 
   @media (max-width: 820px) {
     .build-head .cta { display: none; }
@@ -313,7 +297,7 @@
       font: 700 21px Caveat, "Segoe Print", cursive; color: var(--accent); }
     .hero { padding: 32px 0 72px; }
     .turn { height: 340px; }
-    .power, .camera { margin-top: 20px; }
+    .camera { margin-top: 20px; }
     .hero-fig.on .camera { margin-top: 84px; }
     .plug { scale: .84; transform-origin: 50% 0; }
     .tries li { grid-template-columns: 28px 1fr; row-gap: 10px; }
@@ -326,7 +310,6 @@
     .build { gap: 12px; }
     .trio .device { --w: 112px; }
     .trio .device + .device { margin-left: -30px; }
-    nav a.link.wide { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
     html { scroll-behavior: auto; }
@@ -337,47 +320,7 @@
 </head>
 <body>
 
-<header class="wrap">
-  <nav>
-    <a class="brand" href="#">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 94 54" aria-hidden="true">
-        <rect x="20" y="0" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="30" y="0" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="40" y="0" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="50" y="0" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="40" y="10" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="50" y="10" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="60" y="10" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="80" y="10" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="0" y="20" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="40" y="20" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="50" y="20" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="60" y="20" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="70" y="20" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="40" y="30" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="50" y="30" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="60" y="30" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="80" y="30" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="20" y="40" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="30" y="40" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="40" y="40" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="50" y="40" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="10" y="10" width="29" height="29" rx="3" fill="#14222B"/>
-        <rect x="15" y="15" width="19" height="19" rx="1.5" fill="#FFFFFF"/>
-        <rect x="20" y="20" width="9" height="9" rx="1" fill="#14222B"/>
-      </svg>
-      goldfish
-    </a>
-    <a class="thought" href="changelog/"><i></i><i></i><span>What's new?</span></a>
-    <a class="link wide" href="#how">How it works</a>
-    <a class="link wide" href="#build">Build one</a>
-    <a class="link wide" href="wallet/">Wallet</a>
-    <a class="link try" href="#plug">Try it</a>
-    <a class="link" href="https://github.com/reneaaron/goldfish" aria-label="GitHub">
-      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.73.5.1.68-.22.68-.49l-.01-1.9c-2.78.62-3.37-1.21-3.37-1.21-.46-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.62.07-.62 1 .07 1.53 1.06 1.53 1.06.9 1.56 2.34 1.11 2.91.85.09-.66.35-1.11.63-1.37-2.22-.26-4.56-1.14-4.56-5.07 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.36 9.36 0 0 1 12 6.96c.85 0 1.71.12 2.51.34 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.94-2.34 4.81-4.57 5.06.36.32.68.94.68 1.9l-.01 2.82c0 .27.18.59.69.49A10.03 10.03 0 0 0 22 12.25C22 6.58 17.52 2 12 2z"/></svg>
-    </a>
-  </nav>
-</header>
+<!-- layout:header -->
 
 <main>
   <div class="wrap hero">
@@ -391,7 +334,7 @@
       <button type="button" class="turn" id="turn" aria-label="Goldfish, the screen on its front and the camera on its back. Turn it round">
         <img id="turn-first" src="img/turn/orange-0.webp" alt="" draggable="false">
         <canvas id="screen" width="240" height="320" aria-label="The device's screen"></canvas>
-        <span class="screen-hit" aria-hidden="true"></span>
+        <span class="screen-hit" aria-hidden="true"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v4M15 2v4M6 6h12v5a6 6 0 0 1-12 0zM12 17v5"/></svg>Plug it in</span></span>
         <span class="boot" aria-hidden="true">Loading firmware…</span>
         <svg class="plug" viewBox="0 0 46 120" aria-hidden="true">
           <defs><linearGradient id="cord-fade" x1="0" y1="42" x2="0" y2="120" gradientUnits="userSpaceOnUse">
@@ -416,26 +359,23 @@
         <path class="front" d="M562 292 C 548 318, 530 312, 506 300" marker-end="url(#ah)"/>
         <text class="front wired" x="462" y="440">power via USB</text>
         <path class="front wired" d="M456 432 C 434 430, 420 420, 412 402" marker-end="url(#ah)"/>
-        <text class="front idle plugme" x="462" y="440">plug me in!</text>
-        <path class="front idle" d="M456 432 C 434 430, 420 420, 412 402" marker-end="url(#ah)"/>
       </svg>
       <div class="power">
         <button type="button" id="power-on">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2v4M15 2v4M6 6h12v5a6 6 0 0 1-12 0zM12 17v5"/></svg>
-          Plug it in
+          Plug it in, to run the real firmware here in your browser
         </button>
-        <span>to run the real firmware, here in your browser</span>
       </div>
       <div class="camera" role="group" aria-label="Things to try">
         <ol class="tries">
           <li class="head" aria-hidden="true"><small>Camera sees</small></li>
           <li><span class="n">1</span><div><h3>Load a seed</h3><p>Tap Scan, then show it</p></div>
             <div class="pics">
-              <button type="button" aria-pressed="false" data-src="sim/samples/handwritten_page_demo.png">Paper backup</button>
+              <button type="button" aria-pressed="false" data-src="sim/samples/handwritten_page_demo.png">Backup card</button>
             </div></li>
           <li><span class="n">2</span><div><h3>Sign a transaction</h3><p>Tap Scan QR, check it, slide to sign</p></div>
             <div class="pics">
-              <button type="button" aria-pressed="false" data-src="sim/samples/mainpsbt_height_demise_base64.png">Transaction</button>
+              <button type="button" aria-pressed="false" data-src="sim/samples/mainpsbt_happy_gold_fish_base64.png">Transaction</button>
             </div></li>
         </ol>
         <div class="unplug">
@@ -458,7 +398,7 @@
       <a href="#how">How it works</a>
       <a href="#plug">Try it in your browser</a>
       <a href="flasher/">Flash the firmware</a>
-      <a href="https://github.com/reneaaron/goldfish">Source on GitHub</a>
+      <a href="https://github.com/getAlby/goldfish">Source on GitHub</a>
     </div>
     <div><p class="status"><b>Experimental</b><span>Don't use it for real funds.</span></p></div>
   </div>
@@ -605,7 +545,7 @@
         </details>
         <details>
           <summary>How do I check the firmware I'm installing?</summary>
-          <p>Each <a href="https://github.com/reneaaron/goldfish/releases">GitHub release</a> has <code>firmware.uf2</code>, its <code>SHA256SUMS</code> and a build provenance attestation. This site checks both before the flasher offers the file, and the flasher shows the file's SHA-256, worked out in your browser. The page and the file come from the same place, though, so compare that hash with the release, run <code>gh attestation verify</code>, or build the release yourself: the build is reproducible.</p>
+          <p>Each <a href="https://github.com/getAlby/goldfish/releases">GitHub release</a> has <code>firmware.uf2</code>, its <code>SHA256SUMS</code> and a build provenance attestation. This site checks both before the flasher offers the file, and the flasher shows the file's SHA-256, worked out in your browser. The page and the file come from the same place, though, so compare that hash with the release, run <code>gh attestation verify</code>, or build the release yourself: the build is reproducible.</p>
         </details>
         <details>
           <summary>Is it air-gapped?</summary>
@@ -617,19 +557,14 @@
         </details>
         <details>
           <summary>How do I report a security issue?</summary>
-          <p>Privately, through <a href="https://github.com/reneaaron/goldfish/security/advisories/new">GitHub's private vulnerability reporting</a>, not in a public issue.</p>
+          <p>Privately, through <a href="https://github.com/getAlby/goldfish/security/advisories/new">GitHub's private vulnerability reporting</a>, not in a public issue.</p>
         </details>
       </div>
     </div>
   </section>
 </main>
 
-<footer>
-  <div class="wrap">
-    <span>Goldfish is open source. Early, and not for real funds yet.</span>
-    <span><a href="changelog/">What's new</a> · <a href="https://github.com/reneaaron/goldfish">GitHub</a></span>
-  </div>
-</footer>
+<!-- layout:footer -->
 
 <script src="sim/sim.js"></script>
 <script>
@@ -740,7 +675,6 @@ show(0);
   const canvas = document.getElementById('screen');
   const powerOn = document.getElementById('power-on'), powerOff = document.getElementById('power-off');
   const powerStatus = document.getElementById('power-status');
-  document.querySelector('.notes .plugme').addEventListener('click', () => powerOn.click());
   const cams = [...document.querySelectorAll('.camera .pics button[data-src]')];
   const select = (el) => cams.forEach((c) => c.setAttribute('aria-pressed', String(c === el)));
   let sim = null, booting = null;

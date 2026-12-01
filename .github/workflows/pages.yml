@@ -14,15 +14,17 @@ name: Website
 #   /sim/      the firmware built for the browser (firmware/web) that the landing hero runs,
 #              from the commit being deployed, not the release tag
 # The flasher offers the latest GitHub release's firmware.uf2 (release.yml),
-# checked here against its SHA256SUMS and build attestation; until the first
-# release exists it offers the commit being deployed. Runs on pushes to main
-# that touch the site and after each Release run. Needs, once, in the repo
-# settings: Pages > Source: GitHub Actions.
+# checked here against its SHA256SUMS and build attestation, and again right
+# before upload; until the first release exists it offers the commit being
+# deployed. The release tag's own code (its screens) runs in a job of its own.
+# Runs on pushes to main that touch the site and after each Release run.
+# Needs, once, in the repo settings: Pages > Source: GitHub Actions, and
+# Custom domain: goldfish.getalby.com (DNS: CNAME goldfish -> getalby.github.io).
 
 on:
   push:
     branches: [main]
-    paths: ['landing/**', 'flasher/**', 'cards/**', 'metal/**', 'changelog/**', 'wallet/**', 'marketing/companion/*.svg', 'marketing/mascot/*.svg', 'parts/**', 'assemble/**', 'start/**', 'case/exports/**', 'firmware/src/**', 'firmware/web/**', 'firmware/platformio.ini', 'firmware/include/**', 'firmware/lib/**', 'firmware/sim/samples/**', 'firmware/docs/screens/**', 'marketing/renders/out/**', '.github/workflows/pages.yml']
+    paths: ['landing/**', 'flasher/**', 'cards/**', 'metal/**', 'changelog/**', 'wallet/**', 'marketing/companion/*.svg', 'marketing/mascot/*.svg', 'parts/**', 'assemble/**', 'start/**', 'case/exports/**', 'firmware/src/**', 'firmware/web/**', 'firmware/platformio.ini', 'firmware/include/**', 'firmware/lib/**', 'firmware/sim/samples/**', 'firmware/docs/screens/**', 'marketing/renders/out/**', 'layout/**', '.github/workflows/pages.yml']
   workflow_run:
     workflows: [Release]
     types: [completed]
@@ -37,27 +39,21 @@ permissions:
   attestations: read
 
 jobs:
-  build:
+  # The firmware on offer: the latest release's file, checked against its
+  # SHA256SUMS and build attestation. No code from the release tag runs in
+  # this job or in build; the tag's simulator runs apart, in screens.
+  firmware:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0   # tags, to find the latest release
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.platformio
-          key: pio-board-${{ hashFiles('firmware/platformio.ini') }}
-      - run: uv tool install platformio==6.1.19
-      - uses: mymindstorm/setup-emsdk@4528d102f7230f0e7b276855c01ea1159be0e984 # v16
-        with:
-          version: 4.0.10
-      - name: Browser simulator
-        run: pio pkg install -e sim && make -C web -j"$(nproc)" && mv .pio/build/web "$RUNNER_TEMP/sim"
-        working-directory: firmware
-      - name: Firmware to offer
-        id: firmware
+          persist-credentials: false
+      - name: Latest release, checked
+        id: release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -67,32 +63,80 @@ jobs:
           tag=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
             --limit 50 --json tagName -q '[.[] | select(.tagName | startswith("v"))][0].tagName // empty')
           if [ -n "$tag" ]; then
+            commit=$(git rev-list -n1 "$tag")
             gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern firmware.uf2 --pattern SHA256SUMS --dir "$fw"
             (cd "$fw" && sha256sum -c SHA256SUMS)
             gh attestation verify "$fw/firmware.uf2" --repo "$GITHUB_REPOSITORY" \
-              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-ref "refs/tags/$tag"
-            version=$tag commit=$(git rev-list -n1 "$tag")
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --source-ref "refs/tags/$tag" --source-digest "$commit"
+            jq -n --arg version "$tag" --arg commit "$commit" '{$version, $commit}' > "$fw/firmware.json"
             echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          else
-            (cd firmware && pio run)
-            cp firmware/.pio/build/rp2350_touch_lcd_2/firmware.uf2 "$fw/"
-            # The version the firmware shows on its home screen (firmware/version.py).
-            version=$(sed -n 's/#define FW_VERSION "\(.*\)"/\1/p' firmware/include/version.h) commit=$GITHUB_SHA
           fi
-          jq -n --arg version "$version" --arg commit "$commit" '{$version, $commit}' > "$fw/firmware.json"
-      # The landing page's screens, taken from the release on offer, so the home
-      # screen shows its tag (version.py) rather than the commit the PNGs in the
-      # repo were made at. Only screens the repo already has are replaced.
+      # Until the first release exists, the commit being deployed.
+      - if: steps.release.outputs.tag == ''
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: 0.13.9   # checked against the checksum this action version ships
+          require-checksums: true
+      - if: steps.release.outputs.tag == ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.platformio
+          key: pio-board-${{ hashFiles('firmware/platformio.ini') }}
+      - name: Firmware from this commit
+        if: steps.release.outputs.tag == ''
+        run: |
+          # PlatformIO and every Python package it needs, hash-checked
+          uv venv ~/pio && uv pip install -p ~/pio --require-hashes -r .github/requirements/platformio.txt
+          (cd firmware && ~/pio/bin/pio run)
+          cp firmware/.pio/build/rp2350_touch_lcd_2/firmware.uf2 "$RUNNER_TEMP/fw/"
+          # The version the firmware shows on its home screen (firmware/version.py).
+          version=$(sed -n 's/#define FW_VERSION "\(.*\)"/\1/p' firmware/include/version.h)
+          jq -n --arg version "$version" --arg commit "$GITHUB_SHA" '{$version, $commit}' > "$RUNNER_TEMP/fw/firmware.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firmware
+          path: ${{ runner.temp }}/fw
+          retention-days: 1
+
+  # The landing page's screens, taken from the release on offer, so the home
+  # screen shows its tag (version.py) rather than the commit the PNGs in the
+  # repo were made at. This runs the tag's build scripts and simulator, so it
+  # gets its own runner and hands over only the pictures. The step below
+  # doesn't save the PlatformIO cache, but the tag's code runs with sudo and
+  # could write cache entries itself, so build uses no cache.
+  screens:
+    needs: firmware
+    if: needs.firmware.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # the release tag
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: 0.13.9   # checked against the checksum this action version ships
+          require-checksums: true
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.platformio
+          key: pio-board-${{ hashFiles('firmware/platformio.ini') }}
+      # PlatformIO and every Python package it needs, hash-checked
+      - run: uv venv ~/pio && uv pip install -p ~/pio --require-hashes -r "$GITHUB_WORKSPACE/.github/requirements/platformio.txt" && echo ~/pio/bin >> "$GITHUB_PATH"
+      # Pillow, hash-checked
+      - run: uv venv "$RUNNER_TEMP/pillow" && uv pip install -p "$RUNNER_TEMP/pillow" --require-hashes -r .github/requirements/pillow.txt
       - name: Screens from the release
-        if: steps.firmware.outputs.tag != ''
         env:
-          TAG: ${{ steps.firmware.outputs.tag }}
+          TAG: ${{ needs.firmware.outputs.tag }}
         run: |
           sudo apt-get update -q && sudo apt-get install -yq libx11-dev
           rel="$RUNNER_TEMP/release" shots="$RUNNER_TEMP/shots" && mkdir -p "$shots" "$RUNNER_TEMP/screens"
           git worktree add --detach "$rel" "$TAG"
           (cd "$rel/firmware" && pio run -e sim && SIM_SHOTS="$shots" .pio/build/sim/program)
-          uv run --with pillow==13.0.0 python -I - "$shots" firmware/docs/screens "$RUNNER_TEMP/screens" <<'EOF'
+          "$RUNNER_TEMP/pillow/bin/python" -I - "$shots" firmware/docs/screens "$RUNNER_TEMP/screens" <<'EOF'
           import os, sys
           from PIL import Image
           shots, ref, out = sys.argv[1:]
@@ -106,20 +150,66 @@ jobs:
                   fr = [Image.open(os.path.join(shots, p)).convert("RGB") for p in frames]
                   fr[0].save(os.path.join(out, f), save_all=True, append_images=fr[1:], duration=100, loop=0, lossless=True, method=6)
           EOF
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screens
+          path: ${{ runner.temp }}/screens
+          retention-days: 1
+
+  build:
+    needs: [firmware, screens]
+    # screens is skipped when there is no release yet
+    if: ${{ !cancelled() && needs.firmware.result == 'success' && (needs.screens.result == 'success' || needs.screens.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: 0.13.9   # checked against the checksum this action version ships
+          require-checksums: true
+      # No cache: a release tag's screens job could have written one (see screens).
+      # PlatformIO and every Python package it needs, hash-checked
+      - run: uv venv ~/pio && uv pip install -p ~/pio --require-hashes -r "$GITHUB_WORKSPACE/.github/requirements/platformio.txt" && echo ~/pio/bin >> "$GITHUB_PATH"
+      - run: firmware/web/emsdk.sh "$RUNNER_TEMP/emsdk"
+      # Pillow, hash-checked
+      - run: uv venv "$RUNNER_TEMP/pillow" && uv pip install -p "$RUNNER_TEMP/pillow" --require-hashes -r .github/requirements/pillow.txt
+      - name: Browser simulator
+        run: pio pkg install -e sim && source "$RUNNER_TEMP/emsdk/emsdk_env.sh" && make -C web -j"$(nproc)" && mv .pio/build/web "$RUNNER_TEMP/sim"
+        working-directory: firmware
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: firmware
+          path: ${{ runner.temp }}/fw
+      - if: needs.firmware.outputs.tag != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: screens
+          path: ${{ runner.temp }}/screens
       - name: Assemble site
         run: |
           mkdir -p site/flasher site/cards
           # landing/img/{screens,renders} are symlinks into the repo: copy what they point to
           cp -rL landing/. site/
-          if [ -d "$RUNNER_TEMP/screens" ]; then cp "$RUNNER_TEMP/screens/"* site/img/screens/; fi
+          # Only screens the repo already has are replaced.
+          if [ -d "$RUNNER_TEMP/screens" ]; then
+            for f in firmware/docs/screens/*; do
+              n=$(basename "$f")
+              if [ -f "$RUNNER_TEMP/screens/$n" ]; then cp "$RUNNER_TEMP/screens/$n" site/img/screens/; fi
+            done
+          fi
           cp flasher/index.html site/flasher/
           cp cards/index.html site/cards/
           # parts/files is a symlink too (case/exports); start/ uses the landing page's img/screens
           cp -rL parts assemble start metal wallet changelog site/
           cp -r "$RUNNER_TEMP/sim" site/sim && rm -rf site/sim/obj
+          # the shared nav, footer and their CSS go into every page here (layout/sync.py)
+          python3 layout/sync.py site
           # Renders are ~2 MB lossless PNGs; serve them as WebP (~15-45 KB each).
           # The repo's pages keep pointing at the PNGs so they still open locally.
-          uv run --with pillow==13.0.0 python -I - site/img/renders <<'EOF'
+          "$RUNNER_TEMP/pillow/bin/python" -I - site/img/renders <<'EOF'
           import pathlib, sys
           from PIL import Image
           for png in pathlib.Path(sys.argv[1]).glob("*.png"):
@@ -127,6 +217,26 @@ jobs:
           EOF
           sed -i -E 's#(img/renders/[A-Za-z0-9_]+)\.png#\1.webp#g' site/index.html site/parts/index.html site/metal/index.html
           cp "$RUNNER_TEMP/fw/firmware.uf2" "$RUNNER_TEMP/fw/firmware.json" site/flasher/
+      # Checked again on the file about to go out, against a fresh copy of the
+      # release's SHA256SUMS and its attestation, with the commit in
+      # firmware.json as the attested source commit.
+      - name: Check the firmware on offer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.firmware.outputs.tag }}
+        run: |
+          if [ -n "$TAG" ]; then
+            commit=$(jq -r .commit site/flasher/firmware.json)
+            version=$(jq -r .version site/flasher/firmware.json)
+            [ "$version" = "$TAG" ] || { echo "firmware.json says $version, expected $TAG"; exit 1; }
+            [ "$commit" = "$(git rev-list -n1 "$TAG")" ] || { echo "firmware.json commit $commit is not $TAG's"; exit 1; }
+            sums="$RUNNER_TEMP/sums" && mkdir -p "$sums"
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS --dir "$sums"
+            (cd site/flasher && grep -E '^[0-9a-f]{64}  firmware\.uf2$' "$sums/SHA256SUMS" | sha256sum -c)
+            gh attestation verify site/flasher/firmware.uf2 --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --source-ref "refs/tags/$TAG" --source-digest "$commit"
+          fi
           jq -r '"Firmware \(.version)"' site/flasher/firmware.json >> "$GITHUB_STEP_SUMMARY"
           # The page shows this same hash, computed in the browser.
           (cd site/flasher && sha256sum firmware.uf2) | tee -a "$GITHUB_STEP_SUMMARY"
