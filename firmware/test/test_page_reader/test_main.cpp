@@ -416,6 +416,33 @@ static void test_bold_writing_big() {
     free(bold);
 }
 
+// Two words without tall letters ("cream" over "ocean") on rows written close
+// together: each is about 0.6 of a word tall, so together they're as tall as
+// a word and a bit. They touch but don't overlap: two words, not one word's
+// pieces. Letters here are plain blocks: 4 to a word, words 20 (tall) or 12
+// pixels high, two columns of six.
+static void test_short_words_stacked_close() {
+    const int W = 240, H = 180;
+    static uint8_t img[W * H];
+    memset(img, 210, sizeof(img));
+    auto word = [&](int x, int y, int hgt) {
+        for (int l = 0; l < 4; l++)
+            for (int yy = y; yy < y + hgt; yy++)
+                for (int xx = x + l * 11; xx < x + l * 11 + 8; xx++) img[yy * W + xx] = 40;
+    };
+    // column 1: rows 3 and 4 short, 1 pixel apart; column 2: tall words, evenly spaced
+    const int ys[6] = {10, 38, 66, 79, 104, 132}, hs[6] = {20, 20, 12, 12, 20, 20};
+    for (int r = 0; r < 6; r++) {
+        word(20, ys[r], hs[r]);
+        word(130, 10 + 28 * r, 20);
+    }
+    TEST_ASSERT_TRUE(page_find(img, W, H, &page));
+    int found = 0;
+    for (int i = 0; i < page.n; i++) found += !page.words[i].guessed;
+    printf("two short words stacked close: %d words found\n", found);
+    TEST_ASSERT_EQUAL(12, found);
+}
+
 static void test_blank_page() {
     memset(gray, 210, (size_t)gw * gh);
     TEST_ASSERT_FALSE(page_find(gray, gw, gh, &page));
@@ -433,6 +460,7 @@ int main() {
     RUN_TEST(test_page_on_dark_table);
     RUN_TEST(test_last_row_at_card_edge);
     RUN_TEST(test_bold_writing_big);
+    RUN_TEST(test_short_words_stacked_close);
     RUN_TEST(test_blank_page);
     return UNITY_END();
 }

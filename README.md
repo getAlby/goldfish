@@ -8,7 +8,7 @@ Nothing is ever saved on the device, the board has no Wi-Fi or Bluetooth
 hardware, and the firmware has no USB stack, so the USB cable only powers it:
 transactions go in and out through the camera and the screen.
 
-🌐 [Website](https://getalby.github.io/goldfish/)
+🌐 [Website](https://goldfish.getalby.com/)
 
 ![Goldfish start screen: Scan QR or enter words](marketing/renders/out/07_hero_home.png)
 
@@ -61,9 +61,10 @@ signed with Sparrow, on mainnet too. The code hasn't been reviewed or audited.
    seed. Signing and verifying share the one scanner.
 5. Child seed: derive a BIP-85 child seed and back it up as words and a QR
    card, like a new seed.
-6. Multisig: show your wallet's descriptor QR to Scan QR, check it on the
-   device, then sign that wallet's transactions as
-   one of its cosigners (native segwit `wsh(sortedmulti)`).
+6. Multisig: in Wallet options, Show my key gives this seed's key for a new
+   wallet; Load multisig takes the wallet's descriptor QR to check on the
+   device. Then sign that wallet's transactions as one of its cosigners
+   (native segwit `wsh(sortedmulti)`).
 
 On any screen, drag down from the top edge to set the screen's brightness.
 
