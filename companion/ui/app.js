@@ -570,14 +570,18 @@ $("w-settings").onclick = () => {
 window.__TAURI__.app.getVersion().then((v) => { $("set-version").textContent = `Dove ${v}`; }, () => {});
 
 // ---- fee suggestions: chips that fill the fee field
+let ratesAsked = 0; // the newest request; an older answer belongs to a form that's gone
 async function loadRates(chips, input) {
+  const ask = ++ratesAsked;
   $(chips).hidden = true;
+  $(input).dataset.edited = "";
   let rates;
   try {
     rates = await invoke("fee_rates");
   } catch (_) {
     return; // no estimates: the field keeps what it has
   }
+  if (ask !== ratesAsked) return;
   for (const b of $(chips).querySelectorAll("button")) {
     const r = rates[b.dataset.rate];
     b.querySelector("span").textContent = `${r} sat/vB`;
@@ -586,7 +590,7 @@ async function loadRates(chips, input) {
   }
   $(chips).hidden = false;
   const normal = $(chips).querySelector('[data-rate="normal"]');
-  if (input === "s-fee") pick(chips, input, normal, rates.normal);
+  if (input === "s-fee" && !$(input).dataset.edited) pick(chips, input, normal, rates.normal); // a rate typed while waiting stays
   return rates;
 }
 function pick(chips, input, button, rate) {
@@ -595,6 +599,7 @@ function pick(chips, input, button, rate) {
 }
 for (const id of ["s-fee", "b-fee"]) {
   $(id).oninput = () => {
+    $(id).dataset.edited = "1";
     for (const b of $(id === "s-fee" ? "s-rates" : "b-rates").querySelectorAll("button")) b.setAttribute("aria-pressed", "false");
   };
 }
@@ -608,7 +613,7 @@ async function openBump(t) {
   $("b-now").textContent = t.fee_rate ? `${t.fee_rate.toFixed(1)} sat/vB` : "unknown";
   $("b-fee").value = t.fee_rate ? Math.ceil(t.fee_rate + 1) : "";
   const rates = await loadRates("b-rates", "b-fee");
-  if (rates && t.fee_rate && rates.fast > t.fee_rate) pick("b-rates", "b-fee", $("b-rates").querySelector('[data-rate="fast"]'), rates.fast);
+  if (rates && !$("b-fee").dataset.edited && t.fee_rate && rates.fast > t.fee_rate) pick("b-rates", "b-fee", $("b-rates").querySelector('[data-rate="fast"]'), rates.fast);
 }
 $("b-form").onsubmit = async (ev) => {
   ev.preventDefault();
