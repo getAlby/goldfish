@@ -123,6 +123,26 @@ def test_addresses_of_other_wallets_are_refused(dev):
     assert "Not from this seed" in result
 
 
+def test_scan_qr_zooms_on_a_tap(dev):
+    """Scan QR starts at 1x; a tap on its chip or the picture zooms in 2x (for
+    a fine code on paper, on the board) and back. Each scanner starts at 1x.
+    The simulator's camera ignores the zoom."""
+    wallet = linked_wallet(dev)
+    dev.tap("Scan QR")
+    assert "1x" in dev.texts()
+    dev.tap("1x")
+    assert "2x" in dev.texts() and "1x" not in dev.texts()
+    dev.cmd("tap 120 160")   # the picture
+    assert "1x" in dev.texts()
+    dev.tap("1x")
+    dev.scan(wallet.address(7))   # a code still reads at 2x
+    assert dev.screen == "VERIFY_RESULT", dev.text()
+    dev.wait_for(lambda: "Done" in dev.texts(), what="the address search")
+    dev.tap("Done")
+    dev.tap("Scan QR")
+    assert "1x" in dev.texts()
+
+
 def test_transaction_of_another_seed_is_refused(dev):
     load_by_words(dev, MNEMONIC)
     theirs = Wallet.singlesig(STRANGER.key("84h/1h/0h"))

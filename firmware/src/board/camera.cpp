@@ -125,6 +125,7 @@ static bool zoomed;            // the sensor outputs CAM_W * CAM_ZOOM x CAM_H * 
 static volatile uint32_t armed_ms;
 static bool asleep;
 static bool long_exp;          // Scan seed: up to 4 bands of exposure, not 1
+static bool qr_zoom;           // Scan QR: frames are the middle of the zoomed picture
 static char cam_err[40];   // shown on the scan screen, see platform_camera_error()
 
 // Wait for the start of a frame, drop X + 1 bytes (none if X is 0: a band
@@ -276,6 +277,54 @@ static void stop_capture() {
     state = CAM_IDLE;
 }
 
+static bool wait_frames(int n);
+
+// Scan QR's zoom: the middle 180 rows of the zoomed (CAM_ZOOM times) picture
+// at its full width fill both slots of `frame` exactly; its middle CAM_W
+// columns are then the view's middle at twice the size. Waited for, like a band.
+static const uint8_t *zoom_frame(int *width, int *height) {
+    const int zw = CAM_W * CAM_ZOOM, zh = CAM_H * CAM_ZOOM;
+    static_assert(CAM_W * CAM_ZOOM * OUT_H == sizeof(frame), "the zoomed rows fill frame");
+    stop_capture();
+    bool settle = !zoomed;
+    if (!zoomed) {
+        set_size(zw, zh);
+        zoomed = true;
+    }
+    if (settle && !wait_frames(2)) {
+        snprintf(cam_err, sizeof(cam_err), "No image within 1s");
+        return nullptr;
+    }
+    restart_sm(uint32_t(zh - OUT_H) / 2 * zw);
+    dma_channel_config dc = dma_channel_get_default_config(dma_ch);
+    channel_config_set_read_increment(&dc, false);
+    channel_config_set_write_increment(&dc, true);
+    channel_config_set_transfer_data_size(&dc, DMA_SIZE_8);
+    channel_config_set_dreq(&dc, pio_get_dreq(pio, sm, false));
+    dma_channel_configure(dma_ch, &dc, frame, &pio->rxf[sm], sizeof(frame), true);
+    pio_sm_set_enabled(pio, sm, true);
+    uint32_t t0 = millis();
+    while (dma_channel_is_busy(dma_ch) && millis() - t0 < 1000) {}
+    bool ok = !dma_channel_is_busy(dma_ch);
+    dma_channel_abort(dma_ch);
+    pio_sm_set_enabled(pio, sm, false);
+    if (!ok) {
+        snprintf(cam_err, sizeof(cam_err), "No image within 1s");
+        return nullptr;
+    }
+    for (int y = 0; y < OUT_H; y++)   // each row moves down, never over one still to come
+        memmove(frame + y * CAM_W, frame + y * zw + (zw - CAM_W) / 2, CAM_W);
+    memset(frame + SLOT, 0, SLOT);    // the rest of the picture
+    flip_rows(frame);
+    shown = 0;
+    cam_err[0] = 0;
+    *width = CAM_W;
+    *height = OUT_H;
+    return frame;
+}
+
+void platform_camera_zoom(bool on) { qr_zoom = on; }
+
 const uint8_t *platform_camera_frame(int *width, int *height) {
     if (state == CAM_OFF) state = camera_init() ? CAM_IDLE : CAM_FAILED;
     if (state == CAM_FAILED) return nullptr;
@@ -284,6 +333,7 @@ const uint8_t *platform_camera_frame(int *width, int *height) {
         wr(0x3008, 0x02);
         asleep = false;
     }
+    if (qr_zoom) return zoom_frame(width, height);
     if (zoomed) {   // back from reading a page; the first frame may be torn, the preview shrugs it off
         set_size(CAM_W, CAM_H);
         zoomed = false;
