@@ -8,7 +8,7 @@ Nothing is ever saved on the device, the board has no Wi-Fi or Bluetooth
 hardware, and the firmware has no USB stack, so the USB cable only powers it:
 transactions go in and out through the camera and the screen.
 
-🌐 [Website](https://reneaaron.github.io/goldfish/)
+🌐 [Website](https://goldfish.getalby.com/)
 
 ![Goldfish start screen: Scan QR or enter words](marketing/renders/out/07_hero_home.png)
 
@@ -33,6 +33,7 @@ signed with Sparrow, on mainnet too. The code hasn't been reviewed or audited.
 | Folder | What's in it |
 |---|---|
 | [`firmware/`](firmware) | PlatformIO firmware (RP2350, LVGL, libwally-core), desktop and browser simulators, tests |
+| [`companion/`](companion) | Dove (draft name), the wallet app for Goldfish (Linux desktop): a watch-only single-sig or multisig wallet that has Goldfish sign over QR codes; not for real funds |
 | [`case/`](case) | Printed case in gcad: glass on top, press-fit, no screws, STL and STEP exports |
 | [`hardware/`](hardware) | Parts list and board notes |
 | [`cards/`](cards) | Blank word and SeedQR cards for 12-word seeds, to print (open `index.html`, works offline) |
@@ -60,9 +61,10 @@ signed with Sparrow, on mainnet too. The code hasn't been reviewed or audited.
    seed. Signing and verifying share the one scanner.
 5. Child seed: derive a BIP-85 child seed and back it up as words and a QR
    card, like a new seed.
-6. Multisig: show your wallet's descriptor QR to Scan QR, check it on the
-   device, then sign that wallet's transactions as
-   one of its cosigners (native segwit `wsh(sortedmulti)`).
+6. Multisig: in Wallet options, Show my key gives this seed's key for a new
+   wallet; Load multisig takes the wallet's descriptor QR to check on the
+   device. Then sign that wallet's transactions as one of its cosigners
+   (native segwit `wsh(sortedmulti)`).
 
 On any screen, drag down from the top edge to set the screen's brightness.
 
@@ -81,5 +83,5 @@ simulator's test images, and [`case/README.md`](case/README.md) for printing.
 
 ## Roadmap
 
-Tracked as [issues](https://github.com/reneaaron/goldfish/issues):
+Tracked as [issues](https://github.com/getAlby/goldfish/issues):
 address explorer and more.

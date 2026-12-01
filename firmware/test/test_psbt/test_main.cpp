@@ -15,6 +15,7 @@
 #include "../../src/app/multisig.h"
 #include "../../src/app/psbt_review.h"
 #include "../../src/app/wallet.h"
+#include "../fixtures/mixed_network_vectors.h"
 #include "../fixtures/multisig_vectors.h"
 #include "../fixtures/seedsigner_vectors.h"
 
@@ -956,6 +957,20 @@ void test_bogus_existing_signature_not_signed() {
     psbt_clear();
 }
 
+// One input at m/84'/0'/..., the other at m/84'/1'/...: no one network for
+// the addresses and labels, so the review refuses it in either order.
+static void check_mixed_network(const char *b64) {
+    load_seed(SINGLESIG_MNEMONIC);
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_base64_to_bytes(b64, 0, raw, sizeof(raw), &raw_len));
+    PsbtReview r;
+    TEST_ASSERT_EQUAL(PSBT_MIXED_NETWORK, psbt_load(raw, raw_len, &r));
+    TEST_ASSERT_EQUAL(0, psbt_sign());
+    psbt_clear();
+}
+
+void test_mixed_network_mainnet_first() { check_mixed_network(MIXED_NET_MAIN_FIRST); }
+void test_mixed_network_testnet_first() { check_mixed_network(MIXED_NET_TEST_FIRST); }
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_review_matches_seedsigner);
@@ -995,6 +1010,8 @@ int main() {
     RUN_TEST(test_multisig_wrong_witness_script);
     RUN_TEST(test_second_unverified_claim_rejected);
     RUN_TEST(test_bogus_existing_signature_not_signed);
+    RUN_TEST(test_mixed_network_mainnet_first);
+    RUN_TEST(test_mixed_network_testnet_first);
     RUN_TEST(test_fee_rate);
     RUN_TEST(test_fee_level);
     RUN_TEST(test_fee_base);
