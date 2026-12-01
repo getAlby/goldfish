@@ -341,7 +341,8 @@ static lv_obj_t *preview_img, *scan_msg, *scan_sub, *scan_bar;
 static lv_obj_t *scan_hints;   // what the wallet scanner takes, until a status
 // Scan seed: a shutter under the picture, its ring filling while the view
 // holds still until the picture is taken by itself; a tap takes it now. A
-// tip over the picture says "Hold still" (or that no words were found); a
+// tip over the picture says that no words were found; "Hold still" waits
+// for the camera's pictures (ui_page_read), when moving would spoil them. A
 // status (two lines) takes the shutter's place.
 static lv_obj_t *shutter, *shutter_ring, *hold_tip;
 // Scan speed, per second: frames from the camera, QRs decoded, quirc's time
@@ -593,7 +594,7 @@ static void hold_show() {
     if (pct != hold_last) lv_arc_set_value(shutter_ring, hold_last = pct);
     if (hold_shown) return;
     hold_shown = true;
-    shutter_show("Hold still");
+    shutter_show(nullptr);   // the ring alone: moving now only starts it over
 }
 
 // The preview's mean change per pixel since the last frame (also one with a
