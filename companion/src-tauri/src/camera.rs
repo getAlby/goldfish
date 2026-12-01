@@ -87,6 +87,35 @@ impl Frames {
     }
 }
 
+/// How a frame from nokhwa (macOS, Windows) holds its grey picture.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum GreyLayout {
+    /// grey, colour, grey, colour, …
+    Yuyv,
+    /// a grey plane, then half as many rows of colour
+    Nv12,
+    /// grey only
+    Grey,
+}
+
+/// Where a `w`×`h` frame of `len` bytes keeps its grey pixels: the row
+/// length and the step from one pixel to the next, or None if the frame is
+/// too short to hold the picture. Rows can be padded past the width, so the
+/// row length comes from `len`: h rows of YUYV or grey, 1.5 h of NV12.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+fn grey_stride(layout: GreyLayout, len: usize, w: usize, h: usize) -> Option<(usize, usize)> {
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let (stride, step) = match layout {
+        GreyLayout::Yuyv => (len / h, 2),
+        GreyLayout::Grey => (len / h, 1),
+        GreyLayout::Nv12 => (len * 2 / (3 * h), 1),
+    };
+    (stride >= step * w).then_some((stride, step))
+}
+
 /// What a person can do about a camera that won't open.
 #[cfg(target_os = "linux")]
 fn camera_error(device: &str, e: &std::io::Error) -> String {
@@ -241,34 +270,67 @@ fn capture(
             ))))
         }
     };
-    let _ = ready.send(Ok(()));
+    // Ready once the first frame shows the camera gives a picture Dove can
+    // read; otherwise the scan screen would stay dark with no reason given.
+    let mut ready = Some(ready);
     let mut frames = Frames::new();
     while !stop.load(Ordering::Relaxed) {
-        let Ok(frame) = cam.frame() else { break };
+        let frame = match cam.frame() {
+            Ok(f) => f,
+            Err(e) => {
+                if let Some(r) = ready.take() {
+                    let _ = r.send(Err(format!("The camera opened but gave no picture ({e}).")));
+                }
+                break;
+            }
+        };
         let res = frame.resolution();
         let (w, h) = (res.width() as usize, res.height() as usize);
         let buf = frame.buffer();
-        if h == 0 {
+        let layout = match frame.source_frame_format() {
+            FrameFormat::YUYV => Some(GreyLayout::Yuyv),
+            FrameFormat::NV12 => Some(GreyLayout::Nv12),
+            FrameFormat::GRAY => Some(GreyLayout::Grey),
+            _ => None,
+        };
+        let Some((stride, step)) = layout.and_then(|l| grey_stride(l, buf.len(), w, h)) else {
+            if let Some(r) = ready.take() {
+                let _ = r.send(Err(format!(
+                    "This camera gives {} pictures, which Dove can't read. Try another one with GOLDFISH_CAMERA.",
+                    frame.source_frame_format()
+                )));
+                break;
+            }
             continue;
+        };
+        if let Some(r) = ready.take() {
+            let _ = r.send(Ok(()));
         }
-        // Rows can be padded past the picture's width, so the row length
-        // comes from the buffer: h rows of YUYV or grey, 1.5 h of NV12 (its
-        // grey plane, then half as many rows of colour).
-        let stride = match frame.source_frame_format() {
-            FrameFormat::YUYV | FrameFormat::GRAY => buf.len() / h,
-            FrameFormat::NV12 => buf.len() * 2 / (3 * h),
-            _ => continue,
-        };
-        let found = match frame.source_frame_format() {
-            FrameFormat::YUYV if stride >= 2 * w => frames.read(w, h, |x, y| buf[y * stride + 2 * x], &mut on_preview),
-            FrameFormat::NV12 | FrameFormat::GRAY if stride >= w => frames.read(w, h, |x, y| buf[y * stride + x], &mut on_preview),
-            _ => continue,
-        };
-        if let Some(text) = found {
+        if let Some(text) = frames.read(w, h, |x, y| buf[y * stride + step * x], &mut on_preview) {
             if on_text(text) {
                 break;
             }
         }
     }
     let _ = cam.stop_stream();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grey_rows_from_the_buffer() {
+        // packed 640x480
+        assert_eq!(grey_stride(GreyLayout::Yuyv, 640 * 480 * 2, 640, 480), Some((1280, 2)));
+        assert_eq!(grey_stride(GreyLayout::Nv12, 640 * 480 * 3 / 2, 640, 480), Some((640, 1)));
+        assert_eq!(grey_stride(GreyLayout::Grey, 640 * 480, 640, 480), Some((640, 1)));
+        // rows padded to 704 bytes of grey
+        assert_eq!(grey_stride(GreyLayout::Nv12, 704 * 480 * 3 / 2, 640, 480), Some((704, 1)));
+        assert_eq!(grey_stride(GreyLayout::Yuyv, 1408 * 480, 640, 480), Some((1408, 2)));
+        // too short, or no picture
+        assert_eq!(grey_stride(GreyLayout::Yuyv, 640 * 480, 640, 480), None);
+        assert_eq!(grey_stride(GreyLayout::Nv12, 640 * 480, 640, 480), None);
+        assert_eq!(grey_stride(GreyLayout::Grey, 0, 0, 0), None);
+    }
 }
