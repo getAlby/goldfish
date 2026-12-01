@@ -64,6 +64,7 @@ static void wipe_timer_cb(lv_timer_t *t) {
     lvgl_wipe_free();
 }
 static void screen_loaded_cb(lv_event_t *) {
+    if (!wipe_timer) { lvgl_wipe_free(); return; }   // no timer: at least what was freed before
     lv_timer_reset(wipe_timer);
     lv_timer_resume(wipe_timer);
 }
