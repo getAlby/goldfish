@@ -7,6 +7,9 @@
 #include <string>
 #include <wally_core.h>
 #include <wally_bip39.h>
+#include <wally_address.h>
+#include <wally_bip32.h>
+#include <wally_descriptor.h>
 #include "../../src/app/multisig.h"
 #include "../../src/app/ur.h"
 #include "../../src/app/wallet.h"
@@ -164,6 +167,38 @@ void test_same_key_twice() {
     TEST_ASSERT_EQUAL(MS_BAD, load(s.substr(0, s.size() - 2) + "," + first + "))"));
 }
 
+// The same key and chain code with other metadata (parent fingerprint, depth or
+// child number) spells a different tpub but is the same key: libwally's parse
+// rejects it, since it compares the derived public keys, not the text.
+void test_same_key_other_metadata() {
+    static const char k2[] = "tpubDEPEYgTj1ddmZqDdpiq5Gjttx3CnNSFppSaUa5eHAUVNMD2FE1ihGA2EMP92mzmSUGJsTAgMhBTACd9xsRDB5K4GKJH8RzbRuFUrmVVLR15";
+    static const char k3[] = "tpubDFQDKbH2mDqNDPNaUVxM6R5mHhzC4u5F6mNnUkCf6gBMbcENMQ1ZGFLZc3QwgdEv2f34wkTvLMG5kD8AZEZRhat1HQDj42eVxQSxbcqxn31";
+    for (int change = 0; change < 3; change++) {
+        // Changed metadata alone is fine: key 3's own twin in its place loads.
+        for (const char *from : {k3, k2}) {
+            struct ext_key k;
+            TEST_ASSERT_EQUAL(WALLY_OK, bip32_key_from_base58(from, &k));
+            if (change == 0) k.parent160[0] ^= 0x01;
+            if (change == 1) k.depth += 1;
+            if (change == 2) k.child_num ^= 0x01;
+            char *twin = nullptr;
+            TEST_ASSERT_EQUAL(WALLY_OK, bip32_key_to_base58(&k, BIP32_FLAG_KEY_PUBLIC, &twin));
+            TEST_ASSERT_TRUE(strcmp(twin, from) != 0);
+            std::string s = replace_all(no_checksum(), k3, twin);
+            wally_free_string(twin);
+            multisig_clear();
+            if (from == k3) {
+                TEST_ASSERT_EQUAL(MS_OK, load(s));
+                continue;
+            }
+            struct wally_descriptor *d = nullptr;
+            TEST_ASSERT_EQUAL(WALLY_EINVAL, wally_descriptor_parse(s.c_str(), nullptr, WALLY_NETWORK_NONE, 0, &d));
+            TEST_ASSERT_EQUAL(MS_BAD, load(s));
+            TEST_ASSERT_FALSE(multisig_loaded());
+        }
+    }
+}
+
 // A descriptor belongs to the seed it was loaded with.
 void test_dropped_with_the_seed() {
     TEST_ASSERT_EQUAL(MS_OK, load(MS_DESCRIPTOR));
@@ -237,6 +272,7 @@ int main() {
     RUN_TEST(test_not_ours);
     RUN_TEST(test_our_fingerprint_on_another_key);
     RUN_TEST(test_same_key_twice);
+    RUN_TEST(test_same_key_other_metadata);
     RUN_TEST(test_dropped_with_the_seed);
     RUN_TEST(test_ur_crypto_output);
     RUN_TEST(test_ur_crypto_output_sparrow);
