@@ -17,9 +17,9 @@ name: Website
 # checked here against its SHA256SUMS and build attestation, and again right
 # before upload; until the first release exists it offers the commit being
 # deployed. The release tag's own code (its screens) runs in a job of its own.
-# Runs on pushes to main that touch the site and after each Release run. Needs, once, in the repo
-# settings: Pages > Source: GitHub Actions, and Custom domain: goldfish.getalby.com
-# (DNS: CNAME goldfish -> getalby.github.io).
+# Runs on pushes to main that touch the site and after each Release run.
+# Needs, once, in the repo settings: Pages > Source: GitHub Actions, and
+# Custom domain: goldfish.getalby.com (DNS: CNAME goldfish -> getalby.github.io).
 
 on:
   push:
@@ -98,8 +98,9 @@ jobs:
   # The landing page's screens, taken from the release on offer, so the home
   # screen shows its tag (version.py) rather than the commit the PNGs in the
   # repo were made at. This runs the tag's build scripts and simulator, so it
-  # gets its own runner and hands over only the pictures; it reads the
-  # PlatformIO cache but never saves it.
+  # gets its own runner and hands over only the pictures. The step below
+  # doesn't save the PlatformIO cache, but the tag's code runs with sudo and
+  # could write cache entries itself, so build uses no cache.
   screens:
     needs: firmware
     if: needs.firmware.outputs.tag != ''
@@ -156,10 +157,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.platformio
-          key: pio-board-${{ hashFiles('firmware/platformio.ini') }}
+      # No cache: a release tag's screens job could have written one (see screens).
       - run: uv tool install platformio==6.1.19
       - uses: mymindstorm/setup-emsdk@4528d102f7230f0e7b276855c01ea1159be0e984 # v16
         with:
