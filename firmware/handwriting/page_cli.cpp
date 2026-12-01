@@ -48,8 +48,8 @@ int main(int argc, char **argv) {
             page_corners(&page, i, xy);
             printf("%s{\"corners\": [", i ? ", " : "");
             for (int k = 0; k < 8; k++) printf("%s%.1f", k ? ", " : "", xy[k] * f);
-            printf("], \"column\": %d, \"row\": %d, \"guessed\": %s, \"word\": \"%s\", \"margin\": %.2f, \"ok\": %s",
-                   page.words[i].column, page.words[i].row, page.words[i].guessed ? "true" : "false", r.word >= 0 ? seed_word(r.word) : "",
+            printf("], \"column\": %d, \"guessed\": %s, \"word\": \"%s\", \"margin\": %.2f, \"ok\": %s",
+                   page.words[i].column, page.words[i].guessed ? "true" : "false", r.word >= 0 ? seed_word(r.word) : "",
                    r.margin, ok ? "true" : "false");
             if (topk) {
                 int tw[WR_TOPK];
