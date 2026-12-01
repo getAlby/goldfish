@@ -497,9 +497,11 @@ impl BackupSheet {
 /// they go to peers over Tor, see [`p2p`]): an Esplora API (`https://…`), an
 /// Electrum server (`ssl://host:port`, `tcp://host:port`), or Bitcoin's
 /// peer-to-peer network with compact block filters (`p2p://`, or
-/// `p2p://host:port` for your own node), optionally through a proxy. Empty
-/// `url` means a public Electrum server for the key's network. Proxy `tor`
-/// is the built-in Tor ([`tor`]).
+/// `p2p://host:port` for your own node), optionally through a proxy. Proxy
+/// `tor` is the built-in Tor ([`tor`]). Empty `url` is Private, the default:
+/// the peer-to-peer network through the built-in Tor, so no server learns
+/// the wallet's addresses. A public server is used only when picked by hand
+/// ([`PUBLIC`]), never as a fallback.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct ServerConfig {
     pub url: String,
@@ -538,7 +540,20 @@ fn own_host(host: &str) -> bool {
         }
 }
 
+/// The `url` that picks a public Electrum server for the key's network
+/// ([`default_server`]), which learns the wallet's addresses.
+pub const PUBLIC: &str = "public";
+
 impl ServerConfig {
+    /// The server and proxy this setting connects to: see [`ServerConfig`].
+    pub fn resolve(&self, network: Network) -> (&str, &str) {
+        match self.url.trim() {
+            "" => ("p2p://", "tor"),
+            PUBLIC => (default_server(network), self.proxy.trim()),
+            url => (url, self.proxy.trim()),
+        }
+    }
+
     /// Your own server (on .onion, .local or a private address): broadcasts
     /// go to it, not over the built-in Tor, since it already knows the
     /// wallet and it's how a regtest or local-only setup reaches its node.
@@ -551,10 +566,9 @@ impl ServerConfig {
     }
 
     pub fn connect(&self, network: Network) -> Res<Backend> {
-        let url = self.url.trim();
-        let url = if url.is_empty() { default_server(network) } else { url };
+        let (url, proxy) = self.resolve(network);
         let builtin_tor;
-        let proxy = match self.proxy.trim() {
+        let proxy = match proxy {
             "tor" => {
                 builtin_tor = format!("socks5://{}", tor::proxy()?);
                 builtin_tor.as_str()
@@ -1404,6 +1418,21 @@ mod tests {
         for h in ["electrum.blockstream.info", "8.8.8.8", "[2001:db8::1]"] {
             assert!(!own_host(h), "{h}");
         }
+    }
+
+    /// No setting, and settings saved before Private was the default, sync
+    /// privately; a public server only when picked.
+    #[test]
+    fn private_unless_a_public_server_is_picked() {
+        for n in [Network::Bitcoin, Network::Signet, Network::Testnet4, Network::Regtest] {
+            assert_eq!(ServerConfig::default().resolve(n), ("p2p://", "tor"));
+            let old: ServerConfig = serde_json::from_str(r#"{"url":"","proxy":""}"#).unwrap();
+            assert_eq!(old.resolve(n), ("p2p://", "tor"));
+            let public = ServerConfig { url: PUBLIC.into(), proxy: String::new() };
+            assert_eq!(public.resolve(n), (default_server(n), ""));
+        }
+        let own = ServerConfig { url: "ssl://10.0.0.2:50002".into(), proxy: String::new() };
+        assert_eq!(own.resolve(Network::Bitcoin), ("ssl://10.0.0.2:50002", ""));
     }
 
     #[test]

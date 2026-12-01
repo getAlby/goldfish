@@ -10,10 +10,29 @@ let current = null; // the linked wallet's overview
 let showTimer = null;
 let server = { url: "", proxy: "" };
 // Private: Bitcoin's peer-to-peer network with compact block filters,
-// through the Tor built into Dove. Empty: the public server.
+// through the Tor built into Dove. It's also what no setting means, so a
+// public server (url "public") is only ever one picked in Settings.
 const PRIVATE = { url: "p2p://", proxy: "tor" };
-const modeOf = (s) => (s.url === PRIVATE.url && s.proxy === PRIVATE.proxy ? "private" : s.url || s.proxy ? "own" : "public");
-const onNetwork = () => server.url.startsWith("p2p");
+const PUBLIC = { url: "public", proxy: "" };
+const modeOf = (s) =>
+  s.url === PUBLIC.url ? "public" : !s.url || (s.url === PRIVATE.url && s.proxy === PRIVATE.proxy) ? "private" : "own";
+const onNetwork = () => !server.url || server.url.startsWith("p2p");
+// The top bar says how Dove finds payments, and who could see the wallet's
+// addresses on the way.
+const CONN = {
+  private: ["i-shield", "Private · Tor", "Payments are found over Tor. No server sees your addresses."],
+  own: ["i-server", "Your node", "Payments are found through your own node or server."],
+  public: ["i-eye", "Public server", "This public server sees your addresses. Pick Private in Settings to stop that."],
+};
+function renderConn() {
+  const mode = modeOf(server);
+  const [icon, label, tip] = CONN[mode];
+  $("conn").className = `pill conn ${mode}`;
+  $("conn").title = tip;
+  $("conn").setAttribute("aria-label", `${label}: ${tip}`);
+  $("conn").querySelector("use").setAttribute("href", `#${icon}`);
+  $("conn-label").textContent = label;
+}
 let hasPassword = false;
 let frameTimer = null;
 let scanning = false;
@@ -350,15 +369,7 @@ for (const b of document.querySelectorAll("[data-type]"))
 // Private is the default: with no server picked yet (Settings has the
 // others), the wallet opens on the peer-to-peer network through Tor.
 async function openWallet() {
-  if (modeOf(server) === "public") {
-    button($("wz-next"), "Starting Tor…", true);
-    try {
-      await call("set_server", PRIVATE);
-      server = { ...PRIVATE };
-    } catch (_) {
-      return button($("wz-next"), "Open wallet", false); // shown in the error line
-    }
-  }
+  renderConn();
   linked(current);
 }
 // Multisig: the descriptor as text, to keep with the seed backups
@@ -590,6 +601,7 @@ $("w-send").onclick = () => {
   show("send");
   loadRates("s-rates", "s-fee");
 };
+$("conn").onclick = () => $("w-settings").click();
 $("w-settings").onclick = () => {
   show("settings");
   $("set-url").value = modeOf(server) === "own" ? server.url : "";
@@ -667,12 +679,13 @@ for (const r of document.querySelectorAll("[name=set-mode]"))
 $("set-form").onsubmit = async (ev) => {
   ev.preventDefault();
   const next =
-    setServer === "private" ? PRIVATE : setServer === "own" ? { url: $("set-url").value.trim(), proxy: $("set-proxy").value.trim() } : { url: "", proxy: "" };
+    setServer === "private" ? PRIVATE : setServer === "own" ? { url: $("set-url").value.trim(), proxy: $("set-proxy").value.trim() } : PUBLIC;
   if (setServer === "own" && !next.url) return error("Enter your server's address, or pick another option.");
   button($("set-save"), setServer === "private" ? "Starting Tor…" : "Checking the server…", true);
   try {
     const r = await call("set_server", next);
     server = next;
+    renderConn();
     $("set-ok").textContent = r
       ? `Connected and saved. Fees now ${r.fast} / ${r.normal} / ${r.slow} sat/vB.`
       : "Saved. Dove now finds your payments on the Bitcoin network.";
@@ -1059,6 +1072,7 @@ $("pw-remove").onclick = async () => {
 
 function started(s) {
   server = s.server;
+  renderConn();
   hasPassword = s.has_password;
   if (s.locked) {
     show("unlock");

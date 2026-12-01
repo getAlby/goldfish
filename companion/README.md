@@ -63,9 +63,9 @@ the guides still use Sparrow.
   `socks5://127.0.0.1:9050` for Electrum; the Esplora client takes only an
   HTTP proxy (Tor's `HTTPTunnelPort`). TLS isn't checked against a domain on
   .onion, .local and private addresses, where self-signed certificates are
-  normal. Empty means a public Electrum server (Blockstream on mainnet,
-  mempool.space on signet): Esplora on mempool.space hangs on `/blocks` in
-  the client's HTTP library.
+  normal. Public server (saved as `public`) is a public Electrum server
+  (Blockstream on mainnet, mempool.space on signet): Esplora on
+  mempool.space hangs on `/blocks` in the client's HTTP library.
 - Receive shows the newest address handed out until coins reach it, then
   the next one; New address hands out a fresh one for each payer, so two
   payments can't be linked by their address. The newest one handed out is
@@ -91,8 +91,13 @@ the guides still use Sparrow.
   get it directly, without Tor.
 - Finding payments, in Settings: Private (the peer-to-peer network below,
   `p2p://` through the built-in Tor), My own node (the fields above) or
-  Public server. A wallet linked in the first-use wizard with no server set
-  opens on Private. Its first sync checks past blocks once; "Skip: this
+  Public server. Private is the default: no setting, and settings saved
+  before it was (when empty meant the public server), sync privately; a
+  public server is used only when picked in Settings, and Dove never falls
+  back to one when Tor or the peers can't be reached (it says so instead).
+  The top bar shows which one is in use: green "Private · Tor", blue "Your
+  node", or amber "Public server" (just the icon in a narrow window), and
+  opens Settings when clicked. Its first sync checks past blocks once; "Skip: this
   wallet is new" stops that and follows new blocks only. While it syncs,
   Activity names the step (connecting to peers, block headers, block
   filters, checking past blocks) with its percent, and once it has run for
