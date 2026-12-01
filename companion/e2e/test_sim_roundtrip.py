@@ -15,7 +15,7 @@ COMPANION = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(COMPANION.parent / "firmware" / "e2e"))
 
 from device import BINARY, FIRMWARE, Device  # noqa: E402
-from flows import load_by_words, set_network  # noqa: E402
+from flows import back_to, load_by_words, set_network  # noqa: E402
 from hostwallet import Seed, Wallet  # noqa: E402
 
 MNEMONIC = "crew marble private differ race truly blush basket crater affair prepare unique"
@@ -95,8 +95,7 @@ def test_companion_multisig_two_of_three(tmp_path):
         dev.tap("Show my key")
         goldfish_key = dev.read_qr()
         assert "/48h/1h/0h/2h]Vpub" in goldfish_key
-        while dev.screen != "WALLET":
-            dev.back()
+        back_to(dev, "WALLET")
 
         made, _ = cli("multisig", "2", goldfish_key, *(c.key("48h/1h/0h/2h") for c in cosigners))
         descriptor = made["DESCRIPTOR"]

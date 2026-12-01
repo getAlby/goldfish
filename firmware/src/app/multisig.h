@@ -33,7 +33,8 @@ struct MsInfo {
 
 // Parse a descriptor and check that the loaded seed's key at the path it
 // names really is one of its keys. Replaces the loaded descriptor on MS_OK.
-// With replace = false a loaded one stays: MS_SAME or MS_IN_USE instead.
+// With replace = false a loaded one stays: MS_SAME or MS_IN_USE instead, and
+// so does one held for another passphrase (MS_IN_USE).
 // Accepts /<0;1>/*, /{0,1}/* and /0/* (taken as receive, with change at 1).
 MsResult multisig_load(const char *text, size_t len, bool replace = true);
 // The same from a crypto-output UR's CBOR (BCR-2020-010), as Sparrow shows it.

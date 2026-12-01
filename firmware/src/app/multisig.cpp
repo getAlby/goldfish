@@ -215,6 +215,7 @@ MsResult multisig_load(const char *text, size_t len, bool replace) {
     if (r == MS_OK && wally_descriptor_set_network(d, found.testnet ? WALLY_NETWORK_BITCOIN_TESTNET
                                                                     : WALLY_NETWORK_BITCOIN_MAINNET) != WALLY_OK)
         r = MS_BAD;
+    if (r == MS_OK && !replace && multisig_other_key()) r = MS_IN_USE;   // one waits for another passphrase
     if (r == MS_OK && !replace && multisig_loaded()) {   // one wallet at a time
         char *now = nullptr, *got = nullptr;
         bool same = wally_descriptor_canonicalize(desc, WALLY_MS_CANONICAL_NO_CHECKSUM, &now) == WALLY_OK &&

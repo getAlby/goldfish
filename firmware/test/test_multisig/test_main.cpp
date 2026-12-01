@@ -237,6 +237,13 @@ void test_no_replace() {
     TEST_ASSERT_EQUAL(MS_NOT_OURS, multisig_load(theirs.c_str(), theirs.size(), false));
     TEST_ASSERT_EQUAL(MS_OK, load(other));                                                   // replace = true, as before
     TEST_ASSERT_EQUAL(1, multisig_info()->m);
+    // Held for another key (another cosigner here, as for another passphrase): kept too.
+    load_seed(MS_MNEMONIC_2);
+    TEST_ASSERT_TRUE(multisig_other_key());
+    TEST_ASSERT_EQUAL(MS_IN_USE, multisig_load(MS_DESCRIPTOR, strlen(MS_DESCRIPTOR), false));
+    TEST_ASSERT_TRUE(multisig_other_key());
+    load_seed(MS_MNEMONIC);
+    TEST_ASSERT_EQUAL(1, multisig_info()->m);                                                // the 1-of-3 is back
 }
 
 // Our key in the wallet: the one at the descriptor's path, as Connect wallet's multisig key.

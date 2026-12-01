@@ -1333,7 +1333,7 @@ static void ms_leave_apply() {
     ui_goto(UI_MULTISIG_OPTIONS);
 }
 static void ms_leave_cb(lv_event_t *) {
-    if (!multisig_loaded()) return;
+    if (!multisig_loaded() && !multisig_other_key()) return;
     ask("Leave the multisig wallet?",
         "Its transactions and addresses are refused until you scan its descriptor again. The seed stays loaded.",
         "Leave", ms_leave_apply);
@@ -1367,10 +1367,14 @@ static void build_multisig_options() {
         topbar(scr, "Multisig", to_menu_cb);
         // Passphrase first: the key shown and the wallet scanned both depend on
         // it. The same setting as in Wallet options, and back here afterwards.
+        // A wallet held for another passphrase is still one at a time: Leave
+        // it, rather than load another over it.
+        const bool held = multisig_other_key();
         const Row rows[] = {
             {ICON_SHIELD, "Passphrase", wallet_has_passphrase() ? "On, tap to change" : "Optional extra word",
              ms_passphrase_cb, nullptr},
-            {ICON_CAMERA, "Load multisig", "Scan descriptor QR", ms_scan_cb, nullptr},
+            held ? Row{ICON_USERS, "Leave multisig", "Forget the waiting wallet", ms_leave_cb, nullptr}
+                 : Row{ICON_CAMERA, "Load multisig", "Scan descriptor QR", ms_scan_cb, nullptr},
             {ICON_QR, "Show my key", "To add to a new wallet", go_cb, GO(UI_MULTISIG_KEY)},
         };
         const int n = 3;
@@ -1385,7 +1389,7 @@ static void build_multisig_options() {
             lv_obj_align(r, LV_ALIGN_TOP_MID, 0, i * (RH + 1));
         }
         // A wallet loaded under another passphrase waits, unused, until it's back.
-        if (multisig_other_key())
+        if (held)
             lv_obj_align(para(scr, "A wallet is loaded for another passphrase.", &inter_13, TEXT_3), LV_ALIGN_TOP_MID, 0,
                          BAR + 8 + n * RH + n - 1 + 16);
         show(scr);
@@ -4085,7 +4089,8 @@ void ui_goto(UiScreen s) {
     if (s != UI_EXPORT_XPUB && s != UI_MULTISIG_KEY) key_details = false;
     if (s != UI_PASSPHRASE && s != UI_SCAN) pass_from_scan = false;
     if (s != UI_PASSPHRASE) pass_from_ms = false;
-    if (s == UI_WALLET || s == UI_WALLET_OPTIONS || s == UI_HOME) ms_scan = false;
+    // Load multisig's scanner comes back to Multisig only within that flow (not after a transaction).
+    if (s != UI_SCAN && s != UI_MULTISIG && s != UI_PASSPHRASE && s != UI_MULTISIG_OPTIONS) ms_scan = false;
     // A scanned descriptor that wasn't confirmed on its screen is never used.
     if (s != UI_MULTISIG && !ms_confirmed) multisig_clear();
     if (s == UI_MULTISIG && !multisig_loaded()) s = UI_WALLET;

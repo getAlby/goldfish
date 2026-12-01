@@ -8,7 +8,7 @@ All seeds here are public test seeds. Never real funds.
 import pytest
 from embit.networks import NETWORKS
 
-from flows import (set_network, address_on_screen, connect_wallet, fingerprint_on_screen, load_by_words,
+from flows import (back_to, set_network, address_on_screen, connect_wallet, fingerprint_on_screen, load_by_words,
                    review_and_sign, verify_address)
 from hostwallet import Seed, Wallet, parse_key_export, psbt_parts, ur_parts, ur_single
 
@@ -126,8 +126,7 @@ def test_connect_wallet_shows_either_key(dev):
         assert "%s %s" % (SIGNER.fingerprint[:4], SIGNER.fingerprint[4:]) in text
         assert "".join(t for t in dev.texts() if len(t) <= 4 and t.isalnum()).endswith(key[-20:])
         dev.back()   # to the QR
-        while dev.screen != "WALLET_OPTIONS":
-            dev.back()
+        back_to(dev, "WALLET_OPTIONS")
     for (kind, network), shown in seen.items():
         net = NETWORKS["main" if network == "Mainnet" else "test"]
         path = ("84h/%s/0h" if kind == "Single-sig" else "48h/%s/0h/2h") % ("0h" if network == "Mainnet" else "1h")
@@ -324,7 +323,15 @@ def test_multisig_screen(dev):
     dev.tap("Wallet options")
     dev.tap("Multisig")
     assert "A wallet is loaded for another passphrase." in dev.texts()
+    # Still one at a time: Leave it, not load another over it (which a Cancel would lose).
+    assert "Leave multisig" in dev.texts() and "Load multisig" not in dev.texts()
     dev.back()
+    dev.back()
+    dev.tap("Scan QR")
+    dev.scan(Wallet.multisig(2, [Seed(MNEMONIC, "x").key(BIP48)] + [c.key(BIP48) for c in COSIGNERS[2:]]).descriptor())
+    assert dev.screen == "SCAN" and "A wallet is in use" in dev.text(), dev.text()
+    dev.back()
+    dev.tap("Wallet options")
     dev.tap("Passphrase")
     dev.key("OK")
     dev.tap("Remove")
@@ -351,6 +358,26 @@ def test_multisig_screen(dev):
     dev.tap("Scan QR")
     dev.scan_animated(psbt_parts(psbt))
     assert dev.screen == "PSBT_ERROR" and "needs its wallet's descriptor" in dev.text()
+
+
+def test_load_multisig_then_a_transaction(dev):
+    """Load multisig's scanner shown a multisig transaction first: once the
+    wallet is loaded from the error's "Scan it", Use wallet goes back to the
+    scanner for the transaction, not to the Multisig screen."""
+    wallet = two_of_three()
+    psbt = wallet.create_psbt([wallet.fund(0, 300_000)], [(STRANGER, 10_000)], fee=500)
+    loaded(dev)
+    dev.tap("Wallet options")
+    dev.tap("Multisig")
+    dev.tap("Load multisig")
+    dev.scan_animated(psbt_parts(psbt))
+    assert dev.screen == "PSBT_ERROR", dev.text()
+    dev.tap("Scan it")
+    scan_descriptor(dev, wallet.descriptor(), wallet)
+    dev.tap("Use wallet")
+    assert dev.screen == "SCAN", dev.text()
+    dev.scan_animated(psbt_parts(psbt))
+    assert dev.screen == "PSBT_OVERVIEW", dev.text()
 
 
 def test_my_key_is_the_one_in_the_wallet(dev):

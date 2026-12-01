@@ -46,6 +46,15 @@ def set_network(dev, network):
         dev.scroll_up()
 
 
+def back_to(dev, screen, most=4):
+    """Tap Back until `screen` shows, at most `most` times."""
+    for _ in range(most):
+        if dev.screen == screen:
+            return
+        dev.back()
+    assert dev.screen == screen, dev.text()
+
+
 def connect_wallet(dev, multisig=False):
     """Wallet -> Wallet options on testnet, then Connect wallet for a
     single-sig wallet, or Multisig -> Show my key for a multisig one. Returns
@@ -59,8 +68,7 @@ def connect_wallet(dev, multisig=False):
     else:
         dev.tap("Connect wallet")
     export = dev.read_qr()
-    while dev.screen != "WALLET":
-        dev.back()
+    back_to(dev, "WALLET")
     return parse_key_export(export)
 
 

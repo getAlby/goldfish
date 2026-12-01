@@ -307,7 +307,9 @@ can name any cosigner keys next to ours:
   screen when the scanner came from there, otherwise to the scanner
 - One wallet at a time: while one is in use the scanner doesn't take another
   descriptor ("A wallet is in use", leave it first) and says "Already in use"
-  for the same one, so nothing quietly changes what the device signs for
+  for the same one, so nothing quietly changes what the device signs for.
+  A wallet waiting for another passphrase counts too: Leave multisig takes
+  Load multisig's place until it's left
 - A passphrase has to be entered before the descriptor is scanned or the key
   is shown: the descriptor names the key the seed gives with it. So Passphrase
   is the first row on the Multisig screen while no wallet is loaded (the same
@@ -503,7 +505,9 @@ before finalizing the transaction. Coins are made up; nothing is broadcast.
   checksum; change to another multisig; the descriptor gone after a wipe;
   the Multisig screen (Load multisig and back to it, the wallet in use, Leave
   multisig: Cancel, then the descriptor gone with the seed still loaded; under
-  another passphrase the wallet unused and the screen saying so);
+  another passphrase the wallet unused, the screen saying so, and another
+  descriptor refused); Load multisig shown a multisig transaction first, then
+  back to the scanner for it;
   Show my key at the descriptor's path, not the standard one; a second
   descriptor refused while one is in use; the passphrase question, through
   Passphrase back to the scanner;
