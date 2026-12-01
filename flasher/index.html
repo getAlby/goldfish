@@ -361,6 +361,7 @@ async function load() {
     const res = await fetch('firmware.uf2', { cache: 'no-store' });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     firmware = await res.arrayBuffer();
+    if (!firmware.byteLength) throw new Error('empty file');
   } catch (e) {
     button.textContent = 'Firmware unavailable';
     say('error', 'Could not load firmware.uf2 (' + e.message + '). Reload the page to try again.');
@@ -458,6 +459,7 @@ async function flash() {
     error = e;
   }
   if (error) {
+    if (out) out.abort().catch(() => {});
     setState('ready');
     say('error', 'Copying stopped before the end (' + error.message + '). Start update mode again and choose the drive.');
     return;
