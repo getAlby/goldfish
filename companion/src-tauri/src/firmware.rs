@@ -106,6 +106,7 @@ pub fn check(uf2: &[u8], sums: &str) -> Res<String> {
 }
 
 /// Where Linux desktops mount removable drives.
+#[cfg(target_os = "linux")]
 pub fn mount_roots() -> Vec<PathBuf> {
     let user = std::env::var("USER").unwrap_or_default();
     let mut roots = vec![];
@@ -117,9 +118,24 @@ pub fn mount_roots() -> Vec<PathBuf> {
     roots
 }
 
+/// Where macOS mounts every drive.
+#[cfg(target_os = "macos")]
+pub fn mount_roots() -> Vec<PathBuf> {
+    vec![PathBuf::from("/Volumes")]
+}
+
+/// Windows has no folder of drives: each drive letter is its own root.
+#[cfg(target_os = "windows")]
+pub fn mount_roots() -> Vec<PathBuf> {
+    ('C'..='Z').map(|c| PathBuf::from(format!("{c}:\\"))).filter(|p| p.exists()).collect()
+}
+
 /// A mounted RP2350 boot drive: its INFO_UF2.TXT names the board as RP2350.
+/// Looks at each root and the folders in it (a Windows drive letter is the
+/// drive; on Linux and macOS the drive is a folder in the root).
 pub fn find_drive(roots: &[PathBuf]) -> Option<PathBuf> {
-    roots.iter().filter_map(|r| std::fs::read_dir(r).ok()).flatten().flatten().map(|e| e.path()).find(|p| {
+    let inside = |r: &PathBuf| std::fs::read_dir(r).into_iter().flatten().flatten().map(|e| e.path());
+    roots.iter().flat_map(|r| std::iter::once(r.clone()).chain(inside(r))).find(|p| {
         std::fs::read_to_string(p.join("INFO_UF2.TXT")).is_ok_and(|info| info.contains("RP2350"))
     })
 }

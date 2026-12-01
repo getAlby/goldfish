@@ -553,7 +553,7 @@ fn open_psbt(path: String, state: State<Shared>) -> ScanEvent {
 /// `mode` "psbt": the signed transaction (emits "scan" with progress).
 #[tauri::command(async)]
 fn scan_start(mode: String, handle: AppHandle, state: State<Shared>) -> Res<()> {
-    let device = std::env::var("GOLDFISH_CAMERA").unwrap_or_else(|_| "/dev/video0".into());
+    let device = std::env::var("GOLDFISH_CAMERA").unwrap_or_else(|_| companion::camera::DEFAULT_DEVICE.into());
     let h = handle.clone();
     let preview_handle = handle.clone();
     let mut texts = TextScanner::default();

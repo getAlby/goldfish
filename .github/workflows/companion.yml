@@ -61,3 +61,29 @@ jobs:
           name: companion-e2e-failures
           path: firmware/e2e/failure_*.png
           if-no-files-found: ignore
+
+  # The release builds Dove for macOS and Windows too; this keeps their camera
+  # and drive code compiling. Nothing here can try a real camera.
+  build:
+    name: Companion builds on ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [macos-14, windows-2022]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: companion/src-tauri
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            companion/src-tauri/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('companion/src-tauri/Cargo.lock') }}
+      - name: Unit tests
+        run: cargo test --locked
+      - name: App builds
+        run: cargo build --locked
