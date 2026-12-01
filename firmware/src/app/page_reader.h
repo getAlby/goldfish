@@ -9,7 +9,8 @@
 //      (by up to a fifth; less on a page whose darkest strokes are faint)
 //   2. tilt: the angle (within +-15 degrees) at which ink rows line up best
 //   3. rows: where ink lies along that angle; ruled lines are too thin to count
-//   4. words: within a row, ink separated by a gap wider than the row height
+//   4. words: within a row, ink separated by a gap wider than the row height;
+//      a letter run into the one below it (a blurry still) is cut between the rows
 //   5. order: columns left to right, then rows top to bottom. A column starts
 //      where several words start (columns are left-aligned; a long word may
 //      reach under the next one), and starts closer than a word is wide are

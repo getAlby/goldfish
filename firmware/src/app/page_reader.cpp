@@ -378,19 +378,94 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
         // the letters and every real letter was then too tall to be one.
         // Height and ink are packed in one int, so sorting sorts by height.
         static int hs[MAX_HS];   // static: the board's stack is small
-        int nh = 0;
-        long ink_total = 0;
-        for (int i = 0; i < nruns && nh < MAX_HS; i++)
-            if (find_run(i) == i && blobs[i].n >= 8 && blobs[i].v1 - blobs[i].v0 >= 3) {
-                int n = blobs[i].n < 64 ? blobs[i].n : 64;
-                hs[nh++] = (blobs[i].v1 - blobs[i].v0 + 1) << 8 | n;
-                ink_total += n;
-            }
-        if (!nh) goto done;
-        qsort(hs, nh, sizeof(int), cmp_int);
-        int k = 0;
-        for (long seen = hs[0] & 255; k < nh - 1 && seen * 2 < ink_total; seen += hs[++k] & 255) {}
-        int lh = hs[k] >> 8;
+        auto median_height = [&]() {
+            int nh = 0;
+            long ink_total = 0;
+            for (int i = 0; i < nruns && nh < MAX_HS; i++)
+                if (find_run(i) == i && blobs[i].n >= 8 && blobs[i].v1 - blobs[i].v0 >= 3) {
+                    int n = blobs[i].n < 64 ? blobs[i].n : 64;
+                    hs[nh++] = (blobs[i].v1 - blobs[i].v0 + 1) << 8 | n;
+                    ink_total += n;
+                }
+            if (!nh) return 0;
+            qsort(hs, nh, sizeof(int), cmp_int);
+            int k = 0;
+            for (long seen = hs[0] & 255; k < nh - 1 && seen * 2 < ink_total; seen += hs[++k] & 255) {}
+            return hs[k] >> 8;
+        };
+        int lh = median_height();
+        if (!lh) goto done;
+        {
+            // Rows that touch: on a blurry still (dim light, a moving hand) a
+            // letter can run into the one below it, and the two rows' words
+            // then come out as one box over both, which can't be read. A blob
+            // twice a letter tall that narrows to a thin neck at least most
+            // of a letter from its top and bottom is cut there. One letter
+            // reaching up and down ("g", "f") is rarely that tall, and a stroke
+            // through it seldom that thin next to its others.
+            // hs is free until the letter height is taken again: the first
+            // 256 hold the blob's ink per map row, the next 64 its neighbours' heights.
+            int *prof = hs, *nb = hs + 256;
+            for (int pass = 0; pass < 3; pass++)   // three rows run together take two cuts; a later pass sees neighbours cut
+                for (int i = 0; i < nruns; i++) {
+                    if (find_run(i) != i) continue;
+                    Blob &b = blobs[i];
+                    int bh = b.v1 - b.v0 + 1;
+                    if (bh < 2 * lh || bh > 3 * lh || b.u1 - b.u0 + 1 > lh * 12 || bh > 256) continue;   // not a picture
+                    memset(prof, 0, sizeof(int) * bh);
+                    for (int r = i; r < nruns && runs[r].v <= b.v1; r++)
+                        if (find_run(r) == i) prof[runs[r].v - b.v0] += runs[r].u1 - runs[r].u0 + 1;
+                    int lo = lh * 7 / 10, cut = -1;
+                    for (int v = lo; v < bh - lo; v++)
+                        if (cut < 0 || prof[v] < prof[cut]) cut = v;
+                    // thin: under a third of the blob's ink per row
+                    if (cut < 0 || prof[cut] * 3 * bh >= b.n) continue;
+                    // and twice as tall as the letters beside it, not only as the
+                    // page's letter height: grain on a dark still makes that low,
+                    // and every letter of an ordinary row is then twice as tall
+                    int nn = 0;
+                    for (int j = 0; j < nruns && nn < 64; j++) {
+                        if (j == i || find_run(j) != j) continue;
+                        const Blob &q = blobs[j];
+                        if (q.n * 6 < b.n || q.v1 - q.v0 < 3) continue;   // grain
+                        if (q.u1 < b.u0 - 6 * lh || q.u0 > b.u1 + 6 * lh || q.v1 < b.v0 || q.v0 > b.v1) continue;
+                        nb[nn++] = q.v1 - q.v0 + 1;
+                    }
+                    if (nn < 2) continue;
+                    for (int x = 1; x < nn; x++)   // insertion sort: a few
+                        for (int y = x; y > 0 && nb[y - 1] > nb[y]; y--) { int t = nb[y]; nb[y] = nb[y - 1]; nb[y - 1] = t; }
+                    if (bh * 10 < nb[nn / 2] * 17) continue;
+                    // the rows below the neck become a blob of their own,
+                    // rooted at its first run (union-find roots are the first);
+                    // every run first points straight at its root, so moving
+                    // one doesn't move those found through it
+                    for (int r = i; r < nruns && runs[r].v <= b.v1; r++) runs[r].parent = find_run(r);
+                    int below = -1;
+                    for (int r = i; r < nruns && runs[r].v <= b.v1; r++) {
+                        if (runs[r].parent != i) continue;
+                        if (runs[r].v - b.v0 > cut) {
+                            if (below < 0) below = r;
+                            runs[r].parent = below;
+                        } else {
+                            runs[r].parent = i;
+                        }
+                    }
+                    if (below < 0) continue;
+                    Blob top = {b.u1, b.v0, b.u0, b.v0, 0}, bot = {b.u1, int16_t(b.v0 + cut + 1), b.u0, b.v1, 0};
+                    for (int r = i; r < nruns && runs[r].v <= b.v1; r++) {
+                        Blob *t = runs[r].parent == i && r != below ? &top : runs[r].parent == below ? &bot : nullptr;
+                        if (!t) continue;
+                        if (runs[r].u0 < t->u0) t->u0 = runs[r].u0;
+                        if (runs[r].u1 > t->u1) t->u1 = runs[r].u1;
+                        if (t == &top && runs[r].v > t->v1) t->v1 = runs[r].v;
+                        t->n += runs[r].u1 - runs[r].u0 + 1;
+                    }
+                    blobs[i] = top;
+                    blobs[below] = bot;
+                }
+            int lh2 = median_height();
+            if (lh2) lh = lh2;
+        }
         letter_h = lh;
         // letters: not specks, not pictures
         auto is_letter = [&](int i) {
@@ -1128,8 +1203,17 @@ void page_band_refine(const uint8_t *band, int y0, int rows, int zoom, int dx, i
         for (int b = 0; b < nu; b++) { int p = px(b, a); k += p >= 0 && p < thr; }
         if (k * 2 > nu) line |= 1ull << a;
     }
+    // a letter's stroke: ink down a quarter of the row, not a speck of grain
+    // or a line across (a ruled line a little off the tilt, a dark band of
+    // the sensor's), which would run the word on to the picture's edge
+    const int stroke = nv / 4 > 2 ? nv / 4 : 2;
     auto inked = [&](int b) {
-        for (int a = 0; a < nv; a++) { int p = px(b, a); if (!(line >> a & 1) && p >= 0 && p < thr) return true; }
+        int run = 0;
+        for (int a = 0; a < nv; a++) {
+            int p = px(b, a);
+            run = !(line >> a & 1) && p >= 0 && p < thr ? run + 1 : 0;
+            if (run >= stroke) return true;
+        }
         return false;
     };
     const int b0 = int(ext), b1 = int(ext + (pw.u1 - pw.u0) * zoom), gap = int(h);
