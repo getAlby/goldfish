@@ -73,14 +73,23 @@ void test_multisig_keys() {
 }
 
 void test_wipe() {
-    TEST_ASSERT_TRUE(wallet_load(zero_entropy_12()));
+    // A zero fixture would also pass if Forget reset only the length.
+    SeedEntropy seed = {};
+    seed.len = sizeof(seed.bytes);
+    memset(seed.bytes, 0xa5, sizeof(seed.bytes));
+    TEST_ASSERT_TRUE(wallet_load(seed));
     SeedEntropy e;
     TEST_ASSERT_TRUE(wallet_entropy(&e));
-    TEST_ASSERT_EQUAL(16, e.len);
+    TEST_ASSERT_EQUAL_MEMORY(seed.bytes, e.bytes, sizeof(e.bytes));
+    TEST_ASSERT_NOT_NULL(wallet_root());
     wallet_wipe();
     TEST_ASSERT_FALSE(wallet_has_seed());
+    TEST_ASSERT_NULL(wallet_root());
+    TEST_ASSERT_EQUAL(0, wallet_word_count());
     TEST_ASSERT_FALSE(wallet_entropy(&e));
     TEST_ASSERT_EQUAL(0, e.len);
+    const uint8_t zeros[sizeof(e.bytes)] = {};
+    TEST_ASSERT_EQUAL_MEMORY(zeros, e.bytes, sizeof(e.bytes));
     char out[200];
     TEST_ASSERT_EQUAL(0, wallet_export_xpub(out, sizeof(out)));
 }

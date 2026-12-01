@@ -14,6 +14,7 @@
 #include <string>
 #include "../../src/app/multisig.h"
 #include "../../src/app/psbt_review.h"
+#include "../../src/app/ur.h"
 #include "../../src/app/wallet.h"
 #include "../fixtures/multisig_vectors.h"
 #include "../fixtures/seedsigner_vectors.h"
@@ -49,6 +50,54 @@ void test_review_matches_seedsigner() {
     TEST_ASSERT_EQUAL(2, r.n_outputs);
 }
 
+// The signed PSBT, trimmed to the transaction and the signature. The same
+// bytes uBitcoin produced before the move to libwally.
+static const char SIGNED[] =
+    "70736274ff010072020000000100e8e5ecbed8722b354904c6c161b089afd4e2b571803dc7f6d18d8403fb451a0100000000"
+    "fdffffff02983a00000000000017a91456e55911c769436ce00016bd75150d6070f856e68781260000000000001600141a2c"
+    "4e2dd096c3460e2936799c7fe7005887326b0000000000220203f665119bd0b9b6fa3e67272bebe59ddf1a7ed627ad0f301d"
+    "84b1b03f2d0e9eb547304402202507d0e0d7986bc711575faca13864dca01f29326b1b725d65eae72d08fa487c0220432daa"
+    "2df9215e3f0079600c924bd03ce6ea5a588e407fe3e79928e2c7958c1a01000000";
+
+static void test_signed_ur_exports_seedsigner_transaction() {
+    load_seed(SINGLESIG_MNEMONIC);
+    PsbtReview review;
+    TEST_ASSERT_EQUAL(PSBT_OK, psbt_load(raw, raw_len, &review));
+    TEST_ASSERT_EQUAL(1, psbt_sign());
+    uint8_t bytes[512];
+    const size_t len = psbt_serialize(bytes, sizeof(bytes));
+    psbt_clear();
+    TEST_ASSERT_EQUAL_UINT32(233, len);
+
+    // Exercise the cached-checksum encoder used by the signed QR screen.
+    // CRC32 over CBOR 0x58 0xe9 followed by the uBitcoin signed golden vector.
+    const uint32_t checksum = ur_checksum(bytes, len);
+    TEST_ASSERT_EQUAL_HEX32(0xe91fc478, checksum);
+    const size_t fragment_len = 30;
+    TEST_ASSERT_EQUAL_UINT32(8, ur_part_count(len, fragment_len));
+    static UrDecoder decoder;
+    ur_decoder_reset(&decoder);
+    const uint8_t *payload = nullptr;
+    size_t payload_len = 0;
+    for (unsigned seq = 1; seq <= 8; ++seq) {
+        char frame[128], prefix[32];
+        const size_t n = ur_encode_part(bytes, len, fragment_len, seq, checksum, frame, sizeof(frame));
+        TEST_ASSERT_GREATER_THAN(0, n);
+        snprintf(prefix, sizeof(prefix), "UR:CRYPTO-PSBT/%u-8/", seq);
+        TEST_ASSERT_EQUAL_STRING_LEN(prefix, frame, strlen(prefix));
+        TEST_ASSERT_EQUAL(seq == 8 ? UR_COMPLETE : UR_PROGRESS,
+                          ur_decoder_add(&decoder, frame, n, &payload, &payload_len));
+    }
+    TEST_ASSERT_EQUAL(UR_TYPE_PSBT, decoder.type);
+    TEST_ASSERT_NOT_NULL(payload);
+    TEST_ASSERT_EQUAL_UINT32(233, payload_len);
+    uint8_t expected[(sizeof(SIGNED) - 1) / 2];
+    size_t expected_len = 0;
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_hex_to_bytes(SIGNED, expected, sizeof(expected), &expected_len));
+    TEST_ASSERT_EQUAL(expected_len, payload_len);
+    TEST_ASSERT_EQUAL_MEMORY(expected, payload, expected_len);
+}
+
 void test_sign_adds_signature() {
     load_seed(SINGLESIG_MNEMONIC);
     PsbtReview r;
@@ -56,14 +105,6 @@ void test_sign_adds_signature() {
     TEST_ASSERT_EQUAL(1, psbt_sign());
     static uint8_t out[8192];
     size_t n = psbt_serialize(out, sizeof(out));
-    // The signed PSBT, trimmed to the transaction and the signature. The same
-    // bytes uBitcoin produced before the move to libwally.
-    static const char *SIGNED =
-        "70736274ff010072020000000100e8e5ecbed8722b354904c6c161b089afd4e2b571803dc7f6d18d8403fb451a0100000000"
-        "fdffffff02983a00000000000017a91456e55911c769436ce00016bd75150d6070f856e68781260000000000001600141a2c"
-        "4e2dd096c3460e2936799c7fe7005887326b0000000000220203f665119bd0b9b6fa3e67272bebe59ddf1a7ed627ad0f301d"
-        "84b1b03f2d0e9eb547304402202507d0e0d7986bc711575faca13864dca01f29326b1b725d65eae72d08fa487c0220432daa"
-        "2df9215e3f0079600c924bd03ce6ea5a588e407fe3e79928e2c7958c1a01000000";
     static char hex[2 * sizeof(out) + 1];
     for (size_t i = 0; i < n; i++) snprintf(hex + 2 * i, 3, "%02x", out[i]);
     TEST_ASSERT_EQUAL_STRING(SIGNED, hex);
@@ -491,6 +532,58 @@ void test_signing_is_deterministic() {
     TEST_ASSERT_EQUAL_MEMORY(embit_sig, ms.data(), embit_len);
 }
 
+// Spend two synthetic outputs to the same P2WPKH key. Only the output index
+// differs between the inputs, so the signer must distinguish their outpoints.
+void test_same_key_two_inputs_sign_deterministically() {
+    load_seed(SINGLESIG_MNEMONIC);
+    const uint32_t path[] = {H + 84, H + 1, H, 0, 0};
+    uint8_t pub[33], ours[22], fp[4];
+    p2wpkh_at(path, pub, ours);
+    wallet_fingerprint(fp);
+    const uint8_t txid[32] = {0x42}, recipient[22] = {0x00, 20, 0x11};
+    struct wally_tx *tx = nullptr;
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_init_alloc(2, 0, 2, 1, &tx));
+    for (uint32_t i = 0; i < 2; i++)
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_add_raw_input(tx, txid, sizeof(txid), i, 0xfffffffd, nullptr, 0, nullptr, 0));
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_add_raw_output(tx, 49000, recipient, sizeof(recipient), 0));
+    struct wally_psbt *p = nullptr;
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_from_tx(tx, 0, 0, &p));
+    wally_tx_free(tx);
+    struct wally_tx_output *utxo = nullptr;
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_output_init_alloc(25000, ours, sizeof(ours), &utxo));
+    for (size_t i = 0; i < 2; i++) {
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_set_input_witness_utxo(p, i, utxo));
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_add_input_keypath(p, i, pub, sizeof(pub), fp, sizeof(fp), path, 5));
+    }
+    wally_tx_output_free(utxo);
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_to_bytes(p, 0, raw, sizeof(raw), &raw_len));
+    wally_psbt_free(p);
+
+    std::string first[2];
+    for (int pass = 0; pass < 2; pass++) {
+        PsbtReview r;
+        TEST_ASSERT_EQUAL(PSBT_OK, psbt_load(raw, raw_len, &r));   // original unsigned bytes each time
+        TEST_ASSERT_EQUAL(2, psbt_sign());
+        uint8_t out[1024];
+        size_t n = psbt_serialize(out, sizeof(out));
+        TEST_ASSERT_GREATER_THAN(0, n);
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_from_bytes(out, n, 0, &p));
+        TEST_ASSERT_EQUAL(2, p->num_inputs);
+        for (size_t i = 0; i < 2; i++) {
+            TEST_ASSERT_EQUAL(1, p->inputs[i].signatures.num_items);
+            const auto &sig = p->inputs[i].signatures.items[0];
+            TEST_ASSERT_EQUAL(sizeof(pub), sig.key_len);
+            TEST_ASSERT_EQUAL_MEMORY(pub, sig.key, sizeof(pub));
+            std::string der((const char *)sig.value, sig.value_len);
+            if (pass == 0) first[i] = der;
+            else TEST_ASSERT_TRUE(first[i] == der);
+        }
+        wally_psbt_free(p);
+        psbt_clear();
+    }
+    TEST_ASSERT_TRUE(sig_r(first[0]) != sig_r(first[1]));
+}
+
 // The smallest change to the transaction gives another nonce. Two signatures
 // by one key that share a nonce over different transactions give the key away.
 void test_any_change_gives_another_nonce() {
@@ -846,6 +939,7 @@ int main() {
     UNITY_BEGIN();
     RUN_TEST(test_review_matches_seedsigner);
     RUN_TEST(test_sign_adds_signature);
+    RUN_TEST(test_signed_ur_exports_seedsigner_transaction);
     RUN_TEST(test_wrong_seed_rejected);
     RUN_TEST(test_garbage_rejected);
     RUN_TEST(test_foreign_script_with_our_derivation_is_suspicious);
@@ -864,6 +958,7 @@ int main() {
     RUN_TEST(test_multisig_fake_change);
     RUN_TEST(test_multisig_wrong_wallet);
     RUN_TEST(test_signing_is_deterministic);
+    RUN_TEST(test_same_key_two_inputs_sign_deterministically);
     RUN_TEST(test_any_change_gives_another_nonce);
     RUN_TEST(test_single_sig_with_descriptor_loaded);
     RUN_TEST(test_input_with_foreign_script_rejected);
