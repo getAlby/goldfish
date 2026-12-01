@@ -343,6 +343,11 @@ impl BackupSheet {
                 qr_svg(&part).ok().map(|s| format!("<figure>{s}<figcaption>{i} of {parts}</figcaption></figure>"))
             })
             .collect();
+        let codes = if codes.is_empty() {
+            String::new()
+        } else {
+            format!("\n  <div><span class=\"cap\">Scan each code, in any order, with Dove or Goldfish</span><div class=\"codes\">{codes}</div></div>")
+        };
         let fewer = if m < n { format!(" With only {m} of the {n} seeds, you need this sheet too.") } else { String::new() };
         format!(
             r##"<!doctype html>
@@ -443,7 +448,7 @@ impl BackupSheet {
 <div class="signers">
 {signers}</div>
 <ol class="steps">
-  <li><strong>Add the wallet</strong><span>In Dove, scan the codes on page 2, in any order. In another wallet app, type in the descriptor.</span></li>
+  <li><strong>Add the wallet</strong><span>In Dove, scan the codes on page 2, in any order. In another wallet app, open the descriptor file or type it in.</span></li>
   <li><strong>Check before funding</strong><span>The first address, and each seed's fingerprint with its passphrase if it has one, must match this sheet.</span></li>
   <li><strong>Sign with any {m}</strong><span>Any {m} of the {n} seeds sign, with their passphrases if any.{fewer}</span></li>
 </ol>
@@ -456,8 +461,7 @@ impl BackupSheet {
 <div class="keep"><span class="cap sec">Descriptor, {m} of {n}, {network}</span>
 <div class="desc">
   <div><span class="mono">{descriptor}</span>
-  <span class="cap" style="margin-top:2mm">First address</span><span class="mono">{address}</span></div>
-  <div><span class="cap">Scan each code, in any order, with Dove or Goldfish</span><div class="codes">{codes}</div></div>
+  <span class="cap" style="margin-top:2mm">First address</span><span class="mono">{address}</span></div>{codes}
 </div></div>
 </main>
 </body></html>
@@ -1172,8 +1176,11 @@ impl TextScanner {
                     *self = Self { total: n, ..Self::default() };
                 }
                 if self.decoder.receive(&lower).is_err() {
-                    *self = Self { total: n, ..Self::default() };
-                    self.decoder.receive(&lower).map_err(err)?;
+                    // a part of another text with as many parts starts over
+                    // with it; a damaged one is skipped, keeping what we have
+                    let mut fresh = ur::Decoder::default();
+                    fresh.receive(&lower).map_err(err)?;
+                    *self = Self { decoder: fresh, total: n };
                 }
                 match self.decoder.message().map_err(err)? {
                     Some(m) if self.decoder.complete() => m,
@@ -1665,6 +1672,21 @@ mod tests {
             got = scanner.receive(&b.next_part().unwrap()).unwrap();
         }
         assert_eq!(got.as_deref(), Some("y".repeat(450).as_str()));
+
+        // a damaged part is skipped: the parts already read are kept
+        let mut scanner = TextScanner::default();
+        let mut c = text_encoder(&long).unwrap();
+        let parts: Vec<String> = (0..c.fragment_count()).map(|_| c.next_part().unwrap()).collect();
+        assert_eq!(scanner.receive(&parts[0]).unwrap(), None);
+        let mut damaged = parts[1].clone();
+        let at = damaged.len() - 3;
+        damaged.replace_range(at..at + 1, if &damaged[at..at + 1] == "a" { "b" } else { "a" });
+        assert!(scanner.receive(&damaged).is_err());
+        let mut got = None;
+        for part in &parts[1..] {
+            got = scanner.receive(part).unwrap();
+        }
+        assert_eq!(got.as_deref(), Some(long.as_str()));
     }
 
     #[test]
