@@ -332,17 +332,24 @@ def test_child_seed_from_the_keypad(dev):
     assert wallet.signers(psbt) == {child.fingerprint}
 
 
-def test_child_seed_words_for_another_wallet(dev):
-    """Words on Child #n: the New seed card flow shows the child's words,
-    and its Seed ready still offers Use it."""
+def test_child_seed_for_another_wallet(dev):
+    """Show QR on Child #n: the child as a Standard SeedQR, the kind
+    phone wallets such as BlueWallet read; Words leads on to the New seed
+    card flow, whose Seed ready still offers Use it."""
     load_by_words(dev, MNEMONIC)
     dev.tap("Wallet options")
     dev.tap("Child seed")
     dev.tap("3")
     dev.tap("OK")
-    dev.tap("Words")
-    assert "Keep it offline" in dev.text()
+    dev.tap("Show QR")
+    assert "Keep it private" in dev.text()
     dev.tap("I understand")
+    assert dev.screen == "CHILD_QR", dev.text()
+    child = Seed(bip85.derive_mnemonic(Seed(MNEMONIC).root, 12, 3))
+    digits = dev.read_qr()
+    assert " ".join(bip39.WORDLIST[int(digits[i:i + 4])] for i in range(0, 48, 4)) == child.mnemonic
+
+    dev.tap("Words")
     texts = dev.texts()
     words = [texts[i + 1] for i, t in enumerate(texts) if t.isdigit()]
     for _ in range(3):
@@ -350,7 +357,6 @@ def test_child_seed_words_for_another_wallet(dev):
         dev.wait(500)
     dev.tap("Written down")
     dev.tap("Skip")   # no QR card
-    child = Seed(bip85.derive_mnemonic(Seed(MNEMONIC).root, 12, 3))
     assert " ".join(words) == child.mnemonic
     assert fingerprint_on_screen(dev) == child.fingerprint
     dev.tap("Use it")

@@ -1134,6 +1134,7 @@ static bool drawing;                     // Draw words: n-1 words by hand, then 
 static bool final_flips;                 // the coin screen is collecting the last word's bits
 static bool card_checked;                // Seed ready follows a checked card
 static bool child_seed;                  // pending is a BIP-85 child of the loaded seed
+static bool child_out;                   // Show QR: the warning leads to the child's QR
 static UiScreen backup_cancel = UI_NEW_SEED;   // where Cancel/Discard on the warning goes
 static bool child_failed;                // the last Continue couldn't derive a child
 static char child_num[11] = "0";         // child number; reset when a length is picked, not by new_seed_wipe
@@ -1235,7 +1236,7 @@ static void new_seed_wipe() {
     secure_zero(txt_sugg, sizeof(txt_sugg));
     secure_zero(txt_tail, sizeof(txt_tail));
     entropy_n = word_n = qr_n = block_i = 0;
-    backup_existing = drawing = final_flips = card_checked = child_seed = false;
+    backup_existing = drawing = final_flips = card_checked = child_seed = child_out = false;
     backup_cancel = UI_NEW_SEED;
 }
 
@@ -2334,16 +2335,26 @@ static void build_page_word() {
 }
 
 // ---------------------------------------------------------------- backup
-// Always a Compact SeedQR (byte mode, ECC L): 21x21 for 12 words, 25x25 for 24,
-// the fewest squares to copy by hand.
-static bool backup_make_qr() {
+// A card is a Compact SeedQR (byte mode, ECC L): 21x21 for 12 words, 25x25 for
+// 24, the fewest squares to copy by hand. A child for another wallet is a
+// Standard SeedQR (numeric, ECC L, 25x25 for its 12 words): phone wallets
+// such as BlueWallet read that one and skip Compact.
+static bool backup_make_qr(bool standard = false) {
     static uint8_t tmp[sizeof(qr_buf)], seg_buf[sizeof(qr_buf)];
-    qrcodegen_Segment seg = qrcodegen_makeBytes(pending.bytes, pending.len, seg_buf);
+    char digits[97];   // on the stack: the heap has no room to spare
+    qrcodegen_Segment seg;
+    if (standard) {
+        seedqr_standard(pending, digits);
+        seg = qrcodegen_makeNumeric(digits, seg_buf);
+    } else {
+        seg = qrcodegen_makeBytes(pending.bytes, pending.len, seg_buf);
+    }
     bool ok = qrcodegen_encodeSegmentsAdvanced(&seg, 1, qrcodegen_Ecc_LOW, 1, 2, qrcodegen_Mask_AUTO, false, tmp, qr_buf);
     secure_zero(tmp, sizeof(tmp));
     secure_zero(seg_buf, sizeof(seg_buf));
+    secure_zero(digits, sizeof(digits));
     qr_n = ok ? qrcodegen_getSize(qr_buf) : 0;
-    return ok && qr_n == (new_words == 24 ? 25 : 21);
+    return ok && qr_n == (standard || new_words == 24 ? 25 : 21);
 }
 
 // Cancel/Discard: wipe the seed and go back to where the flow started.
@@ -2356,13 +2367,15 @@ static void backup_cancel_cb(lv_event_t *) {
 static void build_backup_warning() {
     lv_obj_t *scr = screen();
     lv_obj_align(icon_badge(scr, ICON_WARNING, AMBER, AMBER_DIM, 64), LV_ALIGN_TOP_MID, 0, 36);
-    lv_obj_align(text(scr, "Keep it offline", &rethink_24, TEXT), LV_ALIGN_TOP_MID, 0, 118);
-    lv_obj_align(para(scr, backup_existing ? "Anyone with this QR can take your bitcoin.\nNever photograph it or scan it anywhere else."
-                                           : "Anyone with these words can take your bitcoin.\nNever photograph them or type them anywhere else."),
+    lv_obj_align(text(scr, child_out ? "Keep it private" : "Keep it offline", &rethink_24, TEXT), LV_ALIGN_TOP_MID, 0, 118);
+    lv_obj_align(para(scr, child_out ? "Anyone with this QR can take the child's bitcoin.\nScan it only with the wallet you'll use."
+                           : backup_existing ? "Anyone with this QR can take your bitcoin.\nNever photograph it or scan it anywhere else."
+                                             : "Anyone with these words can take your bitcoin.\nNever photograph them or type them anywhere else."),
                  LV_ALIGN_TOP_MID, 0, 154);
-    bottom_pair(btn_ghost(scr, backup_existing ? "Cancel" : "Discard",
+    bottom_pair(btn_ghost(scr, backup_existing || child_out ? "Cancel" : "Discard",
                           backup_cancel_cb, nullptr, TEXT),
-                btn_primary(scr, "I understand", go_cb, GO(backup_existing ? UI_BACKUP_QR : UI_BACKUP_WORDS)));
+                btn_primary(scr, "I understand", go_cb,
+                            GO(child_out ? UI_CHILD_QR : backup_existing ? UI_BACKUP_QR : UI_BACKUP_WORDS)));
     show(scr);
 }
 
@@ -2388,7 +2401,7 @@ static bool preprinted(int x, int y) {
 // (darker every 5 modules, like the lines on the paper card). With `ring`,
 // the view is the active part plus one module around it: neighbours greyed,
 // pre-printed modules hatched, the part itself framed.
-struct GridView { int c0, r0, cols, rows, cell; bool ring; int ac0, ar0, acols, arows; };
+struct GridView { int c0, r0, cols, rows, cell; bool ring; int ac0, ar0, acols, arows; bool lines = true; };
 static GridView whole_view, block_view;
 
 static void grid_draw_cb(lv_event_t *e) {
@@ -2432,6 +2445,7 @@ static void grid_draw_cb(lv_event_t *e) {
             }
         }
     if (!g->ring) {
+        if (!g->lines) return;   // a QR to scan, not to copy: no grid across it
         for (int i = 0; i <= g->cols; i++)
             if (block_edge(g->c0 + i)) rect(i * s, 0, i * s, g->rows * s, major);
         for (int i = 0; i <= g->rows; i++)
@@ -2703,8 +2717,38 @@ static void build_seed_ready() {
     lv_timer_set_repeat_count(ready_timer, 1);
 }
 
+// Show QR on Child #n: the warning, then the child as a Standard SeedQR.
+void ui_child_out() {
+    if (ui_current() != UI_CHILD_READY || !child_seed) return;
+    child_out = true;
+    ui_goto(UI_BACKUP_WARNING);
+}
+static void child_out_cb(lv_event_t *) { ui_child_out(); }
+static void child_words_cb(lv_event_t *) { child_out = false; ui_goto(UI_BACKUP_WORDS); }
+static void child_qr_back_cb(lv_event_t *) { child_out = false; ui_goto(UI_CHILD_READY); }
+
+// The child for another wallet to scan, with its words a tap away for a
+// wallet that can't (they lead on into the New seed card flow).
+static void build_child_qr() {
+    lv_obj_t *scr = screen();
+    char title[24];
+    snprintf(title, sizeof(title), "Child #%s", child_num);
+    topbar(scr, title, child_qr_back_cb);
+    if (!backup_make_qr(true)) {
+        lv_obj_align(para(scr, "The QR code couldn't be made. Show the words instead."), LV_ALIGN_TOP_MID, 0, BAR + 60);
+    } else {
+        const int cell = 180 / qr_n;
+        whole_view = {0, 0, qr_n, qr_n, cell, false, 0, 0, qr_n, qr_n, false};
+        lv_obj_t *c = white_card(scr, qr_n * cell + 17, qr_n * cell + 17);
+        lv_obj_align(c, LV_ALIGN_TOP_MID, 0, BAR + 2);
+        lv_obj_center(grid(c, &whole_view));
+    }
+    bottom_pair(btn_ghost(scr, "Words", child_words_cb, nullptr, TEXT), btn_primary(scr, "Done", to_home_cb));
+    show(scr);
+}
+
 // Child #n, right after the keypad: its fingerprint, then Use it to sign with
-// it here, or Words to hand it to another wallet (the New seed card flow).
+// it here, or Show QR to hand it to another wallet (as a QR, or its words).
 // Signing here needs no words: the seed and the number make the child again.
 static void build_child_ready() {
     lv_obj_t *scr = screen();
@@ -2718,7 +2762,7 @@ static void build_child_ready() {
     lv_obj_align(para(scr, note, &inter_13, TEXT_2), LV_ALIGN_TOP_MID, 0, BAR + 84);
     lv_obj_align(para(scr, "Use it sets your seed aside until you load it again.", &inter_13, TEXT_3),
                  LV_ALIGN_TOP_MID, 0, BAR + 136);
-    bottom_pair(btn_ghost(scr, "Words", go_cb, GO(UI_BACKUP_WARNING), TEXT), btn_primary(scr, "Use it", child_use_cb));
+    bottom_pair(btn_ghost(scr, "Show QR", child_out_cb, nullptr, TEXT), btn_primary(scr, "Use it", child_use_cb));
     show(scr);
     ready_timer = lv_timer_create(ready_tick, 200, fp);   // after the fade-in
     lv_timer_set_repeat_count(ready_timer, 1);
@@ -3339,7 +3383,8 @@ static bool seed_entry_screen(UiScreen s) {
 // The card flow: for a new seed, or the loaded one.
 static bool backup_screen(UiScreen s) {
     return s == UI_BACKUP_WARNING || s == UI_BACKUP_WORDS || s == UI_BACKUP_CHOICE || s == UI_BACKUP_QR ||
-           s == UI_BACKUP_BLOCK || s == UI_BACKUP_SCAN || s == UI_SEED_READY || s == UI_CHILD_READY;
+           s == UI_BACKUP_BLOCK || s == UI_BACKUP_SCAN || s == UI_SEED_READY || s == UI_CHILD_READY ||
+           s == UI_CHILD_QR;
 }
 
 // ---------------------------------------------------------------- brightness
@@ -3754,6 +3799,7 @@ void ui_goto(UiScreen s) {
         case UI_BACKUP_SCAN: build_scan(SCAN_CONFIRM); break;
         case UI_CHILD_INDEX: build_child_index(); break;
         case UI_CHILD_READY: build_child_ready(); break;
+        case UI_CHILD_QR: build_child_qr(); break;
         case UI_MULTISIG: build_multisig(); break;
         case UI_PAGE_FOUND: build_page_found(); break;
         case UI_PAGE_READING: build_page_reading(); break;

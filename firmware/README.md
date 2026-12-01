@@ -213,8 +213,10 @@ child of the loaded seed (BIP39, English, 12 words, child number 0 to
 same child, so signing with it needs no words written down: Use it loads the
 child in place of the seed, and Wallet shows a CHILD #n chip. The seed, its
 passphrase and its multisig wallet are gone from RAM until the seed is loaded
-again. Words hands the child to another wallet instead, like a new seed:
-warning, words, optional QR card and check, then its fingerprint, with Use it
+again. Show QR hands the child to another wallet instead: a warning, then the
+child as a Standard SeedQR (numeric, 25×25), the kind phone wallets scan
+(BlueWallet reads Standard and skips Compact). Words there goes on like a new
+seed: words, optional QR card and check, then its fingerprint, with Use it
 there too. Leaving the flow wipes the child.
 
 Amounts follow [BIP177](https://github.com/bitcoin/bips/blob/master/bip-0177.mediawiki)
@@ -336,7 +338,7 @@ hash of each commit's build in the run summary.
 pio test -e test
 ```
 
-- SeedQR decoding: the vectors in SeedSigner's SeedQR spec
+- SeedQR decoding, and Standard SeedQR encoding back to the same digits: the vectors in SeedSigner's SeedQR spec
 - QR scanning: the pictures in `sim/samples`, in a frame the size of the board camera's (240x180)
 - Key derivation: the BIP84 test vector (fingerprint `73c5da0a`, zpub, testnet vpub),
   the same seed's BIP-48 multisig keys (Zpub, testnet Vpub) worked out by embit,

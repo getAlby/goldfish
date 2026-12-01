@@ -32,7 +32,8 @@
 //        bootloader, a USB drive for firmware.uf2 (only with no seed loaded)
 //   Wallet options -> Child seed (BIP-85): child number -> Child #n (its fingerprint)
 //        -> Use it: the child replaces the loaded seed -> Wallet (CHILD #n chip)
-//        -> Words: the New seed card flow from the warning on (words, QR card?,
+//        -> Show QR: warning -> the child as a Standard SeedQR -> Done
+//           (Words: the New seed card flow on from the words: QR card?,
 //           Seed ready, which offers Use it too)
 
 enum UiScreen {
@@ -64,7 +65,8 @@ enum UiScreen {
     UI_BACKUP_SCAN,      // scan the hand-made card; must hold the same seed
     UI_SEED_READY,       // end of New seed: fingerprint, nothing loaded (a child: Use it)
     UI_CHILD_INDEX,      // BIP-85 child seed: child number keypad, 12 words
-    UI_CHILD_READY,      // the child's fingerprint: Use it, or Words to back it up
+    UI_CHILD_READY,      // the child's fingerprint: Use it, or Show QR
+    UI_CHILD_QR,         // the child as a Standard SeedQR for another wallet, words a tap away
     UI_MULTISIG,         // a scanned multisig descriptor, to check before it is used
     UI_PAGE_FOUND,       // the page's photo with the words found boxed: Read or Retake
     UI_PAGE_READING,     // progress while the page's words are read
@@ -107,6 +109,8 @@ const uint8_t *ui_backup_qr();
 void ui_child_seed(uint32_t index);
 // "Use it" on Child #n (or the child's Seed ready): load the child in place of the seed.
 void ui_child_use();
+// "Show QR" on Child #n: the warning, then the child's Standard SeedQR.
+void ui_child_out();
 bool ui_page_read();           // read the words on Scan seed now (it also starts by itself): false if there's no picture
 bool ui_page_found_read();     // "Read" on Words found: false if nothing was found
 int ui_page_count();           // words on the Check words list

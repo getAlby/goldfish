@@ -48,6 +48,18 @@ void test_standard_12() {
     TEST_ASSERT_EQUAL_HEX8_ARRAY(want, e.bytes, 16);
 }
 
+// Encoding gives back the spec's digits, and they decode to the same entropy.
+void test_standard_encode() {
+    const char *vectors[] = {SPEC12_STANDARD, V1_STANDARD};
+    for (const char *v : vectors) {
+        SeedEntropy e;
+        TEST_ASSERT_EQUAL(SEEDQR_OK, seedqr_decode((const uint8_t *)v, strlen(v), &e));
+        char out[97];
+        seedqr_standard(e, out);
+        TEST_ASSERT_EQUAL_STRING(v, out);
+    }
+}
+
 void test_bad_checksum() {
     char s[49];
     memcpy(s, SPEC12_STANDARD, 49);
@@ -76,6 +88,7 @@ int main() {
     RUN_TEST(test_standard_24);
     RUN_TEST(test_compact_24);
     RUN_TEST(test_standard_12);
+    RUN_TEST(test_standard_encode);
     RUN_TEST(test_bad_checksum);
     RUN_TEST(test_bad_index);
     RUN_TEST(test_not_seedqr);

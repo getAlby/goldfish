@@ -453,8 +453,10 @@ static int run_shots(const char *dir) {
     ui_child_seed((uint32_t)strtoul(ui_child_number(), nullptr, 10));
     if (ui_current() != UI_CHILD_READY) { fprintf(stderr, "child seed did not start\n"); return 1; }
     pump(600); save(dir, "32c_child_ready");
-    ui_goto(UI_BACKUP_WARNING);   // Words
-    ui_goto(UI_BACKUP_WORDS); pump(300); save(dir, "33_child_words");
+    ui_child_out();                   // Show QR
+    pump(300); save(dir, "33a_child_warning");
+    ui_goto(UI_CHILD_QR); pump(300); save(dir, "33b_child_qr");
+    ui_goto(UI_BACKUP_WORDS); pump(300); save(dir, "33_child_words");   // Words
     ui_goto(UI_BACKUP_QR);
     ui_goto(UI_BACKUP_BLOCK);
     while (ui_current() == UI_BACKUP_BLOCK) ui_backup_next();

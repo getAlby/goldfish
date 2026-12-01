@@ -1,4 +1,6 @@
 #include "seedqr.h"
+#include "seed_create.h"
+#include <stdio.h>
 #include <string.h>
 #include <wally_crypto.h>
 
@@ -57,4 +59,12 @@ SeedQrResult seedqr_decode(const uint8_t *data, size_t len, SeedEntropy *out) {
         return SEEDQR_OK;
     }
     return SEEDQR_NOT_SEEDQR;
+}
+
+void seedqr_standard(const SeedEntropy &e, char out[97]) {
+    uint16_t idx[24];
+    int n = seed_word_indexes(e, idx);
+    for (int w = 0; w < n; w++) snprintf(out + 4 * w, 5, "%04u", unsigned(idx[w]));
+    out[4 * n] = 0;
+    secure_zero(idx, sizeof(idx));
 }

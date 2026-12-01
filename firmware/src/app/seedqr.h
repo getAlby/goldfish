@@ -2,7 +2,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// SeedQR decoding (https://github.com/SeedSigner/seedsigner/blob/dev/docs/seed_qr/README.md)
+// SeedQR decoding and Standard encoding (https://github.com/SeedSigner/seedsigner/blob/dev/docs/seed_qr/README.md)
 //
 // Standard SeedQR: numeric QR, each BIP39 word as its 4-digit index (0000-2047),
 //                  48 digits for 12 words, 96 for 24.
@@ -29,6 +29,11 @@ SeedQrResult seedqr_decode(const uint8_t *data, size_t len, SeedEntropy *out);
 
 // Number of BIP39 words for the decoded entropy (12 or 24).
 inline int seedqr_word_count(const SeedEntropy &e) { return int(e.len * 3 / 4); }
+
+// The Standard SeedQR payload for `e`: 48 or 96 digits and a NUL, for a QR
+// in numeric mode. Phone wallets read this one (BlueWallet skips Compact).
+// The caller wipes `out`.
+void seedqr_standard(const SeedEntropy &e, char out[97]);
 
 void seedqr_wipe(SeedEntropy *e);
 
