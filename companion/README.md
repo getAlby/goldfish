@@ -6,7 +6,7 @@ transactions as PSBTs, shows them to Goldfish as QR codes, reads the signed
 PSBT back from Goldfish's screen and broadcasts it. Draft brand name **Dove**
 (`marketing/companion/`).
 
-Status: 0.1, in Tauri 2, Linux desktop only: single-sig native segwit
+Status: 0.2, in Tauri 2, Linux desktop only: single-sig native segwit
 (`84h`) or `wsh(sortedmulti)` multisig, signet or mainnet. Not for real funds;
 the guides still use Sparrow.
 
@@ -171,7 +171,7 @@ from the main checkout rather than a worktree).
 
 ## Release
 
-A `dove-v*` tag (`dove-v0.1.0`) runs `.github/workflows/companion-release.yml`:
+A `dove-v*` tag (`dove-v0.2.0`) runs `.github/workflows/companion-release.yml`:
 it checks the tag against the version in `Cargo.toml` and `tauri.conf.json`
 (bump both, and `Cargo.lock`, first), runs the tests, builds the `.deb` and
 the AppImage with `cargo tauri build` (the tools Tauri downloads for the
@@ -182,8 +182,8 @@ Goldfish's, whose tags are `v*`. These builds aren't reproducible, unlike the
 firmware.
 
 ```bash
-gh attestation verify dove-0.1.0-x86_64.AppImage --repo getAlby/goldfish \
-  --signer-workflow getAlby/goldfish/.github/workflows/companion-release.yml --source-ref refs/tags/dove-v0.1.0
+gh attestation verify dove-0.2.0-x86_64.AppImage --repo getAlby/goldfish \
+  --signer-workflow getAlby/goldfish/.github/workflows/companion-release.yml --source-ref refs/tags/dove-v0.2.0
 ```
 
 ## Not done yet
