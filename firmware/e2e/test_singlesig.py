@@ -328,6 +328,7 @@ def test_back_shows_the_word_entered_there(dev):
     for _ in range(3):
         dev.back()
     assert "Word 1 of 12" in dev.text() and field() == "crew_"
+    assert "24 words" not in dev.texts()         # switching length would drop them unasked
     dev.back()
     assert "Discard these words?" in dev.text() and dev.screen == "ENTER_WORDS"
     dev.tap("Cancel")
@@ -339,6 +340,22 @@ def test_back_shows_the_word_entered_there(dev):
     assert field() == "_"
     dev.back()
     assert dev.screen == "HOME"
+
+
+def test_back_from_the_last_words_flips(dev):
+    """Draw words: Back from the last word's coin flips shows the word drawn
+    before it, and that word stays when going forward again."""
+    words = "crew marble private market zoo vote wing year abandon able about".split()
+    dev.tap("Create new seed")
+    dev.tap("Draw words")
+    field = lambda: next(t for t in dev.texts() if t.endswith("_"))
+    type_words(dev, " ".join(words))
+    assert "Last word" in dev.text()
+    dev.back()
+    assert "Word 11 of 11" in dev.text() and field() == "about_"
+    dev.back()
+    dev.tap("able")
+    assert "Word 11 of 11" in dev.text() and field() == "about_"
 
 
 def test_switching_key_type_and_network_asks_first(dev):

@@ -63,7 +63,6 @@ static void to_home_cb(lv_event_t *) { ui_goto(UI_HOME); }
 
 static void place_bottom(lv_obj_t *o) { lv_obj_align(o, LV_ALIGN_BOTTOM_MID, 0, -M); }
 
-// Secondary + primary side by side at the bottom.
 // A confirmation over the screen that asks, for a step that changes which
 // wallet this is or throws something away: what will happen, Cancel, and the
 // step's own word on the button. It sits on the top layer, so the screen under
@@ -121,6 +120,7 @@ static void ask(const char *title, const char *body, const char *yes, void (*run
     lv_obj_align(go, LV_ALIGN_RIGHT_MID, 0, 0);
 }
 
+// Secondary + primary side by side at the bottom.
 static void bottom_pair(lv_obj_t *secondary, lv_obj_t *primary) {
     lv_obj_set_size(secondary, 76, 48);
     lv_obj_set_width(primary, CW - 76 - 8);
@@ -1677,12 +1677,15 @@ static lv_obj_t *entropy_key(lv_obj_t *scr, int x, int y, int w, int h, const ch
     return b;
 }
 
+static void word_recall();
+
 // From the last word's coin flips, back to the drawn words.
 static void final_flips_back_cb(lv_event_t *) {
     final_flips = false;
     secure_zero(entropy_in, sizeof(entropy_in));
     entropy_n = 0;
-    word_idx[--word_n] = 0;
+    word_n--;
+    word_recall();
     ui_goto(UI_ENTER_WORDS);
 }
 
@@ -1889,7 +1892,7 @@ static void build_enter_words() {
     for (int b = 0; b < 26; b++) lv_buttonmatrix_set_button_ctrl(word_kb, b, lv_buttonmatrix_ctrl_t(KB_CHAR));
     lv_obj_add_event_cb(word_kb, kb_cb, LV_EVENT_VALUE_CHANGED, nullptr);
     // Enter words starts at 12; a seed with 24 switches here, before the first word.
-    if (!drawing && !word_n && edit_slot < 0)   // not while fixing one word of a page
+    if (!drawing && !word_have && edit_slot < 0)   // not while fixing one word of a page, nor once words are in
         lv_obj_align(quiet_link(scr, new_words == 12 ? "24 words" : "12 words", restore_length_cb, nullptr),
                      LV_ALIGN_TOP_MID, 0, BAR + 92);
     lv_obj_move_foreground(word_kb);   // its key balloons go over the link
