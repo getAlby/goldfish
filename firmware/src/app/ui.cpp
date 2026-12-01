@@ -24,13 +24,45 @@
 #include "wallet.h"
 #include "word_reader.h"
 #include "src/libs/qrcode/qrcodegen.h"
+#include "src/stdlib/builtin/lv_tlsf.h"
 
 using namespace th;
 
 static UiScreen current = UI_HOME;
 static bool fresh_backup;                // Seed loaded screen follows a checked backup
 
-static void show(lv_obj_t *scr) { lv_screen_load_anim(scr, LV_SCR_LOAD_ANIM_FADE_IN, 120, 0, true); }
+// LVGL frees without wiping, so its pool keeps what screens held: a label's
+// copy of a word read from a written backup, the draw tasks that drew a
+// SeedQR's squares. After each screen change, once the screen before is
+// deleted, every free block is taken, zeroed and given back.
+static void lvgl_wipe_free(void *) {
+    void *held = nullptr;
+    for (;;) {
+        lv_mem_monitor_t m;
+        lv_mem_monitor(&m);
+        size_t n = m.free_biggest_size;
+        void *p = nullptr;
+        // a large request is rounded up to its size class: step down until one fits
+        while (n >= sizeof(void *) && !(p = lv_malloc(n))) n -= n / 32 + 1;
+        if (!p) break;
+        secure_zero(p, lv_tlsf_block_size(p));   // all of it, also a tail too small to split off
+        *(void **)p = held;
+        held = p;
+    }
+    while (held) {
+        void *next = *(void **)held;
+        lv_free(held);
+        held = next;
+    }
+}
+
+// SCREEN_LOADED comes just before the old screen is deleted: wipe right after.
+static void screen_loaded_cb(lv_event_t *) { lv_async_call(lvgl_wipe_free, nullptr); }
+
+static void show(lv_obj_t *scr) {
+    lv_obj_add_event_cb(scr, screen_loaded_cb, LV_EVENT_SCREEN_LOADED, nullptr);
+    lv_screen_load_anim(scr, LV_SCR_LOAD_ANIM_FADE_IN, 120, 0, true);
+}
 
 // Before a step that holds the screen (deriving a key from a seed): "Loading…"
 // over everything, drawn now. The next ui_goto (once its screen is built), or
