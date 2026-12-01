@@ -31,8 +31,12 @@ the guides still use Sparrow.
   descriptor, save it as a `.txt` (one line, with its checksum, the way wallet
   apps import it), or save a backup sheet to print: an HTML page that opens
   in the browser, with the wallet type (M of N, `wsh(sortedmulti)`), the
-  network, each cosigner's fingerprint, path and xpub, the descriptor and its
-  QR, the first receive address, the day it was made and short recovery
+  network and each cosigner's fingerprint and path on page 1 with short
+  recovery steps, and on page 2 the descriptor's text, the first receive
+  address and the descriptor again as numbered QR codes: the parts of a `bytes`
+  UR (as Dove animates a long descriptor on screen), each a code of its own, since one code
+  with a whole multisig descriptor is too dense for Goldfish's camera. Dove's
+  Scan a key or descriptor and Goldfish's Scan QR read them in any order. The
   steps: check the address and each signer's fingerprint before funding, and
   a signer whose seed had a BIP-39 passphrase needs that exact passphrase too
   (it never goes on the sheet). It holds no seed or private key but shows the

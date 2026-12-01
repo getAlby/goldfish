@@ -34,7 +34,13 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
    Connect wallet and Back up as QR, then Passphrase, Multisig, Child seed and
    Network, then Forget seed on its own; the list scrolls
 3. Scan QR: one scanner for a transaction to sign, an address to verify, or a
-   multisig descriptor; the device tells them apart by their format
+   multisig descriptor; the device tells them apart by their format. A tap on
+   the picture (or the `1x` chip in its corner) zooms in 2x, for a code too
+   fine for the whole view, such as a descriptor printed on paper; every
+   scanner starts at 1x. The shutter starts short, which keeps animated QRs
+   on a screen sharp; after a second without a read it may stay open as long
+   as Scan seed's (up to 40 ms), which paper in room light needs, until the
+   next read
 4. Connect wallet (the Watch-only wallet screen): shows the native segwit xpub as
    `[fingerprint/84h/0h/0h]zpub…`, the same static format SeedSigner exports,
    readable by Sparrow, with the start and end of the key under the QR. Tapping
@@ -383,8 +389,8 @@ The build is reproducible: the same commit gives a byte-identical
 `firmware.uf2`, whatever the checkout path or home directory. The platform,
 Arduino core, toolchain, LVGL and libwally are all pinned in `platformio.ini`,
 and `-ffile-prefix-map` keeps the PlatformIO packages path out of the binary.
-The toolchain archives come from URLs in the pinned platform, and PlatformIO
-checks no hash for those; the release workflow checks them against
+The toolchain archives (from URLs in the pinned platform) and LVGL come by URL,
+and PlatformIO checks no hash for those; the release workflow checks them against
 [`toolchain.sha256`](toolchain.sha256) before building.
 Each release tag (`v0.1.0`) gets a GitHub release, built by
 `.github/workflows/release.yml` on a clean runner: `firmware.uf2`, its
@@ -518,6 +524,7 @@ before finalizing the transaction. Coins are made up; nothing is broadcast.
   linked from the xpub QR, a receive address verified, a transaction with
   change reviewed and signed; a 24-word seed typed in; SeedQR Standard and Compact; the QR card check;
   an animated PSBT joined mid-cycle (fountain parts only) both ways and a base64 frame; the signed QR read in full screen;
+  Scan QR's zoom chip, 1x to 2x and back, an address read at 2x, and the next scanner at 1x again;
   another seed's transaction, another wallet's address, and fake change;
   two coins without their previous transactions refused, saying what to do, and one coin signed;
   a transaction whose key has fingerprint `00000000` or no key path; 9 outputs;

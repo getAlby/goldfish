@@ -461,6 +461,15 @@ static lv_timer_t *scan_timer;
 // SCAN_SEED: written words, read once the camera holds still on them, or a SeedQR, read as soon as it is seen
 enum ScanMode { SCAN_SEED, SCAN_WALLET, SCAN_CONFIRM };
 static ScanMode scan_mode;
+// Scan QR starts with a short shutter, which keeps animated QRs on a screen
+// sharp. Paper in room light needs more: after ASSIST_MS without a read it
+// gets Scan seed's long exposure, and a read brings the short one back.
+// A tap on the picture zooms in 2x, for a code too fine for the whole view
+// (a descriptor on paper); the chip in its corner says which.
+#define ASSIST_MS 1000
+static bool qr_assist, qr_zoomed;
+static uint32_t qr_last_read;
+static lv_obj_t *zoom_chip;
 static AddressCheck check;
 static int qr_w, qr_h;
 static UrDecoder ur_dec;
@@ -494,6 +503,8 @@ static bool page_retake, page_armed;
 static void scan_stop(bool camera_off = true) {
     if (scan_timer) lv_timer_delete(scan_timer);
     scan_timer = nullptr;
+    platform_camera_zoom(false);   // Scan QR's; the next screen wants the whole view
+    zoom_chip = nullptr;
     if (camera_off) platform_camera_stop();
     qrscan_free();
     qr_w = qr_h = 0;
@@ -787,6 +798,11 @@ static void scan_tick(lv_timer_t *) {
     st_codes += found;
     st_ms += dt;
     if (dt > st_max) st_max = dt;
+    if (scan_mode != SCAN_SEED) {
+        if (found) qr_last_read = lv_tick_get();
+        bool assist = !found && lv_tick_elaps(qr_last_read) >= ASSIST_MS;
+        if (assist != qr_assist) platform_camera_long_exposure(qr_assist = assist);
+    }
     if (lv_tick_elaps(st_t0) >= 1000) {
         uint32_t span = lv_tick_elaps(st_t0);
         lv_label_set_text_fmt(scan_stats, "%lu.%lu fps  %lu.%lu qr/s  %lu ms (%lu)",
@@ -860,11 +876,20 @@ static void preview_image(lv_obj_t *scr) {
     lv_obj_set_pos(preview_img, 0, BAR);
 }
 
+void ui_scan_zoom() {
+    if (!zoom_chip) return;   // only Scan QR has it
+    platform_camera_zoom(qr_zoomed = !qr_zoomed);
+    lv_label_set_text(lv_obj_get_child(zoom_chip, 0), qr_zoomed ? "2x" : "1x");
+}
+
 static void build_scan(ScanMode mode) {
     scan_mode = mode;
     cam_err = false;
     bool seed = mode == SCAN_SEED;
     platform_camera_long_exposure(seed);   // a seed holds still; animated QRs need a short shutter
+    qr_assist = qr_zoomed = false;
+    qr_last_read = lv_tick_get();
+    platform_camera_zoom(false);
     if (mode == SCAN_WALLET) ur_decoder_reset(&ur_dec);
     lv_obj_t *scr = screen();
     static const char *titles[] = {"Scan seed", "Scan", "Check card"};
@@ -889,6 +914,16 @@ static void build_scan(ScanMode mode) {
     // Scan seed: a tap takes the picture now, for hands that can't hold still
     // long enough for it to start by itself (a short tap: a long one is the readout)
     if (seed) lv_obj_add_event_cb(preview_img, [](lv_event_t *) { shutter_tap(); }, LV_EVENT_SHORT_CLICKED, nullptr);
+    zoom_chip = nullptr;
+    if (!seed) {
+        zoom_chip = chip(scr, "1x", TEXT, SURFACE);
+        lv_obj_update_layout(zoom_chip);   // between the corner marks, mid right
+        lv_obj_align(zoom_chip, LV_ALIGN_TOP_RIGHT, -6, BAR + (PREV_H - lv_obj_get_height(zoom_chip)) / 2);
+        lv_obj_add_flag(zoom_chip, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_ext_click_area(zoom_chip, 10);
+        lv_obj_add_event_cb(zoom_chip, [](lv_event_t *) { ui_scan_zoom(); }, LV_EVENT_CLICKED, nullptr);
+        lv_obj_add_event_cb(preview_img, [](lv_event_t *) { ui_scan_zoom(); }, LV_EVENT_SHORT_CLICKED, nullptr);
+    }
     // a seed: a square as tall as the preview (a QR, or a written page, is still read anywhere in the picture)
     if (seed) corners(scr, W / 2, BAR + PREV_H / 2, PREV_H - 16, PREV_H - 16);
     else corners(scr, W / 2, BAR + PREV_H / 2, 150, 150);

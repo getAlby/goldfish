@@ -48,6 +48,10 @@ void platform_camera_still_free();
 // auto exposure may go up to 40ms there; other scans keep it short for
 // animated QRs. The board only; a no-op in sim and web.
 void platform_camera_long_exposure(bool on);
+// Platform hook: Scan QR's 2x zoom, for a code too fine for the whole view:
+// while on, platform_camera_frame gives the middle of the view at twice the
+// size (still 240x180). The simulator and the browser ignore it.
+void platform_camera_zoom(bool on);
 // Platform hook: in light too dim for one frame (the board, at its highest
 // gain), make the still the mean of several, waited for (up to ~0.4s: call
 // it from a timer, not a tap, with the user told to hold still). True if it

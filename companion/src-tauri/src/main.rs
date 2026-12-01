@@ -556,12 +556,18 @@ fn scan_start(mode: String, handle: AppHandle, state: State<Shared>) -> Res<()> 
     let device = std::env::var("GOLDFISH_CAMERA").unwrap_or_else(|_| "/dev/video0".into());
     let h = handle.clone();
     let preview_handle = handle.clone();
+    let mut texts = TextScanner::default();
     let camera = Camera::start(&device, move |text| {
         let shared = h.state::<Shared>();
         if mode == "text" {
-            // a cosigner's key or a descriptor, for the page to place
-            let _ = h.emit("text", text);
-            return true;
+            // a cosigner's key or a descriptor (the backup sheet's in parts), for the page to place
+            return match texts.receive(&text) {
+                Ok(Some(text)) => {
+                    let _ = h.emit("text", text);
+                    true
+                }
+                Ok(None) | Err(_) => false,   // more parts to come, or a damaged one: keep looking
+            };
         }
         if mode == "key" {
             let linked = link(&mut shared.lock().unwrap(), &text);

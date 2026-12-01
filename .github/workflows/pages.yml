@@ -75,6 +75,9 @@ jobs:
       # Until the first release exists, the commit being deployed.
       - if: steps.release.outputs.tag == ''
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: 0.13.9   # checked against the checksum this action version ships
+          require-checksums: true
       - if: steps.release.outputs.tag == ''
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -83,8 +86,9 @@ jobs:
       - name: Firmware from this commit
         if: steps.release.outputs.tag == ''
         run: |
-          uv tool install platformio==6.1.19
-          (cd firmware && pio run)
+          # PlatformIO and every Python package it needs, hash-checked
+          uv venv ~/pio && uv pip install -p ~/pio --require-hashes -r .github/requirements/platformio.txt
+          (cd firmware && ~/pio/bin/pio run)
           cp firmware/.pio/build/rp2350_touch_lcd_2/firmware.uf2 "$RUNNER_TEMP/fw/"
           # The version the firmware shows on its home screen (firmware/version.py).
           version=$(sed -n 's/#define FW_VERSION "\(.*\)"/\1/p' firmware/include/version.h)
@@ -113,11 +117,17 @@ jobs:
           fetch-depth: 0   # the release tag
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: 0.13.9   # checked against the checksum this action version ships
+          require-checksums: true
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.platformio
           key: pio-board-${{ hashFiles('firmware/platformio.ini') }}
-      - run: uv tool install platformio==6.1.19
+      # PlatformIO and every Python package it needs, hash-checked
+      - run: uv venv ~/pio && uv pip install -p ~/pio --require-hashes -r "$GITHUB_WORKSPACE/.github/requirements/platformio.txt" && echo ~/pio/bin >> "$GITHUB_PATH"
+      # Pillow, hash-checked
+      - run: uv venv "$RUNNER_TEMP/pillow" && uv pip install -p "$RUNNER_TEMP/pillow" --require-hashes -r .github/requirements/pillow.txt
       - name: Screens from the release
         env:
           TAG: ${{ needs.firmware.outputs.tag }}
@@ -126,7 +136,7 @@ jobs:
           rel="$RUNNER_TEMP/release" shots="$RUNNER_TEMP/shots" && mkdir -p "$shots" "$RUNNER_TEMP/screens"
           git worktree add --detach "$rel" "$TAG"
           (cd "$rel/firmware" && pio run -e sim && SIM_SHOTS="$shots" .pio/build/sim/program)
-          uv run --with pillow==13.0.0 python -I - "$shots" firmware/docs/screens "$RUNNER_TEMP/screens" <<'EOF'
+          "$RUNNER_TEMP/pillow/bin/python" -I - "$shots" firmware/docs/screens "$RUNNER_TEMP/screens" <<'EOF'
           import os, sys
           from PIL import Image
           shots, ref, out = sys.argv[1:]
@@ -157,13 +167,17 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-      # No cache: a release tag's screens job could have written one (see screens).
-      - run: uv tool install platformio==6.1.19
-      - uses: mymindstorm/setup-emsdk@4528d102f7230f0e7b276855c01ea1159be0e984 # v16
         with:
-          version: 4.0.10
+          version: 0.13.9   # checked against the checksum this action version ships
+          require-checksums: true
+      # No cache: a release tag's screens job could have written one (see screens).
+      # PlatformIO and every Python package it needs, hash-checked
+      - run: uv venv ~/pio && uv pip install -p ~/pio --require-hashes -r "$GITHUB_WORKSPACE/.github/requirements/platformio.txt" && echo ~/pio/bin >> "$GITHUB_PATH"
+      - run: firmware/web/emsdk.sh "$RUNNER_TEMP/emsdk"
+      # Pillow, hash-checked
+      - run: uv venv "$RUNNER_TEMP/pillow" && uv pip install -p "$RUNNER_TEMP/pillow" --require-hashes -r .github/requirements/pillow.txt
       - name: Browser simulator
-        run: pio pkg install -e sim && make -C web -j"$(nproc)" && mv .pio/build/web "$RUNNER_TEMP/sim"
+        run: pio pkg install -e sim && source "$RUNNER_TEMP/emsdk/emsdk_env.sh" && make -C web -j"$(nproc)" && mv .pio/build/web "$RUNNER_TEMP/sim"
         working-directory: firmware
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -195,7 +209,7 @@ jobs:
           python3 layout/sync.py site
           # Renders are ~2 MB lossless PNGs; serve them as WebP (~15-45 KB each).
           # The repo's pages keep pointing at the PNGs so they still open locally.
-          uv run --with pillow==13.0.0 python -I - site/img/renders <<'EOF'
+          "$RUNNER_TEMP/pillow/bin/python" -I - site/img/renders <<'EOF'
           import pathlib, sys
           from PIL import Image
           for png in pathlib.Path(sys.argv[1]).glob("*.png"):

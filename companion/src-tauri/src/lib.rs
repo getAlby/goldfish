@@ -324,18 +324,30 @@ impl BackupSheet {
   <div><span class="cap">Fingerprint</span><span class="mono fp">{fp}</span></div>
   <div><span class="cap">Path</span><span class="mono">{path}</span></div>
   <div><span class="cap">Held by</span><span class="line"></span></div>
-  <div class="key"><span class="cap">Public key</span><span class="mono">{xpub}</span></div>
 </div>
 "#,
                     no = i + 1,
                     fp = grouped(&c.fingerprint),
                     path = escape(&c.path),
-                    xpub = grouped(&c.xpub)
                 )
             })
             .collect();
-        // the descriptor's QR, to scan it back in; a very long one may not fit a code
-        let qr = qr_svg(&self.descriptor).map(|s| format!("<div class=\"qr\">{s}</div>")).unwrap_or_default();
+        // the descriptor to scan back in: each part of the `bytes` UR Dove
+        // animates, as a code of its own. One code with the whole descriptor
+        // is too dense for Goldfish's 240x180 camera view.
+        let mut encoder = text_encoder(&self.descriptor).ok();
+        let parts = encoder.as_ref().map_or(0, |e| e.fragment_count());
+        let codes: String = (1..=parts)
+            .filter_map(|i| {
+                let part = encoder.as_mut()?.next_part().ok()?;
+                qr_svg(&part).ok().map(|s| format!("<figure>{s}<figcaption>{i} of {parts}</figcaption></figure>"))
+            })
+            .collect();
+        let codes = if codes.is_empty() {
+            String::new()
+        } else {
+            format!("\n  <div><span class=\"cap\">Scan each code, in any order, with Dove or Goldfish</span><div class=\"codes\">{codes}</div></div>")
+        };
         let fewer = if m < n { format!(" With only {m} of the {n} seeds, you need this sheet too.") } else { String::new() };
         format!(
             r##"<!doctype html>
@@ -388,19 +400,23 @@ impl BackupSheet {
   .strip .wide {{ grid-column: 1 / -1; border-left: 0; border-top: .2mm solid var(--line); }}
   .line {{ display: block; height: 5mm; border-bottom: .2mm solid var(--line); }}
 
+  /* one row per signer: their public keys are in the descriptor, in full */
   .signers {{ display: flex; flex-direction: column; gap: 2mm; }}
   .signer {{ display: grid; grid-template-columns: 9mm 32mm 38mm 1fr; border: .3mm solid var(--line); border-radius: 2mm; break-inside: avoid; }}
   .signer > div {{ padding: 2mm 3.5mm 2.2mm; display: flex; flex-direction: column; gap: 1mm; border-left: .2mm solid var(--line); min-width: 0; }}
-  .signer .no {{ grid-row: 1 / 3; display: flex; align-items: center; justify-content: center; font-size: 3.2mm; font-weight: 600; }}
-  .signer .key {{ grid-column: 2 / -1; border-top: .2mm solid var(--line); }}
+  .signer .no {{ display: flex; align-items: center; justify-content: center; font-size: 3.2mm; font-weight: 600; }}
   .signer .fp {{ font-size: 3.6mm; font-weight: 600; }}
 
-  .desc {{ display: grid; grid-template-columns: 38mm 1fr; border: .3mm solid var(--line); border-radius: 2mm; break-inside: avoid; }}
+  .desc {{ border: .3mm solid var(--line); border-radius: 2mm; }}
   .desc > div {{ padding: 3mm 4mm; display: flex; flex-direction: column; gap: 1.2mm; min-width: 0; }}
-  .desc > div + div {{ border-left: .2mm solid var(--line); }}
-  .keep {{ display: flex; flex-direction: column; gap: 1.5mm; break-inside: avoid; }}
-  .keep .sec {{ margin: 0; }}
-  .qr svg {{ width: 30mm; height: auto; display: block; }}
+  .desc > div + div {{ border-top: .2mm solid var(--line); }}
+  .desc > div {{ break-inside: avoid; }}   /* the text, and all the codes, each on one page */
+  .codes {{ display: flex; flex-wrap: wrap; gap: 3mm 6mm; }}
+  .codes figure {{ margin: 0; text-align: center; font-size: 2.8mm; color: var(--grey); break-inside: avoid; }}
+  .codes svg {{ width: 52mm; height: auto; display: block; }}
+  /* the descriptor on a page of its own: text, first address and every code */
+  .keep {{ display: flex; flex-direction: column; gap: 1.5mm; break-before: page; }}
+  .keep .sec {{ margin: 0; break-after: avoid; }}
   .desc .mono {{ font-size: 2.7mm; line-height: 1.45; }}
 
   .steps {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 6mm; margin: 0; padding: 0; list-style: none;
@@ -410,7 +426,7 @@ impl BackupSheet {
                       border: .25mm solid var(--ink); color: var(--ink); font-size: 2.8mm; font-weight: 600;
                       display: flex; align-items: center; justify-content: center; }}
   .steps strong, .store strong {{ color: var(--ink); font-weight: 600; font-size: 3.1mm; }}
-  .store {{ margin-top: auto; padding-top: 3mm; border-top: .2mm solid var(--line); display: grid; grid-template-columns: repeat(3, 1fr);
+  .store {{ padding-top: 3mm; border-top: .2mm solid var(--line); display: grid; grid-template-columns: repeat(3, 1fr);
            gap: 2.5mm 6mm; font-size: 2.6mm; line-height: 1.4; color: var(--grey); break-inside: avoid; }}
   .store > .cap {{ grid-column: 1 / -1; color: var(--ink); font-weight: 600; }}
   .store > div {{ display: grid; grid-template-columns: 6mm 1fr; grid-template-rows: min-content 1fr; column-gap: 2.5mm; }}
@@ -431,14 +447,8 @@ impl BackupSheet {
 <span class="cap sec">Signers</span>
 <div class="signers">
 {signers}</div>
-<div class="keep"><span class="cap sec">Descriptor</span>
-<div class="desc">
-  <div>{qr}</div>
-  <div><span class="mono">{descriptor}</span>
-  <span class="cap" style="margin-top:2mm">First address</span><span class="mono">{address}</span></div>
-</div></div>
 <ol class="steps">
-  <li><strong>Add the wallet</strong><span>In a wallet app that takes a descriptor, such as Dove or Sparrow: scan the QR or type it in.</span></li>
+  <li><strong>Add the wallet</strong><span>In Dove, scan the codes on page 2, in any order. In another wallet app, open the descriptor file or type it in.</span></li>
   <li><strong>Check before funding</strong><span>The first address, and each seed's fingerprint with its passphrase if it has one, must match this sheet.</span></li>
   <li><strong>Sign with any {m}</strong><span>Any {m} of the {n} seeds sign, with their passphrases if any.{fewer}</span></li>
 </ol>
@@ -448,6 +458,11 @@ impl BackupSheet {
   <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.5"/><path d="M4 20 20 4"/></svg><strong>Private, not secret</strong><span>It can't move coins, but it shows your balance and every payment.</span></div>
   <div><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9.5" r="2.5"/><path d="M15.5 14.4A5 5 0 0 1 21 19"/></svg><strong>Plan for heirs</strong><span>Someone you trust should know this sheet and the seeds exist, and where.</span></div>
 </div>
+<div class="keep"><span class="cap sec">Descriptor, {m} of {n}, {network}</span>
+<div class="desc">
+  <div><span class="mono">{descriptor}</span>
+  <span class="cap" style="margin-top:2mm">First address</span><span class="mono">{address}</span></div>{codes}
+</div></div>
 </main>
 </body></html>
 "##,
@@ -1136,6 +1151,47 @@ impl PsbtScanner {
     }
 }
 
+/// Collects a cosigner's key or a descriptor from what the camera reads: the
+/// text of one QR, or a `bytes` UR in parts, as the backup sheet prints the
+/// descriptor (scanned in any order).
+#[derive(Default)]
+pub struct TextScanner {
+    decoder: ur::Decoder,
+    total: usize,
+}
+
+impl TextScanner {
+    /// Feed one decoded QR. Ok(Some) once the whole text is in.
+    pub fn receive(&mut self, text: &str) -> Res<Option<String>> {
+        let t = text.trim();
+        let lower = t.to_lowercase();
+        if !lower.starts_with("ur:bytes/") {
+            return Ok(Some(t.to_string()));
+        }
+        let cbor = match part_indices(&lower) {
+            None => ur::decode(&lower).map_err(err)?.1,
+            Some((_, n)) => {
+                // parts of another text: start over with them
+                if self.total != n {
+                    *self = Self { total: n, ..Self::default() };
+                }
+                if self.decoder.receive(&lower).is_err() {
+                    // a part of another text with as many parts starts over
+                    // with it; a damaged one is skipped, keeping what we have
+                    let mut fresh = ur::Decoder::default();
+                    fresh.receive(&lower).map_err(err)?;
+                    *self = Self { decoder: fresh, total: n };
+                }
+                match self.decoder.message().map_err(err)? {
+                    Some(m) if self.decoder.complete() => m,
+                    _ => return Ok(None),
+                }
+            }
+        };
+        String::from_utf8(cbor_unbytes(&cbor)?.to_vec()).map(Some).map_err(err)
+    }
+}
+
 pub fn psbt_base64(psbt: &Psbt) -> String {
     B64.encode(psbt.serialize())
 }
@@ -1562,6 +1618,75 @@ mod tests {
         let all = backup_sheet(&multisig_from_keys(3, &keys).unwrap(), "2026-11-28").unwrap();
         assert!(!all.html().contains("only 3 of the 3"));
         assert!(backup_sheet(&abandon_account(), "2026-11-28").is_err());
+    }
+
+    #[test]
+    fn the_sheet_prints_the_descriptor_in_parts_goldfish_can_read() {
+        let mut c = three_cosigners();
+        c.push(cosigner("abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"));
+        c.push(cosigner("letter advice cage absurd amount doctor acoustic avoid letter advice cage above"));
+        let keys: Vec<&str> = c.iter().map(|(_, k)| k.as_str()).collect();
+        for (m, n) in [(2, 3), (3, 5)] {
+            // each part of the descriptor's bytes UR, a small code of its own,
+            // and together they give the descriptor back
+            let sheet = backup_sheet(&multisig_from_keys(m, &keys[..n]).unwrap(), "2026-12-01").unwrap();
+            let html = sheet.html();
+            let mut encoder = text_encoder(&sheet.descriptor).unwrap();
+            let parts = encoder.fragment_count();
+            assert!(parts > 1 && html.contains(&format!("1 of {parts}<")) && html.contains(&format!("{parts} of {parts}<")));
+            assert!(html.contains("Scan each code, in any order, with Dove or Goldfish") && html.matches("<figure>").count() == parts);
+            let mut decoder = ur::Decoder::default();
+            for part in (0..parts).map(|_| encoder.next_part().unwrap()).collect::<Vec<_>>().iter().rev() {
+                assert!(html.contains(&qr_svg(part).unwrap()));
+                // version 10 at most: the board reads it well short of filling its view
+                assert!(qrcode::QrCode::with_error_correction_level(part.to_uppercase(), qrcode::EcLevel::L).unwrap().width() <= 57);
+                decoder.receive(part).unwrap();
+            }
+            assert_eq!(cbor_unbytes(&decoder.message().unwrap().unwrap()).unwrap(), sheet.descriptor.as_bytes());
+            // Dove's own scanner reads them too, in any order, and the text links
+            let mut scanner = TextScanner::default();
+            let mut encoder = text_encoder(&sheet.descriptor).unwrap();
+            let mut parts: Vec<String> = (0..parts).map(|_| encoder.next_part().unwrap().to_uppercase()).collect();
+            parts.rotate_left(2);
+            let last = parts.pop().unwrap();
+            for part in &parts {
+                assert_eq!(scanner.receive(part).unwrap(), None);
+            }
+            let text = scanner.receive(&last).unwrap().unwrap();
+            assert_eq!(parse_wallet(&text).unwrap().descriptor, sheet.descriptor);
+        }
+    }
+
+    #[test]
+    fn the_text_scanner_passes_plain_text_and_starts_over_on_other_parts() {
+        let mut scanner = TextScanner::default();
+        assert_eq!(scanner.receive("  [d4ff2c22/48h/1h/0h/2h]tpubABC \n").unwrap().as_deref(), Some("[d4ff2c22/48h/1h/0h/2h]tpubABC"));
+        let long = "x".repeat(450);
+        let mut a = text_encoder(&long).unwrap();
+        let mut b = text_encoder(&"y".repeat(450)).unwrap();
+        assert_eq!(a.fragment_count(), b.fragment_count());
+        assert_eq!(scanner.receive(&a.next_part().unwrap()).unwrap(), None);
+        // a part of another text of the same length: that one from here on
+        let mut got = None;
+        for _ in 0..b.fragment_count() {
+            got = scanner.receive(&b.next_part().unwrap()).unwrap();
+        }
+        assert_eq!(got.as_deref(), Some("y".repeat(450).as_str()));
+
+        // a damaged part is skipped: the parts already read are kept
+        let mut scanner = TextScanner::default();
+        let mut c = text_encoder(&long).unwrap();
+        let parts: Vec<String> = (0..c.fragment_count()).map(|_| c.next_part().unwrap()).collect();
+        assert_eq!(scanner.receive(&parts[0]).unwrap(), None);
+        let mut damaged = parts[1].clone();
+        let at = damaged.len() - 3;
+        damaged.replace_range(at..at + 1, if &damaged[at..at + 1] == "a" { "b" } else { "a" });
+        assert!(scanner.receive(&damaged).is_err());
+        let mut got = None;
+        for part in &parts[1..] {
+            got = scanner.receive(part).unwrap();
+        }
+        assert_eq!(got.as_deref(), Some(long.as_str()));
     }
 
     #[test]
