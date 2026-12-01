@@ -1135,6 +1135,7 @@ static bool final_flips;                 // the coin screen is collecting the la
 static bool card_checked;                // Seed ready follows a checked card
 static bool child_seed;                  // pending is a BIP-85 child of the loaded seed
 static bool child_out;                   // Show QR: the warning leads to the child's QR
+static bool child_compact;               // the child's QR as Compact (signing devices), not Standard
 static UiScreen backup_cancel = UI_NEW_SEED;   // where Cancel/Discard on the warning goes
 static bool child_failed;                // the last Continue couldn't derive a child
 static char child_num[11] = "0";         // child number; reset when a length is picked, not by new_seed_wipe
@@ -1236,7 +1237,7 @@ static void new_seed_wipe() {
     secure_zero(txt_sugg, sizeof(txt_sugg));
     secure_zero(txt_tail, sizeof(txt_tail));
     entropy_n = word_n = qr_n = block_i = 0;
-    backup_existing = drawing = final_flips = card_checked = child_seed = child_out = false;
+    backup_existing = drawing = final_flips = card_checked = child_seed = child_out = child_compact = false;
     backup_cancel = UI_NEW_SEED;
 }
 
@@ -2721,27 +2722,51 @@ static void build_seed_ready() {
 void ui_child_out() {
     if (ui_current() != UI_CHILD_READY || !child_seed) return;
     child_out = true;
+    child_compact = false;
     ui_goto(UI_BACKUP_WARNING);
 }
+// The button in the child QR's header: Standard for phone wallets, Compact for
+// signing devices such as SeedSigner and Jade.
+void ui_child_qr_switch() {
+    if (ui_current() != UI_CHILD_QR) return;
+    child_compact = !child_compact;
+    ui_goto(UI_CHILD_QR);
+}
+static void child_qr_switch_cb(lv_event_t *) { ui_child_qr_switch(); }
 static void child_out_cb(lv_event_t *) { ui_child_out(); }
 static void child_words_cb(lv_event_t *) { child_out = false; ui_goto(UI_BACKUP_WORDS); }
 static void child_qr_back_cb(lv_event_t *) { child_out = false; ui_goto(UI_CHILD_READY); }
 
-// The child for another wallet to scan, with its words a tap away for a
-// wallet that can't (they lead on into the New seed card flow).
+// The child for another wallet to scan: a Standard SeedQR for phone wallets,
+// or Compact from the button in the header, a line under it saying which. Its words are a tap away for a wallet
+// that can't scan (they lead on into the New seed card flow).
 static void build_child_qr() {
     lv_obj_t *scr = screen();
     char title[24];
     snprintf(title, sizeof(title), "Child #%s", child_num);
-    topbar(scr, title, child_qr_back_cb);
-    if (!backup_make_qr(true)) {
+    // The button in the corner leaves room for a short number only: a long one
+    // drops from the title (it was on Child #n just before).
+    if (lv_text_get_width(title, strlen(title), &inter_17_semi, 0) / 2 > W / 2 - 4 - 44)
+        snprintf(title, sizeof(title), "Child");
+    lv_obj_t *bar = topbar(scr, title, child_qr_back_cb);
+    lv_obj_t *sw = lv_button_create(bar);   // the other format, like Signed's full-screen button
+    lv_obj_remove_style_all(sw);
+    lv_obj_set_size(sw, 44, 44);
+    lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -4, 2);
+    lv_obj_set_ext_click_area(sw, 12);
+    lv_obj_add_event_cb(sw, child_qr_switch_cb, LV_EVENT_CLICKED, nullptr);
+    lv_obj_center(text(sw, ICON_SWITCH, &icons_17, TEXT_2));
+    if (!backup_make_qr(!child_compact)) {
         lv_obj_align(para(scr, "The QR code couldn't be made. Show the words instead."), LV_ALIGN_TOP_MID, 0, BAR + 60);
     } else {
-        const int cell = 180 / qr_n;
+        const int cell = 160 / qr_n;   // 6 px Standard, 7 px Compact: room for the line under it
         whole_view = {0, 0, qr_n, qr_n, cell, false, 0, 0, qr_n, qr_n, false};
         lv_obj_t *c = white_card(scr, qr_n * cell + 17, qr_n * cell + 17);
         lv_obj_align(c, LV_ALIGN_TOP_MID, 0, BAR + 2);
         lv_obj_center(grid(c, &whole_view));
+        lv_obj_align_to(text(scr, child_compact ? "Compact: for signing devices" : "Standard: for phone wallets",
+                             &inter_13, TEXT_3),
+                        c, LV_ALIGN_OUT_BOTTOM_MID, 0, 8);
     }
     bottom_pair(btn_ghost(scr, "Words", child_words_cb, nullptr, TEXT), btn_primary(scr, "Done", to_home_cb));
     show(scr);

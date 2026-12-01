@@ -215,7 +215,9 @@ child in place of the seed, and Wallet shows a CHILD #n chip. The seed, its
 passphrase and its multisig wallet are gone from RAM until the seed is loaded
 again. Show QR hands the child to another wallet instead: a warning, then the
 child as a Standard SeedQR (numeric, 25×25), the kind phone wallets scan
-(BlueWallet reads Standard and skips Compact). Words there goes on like a new
+(BlueWallet reads Standard and skips Compact); the button in the corner switches
+to Compact for signing devices such as SeedSigner, and a line under the QR says
+which it is. Words there goes on like a new
 seed: words, optional QR card and check, then its fingerprint, with Use it
 there too. Leaving the flow wipes the child.
 

@@ -456,6 +456,8 @@ static int run_shots(const char *dir) {
     ui_child_out();                   // Show QR
     pump(300); save(dir, "33a_child_warning");
     ui_goto(UI_CHILD_QR); pump(300); save(dir, "33b_child_qr");
+    ui_child_qr_switch(); pump(300); save(dir, "33c_child_qr_compact");
+    ui_child_qr_switch();
     ui_goto(UI_BACKUP_WORDS); pump(300); save(dir, "33_child_words");   // Words
     ui_goto(UI_BACKUP_QR);
     ui_goto(UI_BACKUP_BLOCK);
