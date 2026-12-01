@@ -311,9 +311,8 @@ can name any cosigner keys next to ours:
   A wallet waiting for another passphrase counts too: Leave multisig takes
   Load multisig's place until it's left
 - A passphrase has to be entered before the descriptor is scanned or the key
-  is shown: the descriptor names the key the seed gives with it. So the
-  Multisig screen says to set it in Options first while no wallet is
-  loaded. When the seed isn't one of the keys and no passphrase is set, the scanner asks once whether there is
+  is shown: the descriptor names the key the seed gives with it. When the
+  seed isn't one of the keys and no passphrase is set, the scanner asks once whether there is
   one, with a way to Passphrase and back to the scanner
 - From then on the Sign scanner takes that wallet's transactions (inputs and
   change must be scripts the descriptor derives, not the PSBT's own witness

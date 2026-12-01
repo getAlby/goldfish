@@ -276,9 +276,7 @@ def test_multisig_screen(dev):
     dev.tap("Multisig")
     assert dev.screen == "MULTISIG_OPTIONS"
     assert "Leave multisig" not in dev.texts()   # nothing to leave yet
-    # The passphrase is in Wallet options only; the screen says to set it first.
-    assert "Passphrase" not in dev.texts()
-    assert "Use a passphrase? Set it in Options first." in dev.texts()
+    assert "Passphrase" not in dev.texts()       # that's in Wallet options only
     dev.tap("Load multisig")
     assert dev.screen == "SCAN"
     dev.back()

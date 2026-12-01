@@ -1380,11 +1380,9 @@ static void build_multisig_options() {
             lv_obj_align(r, LV_ALIGN_TOP_MID, 0, i * (RH + 1));
         }
         // A wallet loaded under another passphrase waits, unused, until it's back.
-        // Otherwise: the key shown and the wallet scanned both depend on the
-        // passphrase, which is in Wallet options (the scanner also asks).
-        lv_obj_align(para(scr, held ? "A wallet is loaded for another passphrase." : "Use a passphrase? Set it in Options first.",
-                          &inter_13, TEXT_3),
-                     LV_ALIGN_TOP_MID, 0, BAR + 8 + n * RH + n - 1 + 16);
+        if (held)
+            lv_obj_align(para(scr, "A wallet is loaded for another passphrase.", &inter_13, TEXT_3), LV_ALIGN_TOP_MID, 0,
+                         BAR + 8 + n * RH + n - 1 + 16);
         show(scr);
         return;
     }
