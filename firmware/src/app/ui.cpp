@@ -3415,18 +3415,13 @@ static void build_psbt_output() {
     lv_obj_t *area = scroll_area(scr, BAR + 88);
     lv_obj_t *why = nullptr;
     if (o.far) {
-        // a tinted pill as wide as the card, like Check words' status
-        why = lv_obj_create(area);
-        lv_obj_remove_style_all(why);
-        lv_obj_remove_flag(why, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_set_size(why, CW, 28);
-        lv_obj_set_style_bg_color(why, AMBER_DIM, 0);
-        lv_obj_set_style_bg_opa(why, LV_OPA_COVER, 0);
-        lv_obj_set_style_radius(why, LV_RADIUS_CIRCLE, 0);
-        lv_obj_center(text(why, "Your wallet app may not find it", &inter_13, AMBER));
+        // plain text under the amber chip, its explanation: one warning, not two
+        why = text(area, "Your wallet app may not find it", &inter_13, AMBER, LV_TEXT_ALIGN_CENTER);
+        lv_obj_set_width(why, lv_pct(100));
+        lv_obj_update_layout(why);
     }
     lv_obj_t *c = card(area, CW, 0);
-    if (why) lv_obj_align(c, LV_ALIGN_TOP_LEFT, 0, 28 + 8);
+    if (why) lv_obj_align(c, LV_ALIGN_TOP_LEFT, 0, lv_obj_get_height(why) + 8);
     lv_obj_align(caption(c, "ADDRESS"), LV_ALIGN_TOP_LEFT, 0, 0);
     int h = 20 + address_chunks(c, o.address);
     if (o.far) {
