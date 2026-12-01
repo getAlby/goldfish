@@ -104,9 +104,8 @@
   /* Plugged in and booted: the notes about the hardware make way for one saying it's live */
   .hero-fig .notes .live, .hero-fig.on .notes .idle { opacity: 0; }
   .hero-fig.on:not(.booting) .notes .live { opacity: 1; }
-  /* Unplugged: "plug me in!" points at the port and plugs it in; plugged, it's "power via USB" */
+  /* Plugged in: "power via USB" points at the cable */
   .hero-fig:not(.on) .notes .wired { opacity: 0; }
-  .hero-fig:not(.on):not(.away) .notes text.plugme { pointer-events: auto; cursor: pointer; }   /* turned away: the notes about the front would point at nothing */
   .swatches { display: flex; align-items: center; justify-content: center; gap: 10px; height: 22px; margin-bottom: 20px; font-size: 14px; color: var(--faint); }
   .swatches button { width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 0; background: var(--sw); cursor: pointer;
     box-shadow: inset 0 0 0 1px rgba(20, 34, 43, .15); }
@@ -119,7 +118,15 @@
   .hero-fig.on.front .turn canvas { display: block; }
   /* Unplugged and facing you: a tap on the dark screen plugs it in (see up() below) */
   .screen-hit { position: absolute; left: 12.57%; top: 17.69%; width: 74.86%; height: 63.05%; display: none; cursor: pointer; }
-  .hero-fig.front:not(.on) .screen-hit { display: block; }
+  .hero-fig.front:not(.on) .screen-hit { display: flex; }
+  /* ...and says so, in the notes' hand, on the dark glass */
+  .screen-hit { align-items: center; justify-content: center; }
+  .screen-hit span {
+    display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 16px; border-radius: 99px;
+    background: var(--bg); color: var(--text); font-size: 14px; font-weight: 600;
+  }
+  .screen-hit svg { width: 15px; height: 15px; }
+  .screen-hit:hover span { opacity: .88; }
   /* While the firmware (~2 MB) downloads and boots: a spinner on the blank screen */
   .boot {
     position: absolute; left: 12.57%; top: 17.69%; width: 74.86%; height: 63.05%;
@@ -134,18 +141,8 @@
   }
   @keyframes boot-spin { to { rotate: 1turn; } }
   .hero-fig.on.front.booting .boot { display: flex; }
-  .power { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 14px; font-size: 14px; color: var(--faint); }
-  .power > button {
-    height: 34px; padding: 0 14px; border: 1px solid var(--line); border-radius: 99px; background: var(--bg);
-    font: inherit; font-weight: 600; color: var(--text); cursor: pointer;
-  }
-  .power > button { display: inline-flex; align-items: center; gap: 8px; }
-  .power > button svg { width: 16px; height: 16px; }
-  /* Plug it in is the page's way in: a primary button right under the device */
-  .power { margin-top: 46px; }
-  .power > button { height: 46px; padding: 0 22px; border-color: var(--text); background: var(--text); color: var(--bg); font-size: 16px; }
-  .power > button svg { width: 18px; height: 18px; }
-  .power > button:hover { border-color: var(--text); opacity: .88; }
+  /* The way in is the pill on the dark screen; this button stays for keyboards and screen readers only */
+  .power { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .hero-fig.on .power { display: none; }
   .hero-fig.on .swatches { visibility: hidden; }   /* keeps its room, so the device doesn't jump */
   /* Plugged in: two things to try. Picking a picture holds it up to the camera. */
@@ -300,7 +297,7 @@
       font: 700 21px Caveat, "Segoe Print", cursive; color: var(--accent); }
     .hero { padding: 32px 0 72px; }
     .turn { height: 340px; }
-    .power, .camera { margin-top: 20px; }
+    .camera { margin-top: 20px; }
     .hero-fig.on .camera { margin-top: 84px; }
     .plug { scale: .84; transform-origin: 50% 0; }
     .tries li { grid-template-columns: 28px 1fr; row-gap: 10px; }
@@ -337,7 +334,7 @@
       <button type="button" class="turn" id="turn" aria-label="Goldfish, the screen on its front and the camera on its back. Turn it round">
         <img id="turn-first" src="img/turn/orange-0.webp" alt="" draggable="false">
         <canvas id="screen" width="240" height="320" aria-label="The device's screen"></canvas>
-        <span class="screen-hit" aria-hidden="true"></span>
+        <span class="screen-hit" aria-hidden="true"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v4M15 2v4M6 6h12v5a6 6 0 0 1-12 0zM12 17v5"/></svg>Plug it in</span></span>
         <span class="boot" aria-hidden="true">Loading firmware…</span>
         <svg class="plug" viewBox="0 0 46 120" aria-hidden="true">
           <defs><linearGradient id="cord-fade" x1="0" y1="42" x2="0" y2="120" gradientUnits="userSpaceOnUse">
@@ -362,15 +359,12 @@
         <path class="front" d="M562 292 C 548 318, 530 312, 506 300" marker-end="url(#ah)"/>
         <text class="front wired" x="462" y="440">power via USB</text>
         <path class="front wired" d="M456 432 C 434 430, 420 420, 412 402" marker-end="url(#ah)"/>
-        <text class="front idle plugme" x="462" y="440">plug me in!</text>
-        <path class="front idle" d="M456 432 C 434 430, 420 420, 412 402" marker-end="url(#ah)"/>
       </svg>
       <div class="power">
         <button type="button" id="power-on">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2v4M15 2v4M6 6h12v5a6 6 0 0 1-12 0zM12 17v5"/></svg>
-          Plug it in
+          Plug it in, to run the real firmware here in your browser
         </button>
-        <span>to run the real firmware, here in your browser</span>
       </div>
       <div class="camera" role="group" aria-label="Things to try">
         <ol class="tries">
@@ -681,7 +675,6 @@ show(0);
   const canvas = document.getElementById('screen');
   const powerOn = document.getElementById('power-on'), powerOff = document.getElementById('power-off');
   const powerStatus = document.getElementById('power-status');
-  document.querySelector('.notes .plugme').addEventListener('click', () => powerOn.click());
   const cams = [...document.querySelectorAll('.camera .pics button[data-src]')];
   const select = (el) => cams.forEach((c) => c.setAttribute('aria-pressed', String(c === el)));
   let sim = null, booting = null;
