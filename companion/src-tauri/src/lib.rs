@@ -439,7 +439,7 @@ impl BackupSheet {
 </div></div>
 <ol class="steps">
   <li><strong>Add the wallet</strong><span>In a wallet app that takes a descriptor, such as Dove or Sparrow: scan the QR or type it in.</span></li>
-  <li><strong>Check before you fund it</strong><span>The app's first receive address must match this sheet, and each seed, once loaded, must show its fingerprint above.</span></li>
+  <li><strong>Check before you fund it</strong><span>The app's first receive address must match this sheet, and each seed, loaded with its passphrase if it has one, must show its fingerprint above.</span></li>
   <li><strong>Sign with any {m}</strong><span>Any {m} of the {n} seeds sign a payment. A seed that had a passphrase needs that exact passphrase too.{fewer}</span></li>
 </ol>
 <div class="store">
@@ -1543,7 +1543,7 @@ mod tests {
         assert!(html.contains("No seed or private key") && html.contains("only 2 of the 3 seeds") && html.contains("<svg"));
         // a seed with a passphrase needs it too, and the restored fingerprints are checked first
         assert!(html.contains("needs that exact passphrase too") && html.contains("Keep passphrases off this sheet"));
-        assert!(html.contains("must show its fingerprint above") && !html.contains("hold all you need"));
+        assert!(html.contains("loaded with its passphrase if it has one, must show its fingerprint above") && !html.contains("hold all you need"));
         assert!(html.contains(&format!("<i>{}</i><i>{}</i>", &b.cosigners[0].fingerprint[..4], &b.cosigners[0].fingerprint[4..])));
         assert!(!html.contains("tprv") && !html.contains("src=") && !html.contains("<link"));
 
