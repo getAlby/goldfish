@@ -439,12 +439,12 @@ impl BackupSheet {
 </div></div>
 <ol class="steps">
   <li><strong>Add the wallet</strong><span>In a wallet app that takes a descriptor, such as Dove or Sparrow: scan the QR or type it in.</span></li>
-  <li><strong>Check the address</strong><span>The app's first receive address must match the one on this sheet.</span></li>
-  <li><strong>Sign with any {m}</strong><span>Any {m} of the {n} seeds sign a payment.{fewer}</span></li>
+  <li><strong>Check before funding</strong><span>The first address, and each seed's fingerprint with its passphrase if it has one, must match this sheet.</span></li>
+  <li><strong>Sign with any {m}</strong><span>Any {m} of the {n} seeds sign, with their passphrases if any.{fewer}</span></li>
 </ol>
 <div class="store">
   <span class="cap">Storing it</span>
-  <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20s-4.5-4.6-4.5-8.3a4.5 4.5 0 0 1 9 0C11.5 15.4 7 20 7 20z"/><circle cx="7" cy="11.7" r="1.5"/><path d="M17 15s-4.5-4.6-4.5-8.3a4.5 4.5 0 0 1 9 0C21.5 10.4 17 15 17 15z"/><circle cx="17" cy="6.7" r="1.5"/></svg><strong>One with each seed</strong><span>Then any {m} of the places hold all you need to get your coins back.</span></div>
+  <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20s-4.5-4.6-4.5-8.3a4.5 4.5 0 0 1 9 0C11.5 15.4 7 20 7 20z"/><circle cx="7" cy="11.7" r="1.5"/><path d="M17 15s-4.5-4.6-4.5-8.3a4.5 4.5 0 0 1 9 0C21.5 10.4 17 15 17 15z"/><circle cx="17" cy="6.7" r="1.5"/></svg><strong>One with each seed</strong><span>Then any {m} of the places, and any passphrases, hold all you need.</span></div>
   <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.5"/><path d="M4 20 20 4"/></svg><strong>Private, not secret</strong><span>It can't move coins, but it shows your balance and every payment.</span></div>
   <div><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9.5" r="2.5"/><path d="M15.5 14.4A5 5 0 0 1 21 19"/></svg><strong>Plan for heirs</strong><span>Someone you trust should know this sheet and the seeds exist, and where.</span></div>
 </div>
@@ -775,7 +775,8 @@ pub fn build_bump(wallet: &mut Wallet, txid: &str, sat_per_vb: f64) -> Res<Psbt>
         e => e.to_string(),
     })?;
     builder.fee_rate(fee_rate(sat_per_vb)?).only_witness_utxo();
-    builder.finish().map_err(spend_error)
+    let psbt = builder.finish().map_err(spend_error)?;
+    Ok(for_goldfish(wallet, psbt))
 }
 
 pub fn build_psbt(wallet: &mut Wallet, to: &str, amount_sat: u64, sat_per_vb: f64) -> Res<Psbt> {
@@ -795,10 +796,19 @@ pub fn build_psbt(wallet: &mut Wallet, to: &str, amount_sat: u64, sat_per_vb: f6
     builder
         .add_recipient(address.script_pubkey(), Amount::from_sat(amount_sat))
         .fee_rate(fee_rate)
-        // Witness UTXOs only: a smaller PSBT, fewer QR frames. Goldfish
-        // checks the amount it signs for against the witness UTXO.
+        // Previous transactions are added by for_goldfish, only when needed.
         .only_witness_utxo();
-    builder.finish().map_err(spend_error)
+    let psbt = builder.finish().map_err(spend_error)?;
+    Ok(for_goldfish(wallet, psbt))
+}
+
+/// What Goldfish needs to check the fee. A segwit signature covers only its
+/// own input's amount, so with several inputs Goldfish refuses any whose
+/// whole previous transaction is missing: amounts given falsely over two
+/// signings could otherwise hide a fee. A single coin's amount is in its
+/// only signature, so it stays bare for a shorter QR.
+fn for_goldfish(wallet: &Wallet, psbt: Psbt) -> Psbt {
+    if psbt.inputs.len() > 1 { psbt_for_export(wallet, &psbt) } else { psbt }
 }
 
 /// BDK's errors in words: the two a person can act on.
@@ -969,7 +979,7 @@ pub fn fund_for_demo(wallet: &mut Wallet, sat: u64) {
         input: vec![TxIn {
             previous_output: OutPoint::new(
                 "0707070707070707070707070707070707070707070707070707070707070707".parse().unwrap(),
-                0,
+                sat as u32, // another amount, another coin
             ),
             ..Default::default()
         }],
@@ -1136,7 +1146,8 @@ pub fn psbt_from_base64(s: &str) -> Res<Psbt> {
 
 /// `psbt` for a signer that isn't Goldfish (a .psbt file, or copied as
 /// text): with each input's whole previous transaction, which Trezor and
-/// Ledger ask for. Goldfish's QR leaves them out to stay small.
+/// Ledger ask for. Goldfish's QR has them only with several inputs
+/// (for_goldfish), to stay small.
 pub fn psbt_for_export(wallet: &Wallet, psbt: &Psbt) -> Psbt {
     let mut out = psbt.clone();
     for (input, txin) in out.inputs.iter_mut().zip(&psbt.unsigned_tx.input) {
@@ -1541,6 +1552,9 @@ mod tests {
         assert!(plain.contains(&b.first_address) && html.contains("2026-11-28") && html.contains("Sign with any 2"));
         assert!(html.contains(&a.descriptor.replace('<', "&lt;").replace('>', "&gt;")) && !html.contains("<0;1>"));
         assert!(html.contains("No seed or private key") && html.contains("only 2 of the 3 seeds") && html.contains("<svg"));
+        // a seed with a passphrase needs it too, and the restored fingerprints are checked first
+        assert!(html.contains("Any 2 of the 3 seeds sign, with their passphrases if any.") && html.contains("and any passphrases, hold all you need"));
+        assert!(html.contains("each seed's fingerprint with its passphrase if it has one, must match this sheet"));
         assert!(html.contains(&format!("<i>{}</i><i>{}</i>", &b.cosigners[0].fingerprint[..4], &b.cosigners[0].fingerprint[4..])));
         assert!(!html.contains("tprv") && !html.contains("src=") && !html.contains("<link"));
 
@@ -1622,6 +1636,25 @@ mod tests {
         signed.inputs[0].partial_sigs.insert(bdk_wallet::bitcoin::PublicKey::new(other), sig);
         assert!(add_signatures(&w, &mut psbt, signed, 2).unwrap_err().contains("doesn't check out"));
         assert!(psbt.inputs[0].partial_sigs.is_empty(), "nothing merged");
+    }
+
+    #[test]
+    fn several_coins_carry_their_previous_transactions() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        fund_for_demo(&mut w, 50_000);
+        let to = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl";
+        // both coins: each input with the transaction that made its coin
+        let both = build_psbt(&mut w, to, 120_000, 1.0).unwrap();
+        assert_eq!(both.inputs.len(), 2);
+        for (input, txin) in both.inputs.iter().zip(&both.unsigned_tx.input) {
+            let prev = input.non_witness_utxo.as_ref().expect("Goldfish refuses several coins without them");
+            assert_eq!(prev.compute_txid(), txin.previous_output.txid);
+        }
+        // one coin: its amount is in its only signature, the QR stays small
+        let one = build_psbt(&mut w, to, 30_000, 1.0).unwrap();
+        assert_eq!(one.inputs.len(), 1);
+        assert!(one.inputs[0].non_witness_utxo.is_none());
     }
 
     #[test]

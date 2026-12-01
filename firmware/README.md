@@ -71,7 +71,10 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
    A PSBT can be up to 16 KB in at most 128 fragments, and have up to 16
    outputs. At Sparrow's Low density (80-byte fragments) that makes about 10 KB:
    some 45 single-sig inputs, or 20 of a 2-of-3 multisig, with small previous
-   transactions (Sparrow adds them whole, so a big one costs more). With
+   transactions attached, which several inputs need (see PSBT review below;
+   Sparrow's QR leaves them out, so from Sparrow only one coin at a time
+   signs). On a board, scanning takes about 0.75 s per 80-byte fragment: some 25 s
+   for 10 coins, 100 s for 40. With
    larger fragments the heap signs up to about 65 single-sig inputs, or 30
    multisig ones. A bigger one is refused, as soon as its first part is read
    or when the signer runs out of memory, with what to do: select fewer coins
@@ -180,7 +183,9 @@ reading speed are unmeasured.
 
 Passphrase (in Wallet options) opens a keyboard for a BIP-39 passphrase (the "25th word"):
 letters, digits and all ASCII symbols, up to 64 characters, with a Show/Hide
-switch. OK shows the passphrase once more, in full, to confirm: every passphrase
+switch. Every key, the layer keys and OK included, acts when the finger
+lifts and doesn't repeat while held, so Del takes one character a tap; Clear
+in the field empties it. OK shows the passphrase once more, in full, to confirm: every passphrase
 gives a wallet, so a typo can't be told from the right one afterwards. Then the
 key is derived again ("Loading…" while it does), back to Wallet with the
 fingerprint of seed plus passphrase, to check against the wallet app.
@@ -272,7 +277,20 @@ warning and its derivation path, with Cancel next to Continue; the overview's
 Change turns amber too. Below 100 a wallet app finds it with a raised gap
 limit. From index 1000 on it is warned about whatever is spent, so a coin sent
 to a high index can't vouch for the ones after it. Single-sig change or a
-receive address in an account none of the inputs is from is refused. A transaction without outputs,
+receive address in an account none of the inputs is from is refused.
+
+With more than one input, every input must come with its full previous
+transaction, and its amount is checked against it. A segwit signature covers
+only its own input's amount, so otherwise a wallet app could ask twice for one
+payment, each time giving a different input's amount falsely, and combine the
+valid signature of each round into a transaction with a fee neither review
+showed. A lone input may come without: given falsely, its amount makes its
+only signature invalid. Sparrow's QR leaves previous transactions out for segwit wallets
+(2.5.2 always; its development source sends them to Krux and Jade keystores
+when there is more than one input), so with Sparrow a payment that spends
+one coin signs, and one that spends several is refused, saying to spend one
+coin at a time: select the coin in Sparrow's UTXOs tab. Dove (`companion/`)
+sends previous transactions whenever several coins are spent. A transaction without outputs,
 an input that is already finalized, a full previous transaction that isn't the
 one spent or disagrees with the witness UTXO, and a redeem script (or a witness
 script on a single-sig input) are refused as invalid. More than 16 outputs are
@@ -440,7 +458,9 @@ pio test -e test
   both chains up to 170; nothing vouched for
   from index 1000; an output in another account refused, at any index
 - PSBT review: SeedSigner's single-sig testnet vector (₿25,000 in, ₿24,857 out,
-  ₿143 fee), signing, wrong seed and garbage input; inputs with fingerprint
+  ₿143 fee), with the testnet transaction its coin comes from and without;
+  two coins refused without one or both of their previous transactions and
+  signed with both; signing, wrong seed and garbage input; inputs with fingerprint
   `00000000` or no key path told apart from another seed's (single-sig and
   multisig); more than 16 outputs; inputs refused for an input
   script that isn't our key's, a second unverified key path with our
@@ -517,6 +537,7 @@ before finalizing the transaction. Coins are made up; nothing is broadcast.
   another seed's transaction, another wallet's address, and fake change;
   change at an index no wallet scans, warned about with its path, cancelled, then accepted and signed, and not
   warned about when a coin from the index before is spent; change in another account refused;
+  two coins without their previous transactions refused, saying what to do, and one coin signed;
   a transaction whose key has fingerprint `00000000` or no key path; 9 outputs;
   SIGHASH_NONE;
   a passphrase typed on the keyboard giving the key and signatures embit
@@ -549,6 +570,9 @@ before finalizing the transaction. Coins are made up; nothing is broadcast.
   words for them; fair rolls go straight on
 - Written words: a handwritten page held still on Scan seed is read without a
   tap, and Retake waits for the view to change; a QR held still isn't
+- Forget: no SeedQR squares left in the QR reader and no written words left
+  in LVGL's memory after Forget, after the seed loads, and after Back from the
+  word list (the one suite that reads the simulator's memory, through `/proc`)
 
 The simulator runs headless for this (`SIM_CONTROL=1`, commands on stdin, see
 `src/sim/main.cpp`), on a clock that only moves when the test says so. A

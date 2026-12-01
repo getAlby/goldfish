@@ -35,7 +35,7 @@ static bool fresh_backup;                // Seed loaded screen follows a checked
 // copy of a word read from a written backup, the draw tasks that drew a
 // SeedQR's squares. After each screen change, once the screen before is
 // deleted, every free block is taken, zeroed and given back.
-static void lvgl_wipe_free(void *) {
+static void lvgl_wipe_free() {
     void *held = nullptr;
     for (;;) {
         lv_mem_monitor_t m;
@@ -56,10 +56,24 @@ static void lvgl_wipe_free(void *) {
     }
 }
 
-// SCREEN_LOADED comes just before the old screen is deleted: wipe right after.
-static void screen_loaded_cb(lv_event_t *) { lv_async_call(lvgl_wipe_free, nullptr); }
+// SCREEN_LOADED comes just before the old screen is deleted: wipe right after,
+// on a timer made once, so a nearly full pool can't skip it.
+static lv_timer_t *wipe_timer;
+static void wipe_timer_cb(lv_timer_t *t) {
+    lv_timer_pause(t);
+    lvgl_wipe_free();
+}
+static void screen_loaded_cb(lv_event_t *) {
+    if (!wipe_timer) { lvgl_wipe_free(); return; }   // no timer: at least what was freed before
+    lv_timer_reset(wipe_timer);
+    lv_timer_resume(wipe_timer);
+}
 
 static void show(lv_obj_t *scr) {
+    if (!wipe_timer) {
+        wipe_timer = lv_timer_create(wipe_timer_cb, 0, nullptr);
+        lv_timer_pause(wipe_timer);
+    }
     lv_obj_add_event_cb(scr, screen_loaded_cb, LV_EVENT_SCREEN_LOADED, nullptr);
     lv_screen_load_anim(scr, LV_SCR_LOAD_ANIM_FADE_IN, 120, 0, true);
 }
@@ -251,13 +265,14 @@ static lv_obj_t *quiet_link(lv_obj_t *parent, const char *s, lv_event_cb_t cb, v
 static void restore_cb(lv_event_t *);
 static void child_start_cb(lv_event_t *);
 
-// The keys are narrower than a fingertip, so a character key (KB_CHAR) shows
-// itself in a balloon above the finger and is only typed on release. LVGL
-// drops the press when the finger slides off the key; kb_touch_cb keeps it
-// and follows the finger:
-// - onto another character key: that one is held instead, so a wrong key is
-//   corrected by sliding;
-// - onto anything else (a key that is off, Del, OK): the held key stays;
+// The keys are narrower than a fingertip, so every key (KB_CHAR: characters,
+// space, Del, the layer keys and OK alike) shows itself in a balloon above the
+// finger and only acts on release, once: none repeats while held. LVGL drops
+// the press when the finger slides off the key; kb_touch_cb keeps it and
+// follows the finger:
+// - onto another key: that one is held instead, so a wrong key is corrected
+//   by sliding;
+// - onto a key that is off, or onto OK: the held key stays;
 // - well above the keyboard: the press is called off.
 // A lifting finger rolls and often reports a last position on the next key,
 // so a key held for less than KB_SETTLE ms when the finger lifts gives way to
@@ -266,9 +281,7 @@ constexpr int KB_CHAR = LV_BUTTONMATRIX_CTRL_POPOVER | LV_BUTTONMATRIX_CTRL_NO_R
 constexpr uint32_t KB_NONE = LV_BUTTONMATRIX_BUTTON_NONE, KB_SETTLE = 100;
 constexpr int KB_CALL_OFF = 24;   // px above the keyboard
 static bool kb_sliding;           // a key callback during the pick-up isn't a key press
-static bool kb_follow;            // this press began on a character key (or on none)
 static uint32_t kb_held = KB_NONE, kb_before = KB_NONE, kb_since;
-static const char *const *kb_landed_map;   // the keys when the finger landed
 
 static bool kb_is_char(lv_obj_t *kb, uint32_t b) {
     return b != KB_NONE && lv_buttonmatrix_has_button_ctrl(kb, b, LV_BUTTONMATRIX_CTRL_POPOVER);
@@ -280,13 +293,8 @@ static void kb_touch_cb(lv_event_t *e) {
     lv_event_code_t code = lv_event_get_code(e);
     uint32_t b = lv_buttonmatrix_get_selected_button(kb);
     if (code == LV_EVENT_PRESSED) {
-        // A layer key has swapped the keys under the finger; LVGL still holds
-        // its index, which can be a character (or past the end) in the new map.
-        bool swapped = lv_buttonmatrix_get_map(kb) != kb_landed_map;
-        if (swapped) lv_buttonmatrix_set_selected_button(kb, b = KB_NONE);
-        kb_follow = !swapped && (b == KB_NONE || kb_is_char(kb, b));   // Del, OK and the layer keys stay as LVGL has them
         kb_held = kb_before = b;
-    } else if (code == LV_EVENT_PRESSING && kb_follow) {
+    } else if (code == LV_EVENT_PRESSING) {
         lv_point_t p;
         lv_indev_get_point(lv_event_get_indev(e), &p);
         lv_area_t a;
@@ -298,7 +306,7 @@ static void kb_touch_cb(lv_event_t *e) {
             lv_obj_send_event(kb, LV_EVENT_PRESSED, lv_event_get_indev(e));   // the key under the finger
             kb_sliding = false;
             b = lv_buttonmatrix_get_selected_button(kb);
-            if (!kb_is_char(kb, b)) b = kb_held;
+            if (!kb_is_char(kb, b) || !strcmp(lv_buttonmatrix_get_button_text(kb, b), "OK")) b = kb_held;
         }
         lv_buttonmatrix_set_selected_button(kb, b);
         if (b != kb_held) {
@@ -314,16 +322,18 @@ static void kb_touch_cb(lv_event_t *e) {
     shown = b;
 }
 
-// Before LVGL acts on the key the finger lands on.
-static void kb_land_cb(lv_event_t *e) {
-    if (!kb_sliding) kb_landed_map = lv_buttonmatrix_get_map(lv_event_get_target_obj(e));
-}
-
 // Before LVGL types the held key on release.
 static void kb_lift_cb(lv_event_t *e) {
     lv_obj_t *kb = lv_event_get_target_obj(e);
-    if (kb_follow && kb_held != KB_NONE && kb_before != KB_NONE && lv_tick_elaps(kb_since) < KB_SETTLE)
+    if (kb_held != KB_NONE && kb_before != KB_NONE && lv_tick_elaps(kb_since) < KB_SETTLE)
         lv_buttonmatrix_set_selected_button(kb, kb_before);
+}
+
+// Room above the top row for the raised balloon: LVGL keeps one row's worth.
+constexpr int KB_RAISE = 20;
+static void kb_ext_cb(lv_event_t *e) {
+    int32_t *s = (int32_t *)lv_event_get_param(e);
+    lv_event_set_ext_draw_size(e, *s + KB_RAISE);
 }
 
 // The balloon: LVGL's own popover is the pressed key stretched one row up, as
@@ -341,10 +351,13 @@ static void kb_draw_cb(lv_event_t *e) {
         return;
     }
     if (lv_draw_task_get_type(t) != LV_DRAW_TASK_TYPE_FILL) return;
-    constexpr int BW = 46;
+    const char *key = lv_buttonmatrix_get_button_text(kb, b);
+    const lv_font_t *font = key[1] ? &inter_17_semi : &mono_26;   // "Del", "space": a word, smaller
+    int BW = LV_MAX(46, lv_text_get_width(key, strlen(key), font, 0) + 20);
     lv_area_t a;
     lv_draw_task_get_area(t, &a);                 // the key and the row above it
-    a.y2 = a.y1 + (a.y2 - a.y1) / 2 - 2;
+    a.y2 = a.y1 + (a.y2 - a.y1) / 2 - 2 - KB_RAISE;   // the row above, and KB_RAISE higher: clear of a thumb
+    a.y1 -= KB_RAISE;
     a.x1 = LV_CLAMP(2, (a.x1 + a.x2 + 1 - BW) / 2, W - 2 - BW);
     a.x2 = a.x1 + BW - 1;
     lv_draw_rect_dsc_t r;
@@ -354,10 +367,10 @@ static void kb_draw_cb(lv_event_t *e) {
     lv_draw_rect(base->layer, &r, &a);
     lv_draw_label_dsc_t l;
     lv_draw_label_dsc_init(&l);
-    l.font = &mono_26;
+    l.text = key;
+    l.font = font;
     l.color = lv_color_white();
     l.align = LV_TEXT_ALIGN_CENTER;
-    l.text = lv_buttonmatrix_get_button_text(kb, b);
     a.y1 += (a.y2 - a.y1 + 1 - lv_font_get_line_height(l.font)) / 2;
     lv_draw_label(base->layer, &l, &a);
 }
@@ -380,11 +393,11 @@ static void kb_style(lv_obj_t *kb) {
     lv_obj_add_event_cb(kb, kb_touch_cb, LV_EVENT_PRESSING, nullptr);
     lv_obj_add_event_cb(kb, kb_touch_cb, LV_EVENT_RELEASED, nullptr);
     lv_obj_add_event_cb(kb, kb_touch_cb, LV_EVENT_PRESS_LOST, nullptr);
-    lv_obj_add_event_cb(kb, kb_land_cb, lv_event_code_t(LV_EVENT_PRESSED | LV_EVENT_PREPROCESS), nullptr);
     lv_obj_add_event_cb(kb, kb_lift_cb,lv_event_code_t(LV_EVENT_RELEASED | LV_EVENT_PREPROCESS), nullptr);
     lv_obj_remove_flag(kb, LV_OBJ_FLAG_SCROLLABLE);   // a slide over the keys is not a scroll
     lv_obj_add_flag(kb, LV_OBJ_FLAG_SEND_DRAW_TASK_EVENTS);
     lv_obj_add_event_cb(kb, kb_draw_cb, LV_EVENT_DRAW_TASK_ADDED, nullptr);
+    lv_obj_add_event_cb(kb, kb_ext_cb, LV_EVENT_REFR_EXT_DRAW_SIZE, nullptr);
 }
 
 static void build_home() {
@@ -1057,7 +1070,7 @@ static char txt_pass[PASS_MAX + 8];            // as shown: line breaks and the 
 static char txt_ask[PASS_MAX + 8];             // as shown on the confirmation: line breaks only
 static bool pass_hidden;
 static int pass_layer;                         // index into pass_maps
-static lv_obj_t *pass_field, *pass_note, *pass_kb, *pass_toggle;
+static lv_obj_t *pass_field, *pass_note, *pass_kb, *pass_toggle, *pass_clear;
 static const char *const pass_maps[4][36] = {
     {"q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "\n",
      "a", "s", "d", "f", "g", "h", "j", "k", "l", "\n",
@@ -1093,10 +1106,12 @@ static void pass_refresh() {
     txt_pass[o] = 0;
     lv_label_set_text_static(pass_field, txt_pass);
     // Bottom line of the field: what an empty passphrase does, or that it's full.
-    if (n == PASS_MAX) lv_label_set_text_fmt(pass_note, "%d max", PASS_MAX);
+    if (n == PASS_MAX) lv_label_set_text(pass_note, "Full");   // short: it shares the last line with Clear
     else lv_label_set_text(pass_note, n ? "" : wallet_has_passphrase() ? "Leave empty to remove it"
                                                                         : "Letters, digits and symbols");
-    lv_obj_align(pass_note, n ? LV_ALIGN_BOTTOM_RIGHT : LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    lv_obj_align(pass_note, n ? LV_ALIGN_BOTTOM_RIGHT : LV_ALIGN_BOTTOM_LEFT, n ? -48 : 0, 0);
+    if (n) lv_obj_remove_flag(pass_clear, LV_OBJ_FLAG_HIDDEN);   // beside it, right of the last line
+    else lv_obj_add_flag(pass_clear, LV_OBJ_FLAG_HIDDEN);
     lv_label_set_text(lv_obj_get_child(pass_toggle, 0), pass_hidden ? "Show" : "Hide");
 }
 
@@ -1105,17 +1120,18 @@ static void pass_set_layer(int layer) {
     const char *const *map = pass_maps[layer];
     lv_buttonmatrix_set_map(pass_kb, map);
     // Wider keys for everything that isn't a single character; OK looks like a
-    // primary button. Only Del repeats while held: a repeating letter would add
-    // characters unnoticed, and a repeating layer key would flip layers.
-    // Single characters get the popover (KB_CHAR).
+    // primary button. Every key acts on release and none repeats while held: a
+    // repeating letter would add characters unnoticed, a repeating Del would
+    // take more than was meant (Clear empties the field), a repeating layer
+    // key would flip layers, and an OK touched by mistake can be slid off.
+    // Every key gets the popover (KB_CHAR).
     static lv_buttonmatrix_ctrl_t ctrl[36];
     int b = 0;
     for (int i = 0; map[i][0]; i++) {
         if (!strcmp(map[i], "\n")) continue;
         bool key = map[i][1] != 0;
         int c = !key ? 1 : !strcmp(map[i], "space") ? 4 : !strcmp(map[i], "OK") ? 2 | LV_BUTTONMATRIX_CTRL_CHECKED : 2;
-        if (strcmp(map[i], "Del")) c |= LV_BUTTONMATRIX_CTRL_NO_REPEAT;
-        if (!key) c |= KB_CHAR;
+        c |= KB_CHAR;
         ctrl[b++] = lv_buttonmatrix_ctrl_t(c);
     }
     lv_buttonmatrix_set_ctrl_map(pass_kb, ctrl);
@@ -1131,6 +1147,7 @@ static void pass_apply() {
     pass_refresh();                            // the old key is still loaded: say so, keep the text
     lv_label_set_text(pass_note, "Couldn't apply it. Try again.");
     lv_obj_align(pass_note, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    lv_obj_add_flag(pass_clear, LV_OBJ_FLAG_HIDDEN);   // the note takes the whole line; a key brings Clear back
 }
 
 void ui_passphrase_key(const char *k) {
@@ -1154,6 +1171,7 @@ void ui_passphrase_key(const char *k) {
         return;
     }
     if (!strcmp(k, "Del")) { if (n) pass_buf[n - 1] = 0; }
+    else if (!strcmp(k, "Clear")) secure_zero(pass_buf, sizeof(pass_buf));
     else if (!strcmp(k, "abc")) pass_set_layer(0);
     else if (!strcmp(k, "ABC")) pass_set_layer(1);
     else if (!strcmp(k, "123")) pass_set_layer(2);
@@ -1169,6 +1187,7 @@ static void pass_kb_cb(lv_event_t *) {
     uint32_t b = lv_buttonmatrix_get_selected_button(pass_kb);
     if (b != LV_BUTTONMATRIX_BUTTON_NONE && !kb_sliding) ui_passphrase_key(lv_buttonmatrix_get_button_text(pass_kb, b));
 }
+static void pass_clear_cb(lv_event_t *) { ui_passphrase_key("Clear"); }
 static void pass_toggle_cb(lv_event_t *) {
     pass_hidden = !pass_hidden;
     pass_refresh();
@@ -1187,6 +1206,12 @@ static void build_passphrase() {
     pass_field = text(f, "", &mono_16, TEXT, LV_TEXT_ALIGN_LEFT);
     lv_obj_align(pass_field, LV_ALIGN_TOP_LEFT, 0, 0);
     pass_note = text(f, "", &inter_13, TEXT_3, LV_TEXT_ALIGN_LEFT);
+    pass_clear = lv_button_create(f);            // the whole text at once: Del takes one character a tap
+    lv_obj_remove_style_all(pass_clear);
+    lv_obj_set_ext_click_area(pass_clear, 12);
+    lv_obj_add_event_cb(pass_clear, pass_clear_cb, LV_EVENT_CLICKED, nullptr);
+    text(pass_clear, "Clear", &inter_13, TEXT_2);
+    lv_obj_align(pass_clear, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
 
     pass_kb = lv_buttonmatrix_create(scr);
     lv_obj_set_size(pass_kb, W, 4 * 44 + 8);
@@ -1300,18 +1325,30 @@ static void build_key(const char *bar, lv_event_cb_t back, const char *xpub, con
         lv_obj_align(c, LV_ALIGN_TOP_MID, 0, BAR + 2);
         lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(c, key_details_cb, LV_EVENT_CLICKED, nullptr);
-        // The fingerprint (its icon says what it is), then the path under it:
-        // side by side they don't fit a multisig path.
-        char line[24];
-        snprintf(line, sizeof(line), ICON_FINGERPRINT " %.4s %.4s", fp, fp + 4);
-        lv_obj_align(text(c, line, &inter_15, TEXT, LV_TEXT_ALIGN_LEFT), LV_ALIGN_TOP_LEFT, 0, 0);
-        lv_obj_align(text(c, path, &inter_15, TEXT_2, LV_TEXT_ALIGN_LEFT), LV_ALIGN_TOP_LEFT, 0, 20);
-        lv_obj_t *box = lv_obj_create(c);   // address_chunks puts its caption room at the top
+        // Fingerprint and path as rows, a rule, then the key in groups of
+        // four spread over the card's width.
+        char fps[10];
+        snprintf(fps, sizeof(fps), "%.4s %.4s", fp, fp + 4);
+        int y = 0;
+        if (fp[0]) {   // a key without its origin has neither
+            y = kv(c, 0, "Fingerprint", fps);
+            y += 8 + kv(c, y + 8, "Path", path) + 12;
+            divider(c, y);
+        } else {
+            y = -12;
+        }
+        lv_obj_t *box = lv_obj_create(c);   // address_chunks keeps 20 px for a caption at the top
         lv_obj_remove_style_all(box);
         lv_obj_set_size(box, lv_pct(100), LV_SIZE_CONTENT);
-        lv_obj_align(box, LV_ALIGN_TOP_LEFT, 0, 46);
-        lv_obj_align(caption(box, "KEY"), LV_ALIGN_TOP_LEFT, 0, 0);
+        lv_obj_align(box, LV_ALIGN_TOP_LEFT, 0, y + 12 - 20);
         address_chunks(box, key);
+        lv_obj_t *grid = lv_obj_get_child(box, -1);
+        lv_obj_set_style_flex_main_place(grid, LV_FLEX_ALIGN_SPACE_BETWEEN, 0);
+        lv_obj_set_style_pad_row(grid, 6, 0);
+        // All groups as wide as a full one, so a short last group keeps the columns.
+        uint32_t groups = lv_obj_get_child_count(grid);   // none when there's no key
+        int cw = groups ? lv_obj_get_width(lv_obj_get_child(grid, 0)) : 0;
+        for (uint32_t i = 0; i < groups; i++) lv_obj_set_width(lv_obj_get_child(grid, i), cw);
         show(scr);
         return;
     }
@@ -2044,7 +2081,7 @@ static void build_enter_words() {
     lv_obj_set_style_bg_opa(word_kb, LV_OPA_30, LV_PART_ITEMS | LV_STATE_DISABLED);
     lv_obj_set_style_text_color(word_kb, TEXT_3, LV_PART_ITEMS | LV_STATE_DISABLED);
     lv_buttonmatrix_set_button_width(word_kb, 26, 2);   // "Del" spans two keys
-    for (int b = 0; b < 26; b++) lv_buttonmatrix_set_button_ctrl(word_kb, b, lv_buttonmatrix_ctrl_t(KB_CHAR));
+    for (int b = 0; b <= 26; b++) lv_buttonmatrix_set_button_ctrl(word_kb, b, lv_buttonmatrix_ctrl_t(KB_CHAR));   // Del too
     lv_obj_add_event_cb(word_kb, kb_cb, LV_EVENT_VALUE_CHANGED, nullptr);
     // Enter words starts at 12; a seed with 24 switches here, before the first word.
     if (!drawing && !word_have && edit_slot < 0)   // not while fixing one word of a page, nor once words are in

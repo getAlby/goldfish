@@ -9,6 +9,8 @@ only. Never real funds.
 """
 import subprocess
 
+import pytest
+
 from device import BINARY, FIRMWARE
 from flows import load_by_qr
 
@@ -39,9 +41,12 @@ def memory(dev, match):
         binary = str(BINARY.resolve())
         with open("/proc/%d/maps" % dev.proc.pid) as maps:
             base = next(int(l.split("-")[0], 16) for l in maps if l.split()[-1] == binary)
-    with open("/proc/%d/mem" % dev.proc.pid, "rb") as mem:
-        mem.seek(base + offset)
-        return mem.read(size)
+    try:
+        with open("/proc/%d/mem" % dev.proc.pid, "rb") as mem:
+            mem.seek(base + offset)
+            return mem.read(size)
+    except PermissionError:   # kernel.yama.ptrace_scope 2 or 3: no reading even a child's memory
+        pytest.skip("can't read the simulator's memory (ptrace_scope)")
 
 
 def lvgl_pool(dev):

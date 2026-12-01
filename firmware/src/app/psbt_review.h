@@ -53,6 +53,7 @@ enum PsbtError {
     PSBT_NEEDS_DESCRIPTOR,  // multisig inputs, but no wallet descriptor is loaded
     PSBT_WRONG_WALLET,      // multisig inputs that aren't the loaded descriptor's
     PSBT_MIXED_NETWORK,     // inputs from both mainnet and testnet paths (coin type 0' and 1')
+    PSBT_NO_PREVIOUS_TX,    // several inputs, one without its full previous transaction: the fee can't be checked
     PSBT_OTHER_ACCOUNT,     // an output of ours in an account none of the inputs is from
 };
 
