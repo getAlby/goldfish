@@ -540,7 +540,16 @@ void test_same_key_two_inputs_sign_deterministically() {
     uint8_t pub[33], ours[22], fp[4];
     p2wpkh_at(path, pub, ours);
     wallet_fingerprint(fp);
-    const uint8_t txid[32] = {0x42}, recipient[22] = {0x00, 20, 0x11};
+    const uint8_t recipient[22] = {0x00, 20, 0x11};
+    // Both inputs spend outputs of one previous transaction, attached in full.
+    struct wally_tx *prev = nullptr;
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_init_alloc(2, 0, 1, 2, &prev));
+    const uint8_t prev_in[32] = {0x42};
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_add_raw_input(prev, prev_in, sizeof(prev_in), 0, 0xfffffffd, nullptr, 0, nullptr, 0));
+    for (int i = 0; i < 2; i++)
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_add_raw_output(prev, 25000, ours, sizeof(ours), 0));
+    uint8_t txid[32];
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_get_txid(prev, txid, sizeof(txid)));
     struct wally_tx *tx = nullptr;
     TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_init_alloc(2, 0, 2, 1, &tx));
     for (uint32_t i = 0; i < 2; i++)
@@ -552,10 +561,12 @@ void test_same_key_two_inputs_sign_deterministically() {
     struct wally_tx_output *utxo = nullptr;
     TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_output_init_alloc(25000, ours, sizeof(ours), &utxo));
     for (size_t i = 0; i < 2; i++) {
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_set_input_utxo(p, i, prev));
         TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_set_input_witness_utxo(p, i, utxo));
         TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_add_input_keypath(p, i, pub, sizeof(pub), fp, sizeof(fp), path, 5));
     }
     wally_tx_output_free(utxo);
+    wally_tx_free(prev);
     TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_to_bytes(p, 0, raw, sizeof(raw), &raw_len));
     wally_psbt_free(p);
 
