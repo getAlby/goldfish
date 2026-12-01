@@ -98,9 +98,9 @@ columns; numbered or not). A SeedQR is also read, as soon as it is in view. For 
 words, fit the page in view and hold still: after about 4 seconds with no QR
 finder pattern in view and at least 8 words found on the preview (checked at
 most twice a second), the device
-takes one picture; "Hold still" shows only from then until the camera is done. Under the preview sits a camera's shutter: while the view
-holds still the shutter's ring fills;
-moving starts it over, and a ring that fills on no words says "No words found
+takes one picture; "Hold still" shows only from then until the camera is done.
+Under the preview sits a camera's shutter: while the view holds still, the
+shutter's ring fills; moving starts it over, and a ring that fills on no words says "No words found
 yet" until the view changes. For hands that can't hold still that long, a tap
 on the shutter, or anywhere on the preview, takes the picture at once. A status
 (a QR that isn't a seed, a picture that failed) takes the shutter's place until

@@ -39,16 +39,19 @@ def test_moving_restarts_the_countdown(dev):
     dev.wait(1200)
     assert dev.screen == "SCAN_SEED", dev.text()
     assert "Hold still" not in dev.texts(), dev.text()
+    held = dev.ring()
+    assert held > 0, held
 
-    dev.show(GREY)   # moved: back to the prompt at once
+    dev.show(GREY)   # moved: the ring empties at once
     dev.wait(100)
-    assert dev.screen == "SCAN_SEED", dev.text()
+    assert dev.ring() == 0, dev.text()
 
     # Still again: the wait starts from zero, not where it was.
     dev.show_page(PAGE)
     dev.wait(1200)
     assert dev.screen == "SCAN_SEED", dev.text()
     assert "Hold still" not in dev.texts(), dev.text()
+    assert 0 < dev.ring() <= held + 5, dev.ring()
     dev.wait_for(lambda: dev.screen == "PAGE_FOUND", ms=8000, what="the words to be found")
 
 
@@ -67,7 +70,10 @@ def test_shaky_hands_take_it_with_the_shutter(dev, tmp_path):
 
     dev.tap("Scan")
     shake()
-    dev.tap_icon("CAMERA")   # the shutter
+    w = dev._find("label", "{CAMERA}")   # the shutter
+    dev.cmd("press %d %d" % ((w.x1 + w.x2) // 2, (w.y1 + w.y2) // 2))
+    dev.cmd("release 50")
+    assert "Hold still" in dev.texts(), dev.text()   # the camera is taking the picture now
     dev.wait_for(lambda: dev.screen == "PAGE_FOUND", ms=8000, what="the words to be found")
     assert "found" in dev.text()
 
