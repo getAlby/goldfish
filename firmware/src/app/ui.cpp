@@ -1304,9 +1304,14 @@ static void build_key(const char *bar, lv_event_cb_t back, const char *xpub, con
         // four spread over the card's width.
         char fps[10];
         snprintf(fps, sizeof(fps), "%.4s %.4s", fp, fp + 4);
-        int y = kv(c, 0, "Fingerprint", fps);
-        y += 8 + kv(c, y + 8, "Path", path) + 12;
-        divider(c, y);
+        int y = 0;
+        if (fp[0]) {   // a key without its origin has neither
+            y = kv(c, 0, "Fingerprint", fps);
+            y += 8 + kv(c, y + 8, "Path", path) + 12;
+            divider(c, y);
+        } else {
+            y = -12;
+        }
         lv_obj_t *box = lv_obj_create(c);   // address_chunks keeps 20 px for a caption at the top
         lv_obj_remove_style_all(box);
         lv_obj_set_size(box, lv_pct(100), LV_SIZE_CONTENT);
@@ -1316,8 +1321,9 @@ static void build_key(const char *bar, lv_event_cb_t back, const char *xpub, con
         lv_obj_set_style_flex_main_place(grid, LV_FLEX_ALIGN_SPACE_BETWEEN, 0);
         lv_obj_set_style_pad_row(grid, 6, 0);
         // All groups as wide as a full one, so a short last group keeps the columns.
-        int cw = lv_obj_get_width(lv_obj_get_child(grid, 0));
-        for (uint32_t i = 0; i < lv_obj_get_child_count(grid); i++) lv_obj_set_width(lv_obj_get_child(grid, i), cw);
+        uint32_t groups = lv_obj_get_child_count(grid);   // none when there's no key
+        int cw = groups ? lv_obj_get_width(lv_obj_get_child(grid, 0)) : 0;
+        for (uint32_t i = 0; i < groups; i++) lv_obj_set_width(lv_obj_get_child(grid, i), cw);
         show(scr);
         return;
     }
