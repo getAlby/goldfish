@@ -30,10 +30,37 @@ static void load_seed(const char *mnemonic) {
     TEST_ASSERT_TRUE(wallet_load(e));
 }
 
-void setUp() {
-    multisig_clear();
+// SeedSigner's frame as a wallet app has to send it: with the transaction its
+// coin comes from. The transaction and its signature stay the same.
+static void load_singlesig_frame(bool previous_tx = true) {
     TEST_ASSERT_EQUAL(WALLY_OK, wally_base64_to_bytes(SINGLESIG_FRAME, 0, raw, sizeof(raw), &raw_len));
     TEST_ASSERT_GREATER_THAN(0, raw_len);
+    if (!previous_tx) return;
+    struct wally_psbt *p = nullptr;
+    struct wally_tx *prev = nullptr;
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_from_bytes(raw, raw_len, 0, &p));
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_from_hex(SINGLESIG_PREVIOUS_TX, 0, &prev));
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_set_input_utxo(p, 0, prev));
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_to_bytes(p, 0, raw, sizeof(raw), &raw_len));
+    wally_tx_free(prev);
+    wally_psbt_free(p);
+}
+
+void setUp() {
+    multisig_clear();
+    load_singlesig_frame();
+}
+
+// A segwit v0 signature commits to its own input's amount only. One amount
+// on the PSBT's word is safe (given falsely, its signature is invalid), and
+// Sparrow's QR sends none: SeedSigner's bare frame, one input, is signed.
+void test_one_input_without_previous_tx_signed() {
+    load_seed(SINGLESIG_MNEMONIC);
+    load_singlesig_frame(false);
+    PsbtReview r;
+    TEST_ASSERT_EQUAL(PSBT_OK, psbt_load(raw, raw_len, &r));
+    TEST_ASSERT_EQUAL_UINT64(143, r.fee);
+    TEST_ASSERT_EQUAL(1, psbt_sign());
 }
 
 void test_review_matches_seedsigner() {
@@ -667,8 +694,71 @@ void test_too_many_outputs_rejected() {
 
 // Every error has its own text: none falls through to an empty screen.
 void test_error_texts() {
-    for (int e = PSBT_PARSE_FAILED; e <= PSBT_MIXED_NETWORK; e++)
+    for (int e = PSBT_PARSE_FAILED; e <= PSBT_NO_PREVIOUS_TX; e++)
         TEST_ASSERT_GREATER_THAN(20, strlen(psbt_error_text(PsbtError(e))));
+}
+
+// A made-up transaction that pays `amount` to `script` in its output 0, for
+// an input to spend. *txid gets its id. Free it with wally_tx_free.
+static struct wally_tx *funding_tx(const uint8_t *script, size_t script_len, uint64_t amount, uint8_t txid[32]) {
+    struct wally_tx *prev = nullptr;
+    uint8_t from[32];
+    memset(from, 0x33, sizeof(from));
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_init_alloc(2, 0, 1, 1, &prev));
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_add_raw_input(prev, from, 32, 0, 0xffffffff, nullptr, 0, nullptr, 0));
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_add_raw_output(prev, amount, script, script_len, 0));
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_get_txid(prev, txid, 32));
+    return prev;
+}
+
+// Two coins of ours (50,000 each, receive 0 and 1) spent to somebody else
+// (99,000), each with its previous transaction or without.
+static void two_coins(bool previous_0, bool previous_1) {
+    const uint32_t paths[2][5] = {{H + 84, H + 1, H, 0, 0}, {H + 84, H + 1, H, 0, 1}};
+    const bool previous[2] = {previous_0, previous_1};
+    uint8_t to[22] = {0x00, 20}, fp[4], pub[2][33], script[2][22], txid[2][32];
+    struct wally_tx *prev[2], *tx = nullptr;
+    memset(to + 2, 0x11, 20);
+    wallet_fingerprint(fp);
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_init_alloc(2, 0, 2, 1, &tx));
+    for (int i = 0; i < 2; i++) {
+        p2wpkh_at(paths[i], pub[i], script[i]);
+        prev[i] = funding_tx(script[i], sizeof(script[i]), 50000, txid[i]);
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_add_raw_input(tx, txid[i], 32, 0, 0xfffffffd, nullptr, 0, nullptr, 0));
+    }
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_add_raw_output(tx, 99000, to, sizeof(to), 0));
+    struct wally_psbt *p = nullptr;
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_from_tx(tx, 0, 0, &p));
+    for (int i = 0; i < 2; i++) {
+        struct wally_tx_output utxo;
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_output_init(50000, script[i], sizeof(script[i]), &utxo));
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_set_input_witness_utxo(p, i, &utxo));
+        if (previous[i]) TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_set_input_utxo(p, i, prev[i]));
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_add_input_keypath(p, i, pub[i], 33, fp, sizeof(fp), paths[i], 5));
+        wally_tx_free(prev[i]);
+    }
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_to_bytes(p, 0, raw, sizeof(raw), &raw_len));
+    wally_psbt_free(p);
+    wally_tx_free(tx);
+}
+
+// Two coins: a wallet app could ask twice for this payment, each time giving
+// one input's amount falsely and the other's previous transaction, and
+// combine the valid signature of each round into a transaction with a fee
+// neither review showed. So with more than one input, each needs its previous
+// transaction: none or only one of the two is refused, both signs.
+void test_two_inputs_without_previous_tx_rejected() {
+    load_seed(SINGLESIG_MNEMONIC);
+    PsbtReview r;
+    for (int with = 0; with < 3; with++) {
+        two_coins(with == 1, with == 2);
+        TEST_ASSERT_EQUAL(PSBT_NO_PREVIOUS_TX, psbt_load(raw, raw_len, &r));
+        TEST_ASSERT_EQUAL(0, psbt_sign());
+    }
+    two_coins(true, true);
+    TEST_ASSERT_EQUAL(PSBT_OK, psbt_load(raw, raw_len, &r));
+    TEST_ASSERT_EQUAL_UINT64(1000, r.fee);
+    TEST_ASSERT_EQUAL(2, psbt_sign());
 }
 
 // Our fingerprint, path and real pubkey on an input whose script pays someone
@@ -682,7 +772,7 @@ void test_input_with_foreign_script_rejected() {
 
     struct wally_tx *tx = nullptr;
     uint8_t txid[32];
-    memset(txid, 0x22, sizeof(txid));
+    struct wally_tx *prev = funding_tx(theirs, sizeof(theirs), 50000, txid);
     TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_init_alloc(2, 0, 1, 1, &tx));
     TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_add_raw_input(tx, txid, 32, 0, 0xfffffffd, nullptr, 0, nullptr, 0));
     TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_add_raw_output(tx, 49000, theirs, sizeof(theirs), 0));
@@ -694,6 +784,8 @@ void test_input_with_foreign_script_rejected() {
     TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_from_tx(tx, 0, 0, &p));
     TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_output_init(50000, theirs, sizeof(theirs), &utxo));
     TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_set_input_witness_utxo(p, 0, &utxo));
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_set_input_utxo(p, 0, prev));
+    wally_tx_free(prev);
     TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_add_input_keypath(p, 0, pub, sizeof(pub), fp, sizeof(fp), path, 5));
     TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_to_bytes(p, 0, raw, sizeof(raw), &raw_len));
     wally_psbt_free(p);
@@ -848,6 +940,19 @@ void test_bogus_existing_signature_not_signed() {
 static void check_mixed_network(const char *b64) {
     load_seed(SINGLESIG_MNEMONIC);
     TEST_ASSERT_EQUAL(WALLY_OK, wally_base64_to_bytes(b64, 0, raw, sizeof(raw), &raw_len));
+    // Two inputs need their previous transactions, or they are refused for
+    // that first: each input spends a made-up one paying its witness UTXO.
+    struct wally_psbt *p = nullptr;
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_from_bytes(raw, raw_len, 0, &p));
+    for (size_t i = 0; i < p->num_inputs; i++) {
+        const struct wally_tx_output *u = p->inputs[i].witness_utxo;
+        struct wally_tx *prev = funding_tx(u->script, u->script_len, u->satoshi, p->tx->inputs[i].txhash);
+        p->tx->inputs[i].index = 0;
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_set_input_utxo(p, i, prev));
+        wally_tx_free(prev);
+    }
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_to_bytes(p, 0, raw, sizeof(raw), &raw_len));
+    wally_psbt_free(p);
     PsbtReview r;
     TEST_ASSERT_EQUAL(PSBT_MIXED_NETWORK, psbt_load(raw, raw_len, &r));
     TEST_ASSERT_EQUAL(0, psbt_sign());
@@ -864,6 +969,8 @@ int main() {
     RUN_TEST(test_wrong_seed_rejected);
     RUN_TEST(test_garbage_rejected);
     RUN_TEST(test_foreign_script_with_our_derivation_is_suspicious);
+    RUN_TEST(test_one_input_without_previous_tx_signed);
+    RUN_TEST(test_two_inputs_without_previous_tx_rejected);
     RUN_TEST(test_real_change_is_change);
     RUN_TEST(test_receive_address_is_self);
     RUN_TEST(test_our_key_at_odd_path_is_suspicious);

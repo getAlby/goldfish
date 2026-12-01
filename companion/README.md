@@ -98,8 +98,9 @@ the guides still use Sparrow.
   signatures check out.
   For Sparrow with a USB device (Trezor, Ledger) or a Coldcard's SD card.
   Exports add each input's previous transaction, which Trezor and Ledger
-  require; Goldfish's QR leaves it out, and it's dropped again on the way
-  back. Untested with a real device so far; hardware wallets may also need
+  require. Goldfish's QR carries them only when several coins are spent
+  (Goldfish then needs them to check the fee); what an export added is
+  dropped again on the way back. Untested with a real device so far; hardware wallets may also need
   the multisig wallet registered on them first.
 - Address reuse: the Review screen warns, without blocking, when the
   address you pay was paid before: one of this wallet's receive addresses

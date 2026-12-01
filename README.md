@@ -56,7 +56,10 @@ signed with Sparrow, on mainnet too. The code hasn't been reviewed or audited.
    your balance and builds transactions.
 3. Sign transaction: Scan QR on the transaction from your wallet, check the
    amount, fee, change and every address, slide to sign, and scan the signed
-   QR back into your wallet to broadcast it.
+   QR back into your wallet to broadcast it. A payment that spends several
+   coins needs each coin's previous transaction, to check the fee. Sparrow's
+   QR leaves them out, so from Sparrow you can spend one coin at a time;
+   Dove (`companion/`) sends them.
 4. Verify address: Scan QR on a receive address to confirm it belongs to your
    seed. Signing and verifying share the one scanner.
 5. Child seed: derive a BIP-85 child seed and back it up as words and a QR

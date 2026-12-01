@@ -71,7 +71,10 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
    A PSBT can be up to 16 KB in at most 128 fragments, and have up to 16
    outputs. At Sparrow's Low density (80-byte fragments) that makes about 10 KB:
    some 45 single-sig inputs, or 20 of a 2-of-3 multisig, with small previous
-   transactions (Sparrow adds them whole, so a big one costs more). With
+   transactions attached, which several inputs need (see PSBT review below;
+   Sparrow's QR leaves them out, so from Sparrow only one coin at a time
+   signs). On a board, scanning takes about 0.75 s per 80-byte fragment: some 25 s
+   for 10 coins, 100 s for 40. With
    larger fragments the heap signs up to about 65 single-sig inputs, or 30
    multisig ones. A bigger one is refused, as soon as its first part is read
    or when the signer runs out of memory, with what to do: select fewer coins
@@ -260,7 +263,20 @@ change counts as change only if the seed re-derives that exact output script,
 and an output that claims our fingerprint but doesn't verify blocks signing.
 "Belongs" means the seed re-derives the input's script at every path the PSBT
 gives for our fingerprint (BIP84 paths for single-sig); a multisig input's
-witness script must also be the descriptor's. A transaction without outputs,
+witness script must also be the descriptor's.
+
+With more than one input, every input must come with its full previous
+transaction, and its amount is checked against it. A segwit signature covers
+only its own input's amount, so otherwise a wallet app could ask twice for one
+payment, each time giving a different input's amount falsely, and combine the
+valid signature of each round into a transaction with a fee neither review
+showed. A lone input may come without: given falsely, its amount makes its
+only signature invalid. Sparrow's QR leaves previous transactions out for segwit wallets
+(2.5.2 always; its development source sends them to Krux and Jade keystores
+when there is more than one input), so with Sparrow a payment that spends
+one coin signs, and one that spends several is refused, saying to spend one
+coin at a time: select the coin in Sparrow's UTXOs tab. Dove (`companion/`)
+sends previous transactions whenever several coins are spent. A transaction without outputs,
 an input that is already finalized, a full previous transaction that isn't the
 one spent or disagrees with the witness UTXO, and a redeem script (or a witness
 script on a single-sig input) are refused as invalid. More than 16 outputs are
@@ -424,7 +440,9 @@ pio test -e test
   embit signed; a cosigner's signature kept; no descriptor, a 3-of-3 of the
   same keys, and change that pays another script
 - PSBT review: SeedSigner's single-sig testnet vector (₿25,000 in, ₿24,857 out,
-  ₿143 fee), signing, wrong seed and garbage input; inputs with fingerprint
+  ₿143 fee), with the testnet transaction its coin comes from and without;
+  two coins refused without one or both of their previous transactions and
+  signed with both; signing, wrong seed and garbage input; inputs with fingerprint
   `00000000` or no key path told apart from another seed's (single-sig and
   multisig); more than 16 outputs; inputs refused for an input
   script that isn't our key's, a second unverified key path with our
@@ -499,6 +517,7 @@ before finalizing the transaction. Coins are made up; nothing is broadcast.
   change reviewed and signed; a 24-word seed typed in; SeedQR Standard and Compact; the QR card check;
   an animated PSBT joined mid-cycle (fountain parts only) both ways and a base64 frame; the signed QR read in full screen;
   another seed's transaction, another wallet's address, and fake change;
+  two coins without their previous transactions refused, saying what to do, and one coin signed;
   a transaction whose key has fingerprint `00000000` or no key path; 9 outputs;
   SIGHASH_NONE;
   a passphrase typed on the keyboard giving the key and signatures embit

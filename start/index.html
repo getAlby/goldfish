@@ -297,7 +297,12 @@
          signed one comes back.</p>
       <h3>From Sparrow to Goldfish</h3>
       <ol>
-        <li>In Sparrow, paste the address you want to send to and prepare the transaction.</li>
+        <li>In Sparrow, paste the address you want to send to and prepare the transaction.
+            Goldfish signs a payment from Sparrow only if it spends a single coin: Sparrow's QR
+            code leaves out what Goldfish needs to check the fee of several. So pick one coin in
+            Sparrow's <b>UTXOs</b> tab and send from that. For now that means you can't pay more
+            than your biggest coin from Sparrow. <a href="../wallet/">Dove</a>, the wallet app
+            for Goldfish, sends what it needs and can spend several coins.</li>
         <li>Press <b>Show QR</b><span class="multi">, not Sign: the key is on Goldfish, not in Sparrow.
             Then</span><span class="single"> and</span> choose <b>low density</b>. That makes an animated QR code
             that Goldfish can scan more easily.</li>
