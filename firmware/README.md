@@ -376,8 +376,9 @@ pio test -e test
 - UR: SeedSigner's 29-part `crypto-psbt` vector, plus an encode/decode round trip
   and a decode from the encoder's fountain parts alone or with every other fragment missing,
   parts whose header would overrun the decoder's buffer (sequence 0,
-  more fragments than the message needs), and a part of a message past 16 KB
-  reported as too big
+  more fragments than the message needs), a part of a message past 16 KB
+  reported as too big, and a fountain part whose random draws all come out at
+  the top (rounding to exactly 1.0) still picking fragments inside the message
 - Multisig descriptor: SeedSigner's native segwit 2-of-3 test wallet, with
   addresses and a witness script worked out by embit; the three spellings of
   the chains, a `crypto-output` UR made with urtypes (also cut short at every

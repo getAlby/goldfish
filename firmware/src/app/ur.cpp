@@ -121,7 +121,14 @@ static void xo_seed(Xoshiro *x, const uint8_t *seed, size_t n) {
     }
 }
 
+#ifdef UR_TEST_DRAW
+uint64_t ur_test_draw;   // tests only: when set, every draw returns it
+#endif
+
 static uint64_t xo_next(Xoshiro *x) {
+#ifdef UR_TEST_DRAW
+    if (ur_test_draw) return ur_test_draw;
+#endif
     uint64_t *s = x->s;
     uint64_t r = rotl(s[1] * 5, 7) * 9;
     uint64_t t = s[1] << 17;
@@ -131,9 +138,13 @@ static uint64_t xo_next(Xoshiro *x) {
     return r;
 }
 
+// Same formula as the reference, so parts match it bit for bit. A draw of
+// 2^64 - 1024 or more rounds to exactly 1.0 there, which would pick one past
+// the end; xo_int and the degree pick clamp that case to the last index.
 static double xo_double(Xoshiro *x) { return double(xo_next(x)) / (double(UINT64_MAX) + 1.0); }
 static uint64_t xo_int(Xoshiro *x, uint64_t lo, uint64_t hi) {
-    return uint64_t(xo_double(x) * double(hi - lo + 1)) + lo;
+    uint64_t v = uint64_t(xo_double(x) * double(hi - lo + 1));
+    return (v > hi - lo ? hi - lo : v) + lo;
 }
 
 // Which fragments a part with sequence number `seq` mixes together.
@@ -164,6 +175,7 @@ static size_t choose_fragments(uint32_t seq, uint32_t seq_len, uint32_t checksum
     while (ns) prob[S[--ns]] = 1.0;
     double r1 = xo_double(&x), r2 = xo_double(&x);
     int i = int(n * r1);
+    if (i >= n) i = n - 1;
     int degree = (r2 < prob[i] ? i : alias[i]) + 1;
 
     // shuffle indexes, take the first `degree`
