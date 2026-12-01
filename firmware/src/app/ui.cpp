@@ -514,9 +514,8 @@ static bool ms_confirmed;
 static bool ms_scan;          // the scanner was opened from the Multisig screen: back there
 static bool pass_from_scan;   // Passphrase was opened from the scanner: back there
 static bool pass_asked;       // the scanner asked about a passphrase already
-static bool pass_from_ms;     // Passphrase was opened from the Multisig screen: back there
 // Where Passphrase goes back to, applied or not.
-static UiScreen pass_back() { return pass_from_scan ? UI_SCAN : pass_from_ms ? UI_MULTISIG_OPTIONS : UI_WALLET; }
+static UiScreen pass_back() { return pass_from_scan ? UI_SCAN : UI_WALLET; }
 
 static void ms_passphrase_apply() {
     pass_from_scan = true;
@@ -1144,7 +1143,7 @@ static void pass_toggle_cb(lv_event_t *) {
 
 static void build_passphrase() {
     lv_obj_t *scr = screen();
-    lv_obj_t *bar = topbar(scr, "Passphrase", pass_from_scan ? to_scan_cb : pass_from_ms ? go_cb_multisig : to_menu_cb);
+    lv_obj_t *bar = topbar(scr, "Passphrase", pass_from_scan ? to_scan_cb : to_menu_cb);
     pass_toggle = quiet_link(bar, "Hide", pass_toggle_cb, nullptr);
     lv_obj_align(pass_toggle, LV_ALIGN_RIGHT_MID, -4, 2);
 
@@ -1317,10 +1316,6 @@ static void build_export_xpub() {
 // to add to a new wallet (the standard BIP-48 one, on the Network setting's
 // network). With one in use: its details again, our key in it (at the path
 // the descriptor gives, whatever the Network setting says), and Leave.
-static void ms_passphrase_cb(lv_event_t *) {
-    pass_from_ms = true;
-    ui_goto(UI_PASSPHRASE);
-}
 static void ms_scan_cb(lv_event_t *) {
     ms_scan = true;
     ui_goto(UI_SCAN);
@@ -1365,19 +1360,15 @@ static void build_multisig_options() {
     struct Row { const char *icon, *title, *sub; lv_event_cb_t cb; void *ud; };
     if (!ms) {
         topbar(scr, "Multisig", to_menu_cb);
-        // Passphrase first: the key shown and the wallet scanned both depend on
-        // it. The same setting as in Wallet options, and back here afterwards.
         // A wallet held for another passphrase is still one at a time: Leave
         // it, rather than load another over it.
         const bool held = multisig_other_key();
         const Row rows[] = {
-            {ICON_SHIELD, "Passphrase", wallet_has_passphrase() ? "On, tap to change" : "Optional extra word",
-             ms_passphrase_cb, nullptr},
             held ? Row{ICON_USERS, "Leave multisig", "Forget this wallet", ms_leave_cb, nullptr}
                  : Row{ICON_CAMERA, "Load multisig", "Scan descriptor QR", ms_scan_cb, nullptr},
             {ICON_QR, "Show my key", "To add to a new wallet", go_cb, GO(UI_MULTISIG_KEY)},
         };
-        const int n = 3;
+        const int n = 2;
         lv_obj_t *c = card(scr, CW, n * RH + n - 1);
         lv_obj_set_style_pad_all(c, 0, 0);
         lv_obj_set_style_clip_corner(c, true, 0);
@@ -1389,9 +1380,11 @@ static void build_multisig_options() {
             lv_obj_align(r, LV_ALIGN_TOP_MID, 0, i * (RH + 1));
         }
         // A wallet loaded under another passphrase waits, unused, until it's back.
-        if (held)
-            lv_obj_align(para(scr, "A wallet is loaded for another passphrase.", &inter_13, TEXT_3), LV_ALIGN_TOP_MID, 0,
-                         BAR + 8 + n * RH + n - 1 + 16);
+        // Otherwise: the key shown and the wallet scanned both depend on the
+        // passphrase, which is in Wallet options (the scanner also asks).
+        lv_obj_align(para(scr, held ? "A wallet is loaded for another passphrase." : "Use a passphrase? Set it in Options first.",
+                          &inter_13, TEXT_3),
+                     LV_ALIGN_TOP_MID, 0, BAR + 8 + n * RH + n - 1 + 16);
         show(scr);
         return;
     }
@@ -4088,7 +4081,6 @@ void ui_goto(UiScreen s) {
     if (s != UI_PASSPHRASE) pass_wipe();
     if (s != UI_EXPORT_XPUB && s != UI_MULTISIG_KEY) key_details = false;
     if (s != UI_PASSPHRASE && s != UI_SCAN) pass_from_scan = false;
-    if (s != UI_PASSPHRASE) pass_from_ms = false;
     // Load multisig's scanner comes back to Multisig only within that flow (not after a transaction).
     if (s != UI_SCAN && s != UI_MULTISIG && s != UI_PASSPHRASE && s != UI_MULTISIG_OPTIONS) ms_scan = false;
     // A scanned descriptor that wasn't confirmed on its screen is never used.
