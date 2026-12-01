@@ -1147,6 +1147,7 @@ static void pass_apply() {
     pass_refresh();                            // the old key is still loaded: say so, keep the text
     lv_label_set_text(pass_note, "Couldn't apply it. Try again.");
     lv_obj_align(pass_note, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    lv_obj_add_flag(pass_clear, LV_OBJ_FLAG_HIDDEN);   // the note takes the whole line; a key brings Clear back
 }
 
 void ui_passphrase_key(const char *k) {
