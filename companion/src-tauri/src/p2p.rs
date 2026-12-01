@@ -126,6 +126,7 @@ impl P2p {
             start,
             tip: tip_estimate(self.network).max(start),
             scans_blocks: !(tip == 0 && new),
+            first: tip == 0 && !new,
             peers_needed: if self.peer.is_some() { 1 } else { 2 },
         };
         Ok((client.map_err(err)?, span))
@@ -202,6 +203,10 @@ impl P2p {
     /// Rough rates from what the last three blocks paid on average (sat/vB).
     /// No mempool here, so this lags when fees move fast.
     pub fn fee_rates(&self) -> Res<FeeRates> {
+        // before the first sync a node would fetch years of headers first
+        if self.start.is_none() {
+            return Err("no fee estimates before the first sync".into());
+        }
         runtime()?.block_on(self.with_node(|r, _, recent| async move {
             let mut rates = Vec::new();
             for hash in recent.into_iter().take(3) {
@@ -316,6 +321,9 @@ pub struct Span {
     pub start: u32,
     pub tip: u32,
     pub scans_blocks: bool,
+    /// the wallet's first sync, checking past blocks (later ones check only
+    /// the blocks since the last)
+    pub first: bool,
     pub peers_needed: u8,
 }
 
@@ -335,12 +343,18 @@ fn tip_estimate(network: Network) -> u32 {
 /// How far a sync is. Its steps in order: `connecting` to peers, `headers`
 /// (block headers), `filters` (the filters' own header chain), `checking`
 /// (each block's filter for the wallet's payments; skipped for a new
-/// wallet). `percent` is the step's; `overall` the whole sync's, weighted by
-/// how long each step roughly takes, for an estimate of the time left.
+/// wallet). `percent` is the step's, none when the chain turned out longer
+/// than [`tip_estimate`] guessed (then `height` says how far it is);
+/// `overall` the whole sync's, weighted by how long each step roughly takes,
+/// for an estimate of the time left. `first`: the wallet's first sync.
 #[derive(serde::Serialize, Clone, Copy, Debug, PartialEq)]
 pub struct Progress {
     pub step: &'static str,
-    pub percent: u8,
+    pub percent: Option<u8>,
+    pub height: u32,
+    pub first: bool,
+    /// how many steps this sync has: 3 when it checks no blocks
+    pub steps: u8,
     pub overall: u8,
     pub peers: u8,
     pub peers_needed: u8,
@@ -369,9 +383,14 @@ async fn log(mut info: bip157::Receiver<bip157::Info>, mut warn: bip157::Receive
         let pct = if step == 0 { 0 } else { (h.saturating_sub(start) as u64 * 100 / tip.saturating_sub(start).max(1) as u64).min(99) as u32 };
         let before: u32 = weights[..step.saturating_sub(1)].iter().sum();
         let overall = if step == 0 { 0 } else { before + weights[step - 1] * pct / 100 };
+        // headers past the guessed tip: how far is unknown until they end
+        let known = !(step == 1 && h >= tip);
         let p = Progress {
             step: ["connecting", "headers", "filters", "checking"][step],
-            percent: pct as u8,
+            percent: known.then_some(pct as u8),
+            height: h,
+            first: span.first,
+            steps: if span.scans_blocks { 4 } else { 3 },
             overall: overall.min(99) as u8,
             peers: peers.min(span.peers_needed),
             peers_needed: span.peers_needed,

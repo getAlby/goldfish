@@ -259,22 +259,38 @@ let syncStarted = 0;
 // enough to go on.
 function timeLeft() {
   const spent = (Date.now() - syncStarted) / 1000;
-  if (!progress || progress.overall < 2 || spent < 20) return "";
+  if (!progress || progress.percent === null || progress.overall < 2 || spent < 20) return "";
   const s = (spent * (100 - progress.overall)) / progress.overall;
-  if (s < 60) return " Less than a minute left.";
-  if (s < 3600) return ` About ${Math.round(s / 60)} min left.`;
-  return ` About ${Math.round(s / 360) / 10} h left.`;
+  if (s < 60) return "Less than a minute left";
+  if (s < 3600) return `About ${Math.round(s / 60)} min left`;
+  return `About ${Math.round(s / 360) / 10} h left`;
 }
-const STEP_TEXT = {
-  connecting: (p) => `Connecting to the Bitcoin network: ${p.peers} of ${p.peers_needed} peers.`,
-  headers: (p) => `Getting block headers: ${p.percent}%.`,
-  filters: (p) => `Getting block filters: ${p.percent}%.`,
-  checking: (p) => `Checking past blocks: ${p.percent}%. Only needed once.`,
+const STEP_NAME = {
+  connecting: (p) => `Finding peers: ${p.peers} of ${p.peers_needed}`,
+  headers: () => "Getting block headers",
+  filters: () => "Getting block filters",
+  checking: (p) => (p.first ? "Checking past blocks" : "Checking new blocks"),
 };
+const STEP_NO = { connecting: 1, headers: 2, filters: 3, checking: 4 };
+// On the network: the step with its bar and percent, which step of how
+// many, and the time left for the whole sync once there's enough to go on.
+// Before anything can be measured the bar sweeps instead.
+function syncCard() {
+  const p = progress || { step: "connecting", percent: 0, height: 0, first: false, steps: 4, overall: 0, peers: 0, peers_needed: 2 };
+  const measured = p.step !== "connecting" && p.percent !== null;
+  const pct = p.percent === null ? `block ${p.height.toLocaleString("en-US")}` : measured ? `${p.percent}%` : "";
+  const once = p.first && p.step === "checking" ? " · only needed once" : "";
+  return `<span class="sync">
+    <span class="sync-row"><b>${STEP_NAME[p.step](p)}</b><span>${pct}</span></span>
+    <span class="sync-bar${measured ? "" : " busy"}"><i style="width:${measured ? Math.max(p.percent, 2) : 100}%"></i></span>
+    <span class="sync-row sync-note"><span>Step ${STEP_NO[p.step]} of ${p.steps}${once}</span><span>${timeLeft()}</span></span>
+  </span>`;
+}
 const NETWORK = {
   syncing: () => ({
-    text: progress ? STEP_TEXT[progress.step](progress) + timeLeft() : "Connecting to the Bitcoin network.",
-    actions: progress?.step === "checking" ? [["skip", "link", null, "Skip: this wallet is new"]] : undefined,
+    text: "",
+    html: syncCard(),
+    actions: progress?.step === "checking" && progress.first ? [["skip", "link", null, "Skip: this wallet is new"]] : undefined,
   }),
   ok: () => ({ text: "Bitcoin you receive shows up here once it's in a block." }),
   failed: () => ({ title: "Can't reach the Bitcoin network", text: "Your wallet is fine. Check your connection, or pick another option in Settings." }),
@@ -286,7 +302,7 @@ function renderEmpty() {
   const base = EMPTY[syncState] || EMPTY.ok;
   const st = onNetwork() ? { ...base, ...(NETWORK[syncState] || NETWORK.ok)() } : base;
   el.innerHTML = `<span class="empty-badge${st.spin ? " spin" : ""}${st.tone ? " " + st.tone : ""}"><svg><use href="#${st.icon}"/></svg></span>
-    <b>${st.title}</b><span>${st.text}</span>
+    <b>${st.title}</b>${st.text ? `<span>${st.text}</span>` : ""}${st.html || ""}
     ${st.actions ? `<span class="empty-actions">${st.actions
       .map(([act, cls, icon, label]) => `<button class="${cls}" data-act="${act}">${icon ? `<svg><use href="#${icon}"/></svg>` : ""}${label}</button>`)
       .join("")}</span>` : ""}`;
@@ -534,7 +550,9 @@ listen("sync-progress", ({ payload }) => {
   renderEmpty();
 });
 let inflight = null;
+let syncRun = 0; // a newer sync supersedes (and stops) an older one
 async function sync() {
+  const run = ++syncRun;
   button($("w-sync"), "Refreshing…", true);
   progress = null;
   syncStarted = Date.now();
@@ -542,18 +560,19 @@ async function sync() {
   renderEmpty();
   try {
     const o = await (inflight = call("sync"));
+    if (run !== syncRun) return;
     syncState = "ok";
     renderOverview(o);
     // payments just found may move Receive on, or allow more new addresses
     if (currentView === "receive") call("receive_address").then(showReceive, () => {});
   } catch (e) {
-    if (String(e) === "stopped") return error(""); // skipped: syncs again right away
+    if (run !== syncRun || String(e) === "stopped") return error(""); // superseded or skipped: another sync follows
     syncState = "failed";
     // with nothing to list, the Activity card says it; otherwise the error line does
     if (!current?.txs.length) error("");
     renderEmpty();
   } finally {
-    button($("w-sync"), "Refresh", false);
+    if (run === syncRun) button($("w-sync"), "Refresh", false);
   }
 }
 $("w-sync").onclick = sync;
@@ -986,8 +1005,9 @@ async function broadcast(viaServer) {
     // what sending over Tor avoids. The ID can be looked up anywhere.
     sync();
   } catch (_) {
-    // shown in the error line; Tor may be blocked here, so offer the server
-    if (!viaServer) $("ready-server").hidden = false;
+    // shown in the error line; Tor may be blocked here, so offer the server,
+    // if there is one: Private has none, its broadcast goes over Tor too
+    if (!viaServer && modeOf(server) !== "private") $("ready-server").hidden = false;
   } finally {
     buttons.forEach((b) => (b.disabled = false));
     status.hidden = true;

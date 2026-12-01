@@ -102,11 +102,19 @@ the guides still use Sparrow.
   node", or amber "Public server" (just the icon in a narrow window), and
   opens Settings when clicked. Its first sync checks past blocks once; "Skip: this
   wallet is new" stops that and follows new blocks only. While it syncs,
-  Activity names the step (connecting to peers, block headers, block
-  filters, checking past blocks) with its percent, and once it has run for
-  20 s an estimate of the time left, from how fast it has gone so far (each
-  step weighted by roughly how long it takes; before the headers arrive the
-  chain's height is guessed at one block per ten minutes).
+  Activity shows the step (finding peers, block headers, block filters,
+  checking past blocks; later syncs check only new blocks and offer no
+  Skip) as "Step N of M" with a bar and its percent, and once it has run
+  for 20 s an estimate of the whole sync's time left, from how fast it has
+  gone so far (each step weighted by roughly how long it takes). Before the
+  headers arrive the chain's height is guessed at one block per ten minutes;
+  where the chain turns out longer (testnet3), the step shows the block it
+  has reached instead of a percent. A new sync (Settings saved, Refresh)
+  stops one still running. Fee suggestions wait for the first sync, since
+  before it a node would fetch years of headers first; Send keeps a typed
+  rate. If a broadcast over Tor fails on Private, there's no server to fall
+  back to, so Dove offers none. Proxy `tor` works for Electrum and `p2p://`;
+  Esplora with it is refused, since that client takes only an HTTP proxy.
 - Peer-to-peer (a spike, `src/p2p.rs`): `p2p://` syncs from Bitcoin's
   peer-to-peer network with compact block filters (BIP157/158, bdk_kyoto),
   so no server learns the wallet's addresses: peers send a filter per block,

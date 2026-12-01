@@ -567,6 +567,9 @@ impl ServerConfig {
 
     pub fn connect(&self, network: Network) -> Res<Backend> {
         let (url, proxy) = self.resolve(network);
+        if proxy == "tor" && (url.starts_with("https://") || url.starts_with("http://")) {
+            return Err("Esplora can't go through Dove's Tor. Use an Electrum server (ssl://…) or p2p:// with Tor, or an HTTP proxy.".into());
+        }
         let builtin_tor;
         let proxy = match proxy {
             "tor" => {
@@ -1442,6 +1445,8 @@ mod tests {
         assert!(bad("ssl://electrum.example.com", "").contains("port"));
         assert!(bad("https://mempool.space/api", "socks5://127.0.0.1:9050").contains("HTTPTunnelPort"));
         assert!(bad("ssl://127.0.0.1:1", "http://127.0.0.1:8080").contains("SOCKS5"));
+        // checked before the built-in Tor starts
+        assert!(bad("https://esplora.example.com/api", "tor").contains("Electrum"));
         // building an Esplora client doesn't touch the network
         let esplora = ServerConfig { url: "https://mempool.space/signet/api".into(), proxy: String::new() };
         assert!(matches!(esplora.connect(Network::Signet), Ok(Backend::Esplora(_))));

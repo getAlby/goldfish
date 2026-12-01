@@ -385,12 +385,18 @@ fn fee_rates(state: State<Shared>) -> Res<FeeRates> {
 
 #[tauri::command(async)]
 fn sync(handle: AppHandle, state: State<Shared>) -> Res<Overview> {
+    {
+        // a sync still running (say, of the server before Settings changed
+        // it) stops: its result would be stale
+        let mut app = state.lock().unwrap();
+        app.stop_sync.store(true, std::sync::atomic::Ordering::Relaxed);
+        app.stop_sync = Default::default();
+    }
     let backend = backend(&state)?;
     if let Backend::P2p(p) = &backend {
         let (client, span, stop) = {
             let mut app = state.lock().unwrap();
             let new = app.settings.new_wallet;
-            app.stop_sync = Default::default();
             let stop = app.stop_sync.clone();
             let (client, span) = p.prepare(loaded(&mut app)?.1, new)?;
             (client, span, stop)
