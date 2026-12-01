@@ -92,9 +92,13 @@ the guides still use Sparrow.
 - Finding payments, in Settings: Private (the peer-to-peer network below,
   `p2p://` through the built-in Tor), My own node (the fields above) or
   Public server. A wallet linked in the first-use wizard with no server set
-  opens on Private. Its first sync checks past blocks once ("Checking past
-  blocks: N%" in Activity); "Skip: this wallet is new" stops that and
-  follows new blocks only.
+  opens on Private. Its first sync checks past blocks once; "Skip: this
+  wallet is new" stops that and follows new blocks only. While it syncs,
+  Activity names the step (connecting to peers, block headers, block
+  filters, checking past blocks) with its percent, and once it has run for
+  20 s an estimate of the time left, from how fast it has gone so far (each
+  step weighted by roughly how long it takes; before the headers arrive the
+  chain's height is guessed at one block per ten minutes).
 - Peer-to-peer (a spike, `src/p2p.rs`): `p2p://` syncs from Bitcoin's
   peer-to-peer network with compact block filters (BIP157/158, bdk_kyoto),
   so no server learns the wallet's addresses: peers send a filter per block,

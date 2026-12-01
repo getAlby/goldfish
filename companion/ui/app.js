@@ -235,11 +235,28 @@ const EMPTY = {
 // On the peer-to-peer network: progress while syncing, and no mempool, so a
 // payment shows once it's in a block.
 let progress = null;
+let syncStarted = 0;
+// Time left from how fast the sync has gone so far; none until there's
+// enough to go on.
+function timeLeft() {
+  const spent = (Date.now() - syncStarted) / 1000;
+  if (!progress || progress.overall < 2 || spent < 20) return "";
+  const s = (spent * (100 - progress.overall)) / progress.overall;
+  if (s < 60) return " Less than a minute left.";
+  if (s < 3600) return ` About ${Math.round(s / 60)} min left.`;
+  return ` About ${Math.round(s / 360) / 10} h left.`;
+}
+const STEP_TEXT = {
+  connecting: (p) => `Connecting to the Bitcoin network: ${p.peers} of ${p.peers_needed} peers.`,
+  headers: (p) => `Getting block headers: ${p.percent}%.`,
+  filters: (p) => `Getting block filters: ${p.percent}%.`,
+  checking: (p) => `Checking past blocks: ${p.percent}%. Only needed once.`,
+};
 const NETWORK = {
-  syncing: () =>
-    progress?.checking
-      ? { text: `Checking past blocks: ${progress.percent}%. Only needed once.`, actions: [["skip", "link", null, "Skip: this wallet is new"]] }
-      : { text: progress ? "Getting the latest blocks." : "Connecting to the Bitcoin network." },
+  syncing: () => ({
+    text: progress ? STEP_TEXT[progress.step](progress) + timeLeft() : "Connecting to the Bitcoin network.",
+    actions: progress?.step === "checking" ? [["skip", "link", null, "Skip: this wallet is new"]] : undefined,
+  }),
   ok: () => ({ text: "Bitcoin you receive shows up here once it's in a block." }),
   failed: () => ({ title: "Can't reach the Bitcoin network", text: "Your wallet is fine. Check your connection, or pick another option in Settings." }),
 };
@@ -502,13 +519,14 @@ function renderSigs(sigs) {
 listen("sync-progress", ({ payload }) => {
   progress = payload;
   if (syncState !== "syncing") return;
-  if (progress.checking) button($("w-sync"), `Checking blocks ${progress.percent}%`, true);
+  if (progress.step !== "connecting") button($("w-sync"), `Refreshing ${progress.overall}%`, true);
   renderEmpty();
 });
 let inflight = null;
 async function sync() {
   button($("w-sync"), "Refreshing…", true);
   progress = null;
+  syncStarted = Date.now();
   syncState = "syncing";
   renderEmpty();
   try {

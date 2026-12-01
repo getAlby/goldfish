@@ -387,17 +387,17 @@ fn fee_rates(state: State<Shared>) -> Res<FeeRates> {
 fn sync(handle: AppHandle, state: State<Shared>) -> Res<Overview> {
     let backend = backend(&state)?;
     if let Backend::P2p(p) = &backend {
-        let (client, start, stop) = {
+        let (client, span, stop) = {
             let mut app = state.lock().unwrap();
             let new = app.settings.new_wallet;
             app.stop_sync = Default::default();
             let stop = app.stop_sync.clone();
-            let (client, start) = p.prepare(loaded(&mut app)?.1, new)?;
-            (client, start, stop)
+            let (client, span) = p.prepare(loaded(&mut app)?.1, new)?;
+            (client, span, stop)
         };
         let h = handle.clone();
         let progress = move |p: p2p::Progress| drop(h.emit("sync-progress", p));
-        let update = p2p::P2p::run(client, start, progress, stop)?;   // no lock held over the network
+        let update = p2p::P2p::run(client, span, progress, stop)?;   // no lock held over the network
         let overview = {
             let mut app = state.lock().unwrap();
             let (a, w) = loaded(&mut app)?;

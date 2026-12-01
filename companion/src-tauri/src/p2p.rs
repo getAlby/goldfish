@@ -112,8 +112,8 @@ impl P2p {
     /// not for [`P2p::run`]). A wallet that never synced scans from
     /// [`anchor`], or, when it's `new` (nothing ever paid to it), skips the
     /// scan and only follows the chain from now on. After that, from its
-    /// last block. Also returns the height the scan starts at.
-    pub fn prepare(&self, wallet: &Wallet, new: bool) -> Res<(LightClient<Idle, Single>, u32)> {
+    /// last block. Also returns what the sync covers, for its progress.
+    pub fn prepare(&self, wallet: &Wallet, new: bool) -> Res<(LightClient<Idle, Single>, Span)> {
         let builder = self.node_builder();
         let tip = wallet.latest_checkpoint().height();
         let client = match (tip, new) {
@@ -122,20 +122,26 @@ impl P2p {
             _ => builder.build_with_wallet(wallet, SyncConfig::sync_from_last_checkpoint().build()),
         };
         let start = if tip == 0 { anchor(self.network).height } else { tip };
-        Ok((client.map_err(err)?, start))
+        let span = Span {
+            start,
+            tip: tip_estimate(self.network).max(start),
+            scans_blocks: !(tip == 0 && new),
+            peers_needed: if self.peer.is_some() { 1 } else { 2 },
+        };
+        Ok((client.map_err(err)?, span))
     }
 
     /// Run a prepared sync to the chain's tip, telling `progress` how far
-    /// the scan is. Setting `stop` ends it early with [`STOPPED`].
+    /// it is. Setting `stop` ends it early with [`STOPPED`].
     pub fn run(
         client: LightClient<Idle, Single>,
-        start: u32,
+        span: Span,
         progress: impl Fn(Progress) + Send + Sync + 'static,
         stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     ) -> Res<Update> {
         runtime()?.block_on(async move {
             let (client, logs, mut updates) = client.subscribe();
-            tokio::spawn(log(logs.info_subscriber, logs.warning_subscriber, Some((start, Box::new(progress)))));
+            tokio::spawn(log(logs.info_subscriber, logs.warning_subscriber, Some((span, Box::new(progress)))));
             let client = client.start();
             let stopped = async {
                 while !stop.load(std::sync::atomic::Ordering::Relaxed) {
@@ -302,39 +308,111 @@ fn runtime() -> Res<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().map_err(err)
 }
 
-/// How far a sync is: fetching block headers (no end known yet), then
-/// checking blocks, `percent` of them done.
+/// What a sync covers: from `start` to about `tip` (an estimate until the
+/// headers arrive), and whether it checks blocks' filters for the wallet's
+/// payments (not for a new wallet's first sync).
+#[derive(Clone, Copy, Debug)]
+pub struct Span {
+    pub start: u32,
+    pub tip: u32,
+    pub scans_blocks: bool,
+    pub peers_needed: u8,
+}
+
+/// Roughly the chain's height now, at one block per ten minutes from a
+/// known block: only for progress before the headers say. Mainnet from the
+/// 2024 halving (from its genesis it'd be 4% short); test networks from
+/// their genesis, where testnet's bursts of blocks make it rougher.
+fn tip_estimate(network: Network) -> u32 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let (height, time) = match network {
+        Network::Bitcoin => (840_000, 1_713_571_767),
+        n => (0, bdk_wallet::bitcoin::constants::genesis_block(n).header.time as u64),
+    };
+    height + (now.saturating_sub(time) / 600) as u32
+}
+
+/// How far a sync is. Its steps in order: `connecting` to peers, `headers`
+/// (block headers), `filters` (the filters' own header chain), `checking`
+/// (each block's filter for the wallet's payments; skipped for a new
+/// wallet). `percent` is the step's; `overall` the whole sync's, weighted by
+/// how long each step roughly takes, for an estimate of the time left.
 #[derive(serde::Serialize, Clone, Copy, Debug, PartialEq)]
 pub struct Progress {
-    pub checking: bool,
+    pub step: &'static str,
     pub percent: u8,
+    pub overall: u8,
+    pub peers: u8,
+    pub peers_needed: u8,
 }
 
 type OnProgress = Box<dyn Fn(Progress) + Send + Sync>;
 
-async fn log(mut info: bip157::Receiver<bip157::Info>, mut warn: bip157::Receiver<bip157::Warning>, progress: Option<(u32, OnProgress)>) {
-    let (mut tip, mut last) = (0, None);
-    let mut tell = |p: Progress| {
-        if let Some((_, f)) = &progress {
-            if last != Some(p) {
-                last = Some(p);
-                f(p);
-            }
+/// Each step's share of a sync, in percent: checking blocks' filters, when
+/// there is that step, takes far the longest.
+fn weights(scans_blocks: bool) -> [u32; 3] {
+    if scans_blocks {
+        [10, 10, 80]
+    } else {
+        [50, 50, 0]
+    }
+}
+
+async fn log(mut info: bip157::Receiver<bip157::Info>, mut warn: bip157::Receiver<bip157::Warning>, progress: Option<(Span, OnProgress)>) {
+    let span = progress.as_ref().map(|(s, _)| *s);
+    let (start, mut tip) = span.map_or((0, 0), |s| (s.start, s.tip));
+    let weights = weights(span.is_some_and(|s| s.scans_blocks));
+    // `top`: the highest header so far
+    let (mut peers, mut step, mut top, mut last) = (0u8, 0usize, 0u32, None);
+    let mut tell = |step: usize, h: u32, peers: u8, tip: u32| {
+        let Some((span, f)) = &progress else { return };
+        let pct = if step == 0 { 0 } else { (h.saturating_sub(start) as u64 * 100 / tip.saturating_sub(start).max(1) as u64).min(99) as u32 };
+        let before: u32 = weights[..step.saturating_sub(1)].iter().sum();
+        let overall = if step == 0 { 0 } else { before + weights[step - 1] * pct / 100 };
+        let p = Progress {
+            step: ["connecting", "headers", "filters", "checking"][step],
+            percent: pct as u8,
+            overall: overall.min(99) as u8,
+            peers: peers.min(span.peers_needed),
+            peers_needed: span.peers_needed,
+        };
+        if last != Some(p) {
+            last = Some(p);
+            f(p);
         }
     };
-    let start = progress.as_ref().map_or(0, |(s, _)| *s);
+    tell(0, 0, 0, tip);
     loop {
         tokio::select! {
             i = info.recv() => match i {
+                Some(bip157::Info::SuccessfulHandshake) if step == 0 => {
+                    peers = peers.saturating_add(1);
+                    tell(0, 0, peers, tip);
+                }
                 Some(bip157::Info::NewChainHeight(h)) => {
-                    tip = h;
                     if h % 10_000 == 0 { eprintln!("p2p: headers at {h}"); }
-                    tell(Progress { checking: false, percent: 0 });
+                    top = top.max(h);
+                    // new blocks also come in during the later steps
+                    if step <= 1 {
+                        (step, tip) = (1, tip.max(h));
+                        tell(1, h, peers, tip);
+                    } else {
+                        tip = tip.max(h);
+                    }
+                }
+                Some(bip157::Info::CFHeadersAdded(h)) if step <= 2 => {
+                    if step < 2 {
+                        // the headers are in: now the real tip, not the estimate
+                        (step, tip) = (2, top.max(start));
+                    }
+                    tell(2, h, peers, tip);
                 }
                 Some(bip157::Info::FilterAdded(h)) => {
                     if h % 10_000 == 0 { eprintln!("p2p: filters at {h}"); }
-                    let done = (h.saturating_sub(start) as u64 * 100 / tip.saturating_sub(start).max(1) as u64).min(99);
-                    tell(Progress { checking: true, percent: done as u8 });
+                    if step < 3 {
+                        (step, tip) = (3, top.max(start));
+                    }
+                    tell(3, h, peers, tip);
                 }
                 Some(i) => eprintln!("p2p: {i}"),
                 None => break,
@@ -359,7 +437,7 @@ mod tests {
         let mut w = Wallet::create_from_two_path_descriptor(desc.to_string()).network(Network::Signet).create_wallet_no_persist().unwrap();
         let mut p = P2p::new(Network::Signet, "", "").unwrap();
         let t = std::time::Instant::now();
-        let update = { let (c, start) = p.prepare(&w, false).unwrap(); P2p::run(c, start, |_| {}, Default::default()).unwrap() };
+        let update = { let (c, span) = p.prepare(&w, false).unwrap(); P2p::run(c, span, |_| {}, Default::default()).unwrap() };
         w.apply_update(update).unwrap();
         eprintln!(
             "synced in {:?}: tip {}, {} txs, balance {}",
@@ -374,7 +452,7 @@ mod tests {
         let mut w = Wallet::load().load_wallet_no_persist(serde_json::from_slice(&json).unwrap()).unwrap().unwrap();
         let txs = w.transactions().count();
         let t = std::time::Instant::now();
-        let update = { let (c, start) = p.prepare(&w, false).unwrap(); P2p::run(c, start, |_| {}, Default::default()).unwrap() };
+        let update = { let (c, span) = p.prepare(&w, false).unwrap(); P2p::run(c, span, |_| {}, Default::default()).unwrap() };
         w.apply_update(update).unwrap();
         eprintln!("reopened and synced in {:?}", t.elapsed());
         assert!(w.transactions().count() >= txs);
@@ -426,13 +504,13 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_secs(5));
             s.store(true, std::sync::atomic::Ordering::Relaxed);
         });
-        let (c, start) = p.prepare(&w, false).unwrap();
-        assert_eq!(P2p::run(c, start, |_| {}, stop).unwrap_err(), STOPPED);
+        let (c, span) = p.prepare(&w, false).unwrap();
+        assert_eq!(P2p::run(c, span, |_| {}, stop).unwrap_err(), STOPPED);
         eprintln!("stopped after {:?}", t.elapsed());
-        let (c, start) = p.prepare(&w, true).unwrap();
+        let (c, span) = p.prepare(&w, true).unwrap();
         let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let s2 = seen.clone();
-        w.apply_update(P2p::run(c, start, move |pr| s2.lock().unwrap().push(pr), Default::default()).unwrap()).unwrap();
+        w.apply_update(P2p::run(c, span, move |pr| s2.lock().unwrap().push(pr), Default::default()).unwrap()).unwrap();
         let seen = seen.lock().unwrap();
         eprintln!(
             "new wallet ready in {:?}: tip {}, {} txs, {} progress events, checking any: {}",
@@ -440,11 +518,19 @@ mod tests {
             w.latest_checkpoint().height(),
             w.transactions().count(),
             seen.len(),
-            seen.iter().any(|p| p.checking)
+            seen.iter().any(|p| p.step == "checking")
         );
         // this wallet has history, but a new wallet's past isn't scanned
         assert_eq!(w.transactions().count(), 0);
         assert!(w.latest_checkpoint().height() > 300_000);
+    }
+
+    /// The tip estimate for progress is past known blocks and not far off.
+    #[test]
+    fn tip_estimate_is_after_known_blocks() {
+        let main = tip_estimate(Network::Bitcoin);
+        assert!(main > 925_000 && main < 2_000_000, "{main}");
+        assert!(tip_estimate(Network::Signet) > 194_932);
     }
 
     /// A recent signet block, so the node fetches only a few headers.
