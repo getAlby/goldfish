@@ -205,7 +205,7 @@ def test_change_far_down_its_list_asks_first(dev):
     dev.tap("Next address")
     warning = dev.text()
     assert "YOUR CHANGE" in warning and "₿79,500" in warning
-    assert "may not find these coins" in warning and "m/84h/1h/0h/1/%d" % far in warning
+    assert "may not find it" in warning and "m/84h/1h/0h/1/%d" % far in warning
     assert address_on_screen(dev) == wallet.address(far, change=True)
     dev.tap("Cancel")
     assert dev.screen == "WALLET", dev.text()
