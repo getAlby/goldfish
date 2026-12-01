@@ -125,7 +125,6 @@ static bool zoomed;            // the sensor outputs CAM_W * CAM_ZOOM x CAM_H * 
 static volatile uint32_t armed_ms;
 static bool asleep;
 static bool long_exp;          // Scan seed: up to 4 bands of exposure, not 1
-static bool averaged;          // the still is the mean of several frames
 static char cam_err[40];   // shown on the scan screen, see platform_camera_error()
 
 // Wait for the start of a frame, drop X + 1 bytes (none if X is 0: a band
@@ -324,11 +323,9 @@ void platform_camera_long_exposure(bool on) {
     wr(0x3a0d, on ? 4 : 1);
 }
 
-bool platform_camera_averaged() { return averaged; }
-
 // One preview frame into dst, waited for (no interrupt), the right way up.
-// False on no frame within 1s, or a blank one (see platform_camera_band).
-static bool grab(uint8_t *dst) {
+// 1, or 0 for a blank one (see platform_camera_band), -1 for none within 1s.
+static int grab(uint8_t *dst) {
     restart_sm(OUT_Y * CAM_W);
     dma_channel_config dc = dma_channel_get_default_config(dma_ch);
     channel_config_set_read_increment(&dc, false);
@@ -342,12 +339,12 @@ static bool grab(uint8_t *dst) {
     bool ok = !dma_channel_is_busy(dma_ch);
     dma_channel_abort(dma_ch);
     pio_sm_set_enabled(pio, sm, false);
-    if (!ok) return false;
+    if (!ok) return -1;
     uint8_t lo = 255, hi = 0;
     for (int i = 0; i < SLOT; i += 7) { lo = dst[i] < lo ? dst[i] : lo; hi = dst[i] > hi ? dst[i] : hi; }
-    if (hi - lo < 8 && hi < 40) return false;
+    if (hi - lo < 8 && hi < 40) return 0;
     flip_rows(dst);
-    return true;
+    return 1;
 }
 
 // Dim light: how many frames the still should be the mean of. One while the
@@ -367,9 +364,7 @@ static int still_frames(const uint8_t *f) {
 
 // A still: the last frame the preview showed, moved to the start of the frame
 // buffer, which is lent to the app: there's no RAM for a copy. The capture
-// under way into the other slot is dropped. In dim light (still_frames) more
-// frames are taken into the other slot, waited for (~45ms each, at most 8:
-// the user is holding still for it), and added to a running mean.
+// under way into the other slot is dropped.
 uint8_t *platform_camera_still(int *width, int *height, size_t *room) {
     int slot = shown;
     if (state == CAM_BUSY) {
@@ -383,22 +378,6 @@ uint8_t *platform_camera_still(int *width, int *height, size_t *room) {
     memmove(frame, frame + slot * SLOT, SLOT);
     memset(frame + SLOT, 0, sizeof(frame) - SLOT);
     shown = -1;
-    int n = still_frames(frame);
-    averaged = false;
-    if (n > 1) {
-        stop_capture();
-        int k = 1;
-        for (int tries = 0; k < n && tries < n + 2; tries++) {
-            if (!grab(frame + SLOT)) continue;
-            k++;
-            for (int i = 0; i < SLOT; i++) {   // the mean of k frames, rounded
-                int d = frame[SLOT + i] - frame[i];
-                frame[i] = uint8_t(frame[i] + (d >= 0 ? d + k / 2 : d - k / 2) / k);
-            }
-        }
-        memset(frame + SLOT, 0, sizeof(frame) - SLOT);
-        averaged = k > 1;
-    }
     *width = CAM_W;
     *height = OUT_H;
     *room = sizeof(frame);
@@ -408,7 +387,29 @@ uint8_t *platform_camera_still(int *width, int *height, size_t *room) {
 void platform_camera_still_free() {
     if (still_held) memset(frame, 0, sizeof(frame));
     still_held = false;
-    averaged = false;
+}
+
+// Dim light (still_frames): more frames into the other slot, waited for
+// (~45ms each, at most 8), added to a running mean in the still. A camera
+// that sends nothing ends it at once: retries are for blank frames only.
+bool platform_camera_still_average() {
+    if (!still_held || state == CAM_OFF || state == CAM_FAILED || asleep || zoomed) return false;
+    int n = still_frames(frame);
+    if (n < 2) return false;
+    stop_capture();
+    int k = 1;
+    for (int tries = 0; k < n && tries < n + 2; tries++) {
+        int r = grab(frame + SLOT);
+        if (r < 0) break;
+        if (!r) continue;
+        k++;
+        for (int i = 0; i < SLOT; i++) {   // the mean of k frames, rounded
+            int d = frame[SLOT + i] - frame[i];
+            frame[i] = uint8_t(frame[i] + (d >= 0 ? d + k / 2 : d - k / 2) / k);
+        }
+    }
+    memset(frame + SLOT, 0, sizeof(frame) - SLOT);
+    return k > 1;
 }
 
 // Waits for n frames to start (VSYNC rising), with a timeout.

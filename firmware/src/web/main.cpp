@@ -68,7 +68,7 @@ void platform_camera_stop() { EM_ASM({ if (Module.onCameraStop) Module.onCameraS
 void platform_backlight(int) {}   // the canvas has no backlight
 
 void platform_camera_long_exposure(bool) {}
-bool platform_camera_averaged() { return false; }
+bool platform_camera_still_average() { return false; }
 
 // The board reboots into its USB drive to take new firmware; here, start over.
 void platform_reboot_to_bootloader() { EM_ASM({ if (Module.onReboot) Module.onReboot(); }); }

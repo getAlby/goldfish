@@ -1318,6 +1318,7 @@ static int band_rows;
 enum PageStep { PAGE_FIND, PAGE_BANDS, PAGE_READ };
 static PageStep page_step;
 static const char *page_err;   // the sharp picture failed: why, shown on Words found
+static bool page_averaged;     // dim light: the still is the mean of several frames, the strips come from it
 // More words found than a seed and a few strays can be: in dim light noise
 // reads as ink, and the rows break into dozens of narrow boxes. No picture
 // is taken; Scan seed asks for more light instead.
@@ -1359,6 +1360,7 @@ static void page_flow_wipe() {
     if (page_timer) { lv_timer_delete(page_timer); page_timer = nullptr; }
     if (suggest_timer) { lv_timer_delete(suggest_timer); suggest_timer = nullptr; }
     page_suggest = page_suggest_slot = -1;
+    page_averaged = false;
     if (band_buf) { secure_zero(band_buf, (size_t)band_rows * page_w * CAM_ZOOM); free(band_buf); }
     band_buf = nullptr;
     if (page_still) { platform_camera_stop(); platform_camera_still_free(); }
@@ -1904,7 +1906,7 @@ static bool page_band() {
     for (int i = 0; i < ncands; i++)
         if (!cands[i].cut && (start < 0 || cands[i].y0 < start)) start = cands[i].y0;
     int zw = page_w * CAM_ZOOM, zh = page_h * CAM_ZOOM, b0 = start + band_rows > zh ? zh - band_rows : start;
-    if (platform_camera_averaged()) {
+    if (page_averaged) {
         for (int y = 0; y < band_rows; y++)
             for (int x = 0; x < zw; x++)
                 band_buf[y * zw + x] = preview_buf[((b0 + y) * PREV_H / zh) * PREV_W + x * PREV_W / zw];
@@ -2080,6 +2082,9 @@ static void page_oom(const char *what) {
 // it to the list (a word can take a second on the board).
 static void page_tick(lv_timer_t *t) {
     if (page_step == PAGE_FIND) {
+        // dim light: more frames into the still, here and not in the tap that
+        // took it (slow work there ate the next tap), under "Hold still"
+        page_averaged = platform_camera_still_average();
         // Words found shows the photo as the preview did; kept in preview_buf
         // (idle now), as the still's memory becomes the strips' store.
         for (int y = 0; y < PREV_H; y++)

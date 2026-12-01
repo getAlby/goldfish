@@ -182,7 +182,10 @@ def test_dim_light_reads_from_the_still(tmp_path):
         dev.wait(200)   # past the fade-in
         dev.tap("Read")
         dev.wait_for(lambda: dev.screen == "PAGE_REVIEW", ms=20000, what="the words to be read")
-        listed = dev.texts()[-13:-1]   # the 12 slots, between the count and "Fix word n"
+        texts = dev.texts()
+        end = next(i for i, t in enumerate(texts) if t.startswith("Fix word"))
+        listed = texts[end - 12:end]   # the 12 slots, just before "Fix word n"
+        assert all(w == "?" or w in seed for w in listed) and len(listed) == 12, dev.text()
         assert sum(w == "?" for w in listed) <= 4, dev.text()
         assert all(w in ("?", s) for w, s in zip(listed, seed)), dev.text()
     finally:

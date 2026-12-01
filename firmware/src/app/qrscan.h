@@ -48,8 +48,10 @@ void platform_camera_still_free();
 // auto exposure may go up to 40ms there; other scans keep it short for
 // animated QRs. The board only; a no-op in sim and web.
 void platform_camera_long_exposure(bool on);
-// Platform hook: the last still is the mean of several frames, taken because
-// the light was too dim for one (the board, at its highest gain). Its bands
-// would be as noisy as one frame: the app cuts the strips from the still
-// instead. False in sim and web, unless SIM_DIM is set (to test that path).
-bool platform_camera_averaged();
+// Platform hook: in light too dim for one frame (the board, at its highest
+// gain), make the still the mean of several, waited for (up to ~0.4s: call
+// it from a timer, not a tap, with the user told to hold still). True if it
+// did: then the bands would be as noisy as one frame, and the app cuts the
+// strips from the still instead. False in sim and web, unless SIM_DIM is set
+// (to test that path).
+bool platform_camera_still_average();

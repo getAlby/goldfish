@@ -424,13 +424,15 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
         // little further from the rest of its word would come off it, and
         // alone it's too small to be kept: a small piece within 0.9 of a letter
         // of the piece on its left is joined to it, unless something follows
-        // it as closely (then it's a row number, in front of its word).
+        // it as closely (then it's a row number, in front of its word). Not
+        // on a picture of noise (more letters than a few pages hold): each
+        // such pair looks at every letter, too slow for that many.
         auto same_line = [&](const Blob &p, const Blob &q) {
             int ov = (p.v1 < q.v1 ? p.v1 : q.v1) - (p.v0 > q.v0 ? p.v0 : q.v0);
             int mh = (p.v1 - p.v0) < (q.v1 - q.v0) ? (p.v1 - p.v0) : (q.v1 - q.v0);
             return ov * 5 >= mh * 2;
         };
-        for (int i = 0; i < nl; i++)
+        for (int i = 0; i < nl && nl <= 600; i++)
             for (int j = 0; j < nl; j++) {
                 const Blob &p = letters[i], &q = letters[j];
                 int gap = q.u0 - p.u1;
@@ -704,8 +706,9 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
         // part of it, not a row of its own: a sliver under half a word tall (a
         // descender, the tops of tall letters the threshold cut off), or a
         // word broken across (its lower half fainter) when the two together are
-        // no taller than a word. Two words of a column, however tight the rows,
-        // are twice that.
+        // about a word tall. Two words of a column, however tight the rows,
+        // are more: even two without tall letters ("cream" over "ocean") are
+        // each over half a word tall, and their boxes don't overlap.
         for (int i = 0; i < page->n; i++)
             for (int j = 0; j < page->n; j++) {
                 if (i == j) continue;
@@ -716,7 +719,10 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
                 if (fmaxf(a.v0, b.v0) - fminf(a.v1, b.v1) > 0.25f * mh) continue;
                 float v0 = fminf(a.v0, b.v0), v1 = fmaxf(a.v1, b.v1);
                 bool sliver = bh < 0.5f * mh;
-                if (!sliver && v1 - v0 > 1.3f * fmaxf(mh, ah)) continue;
+                // boxes that overlap are one word's pieces up to 1.3 words; two words
+                // without tall letters reach into each other's box no further than touching
+                bool overlap = fminf(a.v1, b.v1) > fmaxf(a.v0, b.v0);
+                if (!sliver && v1 - v0 > (overlap ? 1.3f : 1.1f) * fmaxf(mh, ah)) continue;
                 if (!sliver) { a.v0 = v0; a.v1 = v1; a.u0 = fminf(a.u0, b.u0); a.u1 = fmaxf(a.u1, b.u1); }
                 a.unsure = a.unsure && b.unsure;
                 a.edge = a.edge && b.edge;
