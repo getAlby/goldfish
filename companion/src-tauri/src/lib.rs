@@ -323,7 +323,7 @@ impl BackupSheet {
                     r#"<div class="signer"><span class="no">{no}</span>
   <div><span class="cap">Fingerprint</span><span class="mono fp">{fp}</span></div>
   <div><span class="cap">Path</span><span class="mono">{path}</span></div>
-  <div><span class="cap">Held by</span><span class="line"></span></div>
+  <div><span class="cap">Note</span><span class="line"></span></div>
 </div>
 "#,
                     no = i + 1,
