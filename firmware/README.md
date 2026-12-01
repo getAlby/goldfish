@@ -31,8 +31,8 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
    a chip for a passphrase or a multisig wallet). A fingerprint icon marks the
    fingerprint on every screen that shows one. Scan QR for everyday use, and
    Wallet options for the rest:
-   Connect wallet and Back up as QR, then Passphrase, Child seed and Network,
-   then Forget seed on its own; the list scrolls
+   Connect wallet and Back up as QR, then Passphrase, Multisig, Child seed and
+   Network, then Forget seed on its own; the list scrolls
 3. Scan QR: one scanner for a transaction to sign, an address to verify, or a
    multisig descriptor; the device tells them apart by their format
 4. Connect wallet (the Watch-only wallet screen): shows the native segwit xpub as
@@ -43,9 +43,9 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
    (`[fingerprint/84h/1h/0h]vpub…`, shown in amber), which also serves signet and
    Mutinynet. The choice is kept in RAM, so every boot starts on mainnet. Signing and
    Verify address don't use it: they read the network from the PSBT or the address.
-   "For a multisig wallet" switches to this seed's key for a multisig wallet,
-   `[fingerprint/48h/0h/0h/2h]Zpub…` (BIP-48, native segwit; `48h/1h/0h/2h` and
-   `Vpub…` on testnet), to add as a cosigner in the wallet app. Also RAM only
+   Switching the network asks first: to a wallet app it is another wallet.
+   Connect wallet is for a single-key wallet only; a multisig key is on the
+   Multisig screen
 5. Verify address: Scan QR on a receive address (plain or `bitcoin:` URI) from your
    wallet app; the device checks the first 500 receive and 100 change
    addresses of this seed and says which one it is, or that it isn't yours;
@@ -71,7 +71,10 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
    A PSBT can be up to 16 KB in at most 128 fragments, and have up to 16
    outputs. At Sparrow's Low density (80-byte fragments) that makes about 10 KB:
    some 45 single-sig inputs, or 20 of a 2-of-3 multisig, with small previous
-   transactions (Sparrow adds them whole, so a big one costs more). With
+   transactions attached, which several inputs need (see PSBT review below;
+   Sparrow's QR leaves them out, so from Sparrow only one coin at a time
+   signs). On a board, scanning takes about 0.75 s per 80-byte fragment: some 25 s
+   for 10 coins, 100 s for 40. With
    larger fragments the heap signs up to about 65 single-sig inputs, or 30
    multisig ones. A bigger one is refused, as soon as its first part is read
    or when the signer runs out of memory, with what to do: select fewer coins
@@ -91,7 +94,10 @@ A tap brings the screen back at the set brightness and presses nothing.
 
 Enter words restores from a words backup: type each word. It starts at 12
 words; a 24-word backup taps "24 words" on the first word. The keyboard only offers letters that lead to a word and, on the last
-word, only words with a valid checksum. The seed loads right away.
+word, only words with a valid checksum. The seed loads right away. Back shows
+the word entered on the screen before, to accept again or change, and going
+forward again shows the words already entered after it; Back from the first
+word asks before they are forgotten.
 
 Experimental: Scan seed reads a handwritten backup, on any paper (plain, ruled, a printed card; one or more
 columns; numbered or not). A SeedQR is also read, as soon as it is in view. For written
@@ -177,9 +183,13 @@ reading speed are unmeasured.
 
 Passphrase (in Wallet options) opens a keyboard for a BIP-39 passphrase (the "25th word"):
 letters, digits and all ASCII symbols, up to 64 characters, with a Show/Hide
-switch. OK derives the key again ("Loading…" while it does) and
-returns to Wallet with the fingerprint of seed plus passphrase, to check
-against the wallet app. An empty passphrase removes it. The
+switch. Every key, the layer keys and OK included, acts when the finger
+lifts and doesn't repeat while held, so Del takes one character a tap; Clear
+in the field empties it. OK shows the passphrase once more, in full, to confirm: every passphrase
+gives a wallet, so a typo can't be told from the right one afterwards. Then the
+key is derived again ("Loading…" while it does), back to Wallet with the
+fingerprint of seed plus passphrase, to check against the wallet app.
+An empty passphrase removes it, also once confirmed. The
 device keeps only the derived key, not the passphrase; both go with Forget seed
 or unplugging. Signing, Verify address, Connect wallet and Child seed
 then all use the passphrase wallet. Back up as QR still writes the seed alone:
@@ -255,7 +265,20 @@ change counts as change only if the seed re-derives that exact output script,
 and an output that claims our fingerprint but doesn't verify blocks signing.
 "Belongs" means the seed re-derives the input's script at every path the PSBT
 gives for our fingerprint (BIP84 paths for single-sig); a multisig input's
-witness script must also be the descriptor's. A transaction without outputs,
+witness script must also be the descriptor's.
+
+With more than one input, every input must come with its full previous
+transaction, and its amount is checked against it. A segwit signature covers
+only its own input's amount, so otherwise a wallet app could ask twice for one
+payment, each time giving a different input's amount falsely, and combine the
+valid signature of each round into a transaction with a fee neither review
+showed. A lone input may come without: given falsely, its amount makes its
+only signature invalid. Sparrow's QR leaves previous transactions out for segwit wallets
+(2.5.2 always; its development source sends them to Krux and Jade keystores
+when there is more than one input), so with Sparrow a payment that spends
+one coin signs, and one that spends several is refused, saying to spend one
+coin at a time: select the coin in Sparrow's UTXOs tab. Dove (`companion/`)
+sends previous transactions whenever several coins are spent. A transaction without outputs,
 an input that is already finalized, a full previous transaction that isn't the
 one spent or disagrees with the witness UTXO, and a redeem script (or a witness
 script on a single-sig input) are refused as invalid. More than 16 outputs are
@@ -275,15 +298,29 @@ asks, by share of the amount sent and by rate (the thresholds are ours).
 50% or 500 ₿/vB turns the fee, total, card and slider red. Neither blocks
 signing, since sweeping dust can legitimately cost that much.
 Native segwit only, single-sig or multisig, mainnet or testnet (from the PSBT's
-derivation paths, or the multisig descriptor's keys). BBQr input isn't supported yet.
+derivation paths, or the multisig descriptor's keys). A PSBT whose inputs mix
+mainnet and testnet paths (coin type `0'` and `1'`) is refused, since one network
+decides every address shown. BBQr input isn't supported yet.
 
 Multisig is `wsh(sortedmulti(...))`, up to 15 keys, with the loaded seed as one
 cosigner. The device needs the wallet's output descriptor, because a PSBT alone
 can name any cosigner keys next to ours:
 
-- Connect wallet, set to Multisig, shows the key to add to the wallet in the
-  wallet app. The device only needs the finished wallet's descriptor
-- Show the descriptor QR to Scan QR: as
+- Wallet options -> Multisig is its own screen, not a mode: the rest of the
+  device works as before, and one seed can hold a single-key wallet and be a
+  cosigner. With no multisig wallet loaded it has three rows:
+  - Passphrase: the same setting as in Wallet options, first because the key
+    shown and the wallet loaded both depend on it
+  - Show my key: this seed's key to add to a new wallet in the wallet app,
+    `[fingerprint/48h/0h/0h/2h]Zpub…` (BIP-48, native segwit; `48h/1h/0h/2h`
+    and `Vpub…` on testnet, from the Network setting). Only the standard path
+  - Load multisig: the scanner, for the finished wallet's descriptor. Scan QR on
+    the Wallet screen takes it too
+  With a wallet in use it shows that wallet: M of N, every key's fingerprint
+  with "This seed" marked, and the first address; Show my key, now the key at
+  the path the descriptor gives for this seed (not the standard one, and not
+  from the Network setting); and Leave multisig
+- Show the descriptor QR to the scanner: as
   plain text, as a `crypto-output` UR (BCR-2020-010, sortedmulti with HD keys),
   or as text in a `bytes` UR. `/<0;1>/*`, `/{0,1}/*` and `/0/*` are all read as
   receive 0, change 1, and so is a `crypto-output` key with no children, the way
@@ -292,7 +329,17 @@ can name any cosigner keys next to ours:
   descriptor gives for our fingerprint has to be the xpub written there
 - A screen then shows M of N, every key's fingerprint and the first receive
   address to check against the wallet app. Only "Use wallet" makes the device
-  use it; leaving the screen drops it
+  use it; leaving the screen drops it. Use wallet goes back to the Multisig
+  screen when the scanner came from there, otherwise to the scanner
+- One wallet at a time: while one is in use the scanner doesn't take another
+  descriptor ("A wallet is in use", leave it first) and says "Already in use"
+  for the same one, so nothing quietly changes what the device signs for.
+  A wallet waiting for another passphrase counts too: Leave multisig takes
+  Load multisig's place until it's left
+- A passphrase has to be entered before the descriptor is scanned or the key
+  is shown: the descriptor names the key the seed gives with it. When the
+  seed isn't one of the keys and no passphrase is set, the scanner asks once whether there is
+  one, with a way to Passphrase and back to the scanner
 - From then on the Sign scanner takes that wallet's transactions (inputs and
   change must be scripts the descriptor derives, not the PSBT's own witness
   scripts) and the Verify scanner its addresses. A multisig transaction
@@ -300,8 +347,13 @@ can name any cosigner keys next to ours:
 - The device adds its one signature; other cosigners' signatures stay in the
   PSBT. It doesn't combine or finalize: the wallet app does
 - The descriptor is kept in RAM only and belongs to the key it was checked
-  with: it isn't used with another seed or another passphrase, and wiping the
+  with: it isn't used with another seed or another passphrase (the Multisig
+  screen then says "A wallet is loaded for another passphrase", and the
+  wallet is back with that passphrase), and wiping the
   seed or unplugging drops it, so it is scanned again next time
+- Leave multisig, on the Multisig screen while a wallet is in use, drops
+  the descriptor and keeps the seed. It asks first. After it the wallet's
+  transactions and addresses are refused again
 - A descriptor whose keys lack `[fingerprint/path]`, or whose fingerprints
   are `00000000` where ours should be, says "Key fingerprint missing": the
   wallet app has to add the keys again with their origin
@@ -376,8 +428,9 @@ pio test -e test
 - UR: SeedSigner's 29-part `crypto-psbt` vector, plus an encode/decode round trip
   and a decode from the encoder's fountain parts alone or with every other fragment missing,
   parts whose header would overrun the decoder's buffer (sequence 0,
-  more fragments than the message needs), and a part of a message past 16 KB
-  reported as too big
+  more fragments than the message needs), a part of a message past 16 KB
+  reported as too big, and a fountain part whose random draws all come out at
+  the top (rounding to exactly 1.0) still picking fragments inside the message
 - Multisig descriptor: SeedSigner's native segwit 2-of-3 test wallet, with
   addresses and a witness script worked out by embit; the three spellings of
   the chains, a `crypto-output` UR made with urtypes (also cut short at every
@@ -389,14 +442,17 @@ pio test -e test
   embit signed; a cosigner's signature kept; no descriptor, a 3-of-3 of the
   same keys, and change that pays another script
 - PSBT review: SeedSigner's single-sig testnet vector (₿25,000 in, ₿24,857 out,
-  ₿143 fee), signing, wrong seed and garbage input; inputs with fingerprint
+  ₿143 fee), with the testnet transaction its coin comes from and without;
+  two coins refused without one or both of their previous transactions and
+  signed with both; signing, wrong seed and garbage input; inputs with fingerprint
   `00000000` or no key path told apart from another seed's (single-sig and
   multisig); more than 16 outputs; inputs refused for an input
   script that isn't our key's, a second unverified key path with our
   fingerprint, no outputs, a finalized input, a mismatched previous
   transaction, extra redeem or witness scripts, and a multisig witness script
-  that isn't the descriptor's; and a bogus signature of ours already in the
-  PSBT, which signing refuses to hand out
+  that isn't the descriptor's; a bogus signature of ours already in the
+  PSBT, which signing refuses to hand out; and inputs at both `m/84'/0'` and
+  `m/84'/1'`, refused in either order
 - Nonces: the same seed and PSBT give the same signature byte for byte
   (single-sig and multisig, also after wiping and loading the seed again; the
   multisig one is the signature embit gives), and a change of one unit of
@@ -463,18 +519,27 @@ before finalizing the transaction. Coins are made up; nothing is broadcast.
   change reviewed and signed; a 24-word seed typed in; SeedQR Standard and Compact; the QR card check;
   an animated PSBT joined mid-cycle (fountain parts only) both ways and a base64 frame; the signed QR read in full screen;
   another seed's transaction, another wallet's address, and fake change;
+  two coins without their previous transactions refused, saying what to do, and one coin signed;
   a transaction whose key has fingerprint `00000000` or no key path; 9 outputs;
   SIGHASH_NONE;
   a passphrase typed on the keyboard giving the key and signatures embit
   derives from the same words and passphrase, and removed again; the largest
   transactions the heap signs (60 inputs; 16 outputs), and 70 inputs refused as too big while signing
-- Multisig: Connect wallet's four keys (single-sig and multisig, mainnet and
-  testnet) against embit; a 2-of-3 around the linked multisig key, refused until its descriptor is
+- Multisig: the four keys of Connect wallet and Show my key (single-sig and
+  multisig, mainnet and testnet) against embit; a 2-of-3 around the linked multisig key, refused until its descriptor is
   scanned and confirmed, then signed and finalized with a cosigner; every
   spelling of the descriptor at both scanners; a 3-of-5 after a cosigner has
   signed; wallets the seed isn't in, a forged fingerprint, `multi`, keys
   without origin or with fingerprint `00000000`, a wrong
   checksum; change to another multisig; the descriptor gone after a wipe;
+  the Multisig screen (Load multisig and back to it, the wallet in use, Leave
+  multisig: Cancel, then the descriptor gone with the seed still loaded; under
+  another passphrase the wallet unused, the screen saying so, and another
+  descriptor refused); Load multisig shown a multisig transaction first, then
+  back to the scanner for it;
+  Show my key at the descriptor's path, not the standard one; a second
+  descriptor refused while one is in use; the passphrase question, through
+  Passphrase back to the scanner;
   a 15-input transaction through a camera that reads each frame twice and
   misses three in four; a 35-input one, past 16 KB, refused as too big with
   what to do
@@ -487,6 +552,9 @@ before finalizing the transaction. Coins are made up; nothing is broadcast.
   words for them; fair rolls go straight on
 - Written words: a handwritten page held still on Scan seed is read without a
   tap, and Retake waits for the view to change; a QR held still isn't
+- Forget: no SeedQR squares left in the QR reader and no written words left
+  in LVGL's memory after Forget, after the seed loads, and after Back from the
+  word list (the one suite that reads the simulator's memory, through `/proc`)
 
 The simulator runs headless for this (`SIM_CONTROL=1`, commands on stdin, see
 `src/sim/main.cpp`), on a clock that only moves when the test says so. A

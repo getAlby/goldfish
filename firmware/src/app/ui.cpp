@@ -24,13 +24,59 @@
 #include "wallet.h"
 #include "word_reader.h"
 #include "src/libs/qrcode/qrcodegen.h"
+#include "src/stdlib/builtin/lv_tlsf.h"
 
 using namespace th;
 
 static UiScreen current = UI_HOME;
 static bool fresh_backup;                // Seed loaded screen follows a checked backup
 
-static void show(lv_obj_t *scr) { lv_screen_load_anim(scr, LV_SCR_LOAD_ANIM_FADE_IN, 120, 0, true); }
+// LVGL frees without wiping, so its pool keeps what screens held: a label's
+// copy of a word read from a written backup, the draw tasks that drew a
+// SeedQR's squares. After each screen change, once the screen before is
+// deleted, every free block is taken, zeroed and given back.
+static void lvgl_wipe_free() {
+    void *held = nullptr;
+    for (;;) {
+        lv_mem_monitor_t m;
+        lv_mem_monitor(&m);
+        size_t n = m.free_biggest_size;
+        void *p = nullptr;
+        // a large request is rounded up to its size class: step down until one fits
+        while (n >= sizeof(void *) && !(p = lv_malloc(n))) n -= n / 32 + 1;
+        if (!p) break;
+        secure_zero(p, lv_tlsf_block_size(p));   // all of it, also a tail too small to split off
+        *(void **)p = held;
+        held = p;
+    }
+    while (held) {
+        void *next = *(void **)held;
+        lv_free(held);
+        held = next;
+    }
+}
+
+// SCREEN_LOADED comes just before the old screen is deleted: wipe right after,
+// on a timer made once, so a nearly full pool can't skip it.
+static lv_timer_t *wipe_timer;
+static void wipe_timer_cb(lv_timer_t *t) {
+    lv_timer_pause(t);
+    lvgl_wipe_free();
+}
+static void screen_loaded_cb(lv_event_t *) {
+    if (!wipe_timer) { lvgl_wipe_free(); return; }   // no timer: at least what was freed before
+    lv_timer_reset(wipe_timer);
+    lv_timer_resume(wipe_timer);
+}
+
+static void show(lv_obj_t *scr) {
+    if (!wipe_timer) {
+        wipe_timer = lv_timer_create(wipe_timer_cb, 0, nullptr);
+        lv_timer_pause(wipe_timer);
+    }
+    lv_obj_add_event_cb(scr, screen_loaded_cb, LV_EVENT_SCREEN_LOADED, nullptr);
+    lv_screen_load_anim(scr, LV_SCR_LOAD_ANIM_FADE_IN, 120, 0, true);
+}
 
 // Before a step that holds the screen (deriving a key from a seed): "Loading…"
 // over everything, drawn now. The next ui_goto (once its screen is built), or
@@ -58,10 +104,72 @@ static void loading_hide() {
 static void go_cb(lv_event_t *e) { ui_goto((UiScreen)(intptr_t)lv_event_get_user_data(e)); }
 static void to_menu_cb(lv_event_t *) { ui_goto(UI_WALLET_OPTIONS); }
 static void to_wallet_cb(lv_event_t *) { ui_goto(UI_WALLET); }
+static void to_scan_cb(lv_event_t *) { ui_goto(UI_SCAN); }
+static void go_cb_multisig(lv_event_t *) { ui_goto(UI_MULTISIG_OPTIONS); }
 static void to_home_cb(lv_event_t *) { ui_goto(UI_HOME); }
 #define GO(s) ((void *)(intptr_t)(s))
 
 static void place_bottom(lv_obj_t *o) { lv_obj_align(o, LV_ALIGN_BOTTOM_MID, 0, -M); }
+
+// A confirmation over the screen that asks, for a step that changes which
+// wallet this is or throws something away: what will happen, Cancel, and the
+// step's own word on the button. It sits on the top layer, so the screen under
+// it and its state stay as they are; any change of screen closes it.
+static lv_obj_t *ask_scrim;
+static void (*ask_run)();
+static void ask_close() {
+    if (ask_scrim) {
+        lv_obj_add_flag(ask_scrim, LV_OBJ_FLAG_HIDDEN);   // gone from the next draw, before a step that holds the screen
+        lv_obj_delete_async(ask_scrim);                  // a tap on its own button gets here
+    }
+    ask_scrim = nullptr;
+    ask_run = nullptr;
+}
+void ui_confirm(bool yes) {
+    void (*run)() = ask_run;
+    if (!ask_scrim) return;
+    ask_close();
+    if (yes && run) run();
+}
+static void ask_no_cb(lv_event_t *) { ui_confirm(false); }
+static void ask_yes_cb(lv_event_t *) { ui_confirm(true); }
+// mono: text to check character by character, shown as it is (not copied: it may be a secret).
+static void ask(const char *title, const char *body, const char *yes, void (*run)(), bool danger = false,
+                const char *mono = nullptr) {
+    ask_close();
+    ask_run = run;
+    ask_scrim = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(ask_scrim);
+    lv_obj_set_size(ask_scrim, W, H);
+    lv_obj_set_style_bg_color(ask_scrim, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(ask_scrim, LV_OPA_50, 0);
+    lv_obj_add_flag(ask_scrim, LV_OBJ_FLAG_CLICKABLE);       // taps beside the card go nowhere
+    lv_obj_remove_flag(ask_scrim, LV_OBJ_FLAG_SCROLLABLE);
+    constexpr int IN = CW - 28;
+    lv_obj_t *c = card(ask_scrim, CW, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_all(c, 14, 0);
+    lv_obj_set_style_pad_row(c, 10, 0);
+    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
+    lv_obj_center(c);
+    lv_obj_set_width(text(c, title, &inter_17_semi, TEXT, LV_TEXT_ALIGN_LEFT), IN);
+    if (mono) {
+        lv_obj_t *m = lv_label_create(c);
+        lv_label_set_text_static(m, mono);
+        lv_obj_set_style_text_font(m, &mono_16, 0);
+        lv_obj_set_style_text_color(m, TEXT, 0);
+        lv_obj_set_width(m, IN);
+    }
+    lv_obj_set_width(text(c, body, &inter_13, TEXT_2, LV_TEXT_ALIGN_LEFT), IN);
+    lv_obj_t *row = lv_obj_create(c);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, IN, 44);
+    lv_obj_t *no = btn_ghost(row, "Cancel", ask_no_cb, nullptr, TEXT);
+    lv_obj_set_size(no, 72, 44);
+    lv_obj_align(no, LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_t *go = danger ? btn_danger(row, yes, ask_yes_cb) : btn_primary(row, yes, ask_yes_cb);
+    lv_obj_set_size(go, IN - 72 - 8, 44);
+    lv_obj_align(go, LV_ALIGN_RIGHT_MID, 0, 0);
+}
 
 // Secondary + primary side by side at the bottom.
 static void bottom_pair(lv_obj_t *secondary, lv_obj_t *primary) {
@@ -157,13 +265,14 @@ static lv_obj_t *quiet_link(lv_obj_t *parent, const char *s, lv_event_cb_t cb, v
 static void restore_cb(lv_event_t *);
 static void child_start_cb(lv_event_t *);
 
-// The keys are narrower than a fingertip, so a character key (KB_CHAR) shows
-// itself in a balloon above the finger and is only typed on release. LVGL
-// drops the press when the finger slides off the key; kb_touch_cb keeps it
-// and follows the finger:
-// - onto another character key: that one is held instead, so a wrong key is
-//   corrected by sliding;
-// - onto anything else (a key that is off, Del, OK): the held key stays;
+// The keys are narrower than a fingertip, so every key (KB_CHAR: characters,
+// space, Del, the layer keys and OK alike) shows itself in a balloon above the
+// finger and only acts on release, once: none repeats while held. LVGL drops
+// the press when the finger slides off the key; kb_touch_cb keeps it and
+// follows the finger:
+// - onto another key: that one is held instead, so a wrong key is corrected
+//   by sliding;
+// - onto a key that is off, or onto OK: the held key stays;
 // - well above the keyboard: the press is called off.
 // A lifting finger rolls and often reports a last position on the next key,
 // so a key held for less than KB_SETTLE ms when the finger lifts gives way to
@@ -172,9 +281,7 @@ constexpr int KB_CHAR = LV_BUTTONMATRIX_CTRL_POPOVER | LV_BUTTONMATRIX_CTRL_NO_R
 constexpr uint32_t KB_NONE = LV_BUTTONMATRIX_BUTTON_NONE, KB_SETTLE = 100;
 constexpr int KB_CALL_OFF = 24;   // px above the keyboard
 static bool kb_sliding;           // a key callback during the pick-up isn't a key press
-static bool kb_follow;            // this press began on a character key (or on none)
 static uint32_t kb_held = KB_NONE, kb_before = KB_NONE, kb_since;
-static const char *const *kb_landed_map;   // the keys when the finger landed
 
 static bool kb_is_char(lv_obj_t *kb, uint32_t b) {
     return b != KB_NONE && lv_buttonmatrix_has_button_ctrl(kb, b, LV_BUTTONMATRIX_CTRL_POPOVER);
@@ -186,13 +293,8 @@ static void kb_touch_cb(lv_event_t *e) {
     lv_event_code_t code = lv_event_get_code(e);
     uint32_t b = lv_buttonmatrix_get_selected_button(kb);
     if (code == LV_EVENT_PRESSED) {
-        // A layer key has swapped the keys under the finger; LVGL still holds
-        // its index, which can be a character (or past the end) in the new map.
-        bool swapped = lv_buttonmatrix_get_map(kb) != kb_landed_map;
-        if (swapped) lv_buttonmatrix_set_selected_button(kb, b = KB_NONE);
-        kb_follow = !swapped && (b == KB_NONE || kb_is_char(kb, b));   // Del, OK and the layer keys stay as LVGL has them
         kb_held = kb_before = b;
-    } else if (code == LV_EVENT_PRESSING && kb_follow) {
+    } else if (code == LV_EVENT_PRESSING) {
         lv_point_t p;
         lv_indev_get_point(lv_event_get_indev(e), &p);
         lv_area_t a;
@@ -204,7 +306,7 @@ static void kb_touch_cb(lv_event_t *e) {
             lv_obj_send_event(kb, LV_EVENT_PRESSED, lv_event_get_indev(e));   // the key under the finger
             kb_sliding = false;
             b = lv_buttonmatrix_get_selected_button(kb);
-            if (!kb_is_char(kb, b)) b = kb_held;
+            if (!kb_is_char(kb, b) || !strcmp(lv_buttonmatrix_get_button_text(kb, b), "OK")) b = kb_held;
         }
         lv_buttonmatrix_set_selected_button(kb, b);
         if (b != kb_held) {
@@ -220,16 +322,18 @@ static void kb_touch_cb(lv_event_t *e) {
     shown = b;
 }
 
-// Before LVGL acts on the key the finger lands on.
-static void kb_land_cb(lv_event_t *e) {
-    if (!kb_sliding) kb_landed_map = lv_buttonmatrix_get_map(lv_event_get_target_obj(e));
-}
-
 // Before LVGL types the held key on release.
 static void kb_lift_cb(lv_event_t *e) {
     lv_obj_t *kb = lv_event_get_target_obj(e);
-    if (kb_follow && kb_held != KB_NONE && kb_before != KB_NONE && lv_tick_elaps(kb_since) < KB_SETTLE)
+    if (kb_held != KB_NONE && kb_before != KB_NONE && lv_tick_elaps(kb_since) < KB_SETTLE)
         lv_buttonmatrix_set_selected_button(kb, kb_before);
+}
+
+// Room above the top row for the raised balloon: LVGL keeps one row's worth.
+constexpr int KB_RAISE = 20;
+static void kb_ext_cb(lv_event_t *e) {
+    int32_t *s = (int32_t *)lv_event_get_param(e);
+    lv_event_set_ext_draw_size(e, *s + KB_RAISE);
 }
 
 // The balloon: LVGL's own popover is the pressed key stretched one row up, as
@@ -247,10 +351,13 @@ static void kb_draw_cb(lv_event_t *e) {
         return;
     }
     if (lv_draw_task_get_type(t) != LV_DRAW_TASK_TYPE_FILL) return;
-    constexpr int BW = 46;
+    const char *key = lv_buttonmatrix_get_button_text(kb, b);
+    const lv_font_t *font = key[1] ? &inter_17_semi : &mono_26;   // "Del", "space": a word, smaller
+    int BW = LV_MAX(46, lv_text_get_width(key, strlen(key), font, 0) + 20);
     lv_area_t a;
     lv_draw_task_get_area(t, &a);                 // the key and the row above it
-    a.y2 = a.y1 + (a.y2 - a.y1) / 2 - 2;
+    a.y2 = a.y1 + (a.y2 - a.y1) / 2 - 2 - KB_RAISE;   // the row above, and KB_RAISE higher: clear of a thumb
+    a.y1 -= KB_RAISE;
     a.x1 = LV_CLAMP(2, (a.x1 + a.x2 + 1 - BW) / 2, W - 2 - BW);
     a.x2 = a.x1 + BW - 1;
     lv_draw_rect_dsc_t r;
@@ -260,10 +367,10 @@ static void kb_draw_cb(lv_event_t *e) {
     lv_draw_rect(base->layer, &r, &a);
     lv_draw_label_dsc_t l;
     lv_draw_label_dsc_init(&l);
-    l.font = &mono_26;
+    l.text = key;
+    l.font = font;
     l.color = lv_color_white();
     l.align = LV_TEXT_ALIGN_CENTER;
-    l.text = lv_buttonmatrix_get_button_text(kb, b);
     a.y1 += (a.y2 - a.y1 + 1 - lv_font_get_line_height(l.font)) / 2;
     lv_draw_label(base->layer, &l, &a);
 }
@@ -286,11 +393,11 @@ static void kb_style(lv_obj_t *kb) {
     lv_obj_add_event_cb(kb, kb_touch_cb, LV_EVENT_PRESSING, nullptr);
     lv_obj_add_event_cb(kb, kb_touch_cb, LV_EVENT_RELEASED, nullptr);
     lv_obj_add_event_cb(kb, kb_touch_cb, LV_EVENT_PRESS_LOST, nullptr);
-    lv_obj_add_event_cb(kb, kb_land_cb, lv_event_code_t(LV_EVENT_PRESSED | LV_EVENT_PREPROCESS), nullptr);
     lv_obj_add_event_cb(kb, kb_lift_cb,lv_event_code_t(LV_EVENT_RELEASED | LV_EVENT_PREPROCESS), nullptr);
     lv_obj_remove_flag(kb, LV_OBJ_FLAG_SCROLLABLE);   // a slide over the keys is not a scroll
     lv_obj_add_flag(kb, LV_OBJ_FLAG_SEND_DRAW_TASK_EVENTS);
     lv_obj_add_event_cb(kb, kb_draw_cb, LV_EVENT_DRAW_TASK_ADDED, nullptr);
+    lv_obj_add_event_cb(kb, kb_ext_cb, LV_EVENT_REFR_EXT_DRAW_SIZE, nullptr);
 }
 
 static void build_home() {
@@ -447,8 +554,19 @@ static void handle_seed_payload(QrPayload &p) {
 }
 
 // A multisig descriptor shown to the scanner. It is only used once the user
-// has checked it on the Multisig wallet screen (ms_confirmed).
+// has checked it on the Multisig wallet screen (ms_confirmed). One wallet at a
+// time: while one is in use the scanner doesn't take another (Leave multisig first).
 static bool ms_confirmed;
+static bool ms_scan;          // the scanner was opened from the Multisig screen: back there
+static bool pass_from_scan;   // Passphrase was opened from the scanner: back there
+static bool pass_asked;       // the scanner asked about a passphrase already
+// Where Passphrase goes back to, applied or not.
+static UiScreen pass_back() { return pass_from_scan ? UI_SCAN : UI_WALLET; }
+
+static void ms_passphrase_apply() {
+    pass_from_scan = true;
+    ui_goto(UI_PASSPHRASE);
+}
 
 static void descriptor_result(MsResult r) {
     if (r == MS_OK) {
@@ -456,8 +574,20 @@ static void descriptor_result(MsResult r) {
         scan_stop();
         ur_decoder_reset(&ur_dec);
         ui_goto(UI_MULTISIG);
+    } else if (r == MS_SAME) {
+        ur_decoder_reset(&ur_dec);
+        scan_status("Already in use", "This wallet is loaded", GREEN);
+    } else if (r == MS_IN_USE) {
+        ur_decoder_reset(&ur_dec);
+        scan_status("A wallet is in use", "Leave it first: Options, Multisig", AMBER);
     } else if (r == MS_NOT_OURS) {
         scan_status("Wrong descriptor", "This seed isn't one of its keys", AMBER);
+        // The device can't tell why; a passphrase not entered yet is the likely reason.
+        if (!wallet_has_passphrase() && !pass_asked) {
+            pass_asked = true;
+            ask("Do you use a passphrase?", "This seed isn't one of the wallet's keys. Enter the passphrase, then scan again.",
+                "Enter it", ms_passphrase_apply);
+        }
     } else if (r == MS_NO_ORIGIN) {
         scan_status("Key fingerprint missing", "Re-add keys with fingerprints", AMBER);
     } else if (r == MS_UNSUPPORTED) {
@@ -469,7 +599,7 @@ static void descriptor_result(MsResult r) {
 
 // Plain text descriptor. False if the QR isn't one.
 static bool handle_descriptor_text(const QrPayload &p) {
-    MsResult r = multisig_load((const char *)p.data, p.len);
+    MsResult r = multisig_load((const char *)p.data, p.len, false);
     if (r == MS_NOT_DESCRIPTOR) return false;
     descriptor_result(r);
     return true;
@@ -482,8 +612,8 @@ static void handle_ur(QrPayload &p) {
     if (r == UR_COMPLETE && ur_dec.type == UR_TYPE_PSBT) {
         psbt_complete(payload, plen);
     } else if (r == UR_COMPLETE) {
-        MsResult m = ur_dec.type == UR_TYPE_OUTPUT ? multisig_load_ur_output(payload, plen)
-                                                   : multisig_load((const char *)payload, plen);
+        MsResult m = ur_dec.type == UR_TYPE_OUTPUT ? multisig_load_ur_output(payload, plen, false)
+                                                   : multisig_load((const char *)payload, plen, false);
         if (m != MS_NOT_DESCRIPTOR) descriptor_result(m);
         else scan_status("Nothing to sign or verify", "Show a transaction or an address", AMBER);
     } else if (r == UR_PROGRESS) {
@@ -630,6 +760,7 @@ static bool page_watch(const uint8_t *frame, int w, int h) {
 
 
 static void scan_tick(lv_timer_t *) {
+    if (ask_scrim) return;   // a question over the scanner: wait for the answer
     if (scan_mode == SCAN_SEED && !cam_err) hold_show();   // every tick: smoother than the camera's frames
     int w, h;
     const uint8_t *frame = platform_camera_frame(&w, &h);
@@ -689,7 +820,8 @@ static void scan_back_cb(lv_event_t *) {
     }
     scan_stop();
     ur_decoder_reset(&ur_dec);
-    ui_goto(scan_mode == SCAN_SEED ? UI_HOME : scan_mode == SCAN_CONFIRM ? UI_BACKUP_BLOCK : UI_WALLET);
+    ui_goto(scan_mode == SCAN_SEED ? UI_HOME : scan_mode == SCAN_CONFIRM ? UI_BACKUP_BLOCK
+            : ms_scan ? UI_MULTISIG_OPTIONS : UI_WALLET);
 }
 
 // Viewfinder corner brackets around the target area of the preview.
@@ -836,7 +968,9 @@ static void build_scan(ScanMode mode) {
         lv_obj_add_flag(scan_sub, LV_OBJ_FLAG_HIDDEN);
     }
     if (mode == SCAN_WALLET) {
-        scan_hints = text(scr, "Transactions, addresses\nand multisig wallets", &inter_15, TEXT_2, LV_TEXT_ALIGN_CENTER);
+        pass_asked = false;
+        scan_hints = text(scr, ms_scan ? "The wallet's QR\nfrom your wallet app" : "Transactions, addresses\nand multisig wallets",
+                          &inter_15, TEXT_2, LV_TEXT_ALIGN_CENTER);
         lv_obj_align(scan_hints, LV_ALIGN_TOP_MID, 0, BAR + PREV_H + 16);
     }
 
@@ -933,9 +1067,10 @@ static void build_wallet() {
 constexpr int PASS_MAX = 64, PASS_COLS = 18;   // 4 lines of mono_16 in the field
 static char pass_buf[PASS_MAX + 1];
 static char txt_pass[PASS_MAX + 8];            // as shown: line breaks and the cursor
+static char txt_ask[PASS_MAX + 8];             // as shown on the confirmation: line breaks only
 static bool pass_hidden;
 static int pass_layer;                         // index into pass_maps
-static lv_obj_t *pass_field, *pass_note, *pass_kb, *pass_toggle;
+static lv_obj_t *pass_field, *pass_note, *pass_kb, *pass_toggle, *pass_clear;
 static const char *const pass_maps[4][36] = {
     {"q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "\n",
      "a", "s", "d", "f", "g", "h", "j", "k", "l", "\n",
@@ -958,6 +1093,7 @@ static const char *const pass_maps[4][36] = {
 static void pass_wipe() {
     secure_zero(pass_buf, sizeof(pass_buf));
     secure_zero(txt_pass, sizeof(txt_pass));
+    secure_zero(txt_ask, sizeof(txt_ask));
     pass_layer = 0;                            // pass_hidden stays as the user set it
 }
 
@@ -970,10 +1106,12 @@ static void pass_refresh() {
     txt_pass[o] = 0;
     lv_label_set_text_static(pass_field, txt_pass);
     // Bottom line of the field: what an empty passphrase does, or that it's full.
-    if (n == PASS_MAX) lv_label_set_text_fmt(pass_note, "%d max", PASS_MAX);
+    if (n == PASS_MAX) lv_label_set_text(pass_note, "Full");   // short: it shares the last line with Clear
     else lv_label_set_text(pass_note, n ? "" : wallet_has_passphrase() ? "Leave empty to remove it"
                                                                         : "Letters, digits and symbols");
-    lv_obj_align(pass_note, n ? LV_ALIGN_BOTTOM_RIGHT : LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    lv_obj_align(pass_note, n ? LV_ALIGN_BOTTOM_RIGHT : LV_ALIGN_BOTTOM_LEFT, n ? -48 : 0, 0);
+    if (n) lv_obj_remove_flag(pass_clear, LV_OBJ_FLAG_HIDDEN);   // beside it, right of the last line
+    else lv_obj_add_flag(pass_clear, LV_OBJ_FLAG_HIDDEN);
     lv_label_set_text(lv_obj_get_child(pass_toggle, 0), pass_hidden ? "Show" : "Hide");
 }
 
@@ -982,36 +1120,58 @@ static void pass_set_layer(int layer) {
     const char *const *map = pass_maps[layer];
     lv_buttonmatrix_set_map(pass_kb, map);
     // Wider keys for everything that isn't a single character; OK looks like a
-    // primary button. Only Del repeats while held: a repeating letter would add
-    // characters unnoticed, and a repeating layer key would flip layers.
-    // Single characters get the popover (KB_CHAR).
+    // primary button. Every key acts on release and none repeats while held: a
+    // repeating letter would add characters unnoticed, a repeating Del would
+    // take more than was meant (Clear empties the field), a repeating layer
+    // key would flip layers, and an OK touched by mistake can be slid off.
+    // Every key gets the popover (KB_CHAR).
     static lv_buttonmatrix_ctrl_t ctrl[36];
     int b = 0;
     for (int i = 0; map[i][0]; i++) {
         if (!strcmp(map[i], "\n")) continue;
         bool key = map[i][1] != 0;
         int c = !key ? 1 : !strcmp(map[i], "space") ? 4 : !strcmp(map[i], "OK") ? 2 | LV_BUTTONMATRIX_CTRL_CHECKED : 2;
-        if (strcmp(map[i], "Del")) c |= LV_BUTTONMATRIX_CTRL_NO_REPEAT;
-        if (!key) c |= KB_CHAR;
+        c |= KB_CHAR;
         ctrl[b++] = lv_buttonmatrix_ctrl_t(c);
     }
     lv_buttonmatrix_set_ctrl_map(pass_kb, ctrl);
+}
+
+// "Use" / "Remove" on the confirmation: derive the key.
+static void pass_apply() {
+    if (ui_current() != UI_PASSPHRASE) return;
+    secure_zero(txt_ask, sizeof(txt_ask));
+    loading_show();
+    if (wallet_set_passphrase(pass_buf)) { ui_goto(pass_back()); return; }   // wipes pass_buf
+    loading_hide();
+    pass_refresh();                            // the old key is still loaded: say so, keep the text
+    lv_label_set_text(pass_note, "Couldn't apply it. Try again.");
+    lv_obj_align(pass_note, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    lv_obj_add_flag(pass_clear, LV_OBJ_FLAG_HIDDEN);   // the note takes the whole line; a key brings Clear back
 }
 
 void ui_passphrase_key(const char *k) {
     if (ui_current() != UI_PASSPHRASE) return;
     size_t n = strlen(pass_buf);
     if (!strcmp(k, "OK")) {
-        if (!n && !wallet_has_passphrase()) { ui_goto(UI_WALLET); return; }   // nothing to change
-        loading_show();
-        if (wallet_set_passphrase(pass_buf)) { ui_goto(UI_WALLET); return; }   // wipes pass_buf
-        loading_hide();
-        pass_refresh();                        // the old key is still loaded: say so, keep the text
-        lv_label_set_text(pass_note, "Couldn't apply it. Try again.");
-        lv_obj_align(pass_note, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+        if (!n && !wallet_has_passphrase()) { ui_goto(pass_back()); return; }   // nothing to change
+        // Every passphrase is valid and gives a wallet, so a typo can't be told
+        // from the right one afterwards: the text to check, shown whatever
+        // Show/Hide says, before the key is derived.
+        if (!n) { ask("Remove the passphrase?", "Back to the wallet of the seed alone.", "Remove", pass_apply); return; }
+        int o = 0;
+        for (size_t i = 0; i < n; i++) {
+            if (i && i % PASS_COLS == 0) txt_ask[o++] = '\n';
+            txt_ask[o++] = pass_buf[i];
+        }
+        txt_ask[o] = 0;
+        char body[96];
+        snprintf(body, sizeof(body), "%d character%s. A typo gives another wallet, with nothing in it.", (int)n, n == 1 ? "" : "s");
+        ask("Use this passphrase?", body, "Use", pass_apply, false, txt_ask);
         return;
     }
     if (!strcmp(k, "Del")) { if (n) pass_buf[n - 1] = 0; }
+    else if (!strcmp(k, "Clear")) secure_zero(pass_buf, sizeof(pass_buf));
     else if (!strcmp(k, "abc")) pass_set_layer(0);
     else if (!strcmp(k, "ABC")) pass_set_layer(1);
     else if (!strcmp(k, "123")) pass_set_layer(2);
@@ -1027,6 +1187,7 @@ static void pass_kb_cb(lv_event_t *) {
     uint32_t b = lv_buttonmatrix_get_selected_button(pass_kb);
     if (b != LV_BUTTONMATRIX_BUTTON_NONE && !kb_sliding) ui_passphrase_key(lv_buttonmatrix_get_button_text(pass_kb, b));
 }
+static void pass_clear_cb(lv_event_t *) { ui_passphrase_key("Clear"); }
 static void pass_toggle_cb(lv_event_t *) {
     pass_hidden = !pass_hidden;
     pass_refresh();
@@ -1035,7 +1196,7 @@ static void pass_toggle_cb(lv_event_t *) {
 
 static void build_passphrase() {
     lv_obj_t *scr = screen();
-    lv_obj_t *bar = topbar(scr, "Passphrase", to_menu_cb);
+    lv_obj_t *bar = topbar(scr, "Passphrase", pass_from_scan ? to_scan_cb : to_menu_cb);
     pass_toggle = quiet_link(bar, "Hide", pass_toggle_cb, nullptr);
     lv_obj_align(pass_toggle, LV_ALIGN_RIGHT_MID, -4, 2);
 
@@ -1045,6 +1206,12 @@ static void build_passphrase() {
     pass_field = text(f, "", &mono_16, TEXT, LV_TEXT_ALIGN_LEFT);
     lv_obj_align(pass_field, LV_ALIGN_TOP_LEFT, 0, 0);
     pass_note = text(f, "", &inter_13, TEXT_3, LV_TEXT_ALIGN_LEFT);
+    pass_clear = lv_button_create(f);            // the whole text at once: Del takes one character a tap
+    lv_obj_remove_style_all(pass_clear);
+    lv_obj_set_ext_click_area(pass_clear, 12);
+    lv_obj_add_event_cb(pass_clear, pass_clear_cb, LV_EVENT_CLICKED, nullptr);
+    text(pass_clear, "Clear", &inter_13, TEXT_2);
+    lv_obj_align(pass_clear, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
 
     pass_kb = lv_buttonmatrix_create(scr);
     lv_obj_set_size(pass_kb, W, 4 * 44 + 8);
@@ -1084,17 +1251,20 @@ static void build_wallet_options() {
 
     // Same row shape everywhere, so titles and sublines line up.
     const int RH = 58;
+    char ms_sub[24] = "Not in use";
+    if (const MsInfo *ms = multisig_info()) snprintf(ms_sub, sizeof(ms_sub), "%d of %d in use", ms->m, ms->n);
     struct Row { const char *icon, *title, *sub; lv_event_cb_t cb; void *ud; };
     const Row rows[] = {
         {ICON_WALLET, "Connect wallet", "Set up watch-only", go_cb, GO(UI_EXPORT_XPUB)},
         {ICON_QR, "Back up as QR", "Copy it onto a card", backup_existing_cb, nullptr},
         {ICON_SHIELD, "Passphrase", wallet_has_passphrase() ? "On, tap to change" : "Optional extra word", go_cb,
          GO(UI_PASSPHRASE)},
+        {ICON_USERS, "Multisig", ms_sub, go_cb, GO(UI_MULTISIG_OPTIONS)},
         {ICON_KEY, "Child seed", "Derived from this one", child_start_cb, nullptr},
         {ICON_COINS, "Network", wallet_testnet() ? "Testnet" : "Mainnet", go_cb, GO(UI_NETWORK)},
         {ICON_TRASH, "Forget seed", "Unplugging does it too", go_cb, GO(UI_WIPE_CONFIRM)},
     };
-    const int groups[] = {2, 3, 1};
+    const int groups[] = {2, 4, 1};
     int at = 0;
     for (int g = 0; g < 3; g++) {
         int n = groups[g];
@@ -1119,32 +1289,27 @@ static void build_wallet_options() {
 
 static int address_chunks(lv_obj_t *parent, const char *a);
 
-// Connect wallet shows the QR, and under it what's in it: the start and end of
-// the key, to compare with what the wallet app imported. Tapping the card
-// swaps the QR for everything in it: fingerprint, path and the whole key.
-// Which key is a plain-words toggle; the network is in Wallet options.
+// A public key as a QR, and under it what's in it: the start and end of the
+// key, to compare with what the wallet app imported. Tapping the card swaps
+// the QR for everything in it: fingerprint, path and the whole key. Connect
+// wallet's single-key key and the Multisig screen's key both look like this.
 static bool key_details;   // the card shows the text instead of the QR
+static char xpub[180];     // the key shown: Connect wallet's or Multisig's, one at a time
 
 void ui_key_details() {
-    if (ui_current() != UI_EXPORT_XPUB) return;
+    if (ui_current() != UI_EXPORT_XPUB && ui_current() != UI_MULTISIG_KEY) return;
     key_details = !key_details;
-    ui_goto(UI_EXPORT_XPUB);
+    ui_goto(ui_current());
 }
 static void key_details_cb(lv_event_t *) { ui_key_details(); }
-static void key_type_cb(lv_event_t *) {
-    wallet_set_export_multisig(!wallet_export_multisig());
-    ui_goto(UI_EXPORT_XPUB);
-}
 
-static void build_export_xpub() {
+static void build_key(const char *bar, lv_event_cb_t back, const char *xpub, const char *title, bool tn, const char *note) {
     lv_obj_t *scr = screen();
-    bool tn = wallet_testnet(), ms = wallet_export_multisig();
     // In the details, Back returns to the QR.
-    topbar(scr, "Watch-only wallet", key_details ? key_details_cb : to_menu_cb);
+    topbar(scr, bar, key_details ? key_details_cb : back);
 
     // "[fingerprint/path]key": split into its parts for the screen.
-    static char xpub[180];
-    size_t n = wallet_export_xpub(xpub, sizeof(xpub));
+    size_t n = strlen(xpub);
     const char *close = strchr(xpub, ']');
     const char *key = close ? close + 1 : xpub;
     char fp[9] = "", path[40] = "m";
@@ -1160,18 +1325,30 @@ static void build_export_xpub() {
         lv_obj_align(c, LV_ALIGN_TOP_MID, 0, BAR + 2);
         lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(c, key_details_cb, LV_EVENT_CLICKED, nullptr);
-        // The fingerprint (its icon says what it is), then the path under it:
-        // side by side they don't fit a multisig path.
-        char line[24];
-        snprintf(line, sizeof(line), ICON_FINGERPRINT " %.4s %.4s", fp, fp + 4);
-        lv_obj_align(text(c, line, &inter_15, TEXT, LV_TEXT_ALIGN_LEFT), LV_ALIGN_TOP_LEFT, 0, 0);
-        lv_obj_align(text(c, path, &inter_15, TEXT_2, LV_TEXT_ALIGN_LEFT), LV_ALIGN_TOP_LEFT, 0, 20);
-        lv_obj_t *box = lv_obj_create(c);   // address_chunks puts its caption room at the top
+        // Fingerprint and path as rows, a rule, then the key in groups of
+        // four spread over the card's width.
+        char fps[10];
+        snprintf(fps, sizeof(fps), "%.4s %.4s", fp, fp + 4);
+        int y = 0;
+        if (fp[0]) {   // a key without its origin has neither
+            y = kv(c, 0, "Fingerprint", fps);
+            y += 8 + kv(c, y + 8, "Path", path) + 12;
+            divider(c, y);
+        } else {
+            y = -12;
+        }
+        lv_obj_t *box = lv_obj_create(c);   // address_chunks keeps 20 px for a caption at the top
         lv_obj_remove_style_all(box);
         lv_obj_set_size(box, lv_pct(100), LV_SIZE_CONTENT);
-        lv_obj_align(box, LV_ALIGN_TOP_LEFT, 0, 46);
-        lv_obj_align(caption(box, "KEY"), LV_ALIGN_TOP_LEFT, 0, 0);
+        lv_obj_align(box, LV_ALIGN_TOP_LEFT, 0, y + 12 - 20);
         address_chunks(box, key);
+        lv_obj_t *grid = lv_obj_get_child(box, -1);
+        lv_obj_set_style_flex_main_place(grid, LV_FLEX_ALIGN_SPACE_BETWEEN, 0);
+        lv_obj_set_style_pad_row(grid, 6, 0);
+        // All groups as wide as a full one, so a short last group keeps the columns.
+        uint32_t groups = lv_obj_get_child_count(grid);   // none when there's no key
+        int cw = groups ? lv_obj_get_width(lv_obj_get_child(grid, 0)) : 0;
+        for (uint32_t i = 0; i < groups; i++) lv_obj_set_width(lv_obj_get_child(grid, i), cw);
         show(scr);
         return;
     }
@@ -1184,7 +1361,6 @@ static void build_export_xpub() {
 
     // What the QR is, then the start and end of the key; tap for all of it.
     // Testnet says so in amber, so it isn't mistaken for the real thing.
-    const char *title = ms ? (tn ? "Testnet multisig key" : "Your multisig key") : (tn ? "Your testnet key" : "Your public key");
     lv_obj_align(text(scr, title, &inter_17_semi, tn ? AMBER : TEXT), LV_ALIGN_TOP_MID, 0, BAR + 2 + QR_CARD + 8);
     char shortkey[24] = "";
     if (n && strlen(key) >= 12) snprintf(shortkey, sizeof(shortkey), "%.8s\xE2\x80\xA6%s", key, key + strlen(key) - 4);
@@ -1193,20 +1369,135 @@ static void build_export_xpub() {
     lv_obj_add_flag(sk, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_ext_click_area(sk, 8);
     lv_obj_add_event_cb(sk, key_details_cb, LV_EVENT_CLICKED, nullptr);
+    if (note) lv_obj_align(text(scr, note, &inter_13, TEXT_3), LV_ALIGN_BOTTOM_MID, 0, -16);
+    show(scr);
+}
 
-    // The other kind of key, in plain words.
-    lv_obj_align(quiet_link(scr, ms ? "For a single-key wallet  " ICON_RIGHT : "For a multisig wallet  " ICON_RIGHT,
-                            key_type_cb, nullptr),
-                 LV_ALIGN_BOTTOM_MID, 0, -6);
+// Connect wallet: this seed's single-key wallet, on the network from Wallet
+// options. A multisig key is on the Multisig screen.
+static void build_export_xpub() {
+    if (!wallet_export_xpub(xpub, sizeof(xpub))) xpub[0] = 0;
+    bool tn = wallet_testnet();
+    build_key("Watch-only wallet", to_menu_cb, xpub, tn ? "Your testnet key" : "Your public key", tn, nullptr);
+}
+
+// ---------------------------------------------------------------- multisig screen
+// Multisig, from Wallet options: a screen, not a mode. With no wallet loaded,
+// the two ways in: scan the wallet app's descriptor, or show this seed's key
+// to add to a new wallet (the standard BIP-48 one, on the Network setting's
+// network). With one in use: its details again, our key in it (at the path
+// the descriptor gives, whatever the Network setting says), and Leave.
+static void ms_scan_cb(lv_event_t *) {
+    ms_scan = true;
+    ui_goto(UI_SCAN);
+}
+
+// Leave multisig: forget the descriptor, keep the seed. Until now only Forget
+// seed or unplugging did that.
+static void ms_leave_apply() {
+    multisig_clear();
+    ui_goto(UI_MULTISIG_OPTIONS);
+}
+static void ms_leave_cb(lv_event_t *) {
+    if (!multisig_loaded() && !multisig_other_key()) return;
+    ask("Leave the multisig wallet?",
+        "Its transactions and addresses are refused until you scan its descriptor again. The seed stays loaded.",
+        "Leave", ms_leave_apply);
+}
+
+// Under the key: the QR and the short key open the details, and nothing else says so.
+static const char *const KEY_TAP_HINT = "Tap for fingerprint and path";
+static void build_multisig_key() {
+    const MsInfo *ms = multisig_info();
+    if (ms) {
+        if (!multisig_export_key(xpub, sizeof(xpub))) xpub[0] = 0;
+        build_key("Your key", go_cb_multisig, xpub, "Your key in this wallet", ms->testnet, KEY_TAP_HINT);
+        return;
+    }
+    if (!wallet_export_xpub(xpub, sizeof(xpub), true)) xpub[0] = 0;
+    bool tn = wallet_testnet();
+    build_key("Your key", go_cb_multisig, xpub, tn ? "Testnet multisig key" : "Your multisig key", tn,
+              KEY_TAP_HINT);
+}
+
+// Fingerprints with "This seed" marked, and the first receive address: the
+// check screen's details, below `y` in `parent`. Returns the height used.
+static int ms_details(lv_obj_t *parent, int y);
+
+static void build_multisig_options() {
+    lv_obj_t *scr = screen();
+    const MsInfo *ms = multisig_info();
+    const int RH = 58;
+    struct Row { const char *icon, *title, *sub; lv_event_cb_t cb; void *ud; };
+    if (!ms) {
+        topbar(scr, "Multisig", to_menu_cb);
+        // A wallet held for another passphrase is still one at a time: Leave
+        // it, rather than load another over it.
+        const bool held = multisig_other_key();
+        const Row rows[] = {
+            held ? Row{ICON_USERS, "Leave multisig", "Forget this wallet", ms_leave_cb, nullptr}
+                 : Row{ICON_CAMERA, "Load multisig", "Scan descriptor QR", ms_scan_cb, nullptr},
+            {ICON_QR, "Show my key", "To add to a new wallet", go_cb, GO(UI_MULTISIG_KEY)},
+        };
+        const int n = 2;
+        lv_obj_t *c = card(scr, CW, n * RH + n - 1);
+        lv_obj_set_style_pad_all(c, 0, 0);
+        lv_obj_set_style_clip_corner(c, true, 0);
+        lv_obj_align(c, LV_ALIGN_TOP_MID, 0, BAR + 8);
+        for (int i = 0; i < n; i++) {
+            if (i) divider(c, i * (RH + 1) - 1);
+            lv_obj_t *r = list_row(c, rows[i].icon, rows[i].title, rows[i].sub, rows[i].cb, rows[i].ud);
+            lv_obj_set_height(r, RH);
+            lv_obj_align(r, LV_ALIGN_TOP_MID, 0, i * (RH + 1));
+        }
+        // A wallet loaded under another passphrase waits, unused, until it's back.
+        if (held)
+            lv_obj_align(para(scr, "A wallet is loaded for another passphrase.", &inter_13, TEXT_3), LV_ALIGN_TOP_MID, 0,
+                         BAR + 8 + n * RH + n - 1 + 16);
+        show(scr);
+        return;
+    }
+    char title[24];
+    snprintf(title, sizeof(title), "%d of %d multisig", ms->m, ms->n);
+    topbar(scr, title, to_menu_cb);
+    lv_obj_t *area = scroll_area(scr, BAR + 2);
+    lv_obj_set_height(area, H - BAR - 2);
+    lv_obj_set_style_pad_bottom(area, M, 0);
+    int y = ms_details(area, 0) + 8;
+    const Row rows[] = {
+        {ICON_QR, "Show my key", "Your key in this wallet", go_cb, GO(UI_MULTISIG_KEY)},
+        {ICON_USERS, "Leave multisig", "Forget this wallet", ms_leave_cb, nullptr},
+    };
+    lv_obj_t *c = card(area, CW, 2 * RH + 1);
+    lv_obj_set_style_pad_all(c, 0, 0);
+    lv_obj_set_style_clip_corner(c, true, 0);
+    lv_obj_align(c, LV_ALIGN_TOP_MID, 0, y);
+    for (int i = 0; i < 2; i++) {
+        if (i) divider(c, i * (RH + 1) - 1);
+        lv_obj_t *r = list_row(c, rows[i].icon, rows[i].title, rows[i].sub, rows[i].cb, rows[i].ud);
+        lv_obj_set_height(r, RH);
+        lv_obj_align(r, LV_ALIGN_TOP_MID, 0, i * (RH + 1));
+    }
     show(scr);
 }
 
 // ---------------------------------------------------------------- network
 // Which network Connect wallet's key is for, from Wallet options. Signing and
 // Verify address read the network from what they scan, not from this.
-static void network_cb(lv_event_t *e) {
-    wallet_set_testnet(lv_event_get_user_data(e) != nullptr);
+static bool network_to;
+static void network_apply() {
+    wallet_set_testnet(network_to);
     ui_goto(UI_WALLET_OPTIONS);
+}
+static void network_cb(lv_event_t *e) {
+    network_to = lv_event_get_user_data(e) != nullptr;
+    if (network_to == wallet_testnet()) { ui_goto(UI_WALLET_OPTIONS); return; }   // as it is
+    if (network_to)
+        ask("Switch to Testnet?", "Connect wallet will show this seed's testnet key. Testnet coins are worth nothing.",
+            "Switch", network_apply);
+    else
+        ask("Switch to Mainnet?", "Connect wallet will show this seed's mainnet key, for real bitcoin.", "Switch",
+            network_apply);
 }
 
 static void build_network() {
@@ -1275,6 +1566,7 @@ static int entropy_n;
 static bool entropy_dice;
 static uint16_t word_idx[24];
 static int word_n;
+static int word_have;                    // words entered so far, of which word_n are behind the screen shown
 static char word_prefix[9];
 static uint8_t last_ok[256];             // bitmap: valid last words for word_idx
 static SeedEntropy pending;              // len 0: none
@@ -1393,7 +1685,7 @@ static void new_seed_wipe() {
     secure_zero(txt_field, sizeof(txt_field));
     secure_zero(txt_sugg, sizeof(txt_sugg));
     secure_zero(txt_tail, sizeof(txt_tail));
-    entropy_n = word_n = qr_n = block_i = 0;
+    entropy_n = word_n = word_have = qr_n = block_i = 0;
     backup_existing = drawing = final_flips = child_seed = false;
     backup_cancel = UI_NEW_SEED;
 }
@@ -1577,12 +1869,15 @@ static lv_obj_t *entropy_key(lv_obj_t *scr, int x, int y, int w, int h, const ch
     return b;
 }
 
+static void word_recall();
+
 // From the last word's coin flips, back to the drawn words.
 static void final_flips_back_cb(lv_event_t *) {
     final_flips = false;
     secure_zero(entropy_in, sizeof(entropy_in));
     entropy_n = 0;
-    word_idx[--word_n] = 0;
+    word_n--;
+    word_recall();
     ui_goto(UI_ENTER_WORDS);
 }
 
@@ -1671,10 +1966,20 @@ static void words_refresh() {
 static bool load_words();
 static bool page_set_word(int idx);
 
+// The word entered on the screen about to show, if there was one (Back, and
+// forward again over words already entered): in the field, to accept as it is
+// or change. Without it Back showed an empty field, and one lost one's place.
+static void word_recall() {
+    word_prefix[0] = 0;
+    if (word_n < word_have && word_allowed(word_idx[word_n]))
+        snprintf(word_prefix, sizeof(word_prefix), "%s", seed_word(word_idx[word_n]));
+}
+
 static bool word_accept(int idx) {
     if (edit_slot >= 0) return page_set_word(idx);   // the keyboard was opened from the list
     if (idx < 0 || !word_allowed(idx)) return false;
     word_idx[word_n++] = uint16_t(idx);
+    if (word_n > word_have) word_have = word_n;
     word_prefix[0] = 0;
     if (drawing && word_n == new_words - 1) {   // the last word comes from coin flips
         final_flips = true;
@@ -1690,6 +1995,7 @@ static bool word_accept(int idx) {
         for (int i = 0; i < n; i++) last_ok[last[i] >> 3] |= 1 << (last[i] & 7);
         secure_zero(last, sizeof(last));
     }
+    word_recall();
     ui_goto(UI_ENTER_WORDS);
     return true;
 }
@@ -1699,7 +2005,7 @@ static bool load_words() {
     SeedEntropy e;
     bool ok = seed_from_words(word_idx, word_n, &e);
     secure_zero(word_idx, sizeof(word_idx));
-    word_n = 0;
+    word_n = word_have = 0;
     if (ok) loading_show();
     ok = ok && wallet_load(e);
     seedqr_wipe(&e);
@@ -1724,11 +2030,19 @@ static void kb_cb(lv_event_t *e) {
     words_refresh();
 }
 
+static void words_leave() {
+    if (drawing) to_new_seed_cb(nullptr);
+    else ui_goto(UI_HOME);
+}
 static void words_back_cb(lv_event_t *) {
     if (edit_slot >= 0) { edit_slot = -1; word_prefix[0] = 0; ui_goto(UI_PAGE_REVIEW); return; }   // back to the list
-    if (!word_n) { if (drawing) to_new_seed_cb(nullptr); else ui_goto(UI_HOME); return; }
-    word_idx[--word_n] = 0;
-    word_prefix[0] = 0;
+    if (!word_n) {
+        if (word_have) ask("Discard these words?", "The words entered so far are forgotten.", "Discard", words_leave, true);
+        else words_leave();
+        return;
+    }
+    word_n--;
+    word_recall();
     ui_goto(UI_ENTER_WORDS);
 }
 
@@ -1767,10 +2081,10 @@ static void build_enter_words() {
     lv_obj_set_style_bg_opa(word_kb, LV_OPA_30, LV_PART_ITEMS | LV_STATE_DISABLED);
     lv_obj_set_style_text_color(word_kb, TEXT_3, LV_PART_ITEMS | LV_STATE_DISABLED);
     lv_buttonmatrix_set_button_width(word_kb, 26, 2);   // "Del" spans two keys
-    for (int b = 0; b < 26; b++) lv_buttonmatrix_set_button_ctrl(word_kb, b, lv_buttonmatrix_ctrl_t(KB_CHAR));
+    for (int b = 0; b <= 26; b++) lv_buttonmatrix_set_button_ctrl(word_kb, b, lv_buttonmatrix_ctrl_t(KB_CHAR));   // Del too
     lv_obj_add_event_cb(word_kb, kb_cb, LV_EVENT_VALUE_CHANGED, nullptr);
     // Enter words starts at 12; a seed with 24 switches here, before the first word.
-    if (!drawing && !word_n && edit_slot < 0)   // not while fixing one word of a page
+    if (!drawing && !word_have && edit_slot < 0)   // not while fixing one word of a page, nor once words are in
         lv_obj_align(quiet_link(scr, new_words == 12 ? "24 words" : "12 words", restore_length_cb, nullptr),
                      LV_ALIGN_TOP_MID, 0, BAR + 92);
     lv_obj_move_foreground(word_kb);   // its key balloons go over the link
@@ -3424,20 +3738,13 @@ static void build_verify() {
 void ui_multisig_use() {
     if (ui_current() != UI_MULTISIG) return;
     ms_confirmed = true;
-    ui_goto(UI_SCAN);
+    ui_goto(ms_scan ? UI_MULTISIG_OPTIONS : UI_SCAN);
 }
 static void ms_use_cb(lv_event_t *) { ui_multisig_use(); }
 static void ms_cancel_cb(lv_event_t *) { ui_goto(UI_SCAN); }   // leaving unconfirmed drops it
 
-static void build_multisig() {
+static int ms_details(lv_obj_t *parent, int y) {
     const MsInfo *ms = multisig_info();
-    lv_obj_t *scr = screen();
-    char title[24];
-    snprintf(title, sizeof(title), "%d of %d multisig", ms->m, ms->n);
-    topbar(scr, title, ms_cancel_cb);
-    lv_obj_align(text(scr, "Check it against your wallet app", &inter_13, TEXT_3), LV_ALIGN_TOP_MID, 0, BAR + 2);
-
-    lv_obj_t *area = scroll_area(scr, BAR + 28);
     static char keys[MS_MAX_KEYS][20], fps[MS_MAX_KEYS][12];
     KvRow rows[MS_MAX_KEYS];
     for (int i = 0; i < ms->n; i++) {
@@ -3447,18 +3754,31 @@ static void build_multisig() {
         snprintf(fps[i], sizeof(fps[i]), "%02x%02x %02x%02x", f[0], f[1], f[2], f[3]);
         rows[i] = {keys[i], fps[i], i == ms->ours ? GREEN : TEXT, i > 0};
     }
-    lv_obj_t *kc = kv_card(area, rows, ms->n, &mono_16);
+    lv_obj_t *kc = kv_card(parent, rows, ms->n, &mono_16);
+    lv_obj_align(kc, LV_ALIGN_TOP_MID, 0, y);
     lv_obj_update_layout(kc);
+    y += lv_obj_get_height(kc) + 8;
 
     char first[96] = "";
     multisig_address(0, 0, first, sizeof(first));
-    lv_obj_t *c = card(area, CW, 0);
-    lv_obj_align(c, LV_ALIGN_TOP_MID, 0, lv_obj_get_height(kc) + 8);
+    lv_obj_t *c = card(parent, CW, 0);
+    lv_obj_align(c, LV_ALIGN_TOP_MID, 0, y);
     lv_obj_t *cap = caption(c, ms->testnet ? "FIRST  \xC2\xB7  TESTNET" : "FIRST ADDRESS");
     if (ms->testnet) lv_obj_set_style_text_color(cap, AMBER, 0);
     lv_obj_align(cap, LV_ALIGN_TOP_LEFT, 0, 0);
-    lv_obj_set_height(c, 20 + address_chunks(c, first) + 2 * CARD_PY);
+    int ch = 20 + address_chunks(c, first) + 2 * CARD_PY;
+    lv_obj_set_height(c, ch);
+    return y + ch;
+}
 
+static void build_multisig() {
+    const MsInfo *ms = multisig_info();
+    lv_obj_t *scr = screen();
+    char title[24];
+    snprintf(title, sizeof(title), "%d of %d multisig", ms->m, ms->n);
+    topbar(scr, title, ms_cancel_cb);
+    lv_obj_align(text(scr, "Check it against your wallet app", &inter_13, TEXT_3), LV_ALIGN_TOP_MID, 0, BAR + 2);
+    ms_details(scroll_area(scr, BAR + 28), 0);
     bottom_pair(btn_ghost(scr, "Cancel", ms_cancel_cb, nullptr, TEXT), btn_primary(scr, "Use wallet", ms_use_cb));
     show(scr);
 }
@@ -3834,6 +4154,7 @@ static void idle_tick(lv_timer_t *) {
 }
 
 void ui_goto(UiScreen s) {
+    ask_close();
     ui_screensaver(false);
     if (ui_current() == UI_PAGE_REVIEW) page_review_y = lv_obj_get_scroll_y(page_review_list);
     // (Words found shows preview_buf: the photo, kept there; scanning stopped before it)
@@ -3841,7 +4162,10 @@ void ui_goto(UiScreen s) {
     // sharp picture comes right after the still (the reading step stops it).
     if (s != UI_SCAN_SEED && s != UI_SCAN && s != UI_BACKUP_SCAN && s != UI_PAGE_FOUND) scan_stop(s != UI_PAGE_READING);
     if (s != UI_PASSPHRASE) pass_wipe();
-    if (s != UI_EXPORT_XPUB) key_details = false;
+    if (s != UI_EXPORT_XPUB && s != UI_MULTISIG_KEY) key_details = false;
+    if (s != UI_PASSPHRASE && s != UI_SCAN) pass_from_scan = false;
+    // Load multisig's scanner comes back to Multisig only within that flow (not after a transaction).
+    if (s != UI_SCAN && s != UI_MULTISIG && s != UI_PASSPHRASE && s != UI_MULTISIG_OPTIONS) ms_scan = false;
     // A scanned descriptor that wasn't confirmed on its screen is never used.
     if (s != UI_MULTISIG && !ms_confirmed) multisig_clear();
     if (s == UI_MULTISIG && !multisig_loaded()) s = UI_WALLET;
@@ -3886,6 +4210,8 @@ void ui_goto(UiScreen s) {
         case UI_BACKUP_SCAN: build_scan(SCAN_CONFIRM); break;
         case UI_CHILD_INDEX: build_child_index(); break;
         case UI_MULTISIG: build_multisig(); break;
+        case UI_MULTISIG_OPTIONS: build_multisig_options(); break;
+        case UI_MULTISIG_KEY: build_multisig_key(); break;
         case UI_PAGE_FOUND: build_page_found(); break;
         case UI_PAGE_READING: build_page_reading(); break;
         case UI_PAGE_REVIEW: build_page_review(); break;

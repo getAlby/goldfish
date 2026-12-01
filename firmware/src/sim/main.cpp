@@ -39,9 +39,12 @@ extern "C" void __real_free(void *);
 extern "C" void *__real_calloc(size_t, size_t);
 extern "C" void *__real_realloc(void *, size_t);
 void sim_heap_outside(bool on);   // the window's buffers, off the app's heap
-#define STBI_MALLOC(n) __real_malloc(n)
+// stb grows a PNG's inflated data without limit, so a small crafted file could
+// take gigabytes; no buffer for a real camera picture comes near 64 MB.
+#define STBI_LIMIT(n) ((size_t)(n) <= (64u << 20))
+#define STBI_MALLOC(n) (STBI_LIMIT(n) ? __real_malloc(n) : nullptr)
 #define STBI_FREE(p) __real_free(p)
-#define STBI_REALLOC(p, n) __real_realloc(p, n)
+#define STBI_REALLOC(p, n) (STBI_LIMIT(n) ? __real_realloc(p, n) : nullptr)
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG
@@ -85,6 +88,15 @@ static void cam_load(const char *path) {
 
 // Script helper: show `text` as a QR code to the camera, instead of a file.
 static bool cam_override;
+// Two coins of the sample seed in one transaction, without their previous
+// transactions: printed by sim/make_mainnet_psbt.py.
+static const char *TWO_COINS_PSBT =
+    "cHNidP8BAHsCAAAAAnzAMkzxf7Qnoa0Ik761ZCsq8/vlXUMxf1WspkrvHDGIAAAAAAD9////GUAKUluNBE13cLOldpQLcbavQzHi"
+    "EwkiYodNSxYxaNMAAAAAAP3///8BeJsAAAAAAAAWABTAzrzWw9PKjHXcXsYuvlUzDvkQ4gAAAAAAAQEfqGEAAAAAAAAWABQOgq6n"
+    "lJqVX9YwlzWtLLANMKuT5SIGA3/U8GK3tl27TQ9EYgoT79iV7Rey50AstMBfoQemBJKFGIshjoFUAACAAAAAgAAAAIAAAAAAAAAA"
+    "AAABAR+YOgAAAAAAABYAFBcKZHXnmdqsELN/lci4o3aUuZEHIgYCY4PTyA8qxSksIBzK9ghRgkLZJncM8FDr4Mc9LHkQ89oYiyGO"
+    "gVQAAIAAAACAAAAAgAAAAAABAAAAAAA=";
+
 static void cam_show_qr(const char *text) {
     static uint8_t qr[qrcodegen_BUFFER_LEN_MAX], tmp[qrcodegen_BUFFER_LEN_MAX];
     if (!qrcodegen_encodeText(text, tmp, qr, qrcodegen_Ecc_LOW, qrcodegen_VERSION_MIN, qrcodegen_VERSION_MAX,
@@ -341,9 +353,8 @@ static int run_shots(const char *dir) {
     ui_goto(UI_NETWORK);      pump(300); save(dir, "5b_network");
     ui_goto(UI_EXPORT_XPUB);  pump(300); save(dir, "5c_export_vpub");
     wallet_set_testnet(false);
-    wallet_set_export_multisig(true);
-    ui_goto(UI_EXPORT_XPUB);  pump(300); save(dir, "5e_export_multisig");
-    wallet_set_export_multisig(false);
+    ui_goto(UI_MULTISIG_OPTIONS); pump(300); save(dir, "5g_multisig");
+    ui_goto(UI_MULTISIG_KEY);  pump(300); save(dir, "5e_export_multisig");
     ui_goto(UI_WIPE_CONFIRM); pump(300); save(dir, "6_wipe_confirm");
 
     // Transaction: SeedSigner's single-sig vector and its seed, on mainnet
@@ -353,6 +364,13 @@ static int run_shots(const char *dir) {
     setenv("SIM_CAMERA", "sim/samples/testseed_height_demise_standard_12word.png", 1);
     for (int i = 0; i < 100 && ui_current() == UI_SCAN_SEED; i++) pump(50);
     if (ui_current() != UI_WALLET) { fprintf(stderr, "test seed was not decoded\n"); return 1; }
+    // Two coins without their previous transactions: the fee can't be checked.
+    ui_goto(UI_SCAN);
+    cam_show_qr(TWO_COINS_PSBT);
+    for (int i = 0; i < 100 && ui_current() == UI_SCAN; i++) pump(50);
+    if (ui_current() != UI_PSBT_ERROR) { fprintf(stderr, "two coins without previous transactions were not refused (screen %d)\n", ui_current()); return 1; }
+    pump(300); save(dir, "7a_psbt_no_previous_tx");
+    cam_override = false;
     ui_goto(UI_SCAN);
     setenv("SIM_CAMERA", "sim/samples/mainpsbt_height_demise_base64.png", 1);
     for (int i = 0; i < 100 && ui_current() == UI_SCAN; i++) pump(50);
@@ -501,7 +519,7 @@ static int run_shots(const char *dir) {
     pump(300); save(dir, "37_passphrase_typed");
     ui_passphrase_key("123");  pump(300); save(dir, "38_passphrase_digits");
     ui_passphrase_key("#+=");  pump(300); save(dir, "39_passphrase_symbols");
-    ui_passphrase_key("OK");
+    ui_passphrase_key("OK"); ui_confirm(true);
     char pfp[9];
     wallet_fingerprint_hex(pfp);
     if (ui_current() != UI_WALLET || !wallet_has_passphrase() || strcmp(pfp, "b4e3f5ed")) {
@@ -515,7 +533,7 @@ static int run_shots(const char *dir) {
     pump(300); save(dir, "41_passphrase_full");
     for (int i = 0; i < 70; i++) ui_passphrase_key("Del");
     pump(300); save(dir, "42_passphrase_remove");
-    ui_passphrase_key("OK");
+    ui_passphrase_key("OK"); ui_confirm(true);
     wallet_fingerprint_hex(pfp);
     if (wallet_has_passphrase() || strcmp(pfp, "73c5da0a")) { fprintf(stderr, "passphrase was not removed\n"); return 1; }
 
@@ -571,6 +589,8 @@ static int run_shots(const char *dir) {
     if (!ui_swipe_sign()) { fprintf(stderr, "multisig signing failed\n"); return 1; }
     pump(400); save(dir, "48_multisig_signed");
     ui_goto(UI_WALLET);   pump(300); save(dir, "49_menu_multisig");
+    ui_goto(UI_MULTISIG_OPTIONS); pump(300); save(dir, "49b_multisig_in_use");
+    ui_goto(UI_MULTISIG_KEY);     pump(300); save(dir, "49c_multisig_key");
     ui_goto(UI_SCAN);
     cam_show_qr(MS_ADDR_CHANGE_4);
     for (int i = 0; i < 400 && !(ui_current() == UI_VERIFY_RESULT && verify_done()); i++) pump(30);

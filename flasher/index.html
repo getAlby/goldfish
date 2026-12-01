@@ -361,6 +361,7 @@ async function load() {
     const res = await fetch('firmware.uf2', { cache: 'no-store' });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     firmware = await res.arrayBuffer();
+    if (!firmware.byteLength) throw new Error('empty file');
   } catch (e) {
     button.textContent = 'Firmware unavailable';
     say('error', 'Could not load firmware.uf2 (' + e.message + '). Reload the page to try again.');
@@ -407,18 +408,25 @@ async function isBootDrive(dir) {
   }
 }
 
+// Only NotFoundError means the drive went away; any other error (say, lost
+// permission) says nothing about whether the board restarted.
 async function driveGone(dir) {
   try {
     await dir.getFileHandle('INFO_UF2.TXT');
     return false;
   } catch (e) {
-    return true;
+    return e.name === 'NotFoundError';
   }
 }
 
 async function flash() {
   say('', '');
   if (main.dataset.state === 'done') setState('ready');   // "Flash another board"
+  // Inside another site's frame, a click on that site could pick the drive for us.
+  if (window.top !== window.self) {
+    say('error', 'Open this page in its own tab to flash the board.');
+    return;
+  }
   let dir;
   try {
     // The id makes the browser reopen the picker where the drive was last time.
@@ -434,30 +442,44 @@ async function flash() {
   setState('writing');
   progress(0);
   // The board restarts as soon as it has the last block, which can pull the
-  // drive away before the browser finishes the file: an error here is not
-  // necessarily a failure, so the drive disappearing is what counts.
-  let error = null;
+  // drive away before the browser finishes the file: an error from close()
+  // is not necessarily a failure. Every byte handed over and the drive gone
+  // is what counts; an error before the last byte always is a failure.
+  let error = null, written = 0, out = null;
   try {
     const file = await dir.getFileHandle('firmware.uf2', { create: true });
-    const out = await file.createWritable();
+    out = await file.createWritable();
     for (let at = 0; at < firmware.byteLength; at += CHUNK) {
-      await out.write({ type: 'write', position: at, data: firmware.slice(at, at + CHUNK) });
-      progress(Math.min(at + CHUNK, firmware.byteLength));
+      const data = firmware.slice(at, at + CHUNK);
+      await out.write({ type: 'write', position: at, data });
+      written += data.byteLength;
+      progress(written);
     }
-    await out.close();
   } catch (e) {
     error = e;
+  }
+  if (error) {
+    if (out) out.abort().catch(() => {});
+    setState('ready');
+    say('error', 'Copying stopped before the end (' + error.message + '). Start update mode again and choose the drive.');
+    return;
+  }
+  let closeError = null;
+  try {
+    await out.close();
+  } catch (e) {
+    closeError = e;
   }
   for (let i = 0; i < 10 && !await driveGone(dir); i++) {
     await new Promise((r) => setTimeout(r, 500));
   }
 
-  if (await driveGone(dir)) {
+  if (written === firmware.byteLength && await driveGone(dir)) {
     setState('done');
   } else {
     setState('ready');
-    say(error ? 'error' : 'warn', error
-      ? 'Copying failed (' + error.message + '). The board is still in BOOT mode: choose the drive again, or download firmware.uf2 and drag it onto the drive.'
+    say(closeError ? 'error' : 'warn', closeError
+      ? 'Copying failed (' + closeError.message + '). The board is still in BOOT mode: choose the drive again, or download firmware.uf2 and drag it onto the drive.'
       : 'The file was copied but the board has not restarted. If its screen stays off, download firmware.uf2 and drag it onto the drive.');
   }
 }

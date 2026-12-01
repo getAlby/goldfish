@@ -33,8 +33,10 @@ the guides still use Sparrow.
   in the browser, with the wallet type (M of N, `wsh(sortedmulti)`), the
   network, each cosigner's fingerprint, path and xpub, the descriptor and its
   QR, the first receive address, the day it was made and short recovery
-  steps. It holds no seed or private key but shows the balance and history,
-  and says so.
+  steps: check the address and each signer's fingerprint before funding, and
+  a signer whose seed had a BIP-39 passphrase needs that exact passphrase too
+  (it never goes on the sheet). It holds no seed or private key but shows the
+  balance and history, and says so.
 - The watch-only key and the server are saved in `settings.json` in the app's
   data folder (`~/.local/share/dev.goldfish.companion/` on Linux), so the
   wallet reopens on start. Settings → Forget this wallet removes the key.
@@ -44,7 +46,8 @@ the guides still use Sparrow.
   format with a scrypt passphrase, and `settings.json` is deleted. Dove asks for the password on start and keeps it in memory
   while it runs, to encrypt again on each save. Forgot it? "Start over" on
   the unlock screen deletes `settings.age`; link the wallet again from the
-  signer. What the password protects is privacy (balance, addresses, history
+  signer (a multisig wallet also needs its backup sheet or descriptor file,
+  which the prompt says). What the password protects is privacy (balance, addresses, history
   for anyone who gets the disk), not coins: the file only ever holds a
   watch-only key. It does not hide anything from the server, which still sees
   every address Dove asks about, and a deleted `settings.json` may stay
@@ -82,7 +85,7 @@ the guides still use Sparrow.
   get it directly, without Tor.
 - Multisig: link from the wallet's descriptor (`<0;1>`, `{0,1}` or `0`
   children, checksum checked when present) or from the cosigners' keys plus
-  the signatures needed; Goldfish's multisig Connect wallet key (`Vpub`) is
+  the signatures needed; Goldfish's key from Multisig -> Show my key (`Vpub`) is
   one of them. "Connect your signers" shows the descriptor for Goldfish's Scan
   QR (a text QR, or an animated `bytes` UR when long); Goldfish keeps it in
   RAM only, so it is connected again whenever it is plugged in. Each
@@ -96,8 +99,9 @@ the guides still use Sparrow.
   signatures check out.
   For Sparrow with a USB device (Trezor, Ledger) or a Coldcard's SD card.
   Exports add each input's previous transaction, which Trezor and Ledger
-  require; Goldfish's QR leaves it out, and it's dropped again on the way
-  back. Untested with a real device so far; hardware wallets may also need
+  require. Goldfish's QR carries them only when several coins are spent
+  (Goldfish then needs them to check the fee); what an export added is
+  dropped again on the way back. Untested with a real device so far; hardware wallets may also need
   the multisig wallet registered on them first.
 - Address reuse: the Review screen warns, without blocking, when the
   address you pay was paid before: one of this wallet's receive addresses
