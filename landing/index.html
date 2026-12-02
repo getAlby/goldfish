@@ -269,10 +269,17 @@
   .build { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 40px; }
   .build div { padding: 22px; border-radius: 16px; background: var(--raised); }
   .build p { color: var(--muted); font-size: 15px; margin-top: 4px; }
+  /* the 3D assembly demo (assemble/demo.js) fills this panel when the section comes near;
+     until then it says it is loading, and where 3D can't be shown the panel is taken away */
+  .assembly { margin-top: 32px; aspect-ratio: 16 / 9; border-radius: 20px; overflow: hidden; background: var(--raised);
+              display: grid; place-items: center; color: var(--faint); font-size: 15px; }
+  .assembly[hidden] { display: none; }
+  .build ~ .photo { margin-top: 24px; aspect-ratio: 16 / 7; object-position: 50% 42%; }
+  @media (max-width: 640px) { .assembly { aspect-ratio: 4 / 5; } }
+  .build { margin-top: 16px; }
   .build-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 40px; }
   .build-head .cta { margin: 0; }
   .cta.below { display: none; }   /* phones: the button goes after the cards, not between heading and intro */
-  .build ~ .photo { margin-top: 16px; aspect-ratio: 16 / 7; object-position: 50% 42%; }
 
   /* ---- questions: a disclosure list */
   .faq { max-width: 760px; margin-top: 40px; border-top: 1px solid var(--line); }
@@ -509,15 +516,16 @@
     <div class="wrap">
       <div class="build-head">
         <h2>Build one</h2>
-        <a class="cta" href="parts/">Open the build guide →</a>
+        <a class="cta" href="parts/">Get the parts →</a>
       </div>
       <p class="lede">One off-the-shelf board with a touch screen and camera, one printed case. No soldering.</p>
+      <div class="assembly" id="assembly" data-assembly-demo="short" hidden><span>Loading the assembly demo…</span></div>
       <div class="build">
         <div><h3>What it costs</h3><p>About $20 for the board with its camera, from Waveshare (ships worldwide), Amazon or Newegg in the US, or Switch Science in Japan. Plus printing the case.</p></div>
         <div><h3>What you need</h3><p>A computer and a USB-C data cable to flash it. A 3D printer, or a printing service that posts you the case.</p></div>
         <div><h3>How hard it is</h3><p>No soldering and no tools. The camera's ribbon cable is the only fiddly part, and the guide shows it step by step.</p></div>
       </div>
-      <a class="cta below" href="parts/">Open the build guide →</a>
+      <a class="cta below" href="parts/">Get the parts →</a>
       <img class="photo" src="img/renders/06_lineup.png" alt="Render: four signers in graphite, white and orange cases showing different screens" loading="lazy">
     </div>
   </section>
@@ -566,6 +574,8 @@
 
 <!-- layout:footer -->
 
+<!-- "Build one" shows the 3D assembly demo in place: it loads when the section comes near (assemble/demo-loader.js) -->
+<script src="assemble/demo-loader.js" defer></script>
 <script src="sim/sim.js"></script>
 <script>
 const buttons = [...document.querySelectorAll('#steps button')];

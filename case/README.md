@@ -79,8 +79,10 @@ OV5640 module, 21 mm type, from the module's outline drawing: base
 8.5 × 8.5 ±0.2, lens barrel Ø6 standing 1.19 above it, 5.03 tall overall,
 9 mm of free flex between the base and the contact strip.
 
-The module is glued to the back of the board, on the TF card slot, so the
-board sets where it is, not the case. Measured on an assembled board: centred
+The module is not glued or taped: plugged in, it rests on the TF card slot on
+the back of the board, and the length of its ribbon sets where it is, not the
+case. As the board is pressed in, the frame on the case floor guides it over
+the hole. Measured on an assembled board: centred
 side to side (`camx`), its far edge 35.1 mm from the front of the USB-C
 socket, and the front of the lens 15.05 mm behind the glass. Along the
 length, a print with the camera 5.5 mm from the centre showed the lens 1 mm
