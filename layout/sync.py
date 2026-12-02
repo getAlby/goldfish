@@ -20,7 +20,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 LAYOUT = ROOT / "layout"
 MARK = ROOT / "marketing" / "mascot" / "goldfish-mark.svg"   # the logo, inlined so a page makes no extra request
 
-NOTE = "Goldfish is open source. Early, and not for real funds yet."
+NOTE = "Goldfish is open source. Don't trust, verify."
 
 # page -> where it is in the nav ("here"), and the footer's note
 PAGES = {

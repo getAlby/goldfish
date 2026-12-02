@@ -4,10 +4,11 @@ Firmware for a stateless, camera-based Bitcoin signer on the Waveshare
 RP2350-Touch-LCD-2 (RP2350A, 16MB flash, 2" 240×320 touch screen, OV5640
 camera connector). The board has no Wi-Fi or Bluetooth hardware.
 
-Status: early. Seed loading (written words, typed words or a SeedQR), BIP-39 passphrases, new seeds, xpub export and
+Status: seed loading (written words, typed words or a SeedQR), BIP-39 passphrases, new seeds, xpub export and
 PSBT review/signing (single-sig and multisig) work in the simulator. On the board, the camera reads seed, descriptor and animated PSBT QRs, and a
 2-of-3 multisig with Sparrow 2.5.2 on signet was set up, signed and broadcast, and single-sig
-transactions have been signed with Sparrow, on mainnet too. Not for real funds.
+transactions have been signed with Sparrow, on mainnet too. No paid audit; see
+[the prompt on the website](https://goldfish.getalby.com/#verify) to check it yourself.
 
 ![Seed flow in the simulator](docs/screens/flow.png)
 ![Transaction flow in the simulator](docs/screens/flow_psbt.png)

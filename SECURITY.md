@@ -1,7 +1,9 @@
 # Security
 
-Goldfish is early and not for real funds. The code hasn't been reviewed or
-audited.
+There has been no paid audit, and there won't be one. The code has been
+through several rounds of review by different AI models. Don't trust, verify:
+the website has [a prompt](https://goldfish.getalby.com/#verify) that has your own coding agent check the
+claims below against the code.
 
 ## Reporting a vulnerability
 
