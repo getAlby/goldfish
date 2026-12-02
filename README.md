@@ -59,9 +59,9 @@ signed with Sparrow, on mainnet too. The code hasn't been reviewed or audited.
 4. Verify address: Scan QR on a receive address to confirm it belongs to your
    seed. Signing and verifying share the one scanner.
 5. Child seed: derive a BIP-85 child seed from your seed and a number, then
-   sign with it (no words to write down), or export it to another wallet: a
-   Standard SeedQR for a phone wallet (BlueWallet reads it), a Compact one for
-   a signing device, or its words.
+   sign with it (no words to write down), or export it to another wallet: its
+   words, a Standard SeedQR for a phone wallet (BlueWallet reads it), or a
+   Compact one for a signing device.
 6. Multisig: show your wallet's descriptor QR to Scan QR, check it on the
    device, then sign that wallet's transactions as
    one of its cosigners (native segwit `wsh(sortedmulti)`).

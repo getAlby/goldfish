@@ -2719,10 +2719,10 @@ static void build_seed_ready() {
     lv_timer_set_repeat_count(ready_timer, 1);
 }
 
-// Export on Child #n: a list of where the child goes. A wallet on a phone
-// scans a Standard SeedQR (BlueWallet skips Compact), a signing device such as
-// SeedSigner or Jade a Compact one; Words is the New seed card flow. Each one
-// goes through the warning first.
+// Export on Child #n: a list of where the child goes. Words first, as every
+// wallet takes them: the New seed card flow. A wallet on a phone scans a
+// Standard SeedQR (BlueWallet skips Compact), a signing device such as
+// SeedSigner or Jade a Compact one. Each goes through the warning first.
 void ui_child_export(ChildExport how) {
     if (ui_current() != UI_CHILD_EXPORT || !child_seed) return;
     child_out = how != CHILD_WORDS;
@@ -2742,9 +2742,9 @@ static void build_child_export() {
     const int RH = 58;
     struct Row { const char *icon, *title, *sub; ChildExport how; };
     const Row rows[] = {
+        {ICON_KEY, "Words", "Write them down", CHILD_WORDS},   // first: every wallet takes them
         {ICON_WALLET, "Phone wallet", "Standard SeedQR", CHILD_PHONE},
         {ICON_SIGN, "Signing device", "Compact SeedQR", CHILD_DEVICE},
-        {ICON_KEY, "Words", "Write them down", CHILD_WORDS},
     };
     lv_obj_t *c = card(scr, CW, 3 * RH + 2);
     lv_obj_set_style_pad_all(c, 0, 0);
@@ -2755,11 +2755,6 @@ static void build_child_export() {
         lv_obj_t *r = list_row(c, rows[i].icon, rows[i].title, rows[i].sub, child_export_cb, (void *)(intptr_t)rows[i].how);
         lv_obj_set_height(r, RH);
         lv_obj_align(r, LV_ALIGN_TOP_MID, 0, i * (RH + 1));
-        if (rows[i].how == CHILD_WORDS) {   // the QR rows lead; Words in grey, as in Options
-            lv_obj_t *ic = lv_obj_get_child(r, 0);
-            lv_obj_set_style_bg_color(ic, SURFACE_2, 0);
-            lv_obj_set_style_text_color(lv_obj_get_child(ic, 0), TEXT_2, 0);
-        }
     }
     show(scr);
 }
