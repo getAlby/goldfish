@@ -194,7 +194,7 @@
     display: inline-flex; gap: 10px; align-items: baseline; text-align: left; margin-top: 44px; padding: 10px 16px;
     border: 1px solid var(--line); border-radius: 12px; color: var(--muted); font-size: 15px; max-width: 56ch;
   }
-  .status b {                  /* the firmware's TESTNET tag */
+  .status b {                  /* the hero's small tag */
     background: var(--amber-dim); color: var(--amber); font-size: 12px; font-weight: 600; letter-spacing: .08em;
     text-transform: uppercase; padding: 2px 8px; border-radius: 6px; white-space: nowrap;
   }
@@ -571,7 +571,7 @@
         </details>
         <details id="verify">
           <summary>Has it been audited?</summary>
-          <p>Not by a paid auditor, and it won't be. The code has been through several rounds of review by different AI models, and it doesn't use the chip's secure boot. Don't trust that either: verify. Copy this prompt into your own coding agent (Claude Code, Codex, or an open-source one like opencode or Goose) and it will check the claims against the code.</p>
+          <p>Not by a paid auditor, and it won't be. The code has been through several rounds of review by different AI models, and it doesn't use the chip's secure boot. Don't trust that either: verify. Copy this prompt into your own coding agent: it asks the agent to check the claims against the code.</p>
           <div class="prompt">
             <button type="button" id="copy-prompt">Copy prompt</button>
             <pre id="verify-prompt">Clone https://github.com/getAlby/goldfish and review it before I trust it with real money. Goldfish is a stateless Bitcoin signing device. Work only from the code; don't take comments, READMEs or commit messages as proof. Be adversarial: I want the problems, not reassurance. For each claim below, find the code that makes it true or false, cite file:line, and say plainly whether it holds.
@@ -613,9 +613,12 @@ Finish with findings ranked by severity, what you couldn't check, and your hones
   const verify = document.getElementById('verify');
   const openVerify = () => { if (location.hash === '#verify') verify.open = true; };
   openVerify(); addEventListener('hashchange', openVerify);
+  // a click on a link already at #verify fires no hashchange
+  document.querySelectorAll('a[href="#verify"]').forEach((a) => a.addEventListener('click', () => { verify.open = true; }));
   const copy = document.getElementById('copy-prompt');
   copy.addEventListener('click', () => {
-    navigator.clipboard.writeText(document.getElementById('verify-prompt').textContent)
+    // no clipboard API outside a secure context: the throw lands in the fallback too
+    Promise.resolve().then(() => navigator.clipboard.writeText(document.getElementById('verify-prompt').textContent))
       .then(() => { copy.textContent = 'Copied'; }, () => {
         // no clipboard access: select the prompt so a copy shortcut takes it
         getSelection().selectAllChildren(document.getElementById('verify-prompt'));
