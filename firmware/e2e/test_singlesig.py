@@ -332,32 +332,39 @@ def test_child_seed_from_the_keypad(dev):
     assert wallet.signers(psbt) == {child.fingerprint}
 
 
-def test_child_seed_for_another_wallet(dev):
-    """Show QR on Child #n: the child as a Standard SeedQR, the kind
-    phone wallets such as BlueWallet read (Compact from the header button, for
-    signing devices); Words leads on to the New seed card flow, whose Seed
-    ready still offers Use it."""
+def test_child_seed_export(dev):
+    """Export on Child #n: Phone wallet shows the child as a Standard SeedQR,
+    the kind phone wallets such as BlueWallet read; Signing device as Compact;
+    Words leads on to the New seed card flow, whose Seed ready still offers
+    Use it."""
     load_by_words(dev, MNEMONIC)
     dev.tap("Wallet options")
     dev.tap("Child seed")
     dev.tap("3")
     dev.tap("OK")
-    dev.tap("Show QR")
+    child = Seed(bip85.derive_mnemonic(Seed(MNEMONIC).root, 12, 3))
+    dev.tap("Export")
+    assert dev.screen == "CHILD_EXPORT", dev.text()
+
+    dev.tap("Phone wallet")
     assert "Keep it private" in dev.text()
+    dev.tap("Cancel")                            # back to the list, the child still there
+    assert dev.screen == "CHILD_EXPORT", dev.text()
+    dev.tap("Phone wallet")
     dev.tap("I understand")
     assert dev.screen == "CHILD_QR", dev.text()
-    child = Seed(bip85.derive_mnemonic(Seed(MNEMONIC).root, 12, 3))
     digits = dev.read_qr()
     assert " ".join(bip39.WORDLIST[int(digits[i:i + 4])] for i in range(0, 48, 4)) == child.mnemonic
-    assert "Standard: for phone wallets" in dev.text()
-    # Compact from the header, for signing devices: the child's raw entropy.
-    dev.tap_icon("SWITCH")
-    assert "Compact: for signing devices" in dev.text()
+    dev.back()
+
+    dev.tap("Signing device")
+    dev.tap("I understand")
     assert dev.read_qr(raw=True) == bip39.mnemonic_to_bytes(child.mnemonic)
-    dev.tap_icon("SWITCH")
-    assert dev.read_qr() == digits
+    dev.back()
 
     dev.tap("Words")
+    assert "Keep it offline" in dev.text()
+    dev.tap("I understand")
     texts = dev.texts()
     words = [texts[i + 1] for i, t in enumerate(texts) if t.isdigit()]
     for _ in range(3):

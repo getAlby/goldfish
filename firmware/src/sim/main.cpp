@@ -453,12 +453,15 @@ static int run_shots(const char *dir) {
     ui_child_seed((uint32_t)strtoul(ui_child_number(), nullptr, 10));
     if (ui_current() != UI_CHILD_READY) { fprintf(stderr, "child seed did not start\n"); return 1; }
     pump(600); save(dir, "32c_child_ready");
-    ui_child_out();                   // Show QR
-    pump(300); save(dir, "33a_child_warning");
-    ui_goto(UI_CHILD_QR); pump(300); save(dir, "33b_child_qr");
-    ui_child_qr_switch(); pump(300); save(dir, "33c_child_qr_compact");
-    ui_child_qr_switch();
-    ui_goto(UI_BACKUP_WORDS); pump(300); save(dir, "33_child_words");   // Words
+    ui_goto(UI_CHILD_EXPORT); pump(300); save(dir, "33_child_export");   // Export
+    ui_child_export(CHILD_PHONE); pump(300); save(dir, "33a_child_warning");
+    ui_goto(UI_CHILD_QR); pump(300); save(dir, "33b_child_qr_phone");
+    ui_goto(UI_CHILD_EXPORT);
+    ui_child_export(CHILD_DEVICE);
+    ui_goto(UI_CHILD_QR); pump(300); save(dir, "33c_child_qr_device");
+    ui_goto(UI_CHILD_EXPORT);
+    ui_child_export(CHILD_WORDS);
+    ui_goto(UI_BACKUP_WORDS); pump(300); save(dir, "33d_child_words");
     ui_goto(UI_BACKUP_QR);
     ui_goto(UI_BACKUP_BLOCK);
     while (ui_current() == UI_BACKUP_BLOCK) ui_backup_next();

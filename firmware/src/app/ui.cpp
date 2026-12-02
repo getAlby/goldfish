@@ -1134,8 +1134,8 @@ static bool drawing;                     // Draw words: n-1 words by hand, then 
 static bool final_flips;                 // the coin screen is collecting the last word's bits
 static bool card_checked;                // Seed ready follows a checked card
 static bool child_seed;                  // pending is a BIP-85 child of the loaded seed
-static bool child_out;                   // Show QR: the warning leads to the child's QR
-static bool child_compact;               // the child's QR as Compact (signing devices), not Standard
+static bool child_out;                   // Export: the warning leads to the child's QR, not its words
+static bool child_compact;               // that QR as Compact (signing devices), not Standard (phones)
 static UiScreen backup_cancel = UI_NEW_SEED;   // where Cancel/Discard on the warning goes
 static bool child_failed;                // the last Continue couldn't derive a child
 static char child_num[11] = "0";         // child number; reset when a length is picked, not by new_seed_wipe
@@ -2373,8 +2373,9 @@ static void build_backup_warning() {
                            : backup_existing ? "Anyone with this QR can take your bitcoin.\nNever photograph it or scan it anywhere else."
                                              : "Anyone with these words can take your bitcoin.\nNever photograph them or type them anywhere else."),
                  LV_ALIGN_TOP_MID, 0, 154);
-    bottom_pair(btn_ghost(scr, backup_existing || child_out ? "Cancel" : "Discard",
-                          backup_cancel_cb, nullptr, TEXT),
+    // A child goes back to the Export list, still there: Child #n makes it again anyway.
+    bottom_pair(child_seed ? btn_ghost(scr, "Cancel", go_cb, GO(UI_CHILD_EXPORT), TEXT)
+                           : btn_ghost(scr, backup_existing ? "Cancel" : "Discard", backup_cancel_cb, nullptr, TEXT),
                 btn_primary(scr, "I understand", go_cb,
                             GO(child_out ? UI_CHILD_QR : backup_existing ? UI_BACKUP_QR : UI_BACKUP_WORDS)));
     show(scr);
@@ -2718,62 +2719,70 @@ static void build_seed_ready() {
     lv_timer_set_repeat_count(ready_timer, 1);
 }
 
-// Show QR on Child #n: the warning, then the child as a Standard SeedQR.
-void ui_child_out() {
-    if (ui_current() != UI_CHILD_READY || !child_seed) return;
-    child_out = true;
-    child_compact = false;
+// Export on Child #n: a list of where the child goes. A wallet on a phone
+// scans a Standard SeedQR (BlueWallet skips Compact), a signing device such as
+// SeedSigner or Jade a Compact one; Words is the New seed card flow. Each one
+// goes through the warning first.
+void ui_child_export(ChildExport how) {
+    if (ui_current() != UI_CHILD_EXPORT || !child_seed) return;
+    child_out = how != CHILD_WORDS;
+    child_compact = how == CHILD_DEVICE;
     ui_goto(UI_BACKUP_WARNING);
 }
-// The button in the child QR's header: Standard for phone wallets, Compact for
-// signing devices such as SeedSigner and Jade.
-void ui_child_qr_switch() {
-    if (ui_current() != UI_CHILD_QR) return;
-    child_compact = !child_compact;
-    ui_goto(UI_CHILD_QR);
-}
-static void child_qr_switch_cb(lv_event_t *) { ui_child_qr_switch(); }
-static void child_out_cb(lv_event_t *) { ui_child_out(); }
-static void child_words_cb(lv_event_t *) { child_out = false; ui_goto(UI_BACKUP_WORDS); }
-static void child_qr_back_cb(lv_event_t *) { child_out = false; ui_goto(UI_CHILD_READY); }
+static void to_child_ready_cb(lv_event_t *) { ui_goto(UI_CHILD_READY); }
+static void to_child_export_cb(lv_event_t *) { ui_goto(UI_CHILD_EXPORT); }
+static void child_export_cb(lv_event_t *e) { ui_child_export((ChildExport)(intptr_t)lv_event_get_user_data(e)); }
 
-// The child for another wallet to scan: a Standard SeedQR for phone wallets,
-// or Compact from the button in the header, a line under it saying which. Its words are a tap away for a wallet
-// that can't scan (they lead on into the New seed card flow).
+static void build_child_export() {
+    lv_obj_t *scr = screen();
+    char title[32];
+    snprintf(title, sizeof(title), "Export child #%s", child_num);
+    if (lv_text_get_width(title, strlen(title), &inter_17_semi, 0) > W - 2 * 52) snprintf(title, sizeof(title), "Export child");
+    topbar(scr, title, to_child_ready_cb);
+    const int RH = 58;
+    struct Row { const char *icon, *title, *sub; ChildExport how; };
+    const Row rows[] = {
+        {ICON_WALLET, "Phone wallet", "Standard SeedQR", CHILD_PHONE},
+        {ICON_SIGN, "Signing device", "Compact SeedQR", CHILD_DEVICE},
+        {ICON_KEY, "Words", "Write them down", CHILD_WORDS},
+    };
+    lv_obj_t *c = card(scr, CW, 3 * RH + 2);
+    lv_obj_set_style_pad_all(c, 0, 0);
+    lv_obj_set_style_clip_corner(c, true, 0);
+    lv_obj_align(c, LV_ALIGN_TOP_MID, 0, BAR + 2);
+    for (int i = 0; i < 3; i++) {
+        if (i) divider(c, i * (RH + 1) - 1);
+        lv_obj_t *r = list_row(c, rows[i].icon, rows[i].title, rows[i].sub, child_export_cb, (void *)(intptr_t)rows[i].how);
+        lv_obj_set_height(r, RH);
+        lv_obj_align(r, LV_ALIGN_TOP_MID, 0, i * (RH + 1));
+        if (rows[i].how == CHILD_WORDS) {   // the QR rows lead; Words in grey, as in Options
+            lv_obj_t *ic = lv_obj_get_child(r, 0);
+            lv_obj_set_style_bg_color(ic, SURFACE_2, 0);
+            lv_obj_set_style_text_color(lv_obj_get_child(ic, 0), TEXT_2, 0);
+        }
+    }
+    show(scr);
+}
+
+// The child as the QR its row asked for, titled with the row's name.
 static void build_child_qr() {
     lv_obj_t *scr = screen();
-    char title[24];
-    snprintf(title, sizeof(title), "Child #%s", child_num);
-    // The button in the corner leaves room for a short number only: a long one
-    // drops from the title (it was on Child #n just before).
-    if (lv_text_get_width(title, strlen(title), &inter_17_semi, 0) / 2 > W / 2 - 4 - 44)
-        snprintf(title, sizeof(title), "Child");
-    lv_obj_t *bar = topbar(scr, title, child_qr_back_cb);
-    lv_obj_t *sw = lv_button_create(bar);   // the other format, like Signed's full-screen button
-    lv_obj_remove_style_all(sw);
-    lv_obj_set_size(sw, 44, 44);
-    lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -4, 2);
-    lv_obj_set_ext_click_area(sw, 12);
-    lv_obj_add_event_cb(sw, child_qr_switch_cb, LV_EVENT_CLICKED, nullptr);
-    lv_obj_center(text(sw, ICON_SWITCH, &icons_17, TEXT_2));
+    topbar(scr, child_compact ? "Signing device" : "Phone wallet", to_child_export_cb);
     if (!backup_make_qr(!child_compact)) {
-        lv_obj_align(para(scr, "The QR code couldn't be made. Show the words instead."), LV_ALIGN_TOP_MID, 0, BAR + 60);
+        lv_obj_align(para(scr, "The QR code couldn't be made. Export the words instead."), LV_ALIGN_TOP_MID, 0, BAR + 60);
     } else {
-        const int cell = 160 / qr_n;   // 6 px Standard, 7 px Compact: room for the line under it
+        const int cell = 180 / qr_n;
         whole_view = {0, 0, qr_n, qr_n, cell, false, 0, 0, qr_n, qr_n, false};
         lv_obj_t *c = white_card(scr, qr_n * cell + 17, qr_n * cell + 17);
         lv_obj_align(c, LV_ALIGN_TOP_MID, 0, BAR + 2);
         lv_obj_center(grid(c, &whole_view));
-        lv_obj_align_to(text(scr, child_compact ? "Compact: for signing devices" : "Standard: for phone wallets",
-                             &inter_13, TEXT_3),
-                        c, LV_ALIGN_OUT_BOTTOM_MID, 0, 8);
     }
-    bottom_pair(btn_ghost(scr, "Words", child_words_cb, nullptr, TEXT), btn_primary(scr, "Done", to_home_cb));
+    place_bottom(btn_primary(scr, "Done", to_home_cb));
     show(scr);
 }
 
 // Child #n, right after the keypad: its fingerprint, then Use it to sign with
-// it here, or Show QR to hand it to another wallet (as a QR, or its words).
+// it here, or Export to hand it to another wallet (as a QR, or its words).
 // Signing here needs no words: the seed and the number make the child again.
 static void build_child_ready() {
     lv_obj_t *scr = screen();
@@ -2787,7 +2796,7 @@ static void build_child_ready() {
     lv_obj_align(para(scr, note, &inter_13, TEXT_2), LV_ALIGN_TOP_MID, 0, BAR + 84);
     lv_obj_align(para(scr, "Use it replaces your seed. To go back, load your seed again.", &inter_13, TEXT_3),
                  LV_ALIGN_TOP_MID, 0, BAR + 136);
-    bottom_pair(btn_ghost(scr, "Show QR", child_out_cb, nullptr, TEXT), btn_primary(scr, "Use it", child_use_cb));
+    bottom_pair(btn_ghost(scr, "Export", go_cb, GO(UI_CHILD_EXPORT), TEXT), btn_primary(scr, "Use it", child_use_cb));
     show(scr);
     ready_timer = lv_timer_create(ready_tick, 200, fp);   // after the fade-in
     lv_timer_set_repeat_count(ready_timer, 1);
@@ -3409,7 +3418,7 @@ static bool seed_entry_screen(UiScreen s) {
 static bool backup_screen(UiScreen s) {
     return s == UI_BACKUP_WARNING || s == UI_BACKUP_WORDS || s == UI_BACKUP_CHOICE || s == UI_BACKUP_QR ||
            s == UI_BACKUP_BLOCK || s == UI_BACKUP_SCAN || s == UI_SEED_READY || s == UI_CHILD_READY ||
-           s == UI_CHILD_QR;
+           s == UI_CHILD_EXPORT || s == UI_CHILD_QR;
 }
 
 // ---------------------------------------------------------------- brightness
@@ -3824,6 +3833,7 @@ void ui_goto(UiScreen s) {
         case UI_BACKUP_SCAN: build_scan(SCAN_CONFIRM); break;
         case UI_CHILD_INDEX: build_child_index(); break;
         case UI_CHILD_READY: build_child_ready(); break;
+        case UI_CHILD_EXPORT: build_child_export(); break;
         case UI_CHILD_QR: build_child_qr(); break;
         case UI_MULTISIG: build_multisig(); break;
         case UI_PAGE_FOUND: build_page_found(); break;

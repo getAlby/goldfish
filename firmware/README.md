@@ -213,12 +213,11 @@ child of the loaded seed (BIP39, English, 12 words, child number 0 to
 same child, so signing with it needs no words written down: Use it loads the
 child in place of the seed, and Wallet shows a CHILD #n chip. The seed, its
 passphrase and its multisig wallet are gone from RAM until the seed is loaded
-again. Show QR hands the child to another wallet instead: a warning, then the
-child as a Standard SeedQR (numeric, 25×25), the kind phone wallets scan
-(BlueWallet reads Standard and skips Compact); the button in the corner switches
-to Compact for signing devices such as SeedSigner, and a line under the QR says
-which it is. Words there goes on like a new
-seed: words, optional QR card and check, then its fingerprint, with Use it
+again. Export hands the child to another wallet instead, from a list: Phone
+wallet shows it as a Standard SeedQR (numeric, 25×25; BlueWallet reads Standard
+and skips Compact), Signing device as a Compact SeedQR (21×21, for SeedSigner,
+Jade and the like), each after a warning; Words goes on like a new seed:
+warning, words, optional QR card and check, then its fingerprint, with Use it
 there too. Leaving the flow wipes the child.
 
 Amounts follow [BIP177](https://github.com/bitcoin/bips/blob/master/bip-0177.mediawiki)
