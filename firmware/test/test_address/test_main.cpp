@@ -162,17 +162,22 @@ void test_multisig_receive_and_change() {
     TEST_ASSERT_EQUAL(4, c.index);
 }
 
-// The seed's own single-sig addresses are still found with a descriptor loaded,
-// and a P2WSH address from elsewhere is not.
-void test_multisig_leaves_single_sig_alone() {
+// With a descriptor loaded, the seed's own single-key address is found but not
+// passed as verified: it isn't the multisig wallet (#247). A P2WSH address from
+// elsewhere is not found at all.
+void test_multisig_flags_single_key_address() {
     load_multisig_wallet();
     AddressCheck c;
     char ours[96];
     TEST_ASSERT_GREATER_THAN(0, address_at(true, 0, 3, ours, sizeof(ours)));
-    TEST_ASSERT_EQUAL(VERIFY_FOUND, run(ours, &c));
+    TEST_ASSERT_EQUAL(VERIFY_SINGLE_KEY, run(ours, &c));
     TEST_ASSERT_FALSE(c.multisig);
+    TEST_ASSERT_EQUAL(0, c.chain);
+    TEST_ASSERT_EQUAL(3, c.index);
     TEST_ASSERT_EQUAL(VERIFY_NOT_FOUND, run("tb1qft5p2uhsdcdc3l2ua4ap5qqfg4pjaqlp250x7us7a8qqhrxrxfsqaqh7jw", &c));
     TEST_ASSERT_EQUAL(VERIFY_RECEIVE_LIMIT + VERIFY_CHANGE_LIMIT, c.checked);
+    multisig_clear();   // no multisig wallet: the same address is plainly ours
+    TEST_ASSERT_EQUAL(VERIFY_FOUND, run(ours, &c));
 }
 
 int main() {
@@ -190,6 +195,6 @@ int main() {
     RUN_TEST(test_uri_amount);
     RUN_TEST(test_multisig_address_needs_descriptor);
     RUN_TEST(test_multisig_receive_and_change);
-    RUN_TEST(test_multisig_leaves_single_sig_alone);
+    RUN_TEST(test_multisig_flags_single_key_address);
     return UNITY_END();
 }

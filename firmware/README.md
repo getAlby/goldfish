@@ -55,7 +55,9 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
 5. Verify address: Scan QR on a receive address (plain or `bitcoin:` URI) from your
    wallet app; the device checks the first 500 receive and 100 change
    addresses of this seed and says which one it is, or that it isn't yours;
-   the amount a URI asks for (`amount=`) is shown too, or flagged if it isn't valid
+   the amount a URI asks for (`amount=`) is shown too, or flagged if it isn't valid.
+   With a multisig wallet loaded, this seed's own single-key address isn't shown
+   as verified but as "Single-key address": money sent there has no cosigners
 6. Sign transaction: Scan QR on a PSBT (animated UR `crypto-psbt`, or a single
    base64 frame), review the amount, fee and change, check each output's
    address, slide to sign, then show the signed PSBT as an animated UR: 30-byte
@@ -487,7 +489,8 @@ pio test -e test
   another nonce
 - Verify address: BIP84's three addresses (receive 0 and 1, change 0), URIs and their
   amounts, testnet, foreign addresses, and a different seed loaded afterwards;
-  multisig receive and change addresses, with and without the descriptor
+  multisig receive and change addresses, with and without the descriptor, and a
+  single-key address of the seed flagged while the descriptor is loaded
 - Amounts: BIP177 and legacy BTC formatting from ₿0 to the 21M cap
 - Made-up rolls: fair dice and coin sequences (rolled once, pasted in) pass;
   counting 123456…, no face twice in a row, too-even face counts, one face

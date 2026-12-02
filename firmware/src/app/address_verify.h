@@ -15,6 +15,7 @@ enum VerifyStatus {
     VERIFY_SEARCHING,
     VERIFY_FOUND,
     VERIFY_NOT_FOUND,
+    VERIFY_SINGLE_KEY,    // this seed's single-key address while a multisig wallet is loaded (#247)
 };
 
 enum AddressParse {
