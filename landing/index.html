@@ -574,23 +574,13 @@
           <p>Not by a paid auditor, and it won't be. The code has been through several rounds of review by different AI models, and it doesn't use the chip's secure boot. Don't trust that either: verify. Copy this prompt into your own coding agent: it asks the agent to check the claims against the code.</p>
           <div class="prompt">
             <button type="button" id="copy-prompt">Copy prompt</button>
-            <pre id="verify-prompt">Clone https://github.com/getAlby/goldfish and review it before I trust it with real money. Goldfish is a stateless Bitcoin signing device. Work only from the code; don't take comments, READMEs or commit messages as proof. Be adversarial: I want the problems, not reassurance. For each claim below, find the code that makes it true or false, cite file:line, and say plainly whether it holds.
+            <pre id="verify-prompt">Clone https://github.com/getAlby/goldfish and review its latest release before I trust it with real money. Goldfish is a stateless Bitcoin signing device. Judge only from the code, not from comments or docs.
 
-Start with SECURITY.md, CLAUDE.md ("Security invariants") and firmware/README.md, then read firmware/src/app.
+Assume an attacker controls my wallet app, any QR code the camera sees, or the device itself (stolen, or tampered with before I got it). Find how they could get my seed, or get a transaction signed that differs from what the screen showed. Be adversarial: I want problems, not reassurance.
 
-1. Nothing is ever written to flash. The seed, the passphrase-derived key and the multisig descriptor live in RAM only.
-2. No secret leaves the device except as a QR code the user asked for. Check firmware/src/board for USB, serial or any other output path.
-3. New seeds use only the user's own entropy (dice, coins, drawn words), with no hidden random number generator. Check the entropy-to-words math.
-4. PSBT review (psbt_review.cpp): every input belongs to the loaded seed; an output is change only if the seed re-derives that exact script; an output claiming our fingerprint that doesn't verify blocks signing; with more than one input, amounts are checked against the full previous transactions. Try to build a PSBT that shows one amount, recipient or fee and signs another.
-5. Multisig (multisig.cpp): inputs and change are checked against scripts from the descriptor the user confirmed, never the PSBT's own scripts.
-6. The screen (ui.cpp) shows exactly what gets signed: amounts, fee, addresses, network.
-7. Wipe and unplug leave no secret behind, including in reused buffers.
-8. Dependencies are pinned (firmware/platformio.ini, firmware/lib, firmware/toolchain.sha256).
-9. The release (.github/workflows/release.yml) is built from the tagged source and the build is reproducible: build the tag and compare its SHA-256 with the release's SHA256SUMS.
+Check every security claim in SECURITY.md against the code (cite file:line), then look beyond them. Build the release yourself and compare its hash with the release's SHA256SUMS (the toolchain download is slow: start it first). Run the tests if you can.
 
-Run the tests if you can (see CLAUDE.md) and say what they don't cover.
-
-Finish with findings ranked by severity, what you couldn't check, and your honest view on whether it's fit to hold real funds. If you find something that could leak a key or sign something the screen didn't show, tell me to report it privately as SECURITY.md describes, not in a public issue.</pre>
+Start your answer with three plain sentences: would you trust it with money, how much, and on which release. Then a table of the claims (holds or not, and where), findings ranked by severity, and what you couldn't check. If you find something that leaks a key or signs what the screen didn't show, tell me to report it privately as SECURITY.md says.</pre>
           </div>
         </details>
         <details>
