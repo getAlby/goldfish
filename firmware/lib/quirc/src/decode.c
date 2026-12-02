@@ -403,7 +403,11 @@ struct datastream {
 	int		data_bits;
 	int		ptr;
 
-	uint8_t         data[QUIRC_MAX_PAYLOAD];
+	/* Goldfish: the codewords of one QR, at most version 40's 3706
+	 * (codestream_ecc writes no further than ver->data_bytes), not
+	 * QUIRC_MAX_PAYLOAD's 8896: an 8.9 KB frame overran the board's
+	 * 8 KB stack. */
+	uint8_t         data[3706];
 };
 
 static inline int grid_bit(const struct quirc_code *code, int x, int y)
@@ -581,6 +585,9 @@ static quirc_decode_error_t codestream_ecc(struct quirc_data *data,
 	const int ecc_offset = sb_ecc->dw * bc + lb_count;
 	int dst_offset = 0;
 	int i;
+
+	if (ver->data_bytes > (int)sizeof(ds->data))
+		return QUIRC_ERROR_DATA_OVERFLOW;
 
 	memcpy(&lb_ecc, sb_ecc, sizeof(lb_ecc));
 	lb_ecc.dw++;
@@ -880,11 +887,11 @@ done:
 	return QUIRC_SUCCESS;
 }
 
-quirc_decode_error_t quirc_decode(const struct quirc_code *code,
-				  struct quirc_data *data)
+static quirc_decode_error_t decode_with(const struct quirc_code *code,
+					struct quirc_data *data,
+					struct datastream *ds)
 {
 	quirc_decode_error_t err;
-	struct datastream ds;
 
 	if (code->size > QUIRC_MAX_GRID_SIZE)
 		return QUIRC_ERROR_INVALID_GRID_SIZE;
@@ -893,7 +900,7 @@ quirc_decode_error_t quirc_decode(const struct quirc_code *code,
 		return QUIRC_ERROR_INVALID_GRID_SIZE;
 
 	memset(data, 0, sizeof(*data));
-	memset(&ds, 0, sizeof(ds));
+	memset(ds, 0, sizeof(*ds));
 
 	data->version = (code->size - 17) / 4;
 
@@ -916,20 +923,35 @@ quirc_decode_error_t quirc_decode(const struct quirc_code *code,
 	 * on the stack.
 	 */
 
-	ds.raw = data->payload;
+	ds->raw = data->payload;
 
-	read_data(code, data, &ds);
-	err = codestream_ecc(data, &ds);
+	read_data(code, data, ds);
+	err = codestream_ecc(data, ds);
 	if (err)
 		return err;
 
-	ds.raw = NULL; /* We've done with this buffer. */
+	ds->raw = NULL; /* We've done with this buffer. */
 
-	err = decode_payload(data, &ds);
+	err = decode_payload(data, ds);
 	if (err)
 		return err;
 
 	return QUIRC_SUCCESS;
+}
+
+/* Goldfish: ds ends up holding the QR's data (a seed, for a SeedQR), so it is
+ * wiped on every way out, with volatile stores the compiler can't drop. */
+quirc_decode_error_t quirc_decode(const struct quirc_code *code,
+				  struct quirc_data *data)
+{
+	struct datastream ds;
+	quirc_decode_error_t err = decode_with(code, data, &ds);
+	volatile uint8_t *v = (volatile uint8_t *)&ds;
+	size_t i;
+
+	for (i = 0; i < sizeof(ds); i++)
+		v[i] = 0;
+	return err;
 }
 
 void quirc_flip(struct quirc_code *code)
