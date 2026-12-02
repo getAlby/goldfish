@@ -144,7 +144,7 @@ jobs:
               ppm = os.path.join(shots, f.removesuffix(".png") + ".ppm")
               if f.endswith(".png") and os.path.exists(ppm):
                   Image.open(ppm).save(os.path.join(out, f))
-              # A clip (2_scan.webp): its frames are <name>_clip_NN.ppm, 100 ms each
+              # A clip (2_scan.webp): its frames are <name>_clip_NNN.ppm, 100 ms each
               frames = sorted(p for p in os.listdir(shots) if p.startswith(f.removesuffix(".webp") + "_clip_"))
               if f.endswith(".webp") and frames:
                   fr = [Image.open(os.path.join(shots, p)).convert("RGB") for p in frames]
