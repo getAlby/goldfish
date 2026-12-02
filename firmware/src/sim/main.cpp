@@ -624,7 +624,7 @@ static int run_shots(const char *dir) {
     if (ui_current() != UI_VERIFY_RESULT) { fprintf(stderr, "multisig address was not accepted (screen %d)\n", ui_current()); return 1; }
     pump(300); save(dir, "50_multisig_verify");
 
-    // Written words on Scan seed (experimental): a photo of a written 24-word test seed
+    // Written words on Scan seed: a photo of a written 24-word test seed
     // (handwriting/make_page.py). Words read are used; the rest are typed.
     static const char *const page_words[24] = {
         "calm", "scene", "merit", "capable", "noble", "great", "task", "reject", "also", "fury", "media", "vendor",

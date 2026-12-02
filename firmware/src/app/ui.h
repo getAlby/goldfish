@@ -26,7 +26,7 @@
 //        and no passphrase set: asks once whether there is one (-> Passphrase -> the scanner)
 //   Home -> Enter words (12, or 24 from the first word) -> one screen per word (Back shows the
 //        word entered there) -> Wallet
-//   Scan seed -> held still on written words (a photo of the backup, experimental)
+//   Scan seed -> held still on written words (a photo of the backup)
 //        -> (hold still: a second, sharper picture) -> Words found (the photo, each
 //        word boxed) -> Read (or Retake: back to Scan seed) -> Reading words -> Check words (12 or 24, from how many were found): the
 //        words in order, "?" where unread; tap one -> its picture -> Change /

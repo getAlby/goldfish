@@ -3,7 +3,7 @@
 
 // Finds the handwritten words on a photo of a backup (any paper: plain,
 // ruled, a printed card; one or more columns; numbered or not) and cuts each
-// into a strip for word_reader. Experimental.
+// into a strip for word_reader.
 //
 //   1. paper brightness per 16x16 block -> ink = clearly darker than its paper
 //      (by up to a fifth; less on a page whose darkest strokes are faint)

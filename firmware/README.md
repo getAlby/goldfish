@@ -18,7 +18,7 @@ transactions have been signed with Sparrow, on mainnet too. Not for real funds.
 
 ## How it works
 
-Seeds come in as a photo of the written words (experimental, below), as
+Seeds come in as a photo of the written words (below), as
 typed BIP39 words, as a SeedQR (Standard or Compact, 12 or 24 words, the
 format SeedSigner uses), or are made on the device. A BIP-39 passphrase can be added after loading.
 The seed lives in RAM only: Forget seed or unplugging removes it.
@@ -105,7 +105,7 @@ the word entered on the screen before, to accept again or change, and going
 forward again shows the words already entered after it; Back from the first
 word asks before they are forgotten.
 
-Experimental: Scan seed reads a handwritten backup, on any paper (plain, ruled, a printed card; one or more
+Scan seed reads a handwritten backup, on any paper (plain, ruled, a printed card; one or more
 columns; numbered or not). A SeedQR is also read, as soon as it is in view. For written
 words, fit the page in view and hold still: after about 4 seconds with no QR
 finder pattern in view and at least 8 words found on the preview (checked at
