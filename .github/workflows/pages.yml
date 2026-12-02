@@ -6,6 +6,7 @@ name: Website
 #   /flasher/  flasher/index.html plus firmware.uf2 and firmware.json
 #   /cards/    cards/index.html (blank backup cards to print)
 #   /metal/    metal/index.html (stamping the seed into steel washers)
+#   /get/      get/index.html (which kit people would want: a demand test, nothing is sold)
 #   /changelog/ changelog/index.html (recent changes, written by hand, newest first)
 #   /wallet/   wallet/index.html (Dove, the companion wallet app; marks from marketing/, screenshots in wallet/img)
 #   /parts/    parts/ (what to buy, and the case files from case/exports to print)
@@ -24,7 +25,7 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ['landing/**', 'flasher/**', 'cards/**', 'metal/**', 'changelog/**', 'wallet/**', 'marketing/companion/*.svg', 'marketing/mascot/*.svg', 'parts/**', 'assemble/**', 'start/**', 'case/exports/**', 'firmware/src/**', 'firmware/web/**', 'firmware/platformio.ini', 'firmware/include/**', 'firmware/lib/**', 'firmware/sim/samples/**', 'firmware/docs/screens/**', 'marketing/renders/out/**', 'layout/**', '.github/workflows/pages.yml']
+    paths: ['landing/**', 'flasher/**', 'cards/**', 'metal/**', 'get/**', 'changelog/**', 'wallet/**', 'marketing/companion/*.svg', 'marketing/mascot/*.svg', 'parts/**', 'assemble/**', 'start/**', 'case/exports/**', 'firmware/src/**', 'firmware/web/**', 'firmware/platformio.ini', 'firmware/include/**', 'firmware/lib/**', 'firmware/sim/samples/**', 'firmware/docs/screens/**', 'marketing/renders/out/**', 'layout/**', '.github/workflows/pages.yml']
   workflow_run:
     workflows: [Release]
     types: [completed]
@@ -203,7 +204,7 @@ jobs:
           cp flasher/index.html site/flasher/
           cp cards/index.html site/cards/
           # parts/files is a symlink too (case/exports); start/ uses the landing page's img/screens
-          cp -rL parts assemble start metal wallet changelog site/
+          cp -rL parts assemble start metal get wallet changelog site/
           cp -r "$RUNNER_TEMP/sim" site/sim && rm -rf site/sim/obj
           # the shared nav, footer and their CSS go into every page here (layout/sync.py)
           python3 layout/sync.py site
@@ -215,7 +216,7 @@ jobs:
           for png in pathlib.Path(sys.argv[1]).glob("*.png"):
               Image.open(png).convert("RGB").save(png.with_suffix(".webp"), quality=85, method=6)
           EOF
-          sed -i -E 's#(img/renders/[A-Za-z0-9_]+)\.png#\1.webp#g' site/index.html site/parts/index.html site/metal/index.html
+          sed -i -E 's#(img/renders/[A-Za-z0-9_]+)\.png#\1.webp#g' site/index.html site/parts/index.html site/metal/index.html site/get/index.html
           cp "$RUNNER_TEMP/fw/firmware.uf2" "$RUNNER_TEMP/fw/firmware.json" site/flasher/
       # Checked again on the file about to go out, against a fresh copy of the
       # release's SHA256SUMS and its attestation, with the commit in

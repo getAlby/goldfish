@@ -33,6 +33,7 @@ PAGES = {
     "cards":     dict(here=None, note="This page sends nothing anywhere. Save it and print offline."),
     "start":     dict(here=None, note=NOTE),
     "metal":     dict(here=None, note=NOTE),
+    "get":       dict(here=None, note=NOTE),
 }
 
 MARKERS = ["<!-- layout:header -->", "<!-- layout:footer -->", "/* layout:css */"]
