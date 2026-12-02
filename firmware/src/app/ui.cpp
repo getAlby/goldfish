@@ -2785,7 +2785,7 @@ static void build_child_ready() {
     char note[96];
     snprintf(note, sizeof(note), "Your seed and #%s make this child again. No words to write down.", child_num);
     lv_obj_align(para(scr, note, &inter_13, TEXT_2), LV_ALIGN_TOP_MID, 0, BAR + 84);
-    lv_obj_align(para(scr, "Use it sets your seed aside until you load it again.", &inter_13, TEXT_3),
+    lv_obj_align(para(scr, "Use it replaces your seed. To go back, load your seed again.", &inter_13, TEXT_3),
                  LV_ALIGN_TOP_MID, 0, BAR + 136);
     bottom_pair(btn_ghost(scr, "Show QR", child_out_cb, nullptr, TEXT), btn_primary(scr, "Use it", child_use_cb));
     show(scr);
