@@ -17,13 +17,13 @@ name: Website
 # checked here against its SHA256SUMS and build attestation, and again right
 # before upload; until the first release exists it offers the commit being
 # deployed. The release tag's own code (its screens) runs in a job of its own.
-# Runs on pushes to main that touch the site and after each Release run.
+# Runs on pushes to master that touch the site and after each Release run.
 # Needs, once, in the repo settings: Pages > Source: GitHub Actions, and
 # Custom domain: goldfish.getalby.com (DNS: CNAME goldfish -> getalby.github.io).
 
 on:
   push:
-    branches: [main]
+    branches: [master]
     paths: ['landing/**', 'flasher/**', 'cards/**', 'metal/**', 'changelog/**', 'wallet/**', 'marketing/companion/*.svg', 'marketing/mascot/*.svg', 'parts/**', 'assemble/**', 'start/**', 'case/exports/**', 'firmware/src/**', 'firmware/web/**', 'firmware/platformio.ini', 'firmware/include/**', 'firmware/lib/**', 'firmware/sim/samples/**', 'firmware/docs/screens/**', 'marketing/renders/out/**', 'layout/**', '.github/workflows/pages.yml']
   workflow_run:
     workflows: [Release]

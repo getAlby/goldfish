@@ -666,7 +666,7 @@ mkdir -p /tmp/site && cp -rL ../landing/. /tmp/site && cp -r .pio/build/web /tmp
 python3 -m http.server -d /tmp/site    # then "Plug it in" on the landing page
 ```
 
-The `Website` workflow (`pages.yml`) builds it from `main` and publishes it at `/sim/`.
+The `Website` workflow (`pages.yml`) builds it from `master` and publishes it at `/sim/`.
 It's a demo: a browser tab isn't stateless, and the page says not to use a real
 seed there.
 

@@ -5,7 +5,7 @@ name: Companion
 # the companion's round trip drives the simulator.
 on:
   push:
-    branches: [main]
+    branches: [master]
     paths: [companion/**, firmware/src/app/**, firmware/e2e/**, .github/workflows/companion.yml]
   pull_request:
     paths: [companion/**, firmware/src/app/**, firmware/e2e/**, .github/workflows/companion.yml]
