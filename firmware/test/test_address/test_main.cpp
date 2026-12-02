@@ -180,6 +180,18 @@ void test_multisig_flags_single_key_address() {
     TEST_ASSERT_EQUAL(VERIFY_FOUND, run(ours, &c));
 }
 
+// A descriptor held for the seed without its new passphrase still counts: the
+// passphrase key's single-key address isn't the multisig wallet either.
+void test_multisig_other_key_flags_single_key_address() {
+    load_multisig_wallet();
+    TEST_ASSERT_TRUE(wallet_set_passphrase("x"));
+    TEST_ASSERT_TRUE(multisig_other_key());
+    AddressCheck c;
+    char ours[96];
+    TEST_ASSERT_GREATER_THAN(0, address_at(true, 0, 3, ours, sizeof(ours)));
+    TEST_ASSERT_EQUAL(VERIFY_SINGLE_KEY, run(ours, &c));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_bip84_first_receive);
@@ -196,5 +208,6 @@ int main() {
     RUN_TEST(test_multisig_address_needs_descriptor);
     RUN_TEST(test_multisig_receive_and_change);
     RUN_TEST(test_multisig_flags_single_key_address);
+    RUN_TEST(test_multisig_other_key_flags_single_key_address);
     return UNITY_END();
 }

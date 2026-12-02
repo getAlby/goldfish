@@ -56,7 +56,8 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
    wallet app; the device checks the first 500 receive and 100 change
    addresses of this seed and says which one it is, or that it isn't yours;
    the amount a URI asks for (`amount=`) is shown too, or flagged if it isn't valid.
-   With a multisig wallet loaded, this seed's own single-key address isn't shown
+   With a multisig wallet loaded (or held for this seed without the passphrase
+   now set), this seed's own single-key address isn't shown
    as verified but as "Single-key address": money sent there has no cosigners
 6. Sign transaction: Scan QR on a PSBT (animated UR `crypto-psbt`, or a single
    base64 frame), review the amount, fee and change, check each output's
