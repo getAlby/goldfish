@@ -195,7 +195,7 @@
     border: 1px solid var(--line); border-radius: 12px; color: var(--muted); font-size: 15px; max-width: 56ch;
   }
   .status b {                  /* the hero's small tag */
-    background: var(--amber-dim); color: var(--amber); font-size: 12px; font-weight: 600; letter-spacing: .08em;
+    background: var(--raised); color: var(--text); font-size: 12px; font-weight: 600; letter-spacing: .08em;
     text-transform: uppercase; padding: 2px 8px; border-radius: 6px; white-space: nowrap;
   }
 
@@ -617,12 +617,13 @@ Finish with findings ranked by severity, what you couldn't check, and your hones
   document.querySelectorAll('a[href="#verify"]').forEach((a) => a.addEventListener('click', () => { verify.open = true; }));
   const copy = document.getElementById('copy-prompt');
   copy.addEventListener('click', () => {
-    // no clipboard API outside a secure context: the throw lands in the fallback too
-    Promise.resolve().then(() => navigator.clipboard.writeText(document.getElementById('verify-prompt').textContent))
+    // called right in the click, which strict browsers require; no clipboard API (not a secure context) goes to the fallback
+    const text = document.getElementById('verify-prompt').textContent;
+    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject())
       .then(() => { copy.textContent = 'Copied'; }, () => {
         // no clipboard access: select the prompt so a copy shortcut takes it
         getSelection().selectAllChildren(document.getElementById('verify-prompt'));
-        copy.textContent = 'Selected: copy it';
+        copy.textContent = 'Text selected';
       })
       .finally(() => setTimeout(() => { copy.textContent = 'Copy prompt'; }, 2000));
   });
