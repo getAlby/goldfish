@@ -42,6 +42,16 @@ bool multisig_other_key() { return desc && wallet_has_seed() && !multisig_loaded
 
 const MsInfo *multisig_info() { return multisig_loaded() ? &info : nullptr; }
 
+size_t multisig_key(int i, char *out, size_t cap) {
+    if (!multisig_loaded() || i < 0 || i >= info.n || cap == 0) return 0;
+    char *key = nullptr;
+    if (wally_descriptor_get_key(desc, uint32_t(i), &key) != WALLY_OK) return 0;
+    size_t n = strlen(key);
+    if (n < cap) memcpy(out, key, n + 1);
+    wally_free_string(key);
+    return n < cap ? n : 0;
+}
+
 size_t multisig_export_key(char *out, size_t cap) {
     if (!multisig_loaded() || cap == 0) return 0;
     struct ext_key k;
