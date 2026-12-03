@@ -10,7 +10,9 @@
 // step that doesn't fit fails there too. The board build checks that its heap
 // still holds APP_HEAP_BYTES + CORE_HEAP_BYTES (heap_check.py): when static
 // data grows past that, lower APP_HEAP_BYTES and see what the simulator says.
-#define APP_HEAP_BYTES (92 * 1024)
+// 91 KB since the microSD update (2026-11-30): writing flash needs its routines
+// in RAM, plus LittleFS and SPI1, about 1.5 KB of static data.
+#define APP_HEAP_BYTES (91 * 1024)
 // What the core keeps: in use at the idle home screen, measured on a board
 // with mallinfo() (2026-11-24): 8,828 bytes, so 80 KB free of 90,788. Rounded
 // up for malloc's per-block overhead. The core is pinned in platformio.ini:

@@ -32,3 +32,10 @@
 
 #define LCD_W 240
 #define LCD_H 320
+
+// microSD slot, SPI1 (Waveshare schematic RP2350-Touch-LCD-2.pdf: SD_MISO,
+// SD_CS, SD_SCLK, SD_MOSI). No card-detect line reaches a GPIO.
+#define PIN_SD_MISO   24
+#define PIN_SD_CS     25
+#define PIN_SD_SCK    26
+#define PIN_SD_MOSI   27

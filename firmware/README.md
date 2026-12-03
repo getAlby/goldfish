@@ -685,7 +685,7 @@ seed there.
 ## Flash
 
 1. Start the bootloader. A board already running this firmware: on Home, tap
-   the version in the top right corner, then Restart (`UI_UPDATE`; Home only
+   the version in the top right corner, then Restart as USB drive (`UI_UPDATE`; Home only
    shows with no seed loaded). The first time, or when the firmware doesn't
    start: take the board out of the case, hold BOOT (bottom edge, right of
    USB-C seen from the back) and plug in USB-C. Either way a drive called
@@ -715,9 +715,30 @@ there is no signature check.
 The firmware is built without a USB stack, so the running device doesn't show
 up on a computer: there is no serial log and `pio run -t upload` can't reset
 it. Flashing always goes through the chip's built-in bootloader, started by
-BOOT or by Restart on the Update firmware screen. That bootloader is in ROM and stays reachable over USB whatever
+BOOT or by Restart as USB drive on the Update firmware screen. That bootloader is in ROM and stays reachable over USB whatever
 the firmware does, so power the device from a charger or power bank, not a
 computer, when a seed is loaded.
+
+### From a microSD card (prototype, untested on a board)
+
+Update firmware → From card reads `goldfish.bin` from the root of a FAT
+microSD card (in the slot with its label away from the screen, gold contacts
+toward the board) (SPI1, GPIO 24–27, from Waveshare's schematic). That file is
+the board's `firmware.bin` with a 64-byte BIP-340 Schnorr signature appended,
+over SHA-256 of `firmware.bin` (`sign_update.py`). The board copies the
+firmware part into a 4 MB LittleFS partition at the end of flash while it
+checks the signature against `FW_SIGNING_KEY` (`src/app/fw_update.cpp`),
+deletes it if the check fails, and otherwise hands that copy to the Arduino
+core's OTA bootloader, which writes it over the firmware on restart. Only the
+checked copy is ever flashed, and the LittleFS partition only ever holds
+firmware. The card never sees a seed.
+
+Still a prototype: the key is a development key whose secret is only on one
+machine (`firmware/fw_signing_dev.key`, ignored by git), releases aren't
+signed, there's no downgrade check, and a board needs the USB route once to
+get a firmware with the LittleFS partition. The simulator's card is the
+folder `$SIM_SDCARD` (default `sim/sdcard`); `e2e/test_update.py` covers the
+screens, `test_fw_update` the signature check.
 
 ## What to check on first boot
 

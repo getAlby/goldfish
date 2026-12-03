@@ -11,3 +11,7 @@ fuzz/crash-*
 oracle/out/
 handwriting/out/
 handwriting/data/
+# firmware update signing key (prototype dev key, see fw_update.h); never commit
+*.key
+sim/sdcard/
+goldfish.bin

@@ -16,6 +16,7 @@
 #include "psbt_review.h"
 #include "seed_create.h"
 #include "entropy_check.h"
+#include "fw_update.h"
 #include "qrscan.h"
 #include "seedqr.h"
 #include "theme.h"
@@ -1575,16 +1576,52 @@ static void build_wipe_confirm() {
 }
 
 // ---------------------------------------------------------------- update
-// The ROM bootloader instead of a BOOT button. Only reached from Home, so no
-// seed is in RAM; restarting clears RAM anyway.
+// From the microSD card (fw_update.h), or the ROM bootloader instead of a BOOT
+// button. Only reached from Home, so no seed is in RAM; restarting clears RAM
+// anyway.
 static void reboot_cb(lv_event_t *) { platform_reboot_to_bootloader(); }
+
+static const char *update_err;           // why the last card update failed, shown once
+static lv_obj_t *update_title, *update_para, *update_btns[3];
+
+static void update_progress(int percent) {
+    char s[24];
+    snprintf(s, sizeof(s), "Updating" "\xE2\x80\xA6" " %d%%", percent);
+    lv_label_set_text(update_title, s);
+    lv_refr_now(nullptr);
+}
+
+static void card_update_cb(lv_event_t *) {
+    for (lv_obj_t *b : update_btns) lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
+    lv_label_set_text(update_title, "Reading the card" "\xE2\x80\xA6");
+    lv_label_set_text(update_para, "Keep it plugged in. It restarts when it's done.");
+    lv_obj_set_style_text_color(update_para, TEXT_2, 0);
+    lv_refr_now(nullptr);
+    switch (platform_update_from_card(update_progress)) {
+    case FW_OK: return;   // restarting
+    case FW_NO_CARD: update_err = "No card found. Push it in, label away from the screen, until it clicks."; break;
+    case FW_NO_FILE: update_err = "No " FW_FILE " on the card."; break;
+    case FW_BAD_FILE: update_err = FW_FILE " isn't a Goldfish update."; break;
+    case FW_BAD_SIG: update_err = "This update isn't signed by Goldfish, so it wasn't installed."; break;
+    case FW_WRITE_FAILED: update_err = "Couldn't install the update. Nothing changed."; break;
+    }
+    ui_goto(UI_UPDATE);
+}
 
 static void build_update() {
     lv_obj_t *scr = screen();
-    lv_obj_align(text(scr, "Update firmware?", &rethink_24, TEXT), LV_ALIGN_TOP_MID, 0, 60);
-    lv_obj_align(para(scr, "It restarts as a USB drive for firmware.uf2 or the flasher page. Unplug to cancel."),
-                 LV_ALIGN_TOP_MID, 0, 100);
-    bottom_pair(btn_ghost(scr, "Cancel", go_cb, GO(UI_HOME), TEXT), btn_primary(scr, "Restart", reboot_cb));
+    update_title = text(scr, "Update firmware?", &rethink_24, TEXT);
+    lv_obj_align(update_title, LV_ALIGN_TOP_MID, 0, 60);
+    update_para = update_err ? para(scr, update_err, &inter_15, AMBER)
+                             : para(scr, "From a microSD card with " FW_FILE ", or restart as a USB drive for firmware.uf2.");
+    update_err = nullptr;
+    lv_obj_align(update_para, LV_ALIGN_TOP_MID, 0, 100);
+    update_btns[0] = btn_ghost(scr, "Restart as USB drive", reboot_cb, nullptr, TEXT);
+    lv_obj_set_width(update_btns[0], CW);
+    lv_obj_align(update_btns[0], LV_ALIGN_BOTTOM_MID, 0, -M - BTN_H - 8);
+    update_btns[1] = btn_ghost(scr, "Cancel", go_cb, GO(UI_HOME), TEXT);
+    update_btns[2] = btn_primary(scr, "From card", card_update_cb);
+    bottom_pair(update_btns[1], update_btns[2]);
     show(scr);
 }
 

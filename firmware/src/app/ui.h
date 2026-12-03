@@ -37,8 +37,10 @@
 //        -> offline warning -> write down the words -> Seed ready (not loaded) -> Home
 //   Wallet options -> Back up as QR -> a QR card: whole SeedQR, each block,
 //        optional card check
-//   Home -> tap the version -> Update firmware? -> Restart: the board's ROM
-//        bootloader, a USB drive for firmware.uf2 (only with no seed loaded)
+//   Home -> tap the version -> Update firmware? (only with no seed loaded)
+//        -> From card: a signed goldfish.bin off the microSD card (fw_update.h),
+//           installed on restart | Restart as USB drive: the board's ROM
+//           bootloader, a USB drive for firmware.uf2
 //   Wallet options -> Child seed (BIP-85): child number -> the New seed
 //        flow from the warning on (words, Seed ready)
 
@@ -77,7 +79,7 @@ enum UiScreen {
     UI_PAGE_READING,     // progress while the page's words are read
     UI_PAGE_REVIEW,      // the words found, as one list to check against the backup
     UI_PAGE_WORD,        // one of them: its picture; change, remove, or add one before it
-    UI_UPDATE,           // restart into the USB bootloader, from the version on Home
+    UI_UPDATE,           // from the microSD card or the USB bootloader, from the version on Home
 };
 
 void ui_build();               // shows the home screen
