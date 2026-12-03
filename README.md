@@ -66,8 +66,9 @@ the website has [a prompt to hand your own coding agent](https://goldfish.getalb
    Dove (`companion/`) sends them.
 4. Verify address: Scan QR on a receive address to confirm it belongs to your
    seed. Signing and verifying share the one scanner.
-5. Child seed: derive a BIP-85 child seed and back it up as words and a QR
-   card, like a new seed.
+5. Child seed: derive a BIP-85 child seed from your seed and a number, then
+   sign with it (no words to write down), or show its words to hand it to
+   another wallet, like a new seed.
 6. Multisig: in Wallet options, Show my key gives this seed's key for a new
    wallet; Load multisig takes the wallet's descriptor QR to check on the
    device. Then sign that wallet's transactions as one of its cosigners
