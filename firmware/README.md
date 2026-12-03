@@ -461,7 +461,7 @@ pio test -e test
 - Multisig descriptor: SeedSigner's native segwit 2-of-3 test wallet, with
   addresses and a witness script worked out by embit; the three spellings of
   the chains, a `crypto-output` UR made with urtypes (also cut short at every
-  byte) and one shown by Sparrow 2.5.2 (keys without children), bad checksum, unsupported forms, keys without origin or with fingerprint
+  byte) and one shown by Sparrow 2.5.2 (keys without children), bad checksum, unsupported forms, nesting deeper than `wsh(sortedmulti(`, keys without origin or with fingerprint
   `00000000`, a seed that isn't a cosigner, our
   fingerprint on someone else's key, and a changed passphrase
 - Multisig PSBT: that wallet's test input with change, a self-transfer and a
@@ -570,7 +570,7 @@ before finalizing the transaction. Coins are made up; nothing is broadcast.
   scanned and confirmed, then signed and finalized with a cosigner; every
   spelling of the descriptor at both scanners; a 3-of-5 after a cosigner has
   signed; wallets the seed isn't in, a forged fingerprint, `multi`, keys
-  without origin or with fingerprint `00000000`, a wrong
+  without origin or with fingerprint `00000000`, 190 nested `sh(` as a bytes UR, a wrong
   checksum; change to another multisig; change far down the list warned about; the descriptor gone after a wipe;
   the Multisig screen (Load multisig and back to it, the wallet in use, Leave
   multisig: Cancel, then the descriptor gone with the seed still loaded; under
