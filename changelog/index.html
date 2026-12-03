@@ -213,7 +213,7 @@
         <li><b>Scan QR</b> zooms in when you tap the picture, so a descriptor printed on paper reads too.</li>
         <li><b>Child seed</b> can sign right away: Use it swaps your seed for the child, so there are no words to write down. Export hands it to another wallet as its words or a QR.</li>
         <li><b>Typing words and passphrases</b> is easier to get right: keys act when you lift your finger, Back keeps the word you entered, and a new passphrase is shown in full before it's used.</li>
-        <li><b>Scan seed</b> no longer mistakes a short QR of capital letters or digits for a seed: a Compact SeedQR has to be a real one, as SeedSigner reads it.</li>
+        <li><b>Scan seed</b> takes a Compact SeedQR only from a QR in byte mode, as SeedSigner does, so a short QR made in number or capital-letter mode is no longer mistaken for a seed.</li>
         <li><b>Review and Verify address</b> are stricter: spending more than one coin needs each coin's previous transaction, an address or change that isn't quite your wallet gets a clear warning, and a payment to somewhere with no address is refused, since it couldn't show you where the coins go.</li>
       </ul></div>
       <div class="grp d"><h4>Dove</h4><ul>
