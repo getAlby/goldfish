@@ -136,6 +136,19 @@ void test_unsupported() {
     TEST_ASSERT_FALSE(multisig_loaded());
 }
 
+// Nesting deeper than wsh(sortedmulti( is refused before libwally recurses
+// into it (#132); a real descriptor still loads.
+void test_too_deep() {
+    std::string s = "wsh(";
+    for (int i = 0; i < 190; i++) s += "sh(";
+    s += "0";
+    for (int i = 0; i < 190; i++) s += ")";
+    TEST_ASSERT_EQUAL(MS_BAD, load(s + ")"));
+    TEST_ASSERT_EQUAL(MS_BAD, load("wsh(sh(" + no_checksum().substr(4) + ")"));   // one level too deep
+    TEST_ASSERT_FALSE(multisig_loaded());
+    TEST_ASSERT_EQUAL(MS_OK, load(MS_DESCRIPTOR));
+}
+
 // Keys without [fingerprint/path]: refused, with their own reason. Ours with
 // fingerprint 00000000 can't be found; a cosigner's is no problem.
 void test_no_origin() {
@@ -305,6 +318,7 @@ int main() {
     RUN_TEST(test_bad_checksum);
     RUN_TEST(test_not_descriptor);
     RUN_TEST(test_unsupported);
+    RUN_TEST(test_too_deep);
     RUN_TEST(test_no_origin);
     RUN_TEST(test_not_ours);
     RUN_TEST(test_our_fingerprint_on_another_key);
