@@ -26,7 +26,8 @@ struct SeedEntropy {
 // Decode a scanned QR payload. `data`/`len` are the raw bytes the QR decoder
 // returned; for numeric QRs that is the ASCII digit string. `byte_mode`: the
 // QR has a byte-mode segment (QrPayload::mode == QR_MODE_BYTE). Compact is
-// taken only then, so a short text, numeric or alphanumeric QR is no seed.
+// taken only then, so a numeric or alphanumeric QR of 16/32 characters is no
+// seed. Lowercase text of that length is byte mode and still passes, as in SeedSigner.
 SeedQrResult seedqr_decode(const uint8_t *data, size_t len, bool byte_mode, SeedEntropy *out);
 
 // Number of BIP39 words for the decoded entropy (12 or 24).
