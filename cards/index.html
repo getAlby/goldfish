@@ -4,6 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Goldfish backup cards</title>
+<meta name="description" content="Print blank backup cards for a 12-word seed: a SeedQR grid to fill in by hand, and word cards.">
+<link rel="canonical" href="https://goldfish.getalby.com/cards/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Goldfish">
+<meta property="og:title" content="Goldfish backup cards">
+<meta property="og:description" content="Print blank backup cards for a 12-word seed: a SeedQR grid to fill in by hand, and word cards.">
+<meta property="og:url" content="https://goldfish.getalby.com/cards/">
+<meta property="og:image" content="https://goldfish.getalby.com/img/social/cards.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The blank word card and SeedQR card, as the page prints them">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' shape-rendering='crispEdges'%3E%3Crect x='8' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='11' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='20' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='26' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='2' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='20' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='23' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='20' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='26' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='8' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='11' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='5' y='11' width='9' height='9' fill='%2314222B'/%3E%3Crect x='6' y='12' width='7' height='7' fill='%23FFFFFF'/%3E%3Crect x='8' y='14' width='3' height='3' fill='%2314222B'/%3E%3C/svg%3E">
 <!-- Blank backup cards to print and fill in by hand while the signer shows the
      seed. The QR grid matches the device's "Part n of m" screens: columns A..,
@@ -36,15 +48,7 @@
 
   /* ---------- screen: nav, controls, sheet previews ---------- */
   .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
-  nav { display: flex; align-items: center; gap: 4px; height: 64px; }
-  .brand { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 700; letter-spacing: -0.01em;
-           color: inherit; text-decoration: none; margin-right: auto; }
-  .brand svg { width: 40px; height: 23px; }
-  nav a.link { color: var(--muted); font-size: 15px; font-weight: 500; text-decoration: none; padding: 8px 12px; border-radius: 8px; }
-  nav a.link:hover { color: var(--text); background: var(--raised); }
-  nav a.link.try { background: var(--text); color: var(--bg); font-weight: 600; margin-left: 8px; }
-  nav a.link.try:hover { opacity: .88; }
-  nav a.link svg { width: 20px; height: 20px; display: block; }
+  /* layout:css */
 
   .controls { padding-top: 32px; padding-bottom: 40px; font-size: 17px; line-height: 1.55; }
   .controls h1 { font-size: clamp(36px, 5.6vw, 52px); font-weight: 700; letter-spacing: -0.02em; line-height: 1.05; margin: 0; }
@@ -81,13 +85,8 @@
             background: var(--raised); border-top: 1px solid var(--rule); }
   .sheet { background: #fff; color: var(--ink); width: var(--pw); min-height: var(--ph);
            box-shadow: 0 2px 16px rgb(20 34 43 / .14); position: relative; }
-  footer { border-top: 1px solid var(--rule); padding: 32px 0 48px; color: var(--faint); font-size: 14px; }
-  footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
-  footer a { color: inherit; }
-  footer a:hover { color: var(--text); }
   @media (max-width: 860px) {
     .sheets { zoom: .5; }
-    nav a.link.wide { display: none; }
   }
   @media (prefers-reduced-motion: reduce) { label.opt, .print, label.switch input, label.switch input::before { transition: none; } }
 
@@ -202,45 +201,7 @@
 </head>
 <body>
 
-<header class="wrap">
-  <nav>
-    <a class="brand" href="../">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 94 54" aria-hidden="true">
-        <rect x="20" y="0" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="30" y="0" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="40" y="0" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="50" y="0" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="40" y="10" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="50" y="10" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="60" y="10" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="80" y="10" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="0" y="20" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="40" y="20" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="50" y="20" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="60" y="20" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="70" y="20" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="40" y="30" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="50" y="30" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="60" y="30" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="80" y="30" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="20" y="40" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="30" y="40" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="40" y="40" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="50" y="40" width="9" height="9" rx="2" fill="#FF7A2F"/>
-        <rect x="10" y="10" width="29" height="29" rx="3" fill="#14222B"/>
-        <rect x="15" y="15" width="19" height="19" rx="1.5" fill="#FFFFFF"/>
-        <rect x="20" y="20" width="9" height="9" rx="1" fill="#14222B"/>
-      </svg>
-      goldfish
-    </a>
-    <a class="link wide" href="../#how">How it works</a>
-    <a class="link wide" href="../#build">Build one</a>
-    <a class="link try" href="../#plug">Try it</a>
-    <a class="link" href="https://github.com/reneaaron/goldfish" aria-label="GitHub">
-      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.73.5.1.68-.22.68-.49l-.01-1.9c-2.78.62-3.37-1.21-3.37-1.21-.46-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.62.07-.62 1 .07 1.53 1.06 1.53 1.06.9 1.56 2.34 1.11 2.91.85.09-.66.35-1.11.63-1.37-2.22-.26-4.56-1.14-4.56-5.07 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.36 9.36 0 0 1 12 6.96c.85 0 1.71.12 2.51.34 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.94-2.34 4.81-4.57 5.06.36.32.68.94.68 1.9l-.01 2.82c0 .27.18.59.69.49A10.03 10.03 0 0 0 22 12.25C22 6.58 17.52 2 12 2z"/></svg>
-    </a>
-  </nav>
-</header>
+<!-- layout:header -->
 
 <main class="controls wrap">
   <nav class="bs" aria-label="Build steps" hidden>
@@ -269,8 +230,9 @@
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/></svg>
     Print
   </button>
-  <p class="hint">Print at 100% (no “fit to page”) on A4 or Letter. Fill each square fully with a dark pen; leave the white border
-     around the grid empty. Then choose “Check card” on Goldfish and scan it.</p>
+  <p class="hint">Print at 100% (no “fit to page”) on A4 or Letter. Goldfish reads the word card back with <b>Scan</b>.
+     On the QR card, fill each square fully with a dark pen and leave the white border around the grid empty; then choose
+     “Check card” on Goldfish and scan it.</p>
   <p class="hint">Want a copy that survives a fire? <a href="../metal/">Stamp the words into steel washers →</a></p>
 </main>
 
@@ -283,12 +245,7 @@
   </div>
 </div>
 
-<footer>
-  <div class="wrap">
-    <span>This page sends nothing anywhere. Save it and print offline.</span>
-    <span><a href="../">Goldfish</a> · <a href="https://github.com/reneaaron/goldfish">GitHub</a></span>
-  </div>
-</footer>
+<!-- layout:footer -->
 
 <script>
 // Same split as the firmware (ui.cpp, block_edge): parts of 5, a remainder joins
@@ -388,12 +345,12 @@ const tip = (icon, title, text) =>
   `<div><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[icon]}</svg><strong>${title}</strong><span>${text}</span></div>`;
 const store = `<div class="store">
     <span class="cap">Storing it</span>
-    ${tip('places', 'Two copies, two places', 'The QR card and the word card hold the same seed. Keep them apart, so one fire, flood or break-in can\'t take both.')}
+    ${tip('places', 'Two copies, two places', 'The word card and the QR card hold the same seed. Keep them apart, so one fire, flood or break-in can\'t take both.')}
     ${tip('water', 'Keep it dry', 'Seal each card in a zip bag. Wet paper tears and ink runs.')}
     ${tip('fire', 'Think about fire', 'Paper burns. A fire safe helps; for the long run, also stamp the words into steel.')}
     ${tip('sight', 'Out of sight', 'No photos, scans or typing into a phone or computer. No label on the envelope.')}
     ${tip('heirs', 'Plan for heirs', 'Someone you trust should know the backup exists and where, not what it says.')}
-    ${tip('check', 'Check yearly', 'Scan the QR card with <b>Check card</b>. If it struggles, make a new one.')}
+    ${tip('check', 'Check yearly', 'Scan the word card with <b>Scan</b> and compare the fingerprint. If it struggles, make a new one.')}
   </div>`;
 
 function qrPage(n, [pw, ph]) {
@@ -447,15 +404,15 @@ function wordCard() {
       <div class="list">${words}</div>
     </div>`;
   return section('Word card', card, [
-    ['Write in order', 'The signer shows 4 words per page. Number by number, no gaps.'],
-    ['Write clearly', 'Capitals help. The first four letters of each word are enough to tell it apart.'],
+    ['Write in order', 'The signer shows all 12 on one list. Number by number, no gaps.'],
+    ['Write clearly', 'Capitals help: the signer reads them back. The first four letters of each word are enough to tell it apart.'],
     ['Check each word', 'Compare it with the signer\'s screen before you go on. Then cut on the grey line.'],
   ]);
 }
 
 function walletPage(n) {
   return `${alert}
-    <div class="body">${qrCard(n)}${wordCard()}</div>
+    <div class="body">${wordCard()}${qrCard(n)}</div>
     ${store}`;
 }
 
@@ -468,7 +425,7 @@ function wordPage() {
 function render() {
   const layout = document.querySelector('[name=layout]:checked').value;
   // The wallet card and the word card share one sheet; the full page gets its own.
-  const pages = layout === 'page' ? [qrPage(N, PAPER), wordPage()] : [walletPage(N)];
+  const pages = layout === 'page' ? [wordPage(), qrPage(N, PAPER)] : [walletPage(N)];
   document.getElementById('sheets').classList.toggle('plain', document.getElementById('plain').checked);
   document.getElementById('sheets').innerHTML =
     pages.map(p => `<section class="sheet">${p}</section>`).join('');

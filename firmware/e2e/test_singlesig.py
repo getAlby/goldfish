@@ -7,8 +7,8 @@ All seeds here are public test seeds. Never real funds.
 import pytest
 from embit import bip39, bip85
 
-from flows import (connect_wallet, fingerprint_on_screen, load_by_qr, load_by_words,
-                   review_and_sign, verify_address)
+from flows import (address_on_screen, connect_wallet, fingerprint_on_screen, load_by_qr, load_by_words,
+                   review_and_sign, type_words, verify_address)
 from hostwallet import NET, Seed, Wallet, psbt_parts, read_psbt, seedqr
 
 MNEMONIC = "crew marble private differ race truly blush basket crater affair prepare unique"
@@ -47,9 +47,8 @@ def test_new_seed_to_signed_transaction(dev):
     dev.tap("Written down")
     mnemonic = " ".join(words)
     assert len(words) == 12 and bip39.mnemonic_is_valid(mnemonic)
-    dev.tap("Skip")   # no QR card
     assert "Seed ready" in dev.text()
-    assert fingerprint_on_screen(dev) == Seed(mnemonic).fingerprint
+    assert fingerprint_on_screen(dev) == Seed(mnemonic).fingerprint   # there with "Seed ready", not after it
     dev.tap("Done")
     assert dev.screen == "HOME"   # a new seed is never loaded by itself
 
@@ -124,6 +123,26 @@ def test_addresses_of_other_wallets_are_refused(dev):
     assert "Not from this seed" in result
 
 
+def test_scan_qr_zooms_on_a_tap(dev):
+    """Scan QR starts at 1x; a tap on its chip or the picture zooms in 2x (for
+    a fine code on paper, on the board) and back. Each scanner starts at 1x.
+    The simulator's camera ignores the zoom."""
+    wallet = linked_wallet(dev)
+    dev.tap("Scan QR")
+    assert "1x" in dev.texts()
+    dev.tap("1x")
+    assert "2x" in dev.texts() and "1x" not in dev.texts()
+    dev.cmd("tap 120 160")   # the picture
+    assert "1x" in dev.texts()
+    dev.tap("1x")
+    dev.scan(wallet.address(7))   # a code still reads at 2x
+    assert dev.screen == "VERIFY_RESULT", dev.text()
+    dev.wait_for(lambda: "Done" in dev.texts(), what="the address search")
+    dev.tap("Done")
+    dev.tap("Scan QR")
+    assert "1x" in dev.texts()
+
+
 def test_transaction_of_another_seed_is_refused(dev):
     load_by_words(dev, MNEMONIC)
     theirs = Wallet.singlesig(STRANGER.key("84h/1h/0h"))
@@ -191,6 +210,82 @@ def test_fake_change_blocks_signing(dev):
     assert "Don't sign this" in dev.text()
 
 
+def test_change_far_down_its_list_asks_first(dev):
+    """Change that really is ours, but at an index no wallet app scans to: a
+    compromised app could park coins there and ask a ransom for the number.
+    The signer shows the path and asks; a coin from near that index is the
+    one thing that makes it ordinary."""
+    wallet = linked_wallet(dev)
+    far = 2_000_000_000
+    psbt = wallet.create_psbt([wallet.fund(0, 90_000)], [(stranger_address(), 10_000)], fee=500, change_index=far)
+    dev.tap("Scan QR")
+    dev.scan_animated(psbt_parts(psbt))
+    assert dev.screen == "PSBT_OVERVIEW", dev.text()
+    dev.tap("Check addresses")
+    dev.tap("Next address")
+    warning = dev.text()
+    assert "YOUR CHANGE" in warning and "₿79,500" in warning
+    assert "may not find it" in warning and "m/84h/1h/0h/1/%d" % far in warning
+    assert address_on_screen(dev) == wallet.address(far, change=True)
+    dev.tap("Cancel")
+    assert dev.screen == "WALLET", dev.text()
+
+    # Accepted, it is signed like any other.
+    dev.tap("Scan QR")
+    dev.scan_animated(psbt_parts(psbt))
+    signed, seen = review_and_sign(dev)
+    wallet.combine(psbt, signed)
+    wallet.finalize(psbt)
+
+    # Spending change 150, change 151 is where a wallet app is by now: no question.
+    psbt = wallet.create_psbt([wallet.fund(150, 90_000, change=True)], [(stranger_address(), 10_000)], fee=500, change_index=151)
+    dev.tap("Scan QR")
+    dev.scan_animated(psbt_parts(psbt))
+    signed, (overview, pay, change, confirm) = review_and_sign(dev)
+    assert "YOUR CHANGE" in change and "Cancel" not in change and "PATH" not in change
+
+
+def test_change_in_another_account_is_refused(dev):
+    """Our own key, but in an account the transaction doesn't spend from:
+    with the account free as well, nobody finds it again."""
+    wallet = linked_wallet(dev)
+    other = Wallet.singlesig(Seed(MNEMONIC).key("84h/1h/1h"))
+    psbt = wallet.create_psbt([wallet.fund(0, 90_000)], [(stranger_address(), 10_000)], fee=500)
+    theirs = other.create_psbt([other.fund(0, 90_000)], [(stranger_address(), 10_000)], fee=500)
+    psbt.outputs[-1] = theirs.outputs[-1]
+    dev.tap("Scan QR")
+    dev.scan_animated(psbt_parts(psbt))
+    assert dev.screen == "PSBT_ERROR", dev.text()
+    assert "Can't sign this" in dev.text() and "no wallet app looks at" in dev.text()
+
+
+def test_several_coins_without_previous_transactions_are_refused(dev):
+    """Sparrow's QR leaves the previous transactions out. With one coin that is
+    safe: its amount is in the signature. With two, a wallet app could give a
+    different amount falsely each time it asks for a signature, and build a
+    transaction with a huge fee out of the two. Refused, saying what to do."""
+    wallet = linked_wallet(dev)
+
+    def bare(psbt):
+        for scope in psbt.inputs:
+            scope.non_witness_utxo = None
+        return psbt
+
+    two = bare(wallet.create_psbt([wallet.fund(0, 90_000), wallet.fund(1, 50_000)], [(stranger_address(), 10_000)], fee=500))
+    dev.tap("Scan QR")
+    dev.scan_animated(psbt_parts(two))
+    assert dev.screen == "PSBT_ERROR", dev.text()
+    assert "Can't sign this" in dev.text() and "one coin at a time" in dev.text()
+    dev.tap("Back to wallet")
+
+    one = bare(wallet.create_psbt([wallet.fund(0, 90_000)], [(stranger_address(), 10_000)], fee=500))
+    dev.tap("Scan QR")
+    dev.scan_animated(psbt_parts(one))
+    signed, seen = review_and_sign(dev)
+    wallet.combine(one, signed)
+    wallet.finalize(one)
+
+
 def test_psbt_joined_mid_animation(dev):
     """The camera rarely catches the first frame: the scanner has to finish
     from fountain-coded parts alone, and so does the wallet app reading the
@@ -247,9 +342,10 @@ def test_24_words_by_hand(dev):
 def test_keyboard_types_on_release(dev):
     """A letter key is typed when the finger lifts, not when it lands. While
     held, the letter is shown in a balloon above the key. Sliding to the next
-    letter corrects a miss; sliding onto a key that is off, or onto Del, keeps
-    the letter; sliding well above the keyboard calls it off. A finger that
-    slips onto the next key as it lifts still types the key it was holding."""
+    letter corrects a miss; sliding onto a key that is off keeps the letter;
+    sliding well above the keyboard calls it off. A finger that slips onto the
+    next key as it lifts still types the key it was holding. Del is a key like
+    the letters: one character on release, however long it is held."""
     dev.tap("Enter words")
     key = lambda k: next(w for w in dev.widgets() if w.kind == "key" and w.text == k)
     mid = lambda k: ((key(k).x1 + key(k).x2) // 2, (key(k).y1 + key(k).y2) // 2)
@@ -286,19 +382,136 @@ def test_keyboard_types_on_release(dev):
     dev.cmd("release")
     assert field() == "w_"
 
-    press("i")                                   # onto Del: the letter stays, nothing is deleted
-    dev.wait(200)
-    press("Del")
+    dev.key("i")
+    assert field() == "wi_"
+    press("Del")                                 # held: nothing yet, and no repeat
+    dev.wait(3000)
+    assert field() == "wi_"
+    dev.cmd("release")
+    assert field() == "w_"
+
+    dev.key("i")
+    press("Del")                                 # called off like a letter
+    dev.cmd("press 120 %d" % (above[1] - 16))
     dev.wait(200)
     dev.cmd("release")
     assert field() == "wi_"
 
-    press("Del")                                 # Del itself is as before: at once, and no letter after it
-    assert field() == "w_"
-    press("a")
+    press("n")                                   # slid onto Del: Del it is
+    dev.wait(200)
+    press("Del")
     dev.wait(200)
     dev.cmd("release")
     assert field() == "w_"
+
+
+def test_passphrase_del_takes_one_and_clear_takes_all(dev):
+    """On the passphrase keyboard Del deletes one character on release and
+    doesn't repeat while held; Clear in the field empties it."""
+    load_by_words(dev, MNEMONIC)
+    dev.tap("Wallet options")
+    dev.tap("Passphrase")
+    field = lambda: next(t for t in dev.texts() if t.endswith("_"))
+    assert not any(t == "Clear" for t in dev.texts())
+    for letter in "abcd":
+        dev.key(letter)
+    dev.key("space")
+    assert field() == "abcd _"
+    w = next(w for w in dev.widgets() if w.kind == "key" and w.text == "Del")
+    dev.cmd("press %d %d" % ((w.x1 + w.x2) // 2, (w.y1 + w.y2) // 2))
+    dev.wait(3000)
+    assert field() == "abcd _"
+    dev.cmd("release")
+    assert field() == "abcd_"
+    dev.tap("Clear")
+    assert field() == "_"
+    assert not any(t == "Clear" for t in dev.texts())
+
+
+def test_back_shows_the_word_entered_there(dev):
+    """Enter words: Back shows the previous word in the field, not an empty
+    one, and going forward again shows the words already entered after it.
+    Leaving from the first word asks before the words are forgotten."""
+    dev.tap("Enter words")
+    field = lambda: next(t for t in dev.texts() if t.endswith("_"))
+    type_words(dev, "crew marble private")
+    assert "Word 4 of 12" in dev.text() and field() == "_"
+    dev.back()
+    assert "Word 3 of 12" in dev.text() and field() == "private_"
+    dev.back()
+    assert "Word 2 of 12" in dev.text() and field() == "marble_"
+    dev.tap("marble")                            # as it was: the next one is still there
+    assert "Word 3 of 12" in dev.text() and field() == "private_"
+    dev.back()
+    for _ in "ble":                              # changed: the ones after it stay
+        dev.key("Del")
+    for letter in "ke":
+        dev.key(letter)
+    assert field() == "marke_"
+    dev.tap("market")
+    assert "Word 3 of 12" in dev.text() and field() == "private_"
+    dev.tap("private")
+    assert "Word 4 of 12" in dev.text() and field() == "_"
+
+    for _ in range(3):
+        dev.back()
+    assert "Word 1 of 12" in dev.text() and field() == "crew_"
+    assert "24 words" not in dev.texts()         # switching length would drop them unasked
+    dev.back()
+    assert "Discard these words?" in dev.text() and dev.screen == "ENTER_WORDS"
+    dev.tap("Cancel")
+    assert dev.screen == "ENTER_WORDS" and field() == "crew_"
+    dev.back()
+    dev.tap("Discard")
+    assert dev.screen == "HOME"
+    dev.tap("Enter words")                       # nothing is kept
+    assert field() == "_"
+    dev.back()
+    assert dev.screen == "HOME"
+
+
+def test_back_from_the_last_words_flips(dev):
+    """Draw words: Back from the last word's coin flips shows the word drawn
+    before it, and that word stays when going forward again."""
+    words = "crew marble private market zoo vote wing year abandon able about".split()
+    dev.tap("Create new seed")
+    dev.tap("Draw words")
+    field = lambda: next(t for t in dev.texts() if t.endswith("_"))
+    type_words(dev, " ".join(words))
+    assert "Last word" in dev.text()
+    dev.back()
+    assert "Word 11 of 11" in dev.text() and field() == "about_"
+    dev.back()
+    dev.tap("able")
+    assert "Word 11 of 11" in dev.text() and field() == "about_"
+
+
+def test_switching_network_asks_first(dev):
+    """The watch-only key for another network is another wallet to a wallet
+    app: it asks before it switches. Connect wallet has the single-key key
+    only (a multisig key is on the Multisig screen)."""
+    load_by_words(dev, MNEMONIC)
+    dev.tap("Wallet options")
+    dev.tap("Connect wallet")
+    single = dev.read_qr()
+    assert not any("multisig" in t.lower() for t in dev.texts()), dev.text()
+    dev.back()
+
+    dev.scroll_down()
+    dev.tap("Network")
+    dev.tap("Mainnet")                           # as it is: nothing to ask
+    assert dev.screen == "WALLET_OPTIONS"
+    dev.scroll_down()
+    dev.tap("Network")
+    dev.tap("Testnet")
+    assert "Switch to Testnet?" in dev.text() and dev.screen == "NETWORK"
+    dev.tap("Cancel")
+    assert dev.screen == "NETWORK"
+    dev.tap("Testnet")
+    dev.tap("Switch")
+    assert dev.screen == "WALLET_OPTIONS"
+    dev.tap("Connect wallet")
+    assert dev.read_qr() != single
 
 
 def test_child_seed_from_the_keypad(dev):
@@ -333,7 +546,7 @@ def test_child_seed_from_the_keypad(dev):
 
 
 def test_child_seed_words_for_another_wallet(dev):
-    """Words on Child #n: the New seed card flow shows the child's words,
+    """Words on Child #n: the New seed flow shows the child's words,
     and its Seed ready still offers Use it."""
     load_by_words(dev, MNEMONIC)
     dev.tap("Wallet options")
@@ -349,7 +562,6 @@ def test_child_seed_words_for_another_wallet(dev):
         dev.scroll_down()
         dev.wait(500)
     dev.tap("Written down")
-    dev.tap("Skip")   # no QR card
     child = Seed(bip85.derive_mnemonic(Seed(MNEMONIC).root, 12, 3))
     assert " ".join(words) == child.mnemonic
     assert fingerprint_on_screen(dev) == child.fingerprint
@@ -370,7 +582,15 @@ def test_passphrase_gives_its_own_wallet(dev):
     # vectors.json, which BIP-39 links to), the same one the unit tests use.
     for letter in "TREZOR":
         dev.key(letter)
+    dev.key("OK")                     # asks first, with the text to check
+    assert dev.screen == "PASSPHRASE"
+    assert "Use this passphrase?" in dev.text() and "TREZOR" in dev.texts()
+    assert "6 characters." in dev.text()
+    dev.tap("Cancel")                 # back on the keyboard, the text kept
+    assert dev.screen == "PASSPHRASE" and "Use this passphrase?" not in dev.text()
+    assert "TREZOR_" in dev.texts()
     dev.key("OK")
+    dev.tap("Use")
     assert dev.screen == "WALLET", dev.text()
     assert "PASSPHRASE" in dev.text()
     with_pass = Seed(MNEMONIC, "TREZOR")
@@ -391,20 +611,56 @@ def test_passphrase_gives_its_own_wallet(dev):
 
     dev.tap("Wallet options")
     dev.tap("Passphrase")
-    dev.key("OK")                     # empty: back to the seed alone
+    dev.key("OK")                     # empty: back to the seed alone, once confirmed
+    assert "Remove the passphrase?" in dev.text()
+    dev.tap("Remove")
     assert dev.screen == "WALLET", dev.text()
     assert fingerprint_on_screen(dev) == Seed(MNEMONIC).fingerprint
 
 
-def test_passphrase_layer_keys_type_nothing(dev):
-    """A layer key swaps the keys under the finger on touch-down; lifting the
-    finger then types nothing, whatever key now sits where it was."""
+def test_passphrase_layer_keys_and_ok_act_on_release(dev):
+    """The layer keys and OK are keys like the rest: nothing happens while one
+    is held, sliding off the keyboard calls it off, and lifting the finger
+    acts once. Switching layers types nothing. A letter slid onto OK stays the
+    letter."""
     load_by_words(dev, MNEMONIC)
     dev.tap("Wallet options")
     dev.tap("Passphrase")
+    field = lambda: next(t for t in dev.texts() if t.endswith("_"))
+    key = lambda k: next(w for w in dev.widgets() if w.kind == "key" and w.text == k)
+    mid = lambda k: ((key(k).x1 + key(k).x2) // 2, (key(k).y1 + key(k).y2) // 2)
     for k in ["123", "#+=", "123", "#+=", "abc"]:
         dev.key(k)
-    assert next(t for t in dev.texts() if t.endswith("_")) == "_"
+    assert field() == "_"
+
+    dev.cmd("press %d %d" % mid("123"))          # held: still the letters
+    dev.wait(3000)
+    assert dev.has_key("q") and not dev.has_key("1")
+    dev.cmd("release")
+    assert dev.has_key("1") and not dev.has_key("q")
+    dev.key("abc")
+
+    dev.key("x")
+    dev.cmd("press %d %d" % mid("OK"))           # held, then slid off the keyboard: not applied
+    dev.wait(3000)
+    assert dev.screen == "PASSPHRASE"
+    dev.cmd("press 120 %d" % (key("q").y1 - 60))
+    dev.wait(200)
+    dev.cmd("release")
+    assert dev.screen == "PASSPHRASE" and field() == "x_"
+    assert "Use this passphrase?" not in dev.text()
+
+    dev.cmd("press %d %d" % mid("m"))            # slid onto OK: the letter, not OK
+    dev.wait(200)
+    dev.cmd("press %d %d" % mid("OK"))
+    dev.wait(200)
+    dev.cmd("release")
+    assert dev.screen == "PASSPHRASE" and field() == "xm_"
+    assert "Use this passphrase?" not in dev.text()
+    dev.key("OK")
+    assert "Use this passphrase?" in dev.text()
+    dev.tap("Use")
+    assert dev.screen == "WALLET", dev.text()
 
 
 def test_largest_transactions(dev):

@@ -1,5 +1,5 @@
 // Browser simulator: the app compiled to WebAssembly (web/Makefile), drawn on
-// a <canvas> by try/sim.js, in the landing page's hero. Pointer = touch.
+// a <canvas> by firmware/web/sim.js, in the landing page's hero. Pointer = touch.
 //
 // Camera: the page hands over one grayscale picture at a time (the sample the
 // user picked) through web_camera_buffer / web_camera_set.
@@ -66,6 +66,10 @@ const char *platform_camera_error() { return nullptr; }
 void platform_camera_stop() { EM_ASM({ if (Module.onCameraStop) Module.onCameraStop(); }); }
 
 void platform_backlight(int) {}   // the canvas has no backlight
+
+void platform_camera_long_exposure(bool) {}
+void platform_camera_zoom(bool) {}
+bool platform_camera_still_average() { return false; }
 
 // The board reboots into its USB drive to take new firmware; here, start over.
 void platform_reboot_to_bootloader() { EM_ASM({ if (Module.onReboot) Module.onReboot(); }); }
