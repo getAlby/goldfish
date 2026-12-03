@@ -907,9 +907,87 @@ void test_too_many_outputs_rejected() {
     psbt_clear();
 }
 
+// Output 0 of SINGLESIG_FRAME (₿15,000 to someone else) paid to `script`
+// instead, the amount unchanged.
+static uint8_t pay_script[80];
+static size_t pay_script_len;
+static PsbtError pay_to(const uint8_t *script, size_t len, PsbtReview *r) {
+    setUp();
+    memcpy(pay_script, script, len);
+    pay_script_len = len;
+    edit_psbt([](struct wally_psbt *p) {
+        struct wally_tx_output o;
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_output_init(p->tx->outputs[0].satoshi, pay_script, pay_script_len, &o));
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_remove_output(p, 0));
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_add_tx_output_at(p, 0, 0, &o));
+    });
+    return psbt_load(raw, raw_len, r);
+}
+
+// Coins to a script with no address can't be shown for what they are: the
+// screen would only say "(non-standard output)". Refused, never signed.
+void test_output_without_address_rejected() {
+    load_seed(SINGLESIG_MNEMONIC);
+    uint8_t key[33];
+    memset(key, 0x02, sizeof(key));
+    uint8_t p2pk[35] = {33};
+    memcpy(p2pk + 1, key, 33);
+    p2pk[34] = 0xac;                              // <key> OP_CHECKSIG
+    uint8_t bare_ms[37] = {0x51, 33};
+    memcpy(bare_ms + 2, key, 33);
+    bare_ms[35] = 0x51;
+    bare_ms[36] = 0xae;                           // 1 <key> 1 OP_CHECKMULTISIG
+    const uint8_t burn[] = {0x6a, 2, 'h', 'i'};   // OP_RETURN, with coins in it
+    const uint8_t junk[] = {0xff, 0xff};
+    const struct { const uint8_t *s; size_t n; } refused[] = {
+        {p2pk, sizeof(p2pk)}, {bare_ms, sizeof(bare_ms)}, {burn, sizeof(burn)}, {junk, sizeof(junk)},
+    };
+    PsbtReview r;
+    for (const auto &x : refused) {
+        TEST_ASSERT_EQUAL(PSBT_NO_ADDRESS, pay_to(x.s, x.n, &r));
+        TEST_ASSERT_EQUAL_STRING("(non-standard output)", r.outputs[0].address);
+        TEST_ASSERT_EQUAL(0, psbt_sign());
+    }
+
+    // Every kind of address still pays: P2WPKH, P2WSH (a multisig wallet's),
+    // P2TR, P2PKH and P2SH.
+    uint8_t p2wpkh[22] = {0x00, 20}, p2wsh[34] = {0x00, 32}, p2tr[34] = {0x51, 32};
+    uint8_t p2pkh[25] = {0x76, 0xa9, 20}, p2sh[23] = {0xa9, 20};
+    memset(p2wpkh + 2, 0x11, 20);
+    memset(p2wsh + 2, 0x22, 32);
+    memset(p2tr + 2, 0x33, 32);
+    memset(p2pkh + 3, 0x44, 20);
+    p2pkh[23] = 0x88;
+    p2pkh[24] = 0xac;
+    memset(p2sh + 2, 0x55, 20);
+    p2sh[22] = 0x87;
+    const struct { const uint8_t *s; size_t n; const char *prefix; } paid[] = {
+        {p2wpkh, sizeof(p2wpkh), "tb1q"}, {p2wsh, sizeof(p2wsh), "tb1q"}, {p2tr, sizeof(p2tr), "tb1p"},
+        {p2pkh, sizeof(p2pkh), "m"}, {p2sh, sizeof(p2sh), "2"},
+    };
+    for (const auto &x : paid) {
+        TEST_ASSERT_EQUAL(PSBT_OK, pay_to(x.s, x.n, &r));
+        TEST_ASSERT_EQUAL(0, strncmp(r.outputs[0].address, x.prefix, strlen(x.prefix)));
+        TEST_ASSERT_EQUAL_UINT64(15000 + 9857, r.spend);   // output 1, ours, comes without its path
+        TEST_ASSERT_EQUAL(1, psbt_sign());
+    }
+
+    // A data-only OP_RETURN moves nothing: still signed.
+    setUp();
+    edit_psbt([](struct wally_psbt *p) {
+        static const uint8_t data[] = {0x6a, 2, 'h', 'i'};
+        struct wally_tx_output o;
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_output_init(0, data, sizeof(data), &o));
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_add_tx_output_at(p, uint32_t(p->num_outputs), 0, &o));
+    });
+    TEST_ASSERT_EQUAL(PSBT_OK, psbt_load(raw, raw_len, &r));
+    TEST_ASSERT_EQUAL(3, r.n_outputs);
+    TEST_ASSERT_EQUAL(1, psbt_sign());
+}
+
 // Every error has its own text: none falls through to an empty screen.
 void test_error_texts() {
-    for (int e = PSBT_PARSE_FAILED; e <= PSBT_OTHER_ACCOUNT; e++)
+    for (int e = PSBT_PARSE_FAILED; e <= PSBT_NO_ADDRESS; e++)
         TEST_ASSERT_GREATER_THAN(20, strlen(psbt_error_text(PsbtError(e))));
 }
 
@@ -1212,6 +1290,7 @@ int main() {
     RUN_TEST(test_input_with_foreign_script_rejected);
     RUN_TEST(test_missing_fingerprint_told_apart);
     RUN_TEST(test_too_many_outputs_rejected);
+    RUN_TEST(test_output_without_address_rejected);
     RUN_TEST(test_error_texts);
     RUN_TEST(test_no_outputs_rejected);
     RUN_TEST(test_finalized_input_rejected);

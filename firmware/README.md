@@ -4,10 +4,11 @@ Firmware for a stateless, camera-based Bitcoin signer on the Waveshare
 RP2350-Touch-LCD-2 (RP2350A, 16MB flash, 2" 240×320 touch screen, OV5640
 camera connector). The board has no Wi-Fi or Bluetooth hardware.
 
-Status: early. Seed loading (written words, typed words or a SeedQR), BIP-39 passphrases, new seeds, xpub export and
+Status: seed loading (written words, typed words or a SeedQR), BIP-39 passphrases, new seeds, xpub export and
 PSBT review/signing (single-sig and multisig) work in the simulator. On the board, the camera reads seed, descriptor and animated PSBT QRs, and a
 2-of-3 multisig with Sparrow 2.5.2 on signet was set up, signed and broadcast, and single-sig
-transactions have been signed with Sparrow, on mainnet too. Not for real funds.
+transactions have been signed with Sparrow, on mainnet too. No paid audit; see
+[the prompt on the website](https://goldfish.getalby.com/#verify) to check it yourself.
 
 ![Seed flow in the simulator](docs/screens/flow.png)
 ![Transaction flow in the simulator](docs/screens/flow_psbt.png)
@@ -264,8 +265,16 @@ them printed. Scanning the finished card checks it.
 
 Child seed derives a [BIP-85](https://github.com/bitcoin/bips/blob/master/bip-0085.mediawiki)
 child of the loaded seed (BIP39, English, 12 words, child number 0 to
-2147483647) and hands it out like a new seed: warning, words, then its fingerprint. The same seed and number always give the same
-child; leaving the flow wipes it.
+2147483647) and shows its fingerprint. The same seed and number always give the
+same child, so signing with it needs no words written down: Use it loads the
+child in place of the seed, and Wallet shows a CHILD #n chip. The seed, its
+passphrase and its multisig wallet are gone from RAM until the seed is loaded
+again. Export hands the child to another wallet instead, from a list: Words
+goes on like a new seed (warning, words, then its fingerprint, with Use it
+there too); Phone wallet shows it as a Standard SeedQR (numeric, 25×25: the
+kind BlueWallet's import code reads, as it skips Compact; not yet tried with
+the app) and Signing device as a Compact SeedQR (21×21), each after a warning.
+Leaving the flow wipes the child.
 
 Amounts follow [BIP177](https://github.com/bitcoin/bips/blob/master/bip-0177.mediawiki)
 and [bitcoin.design](https://bitcoin.design/guide/designing-products/units-and-symbols/):
@@ -309,7 +318,10 @@ an input that is already finalized, a full previous transaction that isn't the
 one spent or disagrees with the witness UTXO, and a redeem script (or a witness
 script on a single-sig input) are refused as invalid. More than 16 outputs are
 refused too, since review couldn't show them all, and so is a sighash other
-than ALL, which would leave outputs or inputs out of the signature. When no key path of an input
+than ALL, which would leave outputs or inputs out of the signature. So is a
+payment to a script with no address (bare multisig, P2PK, coins burnt to
+`OP_RETURN`): the screen couldn't show where it goes. An `OP_RETURN` of zero
+moves nothing and is still signed, shown as a non-standard output. When no key path of an input
 is ours, the screen tells two causes apart: another seed's ("for a different
 wallet"), or our key with fingerprint `00000000` (its path derives our key) or
 no fingerprint or key path at all, which is what wallet apps write when they
@@ -440,7 +452,7 @@ hash of each commit's build in the run summary.
 pio test -e test
 ```
 
-- SeedQR decoding: the vectors in SeedSigner's SeedQR spec
+- SeedQR decoding, and Standard SeedQR encoding back to the same digits: the vectors in SeedSigner's SeedQR spec
 - QR scanning: the pictures in `sim/samples`, in a frame the size of the board camera's (240x180)
 - Key derivation: the BIP84 test vector (fingerprint `73c5da0a`, zpub, testnet vpub),
   the same seed's BIP-48 multisig keys (Zpub, testnet Vpub) worked out by embit,
@@ -460,7 +472,7 @@ pio test -e test
 - Multisig descriptor: SeedSigner's native segwit 2-of-3 test wallet, with
   addresses and a witness script worked out by embit; the three spellings of
   the chains, a `crypto-output` UR made with urtypes (also cut short at every
-  byte) and one shown by Sparrow 2.5.2 (keys without children), bad checksum, unsupported forms, keys without origin or with fingerprint
+  byte) and one shown by Sparrow 2.5.2 (keys without children), bad checksum, unsupported forms, nesting deeper than `wsh(sortedmulti(`, keys without origin or with fingerprint
   `00000000`, a seed that isn't a cosigner, our
   fingerprint on someone else's key, and a changed passphrase
 - Multisig PSBT: that wallet's test input with change, a self-transfer and a
@@ -476,7 +488,9 @@ pio test -e test
   two coins refused without one or both of their previous transactions and
   signed with both; signing, wrong seed and garbage input; inputs with fingerprint
   `00000000` or no key path told apart from another seed's (single-sig and
-  multisig); more than 16 outputs; inputs refused for an input
+  multisig); more than 16 outputs; payments to P2PK, bare multisig, an
+  `OP_RETURN` with coins and junk refused, to every address type signed, and
+  a zero `OP_RETURN` signed; inputs refused for an input
   script that isn't our key's, a second unverified key path with our
   fingerprint, no outputs, a finalized input, a mismatched previous
   transaction, extra redeem or witness scripts, and a multisig witness script
@@ -560,16 +574,19 @@ before finalizing the transaction. Coins are made up; nothing is broadcast.
   warned about when a coin from the index before is spent; change in another account refused;
   two coins without their previous transactions refused, saying what to do, and one coin signed;
   a transaction whose key has fingerprint `00000000` or no key path; 9 outputs;
-  SIGHASH_NONE;
+  SIGHASH_NONE; a payment to bare multisig;
   a passphrase typed on the keyboard giving the key and signatures embit
-  derives from the same words and passphrase, and removed again; the largest
+  derives from the same words and passphrase, and removed again; a BIP-85
+  child from the keypad signing with Use it, and its Export: the Standard and
+  Compact SeedQRs read off the screen give embit's child, Cancel on the warning
+  goes back to the list, and Words shows the same words; the largest
   transactions the heap signs (60 inputs; 16 outputs), and 70 inputs refused as too big while signing
 - Multisig: the four keys of Connect wallet and Show my key (single-sig and
   multisig, mainnet and testnet) against embit; a 2-of-3 around the linked multisig key, refused until its descriptor is
   scanned and confirmed, then signed and finalized with a cosigner; every
   spelling of the descriptor at both scanners; a 3-of-5 after a cosigner has
   signed; wallets the seed isn't in, a forged fingerprint, `multi`, keys
-  without origin or with fingerprint `00000000`, a wrong
+  without origin or with fingerprint `00000000`, 190 nested `sh(` as a bytes UR, a wrong
   checksum; change to another multisig; change far down the list warned about; the descriptor gone after a wipe;
   the Multisig screen (Load multisig and back to it, the wallet in use, Leave
   multisig: Cancel, then the descriptor gone with the seed still loaded; under

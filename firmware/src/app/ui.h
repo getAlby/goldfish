@@ -39,8 +39,12 @@
 //        optional card check
 //   Home -> tap the version -> Update firmware? -> Restart: the board's ROM
 //        bootloader, a USB drive for firmware.uf2 (only with no seed loaded)
-//   Wallet options -> Child seed (BIP-85): child number -> the New seed
-//        flow from the warning on (words, Seed ready)
+//   Wallet options -> Child seed (BIP-85): child number -> Child #n (its fingerprint)
+//        -> Use it: the child replaces the loaded seed -> Wallet (CHILD #n chip)
+//        -> Export: Words -> the New seed flow from the warning on (words,
+//           Seed ready, which offers Use it too)
+//           Phone wallet | Signing device -> warning -> the child as a
+//           Standard | Compact SeedQR -> Done
 
 enum UiScreen {
     UI_HOME,
@@ -68,8 +72,11 @@ enum UiScreen {
     UI_BACKUP_QR,        // the whole SeedQR
     UI_BACKUP_BLOCK,     // one 5x5 block per screen
     UI_BACKUP_SCAN,      // scan the hand-made card; must hold the same seed
-    UI_SEED_READY,       // end of New seed: fingerprint, nothing loaded
+    UI_SEED_READY,       // end of New seed: fingerprint, nothing loaded (a child: Use it)
     UI_CHILD_INDEX,      // BIP-85 child seed: child number keypad, 12 words
+    UI_CHILD_READY,      // the child's fingerprint: Use it, or Export
+    UI_CHILD_EXPORT,     // where the child goes: Words, Phone wallet, Signing device
+    UI_CHILD_QR,         // the child as a SeedQR: Standard for a phone, Compact for a signing device
     UI_MULTISIG,         // a scanned multisig descriptor, to check before it is used
     UI_MULTISIG_OPTIONS, // Multisig, from Wallet options: scan the wallet, show my key, the wallet in use
     UI_MULTISIG_KEY,     // this seed's key for a multisig wallet, from the Multisig screen
@@ -112,8 +119,13 @@ void ui_backup_next();         // "Next part"
 // The backup QR as drawn on screen (qrcodegen buffer), nullptr if none. For
 // the simulator, which scans exactly this as the hand-made card.
 const uint8_t *ui_backup_qr();
-// "Continue" on the child number screen: derive the BIP-85 child, start its card flow.
+// "OK" on the child number screen: derive the BIP-85 child, show Child #n.
 void ui_child_seed(uint32_t index);
+// "Use it" on Child #n (or the child's Seed ready): load the child in place of the seed.
+void ui_child_use();
+// A row of Export child #n: the warning, then the child's QR or its words.
+enum ChildExport { CHILD_WORDS, CHILD_PHONE, CHILD_DEVICE };
+void ui_child_export(ChildExport how);
 bool ui_page_read();           // read the words on Scan seed now (it also starts by itself): false if there's no picture
 bool ui_page_found_read();     // "Read" on Words found: false if nothing was found
 int ui_page_count();           // words on the Check words list

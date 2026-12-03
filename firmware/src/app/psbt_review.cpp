@@ -44,6 +44,7 @@ const char *psbt_error_text(PsbtError e) {
         case PSBT_MIXED_NETWORK: return "It mixes mainnet and testnet coins. Make it from one wallet.";
         case PSBT_NO_PREVIOUS_TX: return "The fee can't be checked when several coins are spent at once. Spend one coin at a time.";
         case PSBT_OTHER_ACCOUNT: return "It sends coins to a part of your wallet no wallet app looks at.";
+        case PSBT_NO_ADDRESS: return "It pays somewhere with no address, so where the coins go can't be shown.";
     }
     return "";
 }
@@ -193,7 +194,8 @@ static bool inputs_reach(bool multi, const uint8_t fp[4], uint32_t account, uint
     return same_account;
 }
 
-static void format_address(const uint8_t *script, size_t len, bool testnet, char *out, size_t cap) {
+// False if the script has no address: then `out` only says so.
+static bool format_address(const uint8_t *script, size_t len, bool testnet, char *out, size_t cap) {
     char *s = nullptr;
     if (wally_addr_segwit_from_bytes(script, len, testnet ? "tb" : "bc", 0, &s) != WALLY_OK &&
         wally_scriptpubkey_to_address(script, len,
@@ -202,6 +204,7 @@ static void format_address(const uint8_t *script, size_t len, bool testnet, char
         s = nullptr;
     snprintf(out, cap, "%s", s ? s : "(non-standard output)");
     if (s) wally_free_string(s);
+    return s != nullptr;
 }
 
 // With the full previous transaction attached, it must be the one this input
@@ -366,7 +369,7 @@ PsbtError psbt_load(const uint8_t *data, size_t len, PsbtReview *r) {
         o.amount = v0 ? psbt->tx->outputs[i].satoshi : m.amount;
         out_total += o.amount;
         out_vsize += 8 + (script_len < 253 ? 1 : 3) + script_len;
-        format_address(script, script_len, r->testnet, o.address, sizeof(o.address));
+        const bool has_address = format_address(script, script_len, r->testnet, o.address, sizeof(o.address));
 
         Claim claims[MAX_CLAIMS];
         const size_t n_claims = find_claims(&m.keypaths, fp, claims);
@@ -397,6 +400,10 @@ PsbtError psbt_load(const uint8_t *data, size_t len, PsbtReview *r) {
             o.suspicious = true;
             r->error = PSBT_SUSPICIOUS;
         } else {
+            // Coins sent to a script with no address (bare multisig, P2PK, a
+            // burn to OP_RETURN, ...): the screen couldn't show where they go.
+            // A data-only OP_RETURN of zero moves nothing and stays allowed.
+            if (!has_address && o.amount && r->error == PSBT_OK) r->error = PSBT_NO_ADDRESS;
             r->spend += o.amount;
         }
     }

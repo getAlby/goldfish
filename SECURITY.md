@@ -1,7 +1,9 @@
 # Security
 
-Goldfish is early and not for real funds. The code hasn't been reviewed or
-audited.
+There has been no paid audit, and there won't be one. The code has been
+through several rounds of review by different AI models. Don't trust, verify:
+the website has [a prompt](https://goldfish.getalby.com/#verify) that has your own coding agent check the
+claims below against the code.
 
 ## Reporting a vulnerability
 
@@ -30,6 +32,15 @@ Only the latest release is fixed.
   loaded seed, an output counts as change only if the seed re-derives that
   exact script, and multisig scripts come from the confirmed descriptor, never
   the PSBT. See [`firmware/README.md`](firmware/README.md).
+- Signing shows what gets signed: you step through every output (full
+  address, amount) and the fee before you can confirm.
+- New seeds come only from what you enter (dice rolls, coin flips or drawn
+  words). There is no random number generator in the firmware.
+- Forget clears the seed, the passphrase-derived key and the descriptor, and
+  zeroes the memory the screens and the camera used. The last transaction and
+  your xpub can stay in RAM until you unplug.
+- The toolchain, the libraries and the CI actions are pinned by commit or
+  hash.
 - The browser simulator (the website's hero, [`firmware/web/sim.js`](firmware/web/sim.js)) is a demo. Don't type a real seed into
   it.
 
