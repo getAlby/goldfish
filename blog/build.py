@@ -50,11 +50,11 @@ def read(path):
     return post
 
 
-def fill(template, root, **values):
+def fill(template, root, here=None, **values):
     text = (BLOG / template).read_text()
     for key, value in values.items():
         text = text.replace("{{" + key + "}}", value)
-    for marker, part in zip(sync.MARKERS, sync.render(dict(root=root, here=None, note=sync.NOTE))):
+    for marker, part in zip(sync.MARKERS, sync.render(dict(root=root, here=here, note=sync.NOTE))):
         if text.count(marker) != 1:
             sys.exit(f"blog/{template}: needs one {marker}")
         text = text.replace(marker, part)
@@ -105,7 +105,7 @@ def build(site):
     else:
         listing = '  <p class="none">The first post is on its way.</p>'
     out.mkdir(parents=True, exist_ok=True)
-    (out / "index.html").write_text(fill("index.html", "../", title="Blog", description=ABOUT, url=f"{SITE}/blog/",
+    (out / "index.html").write_text(fill("index.html", "../", here="blog", title="Blog", description=ABOUT, url=f"{SITE}/blog/",
                                          og_type="website", og_image=f"{SITE}/img/social/landing.png", posts=listing))
     feed = "\n".join(
         f"  <item><title>{html.escape(p['title'])}</title><link>{SITE}/blog/{p['slug']}/</link>"

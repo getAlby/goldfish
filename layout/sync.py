@@ -48,6 +48,10 @@ def nav_links(root, here):
         lines.append('    <a class="link wide here" href="./" aria-current="page">Wallet</a>')
     else:
         lines.append(f'    <a class="link wide" href="{root}wallet/">Wallet</a>')
+    if here == "blog":
+        lines.append(f'    <a class="link wide here" href="{root}blog/" aria-current="page">Blog</a>')
+    else:
+        lines.append(f'    <a class="link wide" href="{root}blog/">Blog</a>')
     lines.append(f'    <a class="link try" href="{root}#plug">Try it</a>')
     return "\n".join(lines)
 
