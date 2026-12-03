@@ -44,16 +44,17 @@ static SeedQrResult decode_standard(const uint8_t *d, size_t len, SeedEntropy *o
     return ok ? SEEDQR_OK : SEEDQR_BAD_CHECKSUM;
 }
 
-SeedQrResult seedqr_decode(const uint8_t *data, size_t len, SeedEntropy *out) {
+SeedQrResult seedqr_decode(const uint8_t *data, size_t len, bool byte_mode, SeedEntropy *out) {
     memset(out, 0, sizeof(*out));
     if (len == 48 || len == 96) {
         bool digits = true;
         for (size_t i = 0; i < len; i++) digits &= data[i] >= '0' && data[i] <= '9';
         if (digits) return decode_standard(data, len, out);
     }
-    // Compact SeedQR is raw bytes. A 16/32 byte payload of digits is ambiguous in
-    // theory; SeedSigner treats byte-mode payloads of these lengths as Compact.
-    if (len == 16 || len == 32) {
+    // Compact SeedQR is raw bytes in a byte-mode QR, as SeedSigner reads it. Any
+    // 16/32 bytes would pass for one: a text, numeric or alphanumeric QR of that
+    // length is not taken as a seed anyone could guess.
+    if (byte_mode && (len == 16 || len == 32)) {
         memcpy(out->bytes, data, len);
         out->len = len;
         return SEEDQR_OK;

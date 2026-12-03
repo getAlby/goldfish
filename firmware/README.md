@@ -21,7 +21,8 @@ transactions have been signed with Sparrow, on mainnet too. No paid audit; see
 
 Seeds come in as a photo of the written words (below), as
 typed BIP39 words, as a SeedQR (Standard or Compact, 12 or 24 words, the
-format SeedSigner uses), or are made on the device. A BIP-39 passphrase can be added after loading.
+format SeedSigner uses; like SeedSigner, Compact is taken only from a byte-mode
+QR, so a numeric or alphanumeric QR of 16 or 32 characters is no seed), or are made on the device. A BIP-39 passphrase can be added after loading.
 The seed lives in RAM only: Forget seed or unplugging removes it.
 
 1. Home: Scan (written words, or a SeedQR), Enter words, or New seed. The top left corner shows Wi-Fi,
@@ -452,8 +453,10 @@ hash of each commit's build in the run summary.
 pio test -e test
 ```
 
-- SeedQR decoding, and Standard SeedQR encoding back to the same digits: the vectors in SeedSigner's SeedQR spec
-- QR scanning: the pictures in `sim/samples`, in a frame the size of the board camera's (240x180)
+- SeedQR decoding, and Standard SeedQR encoding back to the same digits: the vectors in SeedSigner's SeedQR spec;
+  16 or 32 characters from a QR that isn't byte mode are no Compact SeedQR
+- QR scanning: the pictures in `sim/samples`, in a frame the size of the board camera's (240x180), each
+  with its QR mode; every sample SeedQR loads
 - Key derivation: the BIP84 test vector (fingerprint `73c5da0a`, zpub, testnet vpub),
   the same seed's BIP-48 multisig keys (Zpub, testnet Vpub) worked out by embit,
   and the BIP39 vector with passphrase `TREZOR` (root key, fingerprint `b4e3f5ed`),

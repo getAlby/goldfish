@@ -5,9 +5,16 @@
 // QR decoding of grayscale camera frames with quirc. The platform (board camera
 // or simulator image loader) supplies frames; the app only sees decoded payloads.
 
+// QR encoding modes, as quirc numbers them (QUIRC_DATA_TYPE_*).
+#define QR_MODE_NUMERIC 1
+#define QR_MODE_ALPHA   2
+#define QR_MODE_BYTE    4
+#define QR_MODE_KANJI   8
+
 struct QrPayload {
     uint8_t data[3072];     // enough for a single-frame base64 PSBT
     size_t len;
+    int mode;               // QR_MODE_*: the highest mode of the QR's segments
 };
 
 bool qrscan_init(int width, int height);

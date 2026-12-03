@@ -92,6 +92,15 @@ def test_seedqr_loads_the_same_wallet(dev, compact):
     assert key == Seed(MNEMONIC).key("84h/1h/0h")
 
 
+@pytest.mark.parametrize("text", ["CORRECT HORSE BA", "1234567890123456", "THIRTY TWO CHARACTERS OF TEXT 32"])
+def test_short_text_qr_is_no_seed(dev, text):
+    """16 or 32 characters in a text or numeric QR are as long as a Compact
+    SeedQR's bytes, but only a byte-mode QR is taken as one."""
+    dev.tap("Scan")
+    dev.scan(text)
+    assert dev.screen == "SCAN_SEED" and "No seed found" in dev.text(), dev.text()
+
+
 def test_seedqr_card_is_copied_and_checked(dev):
     """Back up as QR: the SeedQR on the signer's screen, copied square by
     square onto a card, passes the card check. A wrong card doesn't."""

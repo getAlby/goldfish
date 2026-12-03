@@ -551,7 +551,7 @@ static void psbt_complete(const uint8_t *data, size_t len) {
 
 static void handle_seed_payload(QrPayload &p) {
     SeedEntropy e;
-    SeedQrResult r = seedqr_decode(p.data, p.len, &e);
+    SeedQrResult r = seedqr_decode(p.data, p.len, p.mode == QR_MODE_BYTE, &e);
     bool is_psbt = looks_like_psbt(p);
     memset(&p, 0, sizeof(p));
     if (r == SEEDQR_OK) {
@@ -688,7 +688,7 @@ static void handle_wallet_payload(QrPayload &p) {
     if (r == ADDR_NEEDS_DESCRIPTOR) { scan_status("Multisig address", "Scan the descriptor first", AMBER); return; }
 
     SeedEntropy e;
-    bool seed = seedqr_decode(p.data, p.len, &e) == SEEDQR_OK;
+    bool seed = seedqr_decode(p.data, p.len, p.mode == QR_MODE_BYTE, &e) == SEEDQR_OK;
     seedqr_wipe(&e);
     if (seed) scan_status("That's a seed", "A seed is already loaded", AMBER);
     else scan_status("Nothing to sign or verify", "Show a transaction or an address", AMBER);
@@ -3348,7 +3348,7 @@ static void build_child_ready() {
 
 static void handle_confirm_payload(QrPayload &p) {
     SeedEntropy e;
-    SeedQrResult r = seedqr_decode(p.data, p.len, &e);
+    SeedQrResult r = seedqr_decode(p.data, p.len, p.mode == QR_MODE_BYTE, &e);
     memset(&p, 0, sizeof(p));
     bool same = r == SEEDQR_OK && e.len == pending.len && memcmp(e.bytes, pending.bytes, e.len) == 0;
     seedqr_wipe(&e);

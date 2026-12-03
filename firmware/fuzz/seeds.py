@@ -17,6 +17,11 @@ def put(name, data):
     d.mkdir(parents=True, exist_ok=True)
     (d / hashlib.sha1(data).hexdigest()[:16]).write_bytes(data)
 
+def put_seedqr(data):
+    # fuzz_seedqr's first byte is the QR's mode (bit 0 set: byte mode)
+    put("seedqr", b"\x00" + data)
+    put("seedqr", b"\x01" + data)
+
 def cstr(name, text=None):
     m = re.search(r'%s\s*=\s*((?:"[^"]*"\s*)+);' % name, text or fixt)
     return "".join(re.findall(r'"([^"]*)"', m.group(1)))
@@ -56,9 +61,9 @@ put("ur", b"\x02" + bytes([0, 1]) + b"hello")
 # seedqr
 src = (FW / "test/test_seedqr/test_main.cpp").read_text()
 for digits in re.findall(r'"(\d{48}|\d{96})"', src):
-    put("seedqr", digits.encode())
-put("seedqr", bytes(range(16)))
-put("seedqr", bytes(range(32)))
+    put_seedqr(digits.encode())
+put_seedqr(bytes(range(16)))
+put_seedqr(bytes(range(32)))
 
 # address
 for a in ["bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu",
@@ -152,11 +157,11 @@ put("ur", b"\x02" + bytes([54, 3]) + bytes(random.randrange(256) for _ in range(
 
 # seedqr: lengths around the valid ones, index 2048, non-digits
 for n in (0, 1, 15, 17, 24, 31, 33, 47, 49, 95, 97):
-    put("seedqr", bytes(random.randrange(256) for _ in range(n)))
-    put("seedqr", ("1" * n).encode())
-put("seedqr", b"2048" * 12)
-put("seedqr", b"0000" * 11 + b"000\x00")
-put("seedqr", b" " + b"0" * 47)
+    put_seedqr(bytes(random.randrange(256) for _ in range(n)))
+    put_seedqr(("1" * n).encode())
+put_seedqr(b"2048" * 12)
+put_seedqr(b"0000" * 11 + b"000\x00")
+put_seedqr(b" " + b"0" * 47)
 
 # address: sign-message QRs and odd URIs
 for a in ["signmessage m/84h/0h/0h/0/0 ascii:hello", "signmessage m/84h/0h/0h/0/0 ascii:", "signmessage  ascii:x",
