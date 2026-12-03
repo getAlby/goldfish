@@ -9,3 +9,11 @@ updates:
     groups:
       actions:
         patterns: ['*']
+  # The hash-locked Python packages CI and the site install (.github/requirements)
+  - package-ecosystem: pip
+    directory: /.github/requirements
+    schedule:
+      interval: monthly
+    groups:
+      python:
+        patterns: ['*']

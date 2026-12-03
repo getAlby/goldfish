@@ -133,7 +133,11 @@ bool address_verify_step(AddressCheck *c, int budget) {
                                  : address_at(c->testnet, chain, idx, buf, sizeof(buf));
         if (!got) { c->status = VERIFY_NOT_FOUND; return true; }
         if (strcmp(buf, c->address) == 0) {
-            c->status = VERIFY_FOUND;
+            // With a multisig wallet loaded (or held for another passphrase), our
+            // single-key address isn't that wallet: money sent there has no
+            // threshold, so it must not pass as verified.
+            bool ms = multisig_loaded() || multisig_other_key();
+            c->status = !c->multisig && ms ? VERIFY_SINGLE_KEY : VERIFY_FOUND;
             c->chain = chain;
             c->index = idx;
             return true;

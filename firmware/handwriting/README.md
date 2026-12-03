@@ -15,13 +15,17 @@ device; it needs Python with PyTorch (a GPU helps, a CPU works).
 | `export_words.py` | Folds batch norm, quantises to int8 weights / int16 activations, writes `src/app/word_model.h` and `test/fixtures/word_vectors.h`, and checks the integer model against the float one |
 | `model/words.pt` | The checkpoint `word_model.h` was exported from: start fine-tuning here |
 | `make_page.py` | The synthetic test page `sim/samples/handwritten_page.png` |
-| `page_cli.cpp`, `build.sh` | The firmware's page + word reader, built natively |
+| `make_card.py` | The landing page's demo backup `sim/samples/handwritten_page_demo.png`: the project's word card (`cards/`), filled in |
+| `board_cli.cpp`, `page_cli.cpp`, `build.sh` | The firmware's page + word reader, built natively: on the board's still and bands, or on one shrunk photo |
 | `eval_pages.py` | Scores the firmware end to end (photo in, words out) on labelled photos |
-| `evalset/labels.json` | 16 web photos of handwritten demo seeds (348 words): source pages, image links, word boxes |
+| `evalset/labels.json` | 9 web photos of handwritten demo seeds (175 words), each showing one whole seed: source pages, image links, word boxes |
 | `fetch_evalset.py`, `fetch_fonts.sh` | Download those photos and the fonts into `data/` |
 | `page_strips.py` | Cuts training strips from labelled page photos (e.g. `data/gptimage2/train`), several crops per word |
 | `device_strips.py` | The same, but cut by the firmware's own page reader (`out/page_cli`), matched to the labelled boxes |
+| `make_sheets.py` | Printable test cards (`data/sheets/sheets.pdf` + `key.json`): test seeds in handwriting fonts, styles varied per card, and blank cards to fill in yourself |
+| `capture.py` | Shoots those cards with the board's own camera (the `camdump` test firmware), one folder per light setup, and scores them with `eval_pages.py` |
 | `fetch_gptimage2.py` | Downloads Haller's gptimage2-v2 set (1,444 AI-generated photos of handwritten test seeds, MIT) into `data/gptimage2/`: `train/` and `val/` (Haller's split, ~90/10), and by style `caps/`, `lower/`, `cursive/` |
+| `support_pages.py` | Board-like test pages: a random test seed written onto Haller's photos of blank paper, cards and sticky notes (phone and SeedSigner camera), through the sheet's perspective and under the hand in the picture; `labels.json` for `eval_pages.py`, split by ink, camera, support and seed length |
 
 `data/` is not in git: downloads, generated strips, checkpoints and private photos go there.
 
@@ -59,13 +63,62 @@ $CAP uv run --with-requirements requirements.txt python export_words.py --ckpt d
 Then from `firmware/`: `pio test -e test -f test_word_reader`, and the end-to-end score:
 
 ```bash
-handwriting/build.sh && python3 handwriting/eval_pages.py handwriting/data/seedimgs --side 1000
-python3 handwriting/eval_pages.py handwriting/data/gptimage2/val --side 1000
+handwriting/build.sh && python3 handwriting/eval_pages.py handwriting/data/seedimgs
+python3 handwriting/eval_pages.py handwriting/data/gptimage2/val
 ```
+
+This runs the board's own steps (`board_cli`): the camera frames the labelled
+words with `--margin` (default 0.1) of their extent on each side, as held
+close to the page; the words are found on its 240x180 still and cut from its
+480x360 picture in bands, as `page_band` does, without hand movement. The
+bands are 102 rows, what the board's heap gives (`page_band_alloc` asks for
+96 KB and halves it: the simulator, with the board's heap, has 91 KB free
+then). Rows the page finder only guessed are scored when the device would list
+them (words missing), since it reads them too.
+`--side N` (`page_cli`) instead shrinks each photo by a whole factor to at
+most N pixels and finds and cuts the words on that one picture: far more
+pixels per word than the board has, so it shows what a sharper camera would
+read, not the device.
 
 Train only on `data/gptimage2/train`; `val` is the test set.
 
 Copy a checkpoint you keep over `model/words.pt`, next to the `word_model.h` it produced.
+
+## Testing on the board's camera
+
+`camdump` (`src/camdump/main.cpp`, env `camdump`) is a separate test
+firmware, not the signer: it links only `src/board`'s camera, display and
+touch, no app code, and turns USB serial on so the PC gets the camera's real
+pictures: the 240x180 still `page_find` sees and the 480x360 picture strips
+are cut from, taken in bands from later frames like the signer does.
+
+```bash
+./fetch_fonts.sh
+uv run --with pillow --with numpy python make_sheets.py --fonts data/fonts --out data/sheets   # print at 100%
+```
+
+Write the `F` cards' words from the sheet's last page by hand. Then, from `firmware/`:
+
+```bash
+pio run -e camdump      # copy .pio/build/camdump/firmware.uf2 onto the BOOT drive
+uv run --with pyserial --with pillow python handwriting/capture.py --light desk-lamp
+```
+
+Hold each card under the camera as you would a backup, then press Enter (or
+tap the board). Run it once per light setup (e.g. `daylight`, `desk-lamp`,
+`dim`, `side-shadow`, `glare`). Each setup gets its own folder under
+`data/board/still/` and `data/board/zoom/`, with the sensor's exposure and gain
+per shot in `labels.json`, so `capture.py --score` prints one line per setup.
+`capture.py --boot` reboots the board to its BOOT drive, to flash the signer back.
+
+To collect what goes wrong, run `capture.py --issues` and shoot any card,
+typing its id and a note first (`P12 columns run together`). Each shot goes
+through the board's reader at once and is saved to `data/board/issues/<day>/`
+with its boxes drawn as the board lists them (green right slot, orange right
+word in the wrong slot, red a wrong word, grey unread, blue a guessed row),
+plus `issues.jsonl`. After a reader change, `capture.py --redraw <that folder>`
+reads the shots again, redraws them and writes a `labels.json`, so
+`eval_pages.py <that folder>` scores them.
 
 ## Where it stands
 
@@ -73,23 +126,175 @@ Copy a checkpoint you keep over `model/words.pt`, next to the `word_model.h` it 
 synthetic-only model: 60% synthetic strips (run 2 adding the 402 Google
 handwriting fonts Haller lists, and whole-word script drawing) and 40% strips
 cut from the gptimage2 `train` pages (`page_strips.py`). Word level, int8, at
-margin 5: real photos 340 of 384, 0 wrong (was 314, 1 wrong); gptimage2 `val`
-1,856 of 1,894, 0 wrong (was 1,483, 0 wrong). Haller-1's best reader gets 328
+margin 5, on the earlier set of 18 real photos: 340 of 384, 0 wrong (was
+314, 1 wrong); gptimage2 `val` 1,856 of 1,894, 0 wrong (was 1,483, 0 wrong). Haller-1's best reader gets 328
 (2 wrong) and 1,748 (0 wrong) on the same boxes.
 
-End to end at 1000 pixels: real photos 257 of 384 with 4 wrong (was 248, 2
-wrong): a word in letter boxes, one after its 4-digit BIP-39 number, two in a
-tiny photo. `val`: 1,533 of 1,894 boxed words (81%), 4 wrong; of the 2,232
-words listed, 1,750 offered, and 92 offered words that aren't on the page
-(titles, fingerprints). Haller-1 end to end on `val` fills in 1,898 right and
-55 wrong (1,319 it calls sure, 0 wrong); on the real photos 178 right and
-122 wrong (24 sure). Finding the words loses more than reading them: 12% of
-`val` words are never found, most on pale pencil and tinted paper.
+End to end on the board's path, the 9 real photos in `data/seedimgs`
+(175 words) and `val`'s 1,894 boxed words:
+
+| room around the words, per side | real photos | `val` boxed words |
+|---|---|---|
+| none | 100 (57%), 1 wrong | 1,229 (65%), 5 wrong |
+| 0.1 (default) | 86 (49%), 0 wrong | 1,178 (62%), 2 wrong |
+| 0.25 | 71 (41%), 0 wrong | 1,041 (55%), 2 wrong |
+
+Pages where some listed words have no box (29 in `val`) are framed whole.
+At 0.1, of `val`'s 2,232 listed words 1,292 are offered, and 26 offered words
+aren't on the page (titles, fingerprints). On `val`, finding the words loses
+more than reading them: 414 boxed words (22%) are never found, since the
+240x180 still gives a word about 10 pixels of height. The real photos lose
+13 words to finding and read 53% of the rest. The closer the page is held,
+the more is read.
+
+The strips wait in the still's memory (2x240x180 bytes) until all are read,
+and on a 24-word page they often don't fit: the last ones are lost and left
+to type. Without that limit the same runs read 116 real and 1,284 `val`.
+
+The same photos shrunk to at most 1000 pixels (`--side 1000`, words found at about
+twice the still's resolution) read 134 real (1 wrong) and 1,608
+`val` (5 wrong). Haller-1 end to end on `val`, at its own resolution, fills
+in 1,898 right and 55 wrong (1,319 it calls sure, 0 wrong); on the earlier
+18 real photos 178 right and 122 wrong (24 sure).
 
 A third run with 25% strips cut by the firmware's own page reader
-(`device_strips.py`) read more words end to end (265 real, 1,565 `val`) but
+(`device_strips.py`) read more words end to end at 1000 pixels, on the
+earlier 18 photos (265 real, 1,565 `val`, against 257 of 384 and 1,533 then) but
 kept the same 4 wrong and added a confidently wrong word on `val`, so it
 wasn't kept.
 
 Test only on the real photos and on `data/gptimage2/val`: the other gptimage2
 pages are training data.
+
+## Board-like test pages (blank supports)
+
+The photos above are sharp and well lit; the board isn't. `support_pages.py`
+writes test seeds onto real photos of blank writing supports from Haller-1
+(`haller-blank-supports.tar`, MIT: 144 photos of lined, squared and plain
+paper, notebooks, sticky notes and cards, 14 of them taken with SeedSigner's
+camera, with each sheet's corners, its printed lines and a mask of the hand
+over it). Each page gets a valid 12- or 24-word test seed (never a real one),
+one or two columns, with or without row numbers, capitals, lowercase or mixed,
+in pen, pencil or faint ink, drawn with the training strips' glyphs on the
+sheet's lines and through its perspective, turned upright with up to 8 degrees
+of tilt as the board is held. The photos stay in `data/`. From `firmware/handwriting`:
+
+```bash
+mkdir -p data/haller-blank && cd data/haller-blank
+gh release download haller-1 --repo haller-project/haller -p haller-blank-supports.tar -p DATASETS.sha256
+grep haller-blank-supports.tar DATASETS.sha256 | sha256sum -c
+cd .. && tar xf haller-blank/haller-blank-supports.tar && (cd haller-blank-supports && sha256sum --quiet -c SHA256SUMS)
+cd .. && uv run --with numpy --with pillow python support_pages.py --supports data/haller-blank-supports \
+    --emnist data/emnist_byclass_train.npz --fonts data/fonts --out data/supports-pages
+```
+
+Then from `firmware/` (after `handwriting/build.sh`), the whole set and its groups:
+
+```bash
+D=handwriting/data/supports-pages
+python3 handwriting/eval_pages.py $D $D/ink-* $D/phone $D/seedsigner $D/words-* $D/support-*
+```
+
+With `--seed 1` and 2 pages per photo: 269 pages (19 photos leave too little
+room for a seed), 3,790 boxed words, a median 12 pixels high on the board's
+still for 12 words and 9 for 24 (`val`: 9 and 8). On the board's path, against
+`val` and the 9 real photos measured again on the same commit:
+
+| | words | right | wrong | found, not read | never found |
+|---|---|---|---|---|---|
+| supports, all | 3,790 | 1,829 (48%) | 25 | 1,210 (32%) | 726 (19%) |
+| pen | 1,968 | 59% | 12 | 32% | 9% |
+| pencil | 875 | 37% | 6 | 31% | 31% |
+| faint | 947 | 37% | 7 | 33% | 30% |
+| phone | 3,454 | 47% | 25 | 32% | 20% |
+| SeedSigner camera | 336 | 59% | 0 | 31% | 10% |
+| 12 words | 2,662 | 55% | 19 | 29% | 15% |
+| 24 words | 1,128 | 31% | 6 | 39% | 29% |
+| `val` | 1,894 | 1,335 (70%) | 5 | 419 (22%) | 135 (7%) |
+| `val`, 102-row bands and guessed rows scored | 1,894 | 1,337 (71%) | 8 | 419 (22%) | 130 (7%) |
+| real photos | 175 | 88 (50%) | 1 | 79 (45%) | 7 (4%) |
+
+The other rows were measured before the eval cut 102-row bands and scored
+guessed rows (it cut 204-row bands, which the board's heap can't give, and
+left guessed rows out). On `val` that showed 3 more wrong words the board
+offers: one read on a guessed row, two from the smaller bands.
+On the 16 photos of the older real set it reads 117 of 348 (was 119), 1 wrong
+either way. The supports pages and the 9 real photos haven't been measured
+again.
+
+By support, right: sticky notes 69%, plain 67%, coloured 63%, notebooks 55%,
+folded or crumpled 50%, small squares 41%, lined 38%, large squares (Seyès) 33%,
+graph paper 1% (3 of 300). None of the 14 SeedSigner photos is graph paper.
+
+Where words are lost (share of boxed words, supports / `val`):
+
+- never found 19% / 7%: no box at all 12% / 6% (three quarters of them pencil
+  and faint ink), a box over less than
+  half the word 5% / 1%, no rows on the page 2% / 0%.
+- found, not read 32% / 22%: a box more than 1.6 times the word's width 13% /
+  6%, one box over two words 7% / 5%, a box about right 10% / 4%, the strip
+  store full (24 words) 2% / 6%.
+
+The wide boxes come mostly from `page_band_refine`: it widens a word to the ink
+along its row in the 2x band and drops only window rows that are mostly ink,
+so a ruled or grid line a few degrees off the word's tilt (any page seen at an
+angle) runs it on to the next word or the edge of the picture. On graph paper
+the grid also survives `page_find`'s line eraser, which erases only straight
+runs of 24 to 40 pixels: the grid's lines come out dashed and bent. Two
+changes measured on these pages (requiring a column of ink to hold a stroke of
+a quarter of the row height in refine; tracing thin, dashed, slightly bent lines
+in `page_find`) read 1,932 supports, 1,426 `val` and 100 real words (from 1,829,
+1,335 and 88) with 26, 5 and 0 wrong (from 25, 5 and 1), but the wrong words
+aren't the same ones: some boxes that `page_find` had joined across two words
+become readable, as the wrong one. Graph paper stays near 4%: its strips are
+covered in grid. The first of them (a stroke a quarter of the row high) is in
+the firmware since the board's dim shots below; these pages haven't been
+measured with it, `val` and the real photos have (below).
+
+Like the generated `val` pages these are simulated: the ink is drawn, not
+photographed. Tune on them, but check against the real photos and a board.
+
+## Dim shots from the board
+
+Board shots (`capture.py`, `data/board/`): 97 pages, 1,164 listed words, among
+them Roland's 6 issue shots at night in dim room light, held by hand (12-word
+test seeds as 4 letters: two columns, numbered, three columns). There the
+blur joined a letter to the one under it, so two or three rows came out as one
+box: `page_find` now cuts a blob at least twice a letter tall, and 1.7 times
+the letters beside it, at a thin neck between two rows. With that and the
+refine stroke above, Roland's shots read 40 of 72 words (was 19), all in
+their slots (was 12), 0 wrong; all board shots 738 words offered (was 713),
+4 not in the list (was 5), 625 in their slots (was 592); `val` 1,433 right
+(was 1,337), 4 wrong (was 7); the 9 real photos 139 (was 121), 1 wrong either
+way. Most of what's left
+on the dim shots is found but read under the margin: the right word comes
+first on about 20 strips but less sure than `WR_MIN_MARGIN`, as blurred as
+they are (more than the training strips' blur, up to 1.5 pixels). Sharpening
+the strip before reading lost words on every set.
+
+Fine-tuning `model/words.pt` for 20k steps with more blur
+(`train_words.py --data data/strips:0.6 data/strips_gpt:0.4 --blur 0.25:3.0`:
+a quarter of each batch blurred by 1 to 3 pixels on the GPU; the runs here,
+before a rounding fix, took each blur up to the next of six levels, so the least
+was a fifth of the way to the most: 1.4 to 3 here, 1.5 to 3.5 and 1.3 to 2.5
+for the runs below) reads, on the
+board's path with the reader above: all board shots 806 offered (from 738),
+5 not in the list (from 4), Roland's 45 (from 40); the 9 real photos 150 (from
+139), 1 wrong either way; `val` 1,423 (from 1,433), 5 wrong (from 4). A
+quarter blurred up to 3.5 pixels read fewer on `val` (1,396). A fifth blurred
+up to 2.5 pixels (`--blur 0.2:2.5`, kept in `data/wm_blur3`) reads board
+shots 801 (3 not in the list), Roland's 45, the real photos 148 (2 wrong) and
+`val` 1,441 (4 wrong), but fails the same tests ("seat", and "pig" in
+`test_band_refine`). Both models mostly rank words as the shipped one does
+(run 3: the same best word on 193 of the test page's 220 strips), but are surer
+of everything: on those 193 the best word's margin rises by 1.6 (median), so doubtful strips the shipped model left under
+`WR_MIN_MARGIN` ("14. LEAF" with the number's ink, "PAG" cut short, a
+smudged "CAPABLE": 1.3 to 4.4) pass it (5.0 to 5.7). A blur-trained model
+needs its margin set again, but raising it takes the gain back: run 3 at a
+margin of 6 (above the test page's worst wrong word, 5.7) reads board shots
+765 (2 not in the list), Roland's 42, the real photos 143 (2 wrong) and `val`
+1,404 (4 wrong). Neither is in the firmware. On the synthetic test page, run 2
+reads a word that isn't there ("seat", `test_board_sized_bands`) and so much
+more before `page_band_refine` that refine no longer adds the 5 words
+`test_band_refine` asks for; run 3 reads "seat" and "pig".
+

@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dove · Goldfish</title>
+<meta name="description" content="Dove, the wallet app for Goldfish: it watches your wallet, builds the transaction, carries it to Goldfish as a QR code and sends the signed one. It never holds your keys. Early preview.">
+<link rel="canonical" href="https://goldfish.getalby.com/wallet/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Goldfish">
+<meta property="og:title" content="Dove · Goldfish">
+<meta property="og:description" content="Dove, the wallet app for Goldfish: it watches your wallet, builds the transaction, carries it to Goldfish as a QR code and sends the signed one. It never holds your keys. Early preview.">
+<meta property="og:url" content="https://goldfish.getalby.com/wallet/">
+<meta property="og:image" content="https://goldfish.getalby.com/img/social/wallet.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Dove's main window: the balance, Receive and Send, and recent activity">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="dove-mark.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rethink+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* The Dove page: the landing page's tokens (landing/index.html), nav from layout/, Dove's blue from landing/brand.css. */
+  :root {
+    --bg: #FFFFFF; --raised: #EDF2F4; --line: #D9E2E6;
+    --text: #14222B; --muted: #5A6B75; --faint: #75858E; --accent: #C2501A; --blue: #0A7ED0;
+    --sans: "Rethink Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.55 var(--sans); -webkit-font-smoothing: antialiased; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+  a { color: var(--accent); }
+  img { display: block; max-width: 100%; height: auto; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 16px; }
+  h1, h2, h3, p { margin: 0; }
+  h1 { font-size: clamp(38px, 6vw, 56px); font-weight: 700; letter-spacing: -0.02em; line-height: 1.05; }
+  h2 { font-size: clamp(28px, 4vw, 38px); font-weight: 700; letter-spacing: -0.01em; line-height: 1.12; }
+  h3 { font-size: 18px; font-weight: 600; }
+  .lede { color: var(--muted); max-width: 52ch; margin-top: 14px; font-size: 19px; }
+  code, pre { font-family: var(--mono); }
+
+  /* layout:css */
+
+  /* hero */
+  .hero { text-align: center; padding-top: 56px; }
+  .lockup { display: inline-flex; flex-direction: column; align-items: flex-start; line-height: 1; }
+  .lockup b { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; display: flex; align-items: center; gap: 10px; }
+  .lockup b img { width: calc(93px * .34); }
+  .lockup small { font-size: 13px; color: var(--muted); font-weight: 600; margin: 4px 0 0 calc(93px * .34 + 10px); }
+  .hero .lockup { margin-bottom: 26px; }
+  .hero .lede { margin: 14px auto 0; }
+  .cta { display: inline-flex; align-items: center; gap: 10px; height: 50px; padding: 0 24px; margin-top: 30px;
+         border-radius: 12px; background: var(--text); color: var(--bg); font-weight: 600; font-size: 16px; text-decoration: none;
+         transition: transform .1s; }
+  .cta:active { transform: scale(.98); }
+  .cta svg { width: 18px; height: 18px; }
+  .alt { margin-top: 12px; font-size: 15px; color: var(--muted); }
+  .alt a { color: inherit; }
+  .alt a:hover { color: var(--text); }
+  .hero .alt + .status { margin-top: 16px; }
+  .status { display: inline-flex; align-items: center; gap: 8px; margin-top: 24px; padding: 6px 14px; border-radius: 99px;
+            background: var(--raised); color: var(--muted); font-size: 14px; font-weight: 500; text-align: left; }
+  .status i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--blue); }
+
+  /* screenshots of the app, in a plain window frame */
+  .win { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--raised);
+         box-shadow: 0 1px 2px rgba(20,34,43,.06), 0 12px 32px rgba(20,34,43,.10); }
+  .win img { width: 100%; height: auto; }
+  .hero .win { max-width: 880px; margin: 48px auto 0; }
+  /* the screenshot's bottom quarter is empty window */
+  .hero .win img { aspect-ratio: 2000 / 660; object-fit: cover; object-position: top; }
+
+  section { padding: 72px 0; border-top: 1px solid var(--line); }
+  .hero + section { border-top: 0; }
+
+  /* the round trip: one row per step, a line through the numbers */
+  .trip { margin-top: 40px; position: relative; }
+  .trip::before { content: ""; position: absolute; left: 17px; top: 18px; bottom: 18px; width: 2px; background: var(--line); }
+  .step { display: grid; grid-template-columns: 36px 1fr 1fr; gap: 0 28px; align-items: center; padding: 20px 0; }
+  .step .n { position: relative; width: 36px; height: 36px; border-radius: 50%; background: var(--text); color: var(--bg); display: grid; place-items: center; font-weight: 700; font-size: 15px; }
+  .step .txt { display: flex; flex-direction: column; gap: 10px; }
+  .step .who { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; }
+  /* same module size for both marks (marketing/companion/index.html): 1 SVG unit = --u; the fish is 94 units wide, the dove 93 */
+  .step .who { --u: .34px; }
+  .step .who img { width: calc(93 * var(--u)); height: auto; }
+  .step .who img.fish { width: calc(94 * var(--u)); }
+  .step p { color: var(--muted); font-size: 17px; max-width: 34ch; }
+  .step .shot { background: var(--raised); border-radius: 18px; padding: 24px; display: grid; place-items: center; min-height: 260px; }
+  /* the dialogs come with their own rounded, transparent corners */
+  .step .shot img { max-width: 340px; width: 100%; filter: drop-shadow(0 4px 12px rgba(20,34,43,.08)); }
+  .step .shot img.gf { width: 170px; border: 6px solid var(--text); border-radius: 14px; }
+  @media (max-width: 760px) { .step { grid-template-columns: 36px 1fr; gap: 16px; } .step .shot { grid-column: 2; min-height: 0; } }
+
+  /* more screens */
+  .shots { display: grid; grid-template-columns: repeat(2, 1fr); gap: 24px; margin-top: 32px; }
+  .shots figure { margin: 0; }
+  .shots figcaption { color: var(--muted); font-size: 15px; margin-top: 10px; }
+  @media (max-width: 760px) { .shots { grid-template-columns: 1fr; } }
+
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: start; margin-top: 28px; }
+  .split ul { margin: 12px 0 0; padding-left: 20px; color: var(--muted); }
+  .split li { margin: 6px 0; }
+  @media (max-width: 760px) { .split { grid-template-columns: 1fr; gap: 24px; } }
+
+  .aside { margin-top: 32px; color: var(--muted); font-size: 16px; }
+  pre { margin: 20px 0 0; padding: 18px 20px; background: var(--text); color: #E6EEF2; border-radius: 12px;
+        font-size: 14px; line-height: 1.7; overflow-x: auto; }
+  pre .c { color: #8FA3AE; }
+
+</style>
+</head>
+<body>
+
+<!-- layout:header -->
+
+<main>
+  <div class="wrap hero">
+    <div class="lockup"><b><img src="dove-mark.svg" alt="">dove</b><small>by goldfish</small></div>
+    <h1>Goldfish signs.<br>Dove does the rest.</h1>
+    <p class="lede">The wallet app for your Goldfish. Dove shows your balance, prepares each payment and sends it once Goldfish has signed. It never sees your seed.</p>
+    <!-- Dove's releases are the dove-v* tags, published with --latest=false: /releases/latest is Goldfish's firmware. GitHub's search finds nothing for "dove-v", so the query is "dove" -->
+    <a class="cta" href="https://github.com/getAlby/goldfish/releases?q=dove&amp;expanded=true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download for Linux</a>
+    <p class="alt">.deb or AppImage, x86-64 · or <a href="#try">build it from source</a></p>
+    <div class="status"><i></i>Early preview for Linux. Not for real money yet.</div>
+    <div class="win"><img src="img/wallet.webp" width="2000" height="840" alt="Dove's main window: the balance, Receive and Send, and recent activity, on signet"></div>
+  </div>
+
+  <section>
+    <div class="wrap">
+      <h2>One round trip, all by QR</h2>
+      <p class="lede">Goldfish stays offline. Dove does everything that needs the internet.</p>
+      <div class="trip">
+        <div class="step"><span class="n">1</span><div class="txt"><div class="who"><img src="dove-mark.svg" alt="">dove</div><h3>Builds the transaction</h3><p>Pick the amount and the address. Dove shows the unsigned transaction as a moving QR code.</p></div>
+          <div class="shot"><img src="img/sign_dialog.webp" width="1600" height="1036" alt="Dove's review screen: the amount, fee and change next to a QR code to scan with Goldfish" loading="lazy"></div></div>
+        <div class="step"><span class="n">2</span><div class="txt"><div class="who"><img class="fish" src="goldfish-mark.svg" alt="">goldfish</div><h3>You check it and sign</h3><p>Goldfish scans it, shows where the money goes, and signs when you swipe.</p></div>
+          <div class="shot"><img class="gf" src="img/goldfish_review.png" width="240" height="320" alt="Goldfish's screen reviewing the same transaction: ₿30,000 to one recipient, fee ₿281" loading="lazy"></div></div>
+        <div class="step"><span class="n">3</span><div class="txt"><div class="who"><img class="fish" src="goldfish-mark.svg" alt="">goldfish</div><h3>Shows it back</h3><p>The signed transaction comes back as a moving QR code. Then Goldfish forgets it.</p></div>
+          <div class="shot"><img class="gf" src="img/goldfish_signed.png" width="240" height="320" alt="Goldfish's Signed screen: the signed transaction as a moving QR code" loading="lazy"></div></div>
+        <div class="step"><span class="n">4</span><div class="txt"><div class="who"><img src="dove-mark.svg" alt="">dove</div><h3>Scans it and sends it</h3><p>Hold Goldfish's screen up to the webcam. Dove reads the signed transaction and broadcasts it.</p></div>
+          <div class="shot"><img src="img/ready_dialog.webp" width="960" height="796" alt="Dove's Signed screen: the transaction ID and a Broadcast button" loading="lazy"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>A look inside</h2>
+      <div class="shots">
+        <figure><div class="win"><img src="img/send.webp" width="2000" height="1440" alt="Dove's send form: address, amount and a fee rate, with fast, normal and slow suggestions" loading="lazy"></div>
+          <figcaption>Send: an address, an amount and a fee. Fast, normal or slow come from your server.</figcaption></figure>
+        <figure><div class="win"><img src="img/receive.webp" width="2000" height="1440" alt="Dove's receive screen: a fresh address as a QR code, with a hint to verify it on Goldfish" loading="lazy"></div>
+          <figcaption>Receive: a fresh address. Scan it with Goldfish to check it's yours before you share it.</figcaption></figure>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>Watch-only, on purpose</h2>
+      <div class="split">
+        <div><h3>Dove does</h3><ul>
+          <li>Hold your wallet: addresses, balance, history</li>
+          <li>Build transactions, pick the fee, speed up a stuck one</li>
+          <li>Broadcast what Goldfish signed</li>
+          <li>Multisig: keep the descriptor, help you back it up, gather the signatures</li>
+          <li>Update Goldfish's firmware, checked against the release's checksums</li>
+          <li>Find your payments privately by default, on Bitcoin's own network over Tor built into Dove, or through your own node, or a public server if you pick one</li>
+          <li>Lock what it saves with a password, if you want one</li>
+        </ul></div>
+        <div><h3>Dove never</h3><ul>
+          <li>Sees your seed, passphrase or a private key</li>
+          <li>Signs anything</li>
+          <li>Asks Goldfish to save anything</li>
+        </ul></div>
+      </div>
+      <p class="aside">Dove is optional. Goldfish works with Sparrow too, and that's what the guides use for now.</p>
+    </div>
+  </section>
+
+  <section id="try">
+    <div class="wrap">
+      <h2>Build it yourself</h2>
+      <p class="lede">On Linux, with Rust, the Tauri libraries (<code>libwebkit2gtk-4.1-dev</code> and friends) and libclang:</p>
+<pre><code>git clone https://github.com/getAlby/goldfish
+cd goldfish/companion/src-tauri
+cargo run   <span class="c"># GOLDFISH_CAMERA=/dev/video2 for another camera</span></code></pre>
+      <p class="aside">Start on signet. More in the <a href="https://github.com/getAlby/goldfish/tree/master/companion#run">companion README</a>.</p>
+    </div>
+  </section>
+
+</main>
+
+<!-- layout:footer -->
+</body>
+</html>

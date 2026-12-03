@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
 
 concurrency:
@@ -17,17 +17,29 @@ defaults:
     working-directory: firmware
 
 jobs:
+  site-layout:
+    name: Site pages share the layout
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 layout/sync.py --check
+        working-directory: .
+
   test:
     name: Unit and end-to-end tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: 0.13.9   # checked against the checksum this action version ships
+          require-checksums: true
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.platformio
           key: pio-native-${{ hashFiles('firmware/platformio.ini') }}
-      - run: uv tool install platformio==6.1.19
+      # PlatformIO and every Python package it needs, hash-checked
+      - run: uv venv ~/pio && uv pip install -p ~/pio --require-hashes -r "$GITHUB_WORKSPACE/.github/requirements/platformio.txt" && echo ~/pio/bin >> "$GITHUB_PATH"
       # The simulator links against X11, even when it runs headless.
       - run: sudo apt-get update && sudo apt-get install -y libx11-dev
       - name: Unit tests
@@ -47,11 +59,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: 0.13.9   # checked against the checksum this action version ships
+          require-checksums: true
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.platformio
           key: pio-board-${{ hashFiles('firmware/platformio.ini') }}
-      - run: uv tool install platformio==6.1.19
+      # PlatformIO and every Python package it needs, hash-checked
+      - run: uv venv ~/pio && uv pip install -p ~/pio --require-hashes -r "$GITHUB_WORKSPACE/.github/requirements/platformio.txt" && echo ~/pio/bin >> "$GITHUB_PATH"
       - run: pio run
       # The build is reproducible, so this matches a local build of the same commit.
       - run: (cd .pio/build/rp2350_touch_lcd_2 && sha256sum firmware.uf2) | tee -a "$GITHUB_STEP_SUMMARY"
@@ -66,12 +82,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: 0.13.9   # checked against the checksum this action version ships
+          require-checksums: true
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.platformio
           key: pio-native-${{ hashFiles('firmware/platformio.ini') }}
-      - run: uv tool install platformio==6.1.19
-      - uses: mymindstorm/setup-emsdk@4528d102f7230f0e7b276855c01ea1159be0e984 # v16
-        with:
-          version: 4.0.10
-      - run: pio pkg install -e sim && make -C web -j"$(nproc)"
+      # PlatformIO and every Python package it needs, hash-checked
+      - run: uv venv ~/pio && uv pip install -p ~/pio --require-hashes -r "$GITHUB_WORKSPACE/.github/requirements/platformio.txt" && echo ~/pio/bin >> "$GITHUB_PATH"
+      - run: firmware/web/emsdk.sh "$RUNNER_TEMP/emsdk"
+        working-directory: .
+      - run: pio pkg install -e sim && source "$RUNNER_TEMP/emsdk/emsdk_env.sh" && make -C web -j"$(nproc)"
