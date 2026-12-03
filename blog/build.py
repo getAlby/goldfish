@@ -35,7 +35,7 @@ ABOUT = "How we build Goldfish, and why."
 
 
 def read(path):
-    head, sep, body = path.read_text().partition("\n---\n")
+    head, sep, body = path.read_text().replace("\r\n", "\n").partition("\n---\n")
     if not sep:
         sys.exit(f"{path}: needs a line of --- after its title, date and description")
     post = dict(slug=path.stem, body=body.strip("\n"), author="")
@@ -52,14 +52,15 @@ def read(path):
 
 def fill(template, root, here=None, **values):
     text = (BLOG / template).read_text()
-    for key, value in values.items():
-        text = text.replace("{{" + key + "}}", value)
     for marker, part in zip(sync.MARKERS, sync.render(dict(root=root, here=here, note=sync.NOTE))):
         if text.count(marker) != 1:
             sys.exit(f"blog/{template}: needs one {marker}")
         text = text.replace(marker, part)
-    if "{{" in text:
-        sys.exit(f"blog/{template}: a {{{{...}}}} was left unfilled")
+    # one pass over the template's own {{key}}s, so a post's text is never read as one
+    unfilled = set(re.findall(r"\{\{(\w+)\}\}", text)) - values.keys()
+    if unfilled:
+        sys.exit(f"blog/{template}: {{{{{', '.join(sorted(unfilled))}}}}} left unfilled")
+    text = re.sub(r"\{\{(\w+)\}\}", lambda m: values[m.group(1)], text)
     return text
 
 
@@ -76,7 +77,7 @@ def picture(site, root, name):
 
 
 def build(site):
-    posts = sorted((read(p) for p in (BLOG / "posts").glob("*.html")), key=lambda p: p["day"], reverse=True)
+    posts = sorted((read(p) for p in (BLOG / "posts").glob("*.html")), key=lambda p: (p["day"], p["slug"]), reverse=True)
     out = site / "blog"
     for p in posts:
         esc = {k: html.escape(p[k]) for k in ("title", "description", "image_alt")}
