@@ -53,11 +53,22 @@
   }
   .action.quiet { background: var(--raised); color: var(--text); }
   .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0 0; }
-  button.action { border: 0; font-family: inherit; cursor: pointer; }
-  button.action:disabled { opacity: .6; cursor: default; }
-  /* the 3D demo (demo.js): empty until "View assembly demo" */
-  .demo { max-width: 760px; aspect-ratio: 16 / 11; margin: 20px 0 0; }
+  /* Two ways to see the same steps: the 3D demo (demo.js, the default) or the written steps.
+     The choice is a pair of radio buttons, as on start/, and :has() rules hide the other one.
+     Where 3D can't be shown the script at the end switches to the text and takes the choice away. */
+  .seg { border: 0; padding: 0; margin: 28px 0 0; min-width: 0; }
+  .seg div { display: inline-flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--raised); }
+  .seg label { display: flex; align-items: center; height: 40px; padding: 0 16px; border-radius: 10px; cursor: pointer;
+               color: var(--muted); font-size: 16px; font-weight: 600; white-space: nowrap; }
+  .seg label:hover { color: var(--text); }
+  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg label:has(:checked) { background: var(--text); color: var(--bg); }
+  .seg label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .demo { max-width: 760px; aspect-ratio: 16 / 11; margin: 20px 0 0; border-radius: 20px; background: var(--raised);
+          display: grid; place-items: center; color: var(--faint); font-size: 15px; }
   @media (max-width: 640px) { .demo { aspect-ratio: 4 / 5; } }
+  main:has(#v-demo:checked) .steps, main:has(#v-text:checked) .demo, .demo[hidden], .seg[hidden] { display: none; }
+  @media print { .seg, .demo { display: none !important; } main .steps { display: block !important; } }
   .note a { color: inherit; font-weight: 600; }
   .note { background: var(--amber-dim); color: var(--amber); border-radius: 12px; padding: 12px 16px; max-width: 62ch; margin: 16px 0; font-size: 16px; }
   @media (max-width: 640px) { h2 { margin-top: 40px; font-size: 24px; } }
@@ -121,10 +132,17 @@
   <h1>Assemble</h1>
   <p class="lede">Connect the camera, check that it scans, then press the board into the case.
      No tools. The camera's ribbon connector is the only fiddly part.</p>
-  <div class="actions" data-assembly-demo-actions><button class="action" id="demo-btn" type="button" data-assembly-demo-button>View assembly demo</button></div>
-  <div class="demo" id="demo" data-assembly-demo="full" hidden></div>
   <p class="note">Not flashed yet? <a href="../flasher/">Flash the firmware first</a>: it needs the BOOT
      button, and the case covers it.</p>
+
+  <fieldset class="seg" id="view">
+    <div>
+      <label><input type="radio" name="view" id="v-demo" value="demo" checked>Assembly demo</label>
+      <label><input type="radio" name="view" id="v-text" value="text">Text instructions</label>
+    </div>
+  </fieldset>
+  <noscript><style>#view, #demo { display: none; } main .steps { display: block !important; }</style></noscript>
+  <div class="demo" id="demo" data-assembly-demo="full"><span>Loading the assembly demo…</span></div>
 
   <ol class="steps">
     <li>
@@ -174,7 +192,20 @@
 
 <!-- layout:footer -->
 
-<!-- the 3D assembly demo: demo.js and three.js load only on "View assembly demo" (demo-loader.js) -->
+<script>
+  // The view: "#text" in the address opens the written steps, and the choice is kept there.
+  // Where the demo can't be shown (demo-loader.js says so), the text is all there is.
+  (function () {
+    var text = document.getElementById('v-text'), view = document.getElementById('view');
+    if (location.hash === '#text') text.checked = true;
+    view.addEventListener('change', function () {
+      history.replaceState(null, '', text.checked ? '#text' : location.pathname + location.search);
+    });
+    document.addEventListener('assemblydemo:unavailable', function () { text.checked = true; view.hidden = true; });
+  })();
+</script>
+<!-- the 3D assembly demo, the page's default view: demo.js and three.js (from jsDelivr) load when
+     its place comes near the screen (demo-loader.js) -->
 <script src="demo-loader.js" defer></script>
 
 </body>

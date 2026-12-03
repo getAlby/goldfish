@@ -1,15 +1,12 @@
-// Loads the 3D assembly demo (demo.js) where a page asks for it, so the pages share one loader:
+// Loads the 3D assembly demo (demo.js) where a page has a place for it, so the pages share one loader:
 //
-//   <div data-assembly-demo="full" hidden></div>      the place the demo goes (full: all steps
+//   <div data-assembly-demo="full">Loading…</div>     the place the demo goes (full: all steps
 //                                                     with a slider; short: a few captions)
-//   <button data-assembly-demo-button>                optional: load on this click (the assemble
-//                                                     page). Without one, the demo loads when its
-//                                                     place comes near the screen and plays once
-//                                                     it is in view (the landing page).
 //
 // Include it as a classic script: <script src=".../assemble/demo-loader.js" defer></script>.
-// Nothing is requested until the click or the scroll: three.js then comes from jsDelivr.
-// Where 3D can't be shown, or loading fails, the place stays hidden.
+// Nothing is requested until that place comes near the screen: demo.js and three.js (from
+// jsDelivr) load then, and the demo plays once it is in view. Where 3D can't be shown, or
+// loading fails, the place is hidden and an "assemblydemo:unavailable" event tells the page.
 (() => {
   // The import map names the three.js file and its hash: browsers that check import map
   // integrity refuse a changed file from jsDelivr. Recompute the hash (sha384, base64) when
@@ -20,52 +17,25 @@
 
   const stage = document.querySelector('[data-assembly-demo]');
   if (!stage) return;
-  const button = document.querySelector('[data-assembly-demo-button]');
   const full = stage.dataset.assemblyDemo !== 'short';
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const unavailable = () => { stage.hidden = true; stage.dispatchEvent(new CustomEvent('assemblydemo:unavailable', { bubbles: true })); };
 
   const probe = document.createElement('canvas');
-  const can3d = !!(probe.getContext('webgl2') || probe.getContext('webgl'));
+  if (!(probe.getContext('webgl2') || probe.getContext('webgl'))) { unavailable(); return; }
+  stage.hidden = false;       // until it loads, the place says it is loading (the page's own markup)
 
-  let mapped = false;
-  async function load() {
-    if (!mapped) {       // an import map must be in the page before the first module is imported
-      const map = document.createElement('script'); map.type = 'importmap';
-      map.textContent = JSON.stringify({ imports: { three: THREE_URL }, integrity: { [THREE_URL]: THREE_HASH } });
-      document.head.append(map); mapped = true;
-    }
-    const { mount } = await import(DEMO_URL);
-    return mount;
-  }
-
-  if (button) {
-    const label = button.textContent;
-    button.addEventListener('click', async () => {
-      if (!can3d) { button.disabled = true; button.textContent = 'This browser can’t show 3D'; return; }
-      button.disabled = true; button.textContent = 'Loading…';
-      try {
-        const mount = await load();
-        stage.hidden = false;
-        const demo = window.assemblyDemo = mount(stage, { captions: full ? 'full' : 'short' });
-        (button.closest('[data-assembly-demo-actions]') || button).hidden = true;
-        if (!still) demo.play();
-      } catch (e) {
-        stage.hidden = true; button.disabled = false; button.textContent = 'Couldn’t load the demo. Try again';
-        setTimeout(() => { if (!button.disabled) button.textContent = label; }, 4000);
-      }
-    });
-    return;
-  }
-
-  stage.hidden = !can3d;      // until it loads, the place says it is loading (the page's own markup)
-  if (!can3d) return;
   const near = new IntersectionObserver(async ([e]) => {
     if (!e.isIntersecting) return;
     near.disconnect();
     try {
-      const mount = await load();
+      // an import map must be in the page before the first module is imported
+      const map = document.createElement('script'); map.type = 'importmap';
+      map.textContent = JSON.stringify({ imports: { three: THREE_URL }, integrity: { [THREE_URL]: THREE_HASH } });
+      document.head.append(map);
+      const { mount } = await import(DEMO_URL);
       window.assemblyDemo = mount(stage, { captions: full ? 'full' : 'short', rate: full ? 1 : 1.25, autoplay: !still });
-    } catch (err) { stage.hidden = true; }
+    } catch (err) { unavailable(); }
   }, { rootMargin: '600px' });
   near.observe(stage);
 })();

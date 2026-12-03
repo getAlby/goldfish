@@ -23,13 +23,13 @@ const DURATION = 28;
 export const STEPS = [
   { at: 0,    title: 'Three parts', text: 'The board, the camera and the printed case. No tools.', short: 'Three parts: a board, a camera, a printed case.' },
   { at: 2.5,  title: 'Turn the board over', text: 'The camera plugs into the long connector on the back.', short: 'Three parts: a board, a camera, a printed case.' },
-  { at: 5,    title: 'Open the flip', text: 'Pull the black flip up with your finger.', short: 'Plug in the camera.' },
+  { at: 5,    title: 'Open the flip', text: 'Pull the black flip up with your finger.', short: 'Open the flip.' },
   { at: 6.8,  title: 'Slide the ribbon in', text: 'Camera facing up, so the gold contacts face down. It goes in from the side opposite the flip.', short: 'Plug in the camera.' },
-  { at: 12.5, title: 'Push the flip down', text: 'That locks the ribbon.', short: 'Plug in the camera.' },
-  { at: 14.8, title: 'Check that it scans', text: 'Plug the board in and scan a QR code before the case goes on.', short: 'Plug in the camera.' },
+  { at: 12.5, title: 'Push the flip down', text: 'That locks the ribbon.', short: 'Close the flip.' },
+  { at: 14.8, title: 'Check that it scans', text: 'Plug the board in and scan a QR code before the case goes on.', short: 'Close the flip.' },
   { at: 16.5, title: 'Lower it into the case', text: 'Screen up, USB-C at the end with the opening.', short: 'Press it into the case.' },
-  { at: 20.1, title: 'Check the lens', text: 'Before pressing, look at the back: the lens should sit in its hole.', short: 'Press it into the case.' },
-  { at: 23.0, title: 'Press', text: 'Until the glass lies flush with the case.', short: 'Press it into the case.' },
+  { at: 20.1, title: 'Check the lens', text: 'Before pressing, look at the back: the lens should sit in its hole.', short: 'Check the camera is in its hole.' },
+  { at: 23.0, title: 'Press', text: 'Until the glass lies flush with the case.', short: 'Press it in.' },
   { at: 24.6, title: 'Plug it in', text: 'USB-C power, and the home screen comes up.', short: 'Plug it in. Done.' },
 ];
 
@@ -127,10 +127,12 @@ function ribbonTexture(gold) {
 }
 
 // The flat ribbon from the camera to the connector. `bend` 0: lying flat off the board; 1: running
-// down from the camera on the card slot into the connector.
+// down into the connector. It only bends down past the parts that stand between the card slot and
+// the connector (battery socket, regulators): `ahead` is how far it still has to slide, so while
+// it slides in, its end stays above them and dips into the slot at the last moment.
 function makeRibbon() {
   const Y0 = CAM_Y - 4.25, Y1 = FPC_Y + FPC_D / 2 - RIBBON_END / 2, N = 28;   // half of the black end goes into the slot
-  const halfWidth = (y) => lerp(3.6, 6.25, ease(-3.5, -6.5, y));       // narrow neck, wide contact strip
+  const halfWidth = (y) => lerp(3.4, 6.25, ease(-4.2, -6.8, y));       // narrow neck, wide contact strip
   const geo = new THREE.BufferGeometry();
   const pos = new Float32Array((N + 1) * 2 * 3), uv = new Float32Array((N + 1) * 2 * 2), idx = [];
   for (let i = 0; i <= N; i++) {
@@ -141,10 +143,10 @@ function makeRibbon() {
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   geo.setIndex(idx);
   const flatZ = CAM_TOP - 0.05;
-  const setBend = (b) => {
+  const setBend = (b, ahead = 0) => {
     for (let i = 0; i <= N; i++) {
       const y = lerp(Y0, Y1, i / N), hw = halfWidth(y);
-      const z = lerp(flatZ, SLOT_Z, b * ease(-1.5, -8, y));
+      const z = lerp(flatZ, SLOT_Z, b * ease(-4.4, -8.3, y + ahead));
       pos.set([hw, y, z, -hw, y, z], i * 6);
     }
     geo.attributes.position.needsUpdate = true; geo.computeVertexNormals();
@@ -174,15 +176,15 @@ function buildBoard(screenUrl) {
   const screenMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
   new THREE.TextureLoader().load(screenUrl, (t) => { t.colorSpace = THREE.SRGBColorSpace; screenMat.map = t; screenMat.needsUpdate = true; });
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(30.6, 40.8), screenMat);
-  screen.position.set(0, -1.6, 0.02); g.add(screen);
+  screen.position.set(0, -1.6, 0.06); g.add(screen);
 
   // back: the printed surface, then the parts on it. part(bx, y, w, d, h): w along x, standing h off the board
   const face = new THREE.Mesh(new THREE.PlaneGeometry(PW, PH), std('#ffffff', 0.5, 0.05, { map: pcbTexture() }));
-  face.rotation.y = Math.PI; face.position.z = BACK - 0.02; face.receiveShadow = true; g.add(face);
+  face.rotation.y = Math.PI; face.position.z = BACK - 0.06; face.receiveShadow = true; g.add(face);
   const part = (bx, y, w, d, h, mat) => { const m = box(w, d, h, mat); m.position.set(-bx, y, BACK - h / 2); g.add(m); return m; };
   for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
     const s = cyl(1.68, SO_H, M.brass); s.position.set(sx * SOX, sy * SOY, BACK - SO_H / 2); g.add(s);
-    const hole = cyl(0.9, 0.05, M.chip); hole.position.set(sx * SOX, sy * SOY, BACK - SO_H - 0.02); g.add(hole);
+    const hole = cyl(0.9, 0.3, M.chip); hole.position.set(sx * SOX, sy * SOY, BACK - SO_H); g.add(hole);
   }
   const pinLen = BACK - 2.5 - PIN_END;
   for (const sx of [-1, 1]) for (let i = 0; i < 14; i++) {
@@ -204,8 +206,8 @@ function buildBoard(screenUrl) {
   for (const [bx, y] of [[-8.3, -16.6], [-11.2, -16.6], [-3.4, -18.4], [4.6, -17.6], [11.6, -9.2], [-12, 1.5], [3.2, 18.6], [-2.4, 19.2], [11.3, 6.5]])
     part(bx, y, 1.6, 0.9, 0.6, std('#b08a5a', 0.6));   // a few capacitors
   part(0.25, -21.72, 8.94, 7.35, 3.26, M.steel);
-  const mouth = box(7.6, 0.1, 1.9, M.chip); mouth.position.set(-0.25, -25.41, BACK - 1.63); g.add(mouth);
-  for (const bx of [-9.45, 9.45]) { part(bx, -22.6, 4.2, 3, 1.6, M.steel); part(bx, -23.3, 2, 1.6, 2.0, M.white); }   // RST, BOOT
+  const mouth = box(7.6, 0.5, 1.9, M.chip); mouth.position.set(-0.25, -25.3, BACK - 1.63); g.add(mouth);
+  for (const bx of [-9.45, 9.45]) { part(bx, -22.6, 4.2, 3, 1.6, M.steel); part(bx, -23.5, 2, 1.6, 2.0, M.white); }   // RST, BOOT (the white nub stands proud of the steel, not flush with it)
 
   // the camera connector: a white body with, on the face toward the camera, the slot with teeth
   // that the ribbon's end goes into; the black flip is the narrow strip on the USB side (a third
@@ -229,8 +231,8 @@ function buildCamera() {
   const black = std('#15161a', 0.45);
   const base = box(8.5, 8.5, CAM_TOP - CAM_BASE, black); base.position.set(0, CAM_Y, (CAM_TOP + CAM_BASE) / 2);
   const barrel = cyl(3, CAM_BASE - LENS_Z, std('#1d1e22', 0.35, 0.2)); barrel.position.set(0, CAM_Y, (CAM_BASE + LENS_Z) / 2);
-  const ring = cyl(2.1, 0.06, std('#08090b', 0.2)); ring.position.set(0, CAM_Y, LENS_Z - 0.03);
-  const lens = cyl(1.25, 0.06, std('#7a1f2a', 0.08, 0.4)); lens.position.set(0, CAM_Y, LENS_Z - 0.07);
+  const ring = cyl(2.1, 0.06, std('#08090b', 0.2)); ring.position.set(0, CAM_Y, LENS_Z - 0.06);
+  const lens = cyl(1.25, 0.06, std('#7a1f2a', 0.08, 0.4)); lens.position.set(0, CAM_Y, LENS_Z - 0.12);
   const ribbon = makeRibbon();
   inner.add(base, barrel, ring, lens, ribbon.group);
   return { group: g, roll, setBend: ribbon.setBend };
@@ -267,7 +269,7 @@ function buildCase() {
   add(slab(ring(narrow), CASE_ZB + WALL, usbB, mat));
   add(slab(open(narrow), usbB, shelf, mat));
   add(slab(open(wide), shelf, usbT, mat));
-  add(slab(ring(wide), usbT, CASE_TOP, mat));
+  add(slab(ring(wide), usbT, CASE_TOP - 0.05, mat));   // a hair under the glass that comes to rest on it
   for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
     const post = new THREE.Shape(); post.absarc(0, 0, 3, 0, Math.PI * 2);
     const sock = new THREE.Path(); sock.absarc(0, 0, 1.9, 0, Math.PI * 2, true); post.holes.push(sock);
@@ -320,7 +322,7 @@ export function mount(host, opts = {}) {
   scene.add(new THREE.HemisphereLight('#ffffff', '#b8c4ca', 1.9));
   const sun = new THREE.DirectionalLight('#ffffff', 2.3);
   sun.position.set(-60, -90, 170); sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0015; sun.shadow.normalBias = 0.35;
+  sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.002; sun.shadow.normalBias = 0.6;
   Object.assign(sun.shadow.camera, { left: -90, right: 90, top: 90, bottom: -90, near: 20, far: 400 });
   const fill = new THREE.DirectionalLight('#ffffff', 0.7); fill.position.set(90, 40, 80);
   scene.add(sun, fill);
@@ -330,7 +332,7 @@ export function mount(host, opts = {}) {
   const board = buildBoard(screenUrl), cam = buildCamera(), caseG = buildCase(), cable = buildCable();
   scene.add(board.group, cam.group, caseG, cable);
 
-  const view = new THREE.PerspectiveCamera(30, 16 / 9, 5, 1500);
+  const view = new THREE.PerspectiveCamera(30, 16 / 9, 20, 900);   // a tight depth range, so close surfaces stay apart
   view.up.set(0, 0, 1);
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -339,15 +341,15 @@ export function mount(host, opts = {}) {
   renderer.domElement.setAttribute('aria-label', '3D animation: the camera is plugged into the back of the board, then the board is pressed into the printed case');
 
   // ---- the timeline: everything on screen is a function of t (seconds)
-  // Laid out in a row: case, board, camera. The board turns over where it lies.
-  const B0 = new THREE.Vector3(0, 0, -PIN_END), C0 = new THREE.Vector3(44, -2, CAM_TOP - 0.05);
-  const K0 = new THREE.Vector3(-54, 4, -CASE_ZB), KAWAY = new THREE.Vector3(-200, 70, -CASE_ZB), HOME = new THREE.Vector3(0, 0, -CASE_ZB);
+  // Laid out left to right as the caption names them: board, camera, case. The board turns over where it lies.
+  const B0 = new THREE.Vector3(0, 0, -PIN_END), C0 = new THREE.Vector3(40, -2, CAM_TOP - 0.05);
+  const K0 = new THREE.Vector3(88, 4, -CASE_ZB), KAWAY = new THREE.Vector3(250, 80, -CASE_ZB), HOME = new THREE.Vector3(0, 0, -CASE_ZB);
   const PLUG = new THREE.Vector3(-0.25, -PH / 2 - 1.3 + 6, -CASE_ZB + BACK - 1.63);   // the plug's tip, pushed home
   const UP = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);   // back of the board up
   // where the scripted camera stands: [time, position, target]
   const SHOTS = [
-    [0,    [0, -190, 150],  [-4, 2, 6]],
-    [2.4,  [0, -190, 150],  [-4, 2, 6]],
+    [0,    [42, -190, 150], [42, 2, 6]],
+    [2.4,  [42, -190, 150], [42, 2, 6]],
     [4.6,  [-8, -112, 96],  [0, -1, 6]],
     [5.4,  [-30, -66, 50],  [0, -7, 8]],      // the flip, from the USB end
     [6.8,  [-30, -66, 50],  [0, -7, 8]],
@@ -405,13 +407,13 @@ export function mount(host, opts = {}) {
     // the camera: on the table, lifted in an arc over the pins to above the board (rolled once to show
     // the gold contacts), then down and into the slot, and from then on it moves with the board
     const fly = ease(8.0, 9.2, t), show = ease(9.2, 9.8, t) - ease(10.4, 11.0, t), down = ease(10.9, 11.5, t), slide = ease(11.4, 12.3, t);
-    off.set(0, lerp(8, 0, slide), lerp(lerp(-12, -1.2, down), 0, slide));
+    off.set(0, lerp(8, 0, slide), lerp(lerp(-12, -0.7, down), 0, ease(12.0, 12.3, t)));   // slides in just clear of the parts, then settles
     tmpV.copy(off).applyQuaternion(g.quaternion).add(g.position);
     cam.group.position.lerpVectors(C0, tmpV, fly);
     cam.group.position.z += 14 * Math.sin(Math.PI * fly);
     cam.group.quaternion.copy(UP).slerp(g.quaternion, fly);
     cam.roll.rotation.y = -show * Math.PI * 0.72;   // toward the viewer, so the gold side is seen
-    cam.setBend(ease(10.9, 12.3, t));
+    cam.setBend(down, off.y);
 
     // last: the cable goes in and the screen, off until now, comes on
     cable.visible = t > 24.4;
