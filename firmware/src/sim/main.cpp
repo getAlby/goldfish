@@ -327,7 +327,8 @@ static int run_shots(const char *dir) {
     ui_goto(UI_UPDATE); pump(300); save(dir, "1b_update");
     ui_goto(UI_SCAN_SEED);
     pump(300); save(dir, "2_scan_waiting");
-    // The scan clip, one frame per 100 ms (2_scan_clip_NN, made into 2_scan.webp):
+    // The scan clip, one frame per 100 ms (2_scan_clip_NNN, made into 2_scan.webp;
+    // three digits, as the clip runs past 100 frames and is put in order by name):
     // the empty desk, then a written backup sliding in until it is whole in view,
     // held there until the shutter fires, the words found boxed, read, and the
     // list that ends on "Matches my backup".
@@ -338,7 +339,7 @@ static int run_shots(const char *dir) {
         char name[32];
         auto shot = [&]() {
             pump(100);
-            snprintf(name, sizeof(name), "2_scan_clip_%02d", f++);
+            snprintf(name, sizeof(name), "2_scan_clip_%03d", f++);
             save(dir, name);
         };
         auto frame = [&](int dx) {
@@ -632,7 +633,7 @@ static int run_shots(const char *dir) {
     if (ui_current() != UI_VERIFY_RESULT) { fprintf(stderr, "multisig address was not accepted (screen %d)\n", ui_current()); return 1; }
     pump(300); save(dir, "50_multisig_verify");
 
-    // Written words on Scan seed (experimental): a photo of a written 24-word test seed
+    // Written words on Scan seed: a photo of a written 24-word test seed
     // (handwriting/make_page.py). Words read are used; the rest are typed.
     static const char *const page_words[24] = {
         "calm", "scene", "merit", "capable", "noble", "great", "task", "reject", "also", "fury", "media", "vendor",

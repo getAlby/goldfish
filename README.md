@@ -18,15 +18,19 @@ transactions go in and out through the camera and the screen.
   <img src="marketing/renders/out/13_backup_copy.png" width="32%" alt="Writing a new seed's words onto a paper word card">
 </p>
 
-Status: early, not for real funds. The firmware runs on the Waveshare board
+Status: the firmware runs on the Waveshare board
 (screen, touch and camera), in a desktop simulator, and in the browser
 (WebAssembly: plug in the device at the top of the website). It loads seeds from a
-photo of a handwritten backup (experimental), typed words or a SeedQR, makes new
+photo of a handwritten backup, typed words or a SeedQR, makes new
 seeds from dice, coins or drawn words, and reviews and signs
 single-sig and multisig transactions. On a real board,
 one 2-of-3 multisig wallet has been set up with Sparrow 2.5.2 on signet and a
 transaction signed and broadcast, and single-sig transactions have been
-signed with Sparrow, on mainnet too. The code hasn't been reviewed or audited.
+signed with Sparrow, on mainnet too.
+
+There has been no paid audit, and there won't be one. The code has been through
+several rounds of review by different AI models. Don't trust, verify:
+the website has [a prompt to hand your own coding agent](https://goldfish.getalby.com/#verify).
 
 ## Repository
 
@@ -42,7 +46,7 @@ signed with Sparrow, on mainnet too. The code hasn't been reviewed or audited.
 
 ## How it works
 
-1. Scan your written words (12 or 24, experimental): hold the paper
+1. Scan your written words (12 or 24): hold the paper
    still in front of the camera, then check each word the device read
    against it. Or type the words; a SeedQR scans too. The device shows
    the seed's fingerprint so you can match it with your wallet. New seed

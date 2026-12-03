@@ -4,10 +4,11 @@ Firmware for a stateless, camera-based Bitcoin signer on the Waveshare
 RP2350-Touch-LCD-2 (RP2350A, 16MB flash, 2" 240×320 touch screen, OV5640
 camera connector). The board has no Wi-Fi or Bluetooth hardware.
 
-Status: early. Seed loading (written words, typed words or a SeedQR), BIP-39 passphrases, new seeds, xpub export and
+Status: seed loading (written words, typed words or a SeedQR), BIP-39 passphrases, new seeds, xpub export and
 PSBT review/signing (single-sig and multisig) work in the simulator. On the board, the camera reads seed, descriptor and animated PSBT QRs, and a
 2-of-3 multisig with Sparrow 2.5.2 on signet was set up, signed and broadcast, and single-sig
-transactions have been signed with Sparrow, on mainnet too. Not for real funds.
+transactions have been signed with Sparrow, on mainnet too. No paid audit; see
+[the prompt on the website](https://goldfish.getalby.com/#verify) to check it yourself.
 
 ![Seed flow in the simulator](docs/screens/flow.png)
 ![Transaction flow in the simulator](docs/screens/flow_psbt.png)
@@ -18,7 +19,7 @@ transactions have been signed with Sparrow, on mainnet too. Not for real funds.
 
 ## How it works
 
-Seeds come in as a photo of the written words (experimental, below), as
+Seeds come in as a photo of the written words (below), as
 typed BIP39 words, as a SeedQR (Standard or Compact, 12 or 24 words, the
 format SeedSigner uses), or are made on the device. A BIP-39 passphrase can be added after loading.
 The seed lives in RAM only: Forget seed or unplugging removes it.
@@ -55,7 +56,10 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
 5. Verify address: Scan QR on a receive address (plain or `bitcoin:` URI) from your
    wallet app; the device checks the first 500 receive and 100 change
    addresses of this seed and says which one it is, or that it isn't yours;
-   the amount a URI asks for (`amount=`) is shown too, or flagged if it isn't valid
+   the amount a URI asks for (`amount=`) is shown too, or flagged if it isn't valid.
+   With a multisig wallet loaded (or held for this seed without the passphrase
+   now set), this seed's own single-key address isn't shown
+   as verified but as "Single-key address": money sent there has no cosigners
 6. Sign transaction: Scan QR on a PSBT (animated UR `crypto-psbt`, or a single
    base64 frame), review the amount, fee and change, check each output's
    address, slide to sign, then show the signed PSBT as an animated UR: 30-byte
@@ -105,7 +109,7 @@ the word entered on the screen before, to accept again or change, and going
 forward again shows the words already entered after it; Back from the first
 word asks before they are forgotten.
 
-Experimental: Scan seed reads a handwritten backup, on any paper (plain, ruled, a printed card; one or more
+Scan seed reads a handwritten backup, on any paper (plain, ruled, a printed card; one or more
 columns; numbered or not). A SeedQR is also read, as soon as it is in view. For written
 words, fit the page in view and hold still: after about 4 seconds with no QR
 finder pattern in view and at least 8 words found on the preview (checked at
@@ -492,7 +496,8 @@ pio test -e test
   another nonce
 - Verify address: BIP84's three addresses (receive 0 and 1, change 0), URIs and their
   amounts, testnet, foreign addresses, and a different seed loaded afterwards;
-  multisig receive and change addresses, with and without the descriptor
+  multisig receive and change addresses, with and without the descriptor, and a
+  single-key address of the seed flagged while the descriptor is loaded
 - Amounts: BIP177 and legacy BTC formatting from ₿0 to the 21M cap
 - Made-up rolls: fair dice and coin sequences (rolled once, pasted in) pass;
   counting 123456…, no face twice in a row, too-even face counts, one face
@@ -671,7 +676,7 @@ mkdir -p /tmp/site && cp -rL ../landing/. /tmp/site && cp -r .pio/build/web /tmp
 python3 -m http.server -d /tmp/site    # then "Plug it in" on the landing page
 ```
 
-The `Website` workflow (`pages.yml`) builds it from `main` and publishes it at `/sim/`.
+The `Website` workflow (`pages.yml`) builds it from `master` and publishes it at `/sim/`.
 It's a demo: a browser tab isn't stateless, and the page says not to use a real
 seed there.
 

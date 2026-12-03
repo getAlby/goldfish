@@ -97,6 +97,9 @@ def test_linked_key_to_broadcastable_transaction(dev):
     assert "2 OF 3" in dev.text()
     result = verify_address(dev, wallet.address(5))
     assert "Address verified" in result and "RECEIVE #5" in result
+    # The signer's own single-key address isn't this wallet: it must not pass as verified (#247).
+    result = verify_address(dev, Wallet.singlesig(SIGNER.key("84h/1h/0h")).address(5))
+    assert "Single-key address" in result and "Address verified" not in result
     result = verify_address(dev, two_of_three(SIGNER.key("84h/1h/0h")).address(5))   # same cosigners, another key of ours
     assert "Not from this seed" in result
 

@@ -3830,15 +3830,18 @@ static void build_verify() {
     }
 
     bool ok = check.status == VERIFY_FOUND;
+    bool single = check.status == VERIFY_SINGLE_KEY;
     // A requested amount makes the card taller; the badge goes to make room.
     bool req = check.amount || check.amount_bad;
     int y = 16;
     if (!req) {
-        lv_obj_align(icon_badge(scr, ok ? ICON_CHECK : ICON_WARNING, ok ? GREEN : RED, ok ? GREEN_DIM : RED_DIM, 40),
+        lv_obj_align(icon_badge(scr, ok ? ICON_CHECK : ICON_WARNING, ok ? GREEN : single ? AMBER : RED,
+                                ok ? GREEN_DIM : single ? AMBER_DIM : RED_DIM, 40),
                      LV_ALIGN_TOP_MID, 0, 14);
         y = 62;
     }
-    lv_obj_align(text(scr, ok ? "Address verified" : "Not from this seed", &rethink_24, ok ? TEXT : RED),
+    lv_obj_align(text(scr, ok ? "Address verified" : single ? "Single-key address" : "Not from this seed",
+                      &rethink_24, ok ? TEXT : single ? AMBER : RED),
                  LV_ALIGN_TOP_MID, 0, y);
     if (ok) {
         char tag[40];
@@ -3848,7 +3851,8 @@ static void build_verify() {
         address_card(scroll_area(scr, y + 66), 0);
     } else {
         char m[96];
-        snprintf(m, sizeof(m), "Checked %d addresses. Don't send here unless you're sure.", check.total);
+        if (single) snprintf(m, sizeof(m), "Not your multisig wallet. This seed alone can spend it.");
+        else snprintf(m, sizeof(m), "Checked %d addresses. Don't send here unless you're sure.", check.total);
         lv_obj_align(para(scr, m, &inter_13, TEXT_2), LV_ALIGN_TOP_MID, 0, y + 34);
         address_card(scroll_area(scr, y + 80), 0);
     }
