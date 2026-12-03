@@ -30,6 +30,7 @@ using namespace th;
 
 static UiScreen current = UI_HOME;
 static bool fresh_backup;                // Seed loaded screen follows a checked backup
+static bool fresh_pass_card;             // Wallet follows a checked passphrase card
 
 // LVGL frees without wiping, so its pool keeps what screens held: a label's
 // copy of a word read from a written backup, the draw tasks that drew a
@@ -459,7 +460,7 @@ static lv_obj_t *scan_stats;
 static uint32_t st_t0, st_frames, st_codes, st_ms, st_max;
 static lv_timer_t *scan_timer;
 // SCAN_SEED: written words, read once the camera holds still on them, or a SeedQR, read as soon as it is seen
-enum ScanMode { SCAN_SEED, SCAN_WALLET, SCAN_CONFIRM };
+enum ScanMode { SCAN_SEED, SCAN_WALLET, SCAN_CONFIRM, SCAN_PASS };
 static ScanMode scan_mode;
 // Scan QR starts with a short shutter, which keeps animated QRs on a screen
 // sharp. Paper in room light needs more: after ASSIST_MS without a read it
@@ -560,6 +561,7 @@ static void handle_seed_payload(QrPayload &p) {
     }
     seedqr_wipe(&e);
     if (r == SEEDQR_BAD_CHECKSUM || r == SEEDQR_BAD_WORD_INDEX) scan_status("Damaged QR", "The checksum is wrong", RED);
+    else if (r == SEEDQR_TEXT) scan_status("That's a passphrase card", "Load your seed first", AMBER);
     else if (is_psbt) scan_status("That's a transaction", "Load your seed first", AMBER);
     else scan_status("No seed found", "This QR doesn't hold a seed", AMBER);
 }
@@ -684,13 +686,15 @@ static void handle_wallet_payload(QrPayload &p) {
     if (r == ADDR_NEEDS_DESCRIPTOR) { scan_status("Multisig address", "Scan the descriptor first", AMBER); return; }
 
     SeedEntropy e;
-    bool seed = seedqr_decode(p.data, p.len, &e) == SEEDQR_OK;
+    SeedQrResult sr = seedqr_decode(p.data, p.len, &e);
     seedqr_wipe(&e);
-    if (seed) scan_status("That's a seed", "A seed is already loaded", AMBER);
+    if (sr == SEEDQR_OK) scan_status("That's a seed", "A seed is already loaded", AMBER);
+    else if (sr == SEEDQR_TEXT) scan_status("That's a passphrase card", "Scan it from Passphrase", AMBER);
     else scan_status("Nothing to sign or verify", "Show a transaction or an address", AMBER);
 }
 
 static void handle_confirm_payload(QrPayload &p);
+static void handle_pass_payload(QrPayload &p);
 static bool page_probe(const uint8_t *frame, int w, int h);
 static const char *const SEED_MISSED = "No words found yet";
 static const char *const SEED_CROWDED = "More light, fill the view";   // PAGE_CROWDED
@@ -819,6 +823,7 @@ static void scan_tick(lv_timer_t *) {
     }
     if (scan_mode == SCAN_SEED) { steady_step(); handle_seed_payload(p); }
     else if (scan_mode == SCAN_WALLET) handle_wallet_payload(p);
+    else if (scan_mode == SCAN_PASS) handle_pass_payload(p);
     else handle_confirm_payload(p);
     memset(&p, 0, sizeof(p));
 }
@@ -837,7 +842,7 @@ static void scan_back_cb(lv_event_t *) {
     scan_stop();
     ur_decoder_reset(&ur_dec);
     ui_goto(scan_mode == SCAN_SEED ? UI_HOME : scan_mode == SCAN_CONFIRM ? UI_BACKUP_BLOCK
-            : ms_scan ? UI_MULTISIG_OPTIONS : UI_WALLET);
+            : scan_mode == SCAN_PASS ? UI_PASSPHRASE : ms_scan ? UI_MULTISIG_OPTIONS : UI_WALLET);
 }
 
 // Viewfinder corner brackets around the target area of the preview.
@@ -892,12 +897,12 @@ static void build_scan(ScanMode mode) {
     platform_camera_zoom(false);
     if (mode == SCAN_WALLET) ur_decoder_reset(&ur_dec);
     lv_obj_t *scr = screen();
-    static const char *titles[] = {"Scan seed", "Scan", "Check card"};
+    static const char *titles[] = {"Scan seed", "Scan", "Check card", "Passphrase card"};
     // The title says what is scanned; one line says what to do. The second
     // line stays empty until there is something to report. Scan seed shows
     // its shutter instead of both lines, until a status. The wallet's scanner
     // says what it takes instead, until a status.
-    static const char *prompts[] = {"", "", "Let's check it matches"};
+    static const char *prompts[] = {"", "", "Let's check it matches", "Show the card"};
     topbar(scr, titles[mode], scan_back_cb);
     preview_image(scr);
     st_t0 = lv_tick_get();
@@ -1047,10 +1052,11 @@ static void build_wallet() {
     lv_obj_t *scr = screen();
     bool pass = wallet_has_passphrase();
     const MsInfo *ms = multisig_info();   // a multisig wallet is loaded for this seed
-    const char *note = fresh_backup ? (pass ? "Backup checked. The card has no passphrase."
-                                            : "Backup checked. Write the fingerprint on your card.")
-                                    : nullptr;
-    fresh_backup = false;
+    const char *note = fresh_pass_card ? "Card checked. Keep it apart from the seed."
+                       : fresh_backup ? (pass ? "Backup checked. The card has no passphrase."
+                                              : "Backup checked. Write the fingerprint on your card.")
+                                      : nullptr;
+    fresh_backup = fresh_pass_card = false;
     // Chips and a backup note together don't fit under the logo: drop it.
     int y = (pass || ms) && note ? -44 : 0;
     if (!y) {
@@ -1100,29 +1106,33 @@ static void build_wallet() {
 // typed. The text lives in pass_buf until OK or until the screen is left
 // (ui_goto wipes it); after that only the derived key remains.
 constexpr int PASS_MAX = 64, PASS_COLS = 18;   // 4 lines of mono_16 in the field
+// A passphrase card is a byte-mode QR, ECC L, like a Compact SeedQR: up to 17
+// characters fit the 21x21 card, up to 32 the 25x25 one.
+constexpr int PASS_CARD_MAX = 32;
+static bool pass_scanned;                      // pass_buf came from a card, not typed yet
 static char pass_buf[PASS_MAX + 1];
 static char txt_pass[PASS_MAX + 8];            // as shown: line breaks and the cursor
 static char txt_ask[PASS_MAX + 8];             // as shown on the confirmation: line breaks only
 static bool pass_hidden;
 static int pass_layer;                         // index into pass_maps
 static lv_obj_t *pass_field, *pass_note, *pass_kb, *pass_toggle, *pass_clear;
-static const char *const pass_maps[4][36] = {
+static const char *const pass_maps[4][37] = {
     {"q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "\n",
      "a", "s", "d", "f", "g", "h", "j", "k", "l", "\n",
      "z", "x", "c", "v", "b", "n", "m", "Del", "\n",
-     "ABC", "123", "space", "OK", ""},
+     "ABC", "123", ICON_QR, "space", "OK", ""},
     {"Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "\n",
      "A", "S", "D", "F", "G", "H", "J", "K", "L", "\n",
      "Z", "X", "C", "V", "B", "N", "M", "Del", "\n",
-     "abc", "123", "space", "OK", ""},
+     "abc", "123", ICON_QR, "space", "OK", ""},
     {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "\n",
      "-", "/", ":", ";", "(", ")", "$", "&", "@", "\"", "\n",
      ".", ",", "?", "!", "'", "#", "_", "Del", "\n",
-     "abc", "#+=", "space", "OK", ""},
+     "abc", "#+=", ICON_QR, "space", "OK", ""},
     {"[", "]", "{", "}", "<", ">", "\n",
      "%", "^", "*", "+", "=", "\n",
      "|", "\\", "~", "`", "Del", "\n",
-     "abc", "123", "space", "OK", ""},
+     "abc", "123", ICON_QR, "space", "OK", ""},
 };
 
 static void pass_wipe() {
@@ -1130,6 +1140,7 @@ static void pass_wipe() {
     secure_zero(txt_pass, sizeof(txt_pass));
     secure_zero(txt_ask, sizeof(txt_ask));
     pass_layer = 0;                            // pass_hidden stays as the user set it
+    pass_scanned = false;
 }
 
 static void pass_refresh() {
@@ -1142,7 +1153,7 @@ static void pass_refresh() {
     lv_label_set_text_static(pass_field, txt_pass);
     // Bottom line of the field: what an empty passphrase does, or that it's full.
     if (n == PASS_MAX) lv_label_set_text(pass_note, "Full");   // short: it shares the last line with Clear
-    else lv_label_set_text(pass_note, n ? "" : wallet_has_passphrase() ? "Leave empty to remove it"
+    else lv_label_set_text(pass_note, n ? (pass_scanned ? "Read from the card" : "") : wallet_has_passphrase() ? "Leave empty to remove it"
                                                                         : "Letters, digits and symbols");
     lv_obj_align(pass_note, n ? LV_ALIGN_BOTTOM_RIGHT : LV_ALIGN_BOTTOM_LEFT, n ? -48 : 0, 0);
     if (n) lv_obj_remove_flag(pass_clear, LV_OBJ_FLAG_HIDDEN);   // beside it, right of the last line
@@ -1160,7 +1171,7 @@ static void pass_set_layer(int layer) {
     // take more than was meant (Clear empties the field), a repeating layer
     // key would flip layers, and an OK touched by mistake can be slid off.
     // Every key gets the popover (KB_CHAR).
-    static lv_buttonmatrix_ctrl_t ctrl[36];
+    static lv_buttonmatrix_ctrl_t ctrl[37];
     int b = 0;
     for (int i = 0; map[i][0]; i++) {
         if (!strcmp(map[i], "\n")) continue;
@@ -1171,6 +1182,8 @@ static void pass_set_layer(int layer) {
     }
     lv_buttonmatrix_set_ctrl_map(pass_kb, ctrl);
 }
+
+static void pass_card_start();
 
 // "Use" / "Remove" on the confirmation: derive the key.
 static void pass_apply() {
@@ -1188,6 +1201,18 @@ static void pass_apply() {
 void ui_passphrase_key(const char *k) {
     if (ui_current() != UI_PASSPHRASE) return;
     size_t n = strlen(pass_buf);
+    // The QR key: scan a passphrase card into the empty field, or make a card
+    // of the passphrase typed (applied once the card is checked).
+    if (!strcmp(k, ICON_QR)) {
+        if (!n) { ui_goto(UI_PASSPHRASE_SCAN); return; }
+        if (n <= size_t(PASS_CARD_MAX)) { pass_card_start(); return; }
+        pass_refresh();
+        lv_label_set_text_fmt(pass_note, "Too long for a card: %d max", PASS_CARD_MAX);
+        lv_obj_align(pass_note, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+        lv_obj_add_flag(pass_clear, LV_OBJ_FLAG_HIDDEN);   // the note takes the whole line; a key brings Clear back
+        return;
+    }
+    pass_scanned = false;
     if (!strcmp(k, "OK")) {
         if (!n && !wallet_has_passphrase()) { ui_goto(pass_back()); return; }   // nothing to change
         // Every passphrase is valid and gives a wallet, so a typo can't be told
@@ -1609,6 +1634,9 @@ static uint8_t qr_buf[qrcodegen_BUFFER_LEN_FOR_VERSION(2)];   // the pending see
 static int qr_n;                         // modules per side, 0: none
 static int block_i;
 static bool backup_existing;             // backing up the loaded seed, not a new one
+// The card flow is making a passphrase card: pending holds the passphrase's
+// characters (len 1..PASS_CARD_MAX), not entropy. Applied once the card checks.
+static bool pass_card;
 static bool drawing;                     // Draw words: n-1 words by hand, then coins for the last
 static bool final_flips;                 // the coin screen is collecting the last word's bits
 static bool child_seed;                  // pending is a BIP-85 child of the loaded seed
@@ -1721,7 +1749,7 @@ static void new_seed_wipe() {
     secure_zero(txt_sugg, sizeof(txt_sugg));
     secure_zero(txt_tail, sizeof(txt_tail));
     entropy_n = word_n = word_have = qr_n = block_i = 0;
-    backup_existing = drawing = final_flips = child_seed = false;
+    backup_existing = drawing = final_flips = child_seed = pass_card = false;
     backup_cancel = UI_NEW_SEED;
 }
 
@@ -1749,8 +1777,34 @@ void ui_backup_loaded() {
     ui_goto(UI_BACKUP_WARNING);
 }
 static void backup_existing_cb(lv_event_t *) { ui_backup_loaded(); }
-// Leaving the card flow: back to the wallet's options.
-static void backup_exit_cb(lv_event_t *) { ui_goto(UI_WALLET_OPTIONS); }
+
+// The passphrase typed (pass_buf) onto a card: the same flow as a seed's card.
+static void pass_card_start() {
+    new_seed_wipe();
+    size_t n = strlen(pass_buf);
+    memcpy(pending.bytes, pass_buf, n);
+    pending.len = n;
+    pass_card = true;
+    backup_cancel = UI_PASSPHRASE;
+    ui_goto(UI_BACKUP_WARNING);   // wipes pass_buf; pending has it
+}
+// Back to the keyboard from a passphrase card, with the passphrase still typed.
+static void pass_card_back() {
+    char pass[PASS_CARD_MAX + 1];
+    memcpy(pass, pending.bytes, pending.len);
+    pass[pending.len] = 0;
+    new_seed_wipe();
+    ui_goto(UI_PASSPHRASE);
+    memcpy(pass_buf, pass, sizeof(pass));   // pass_buf is longer
+    secure_zero(pass, sizeof(pass));
+    pass_refresh();
+}
+
+// Leaving the card flow: back to the wallet's options, or for a passphrase card, to the keyboard.
+static void backup_exit_cb(lv_event_t *) {
+    if (pass_card) { pass_card_back(); return; }
+    ui_goto(UI_WALLET_OPTIONS);
+}
 
 static void build_new_seed() {
     lv_obj_t *scr = screen();
@@ -2899,11 +2953,13 @@ static bool backup_make_qr() {
     secure_zero(tmp, sizeof(tmp));
     secure_zero(seg_buf, sizeof(seg_buf));
     qr_n = ok ? qrcodegen_getSize(qr_buf) : 0;
-    return ok && qr_n == (new_words == 24 ? 25 : 21);
+    int want = pass_card ? (pending.len <= 17 ? 21 : 25) : new_words == 24 ? 25 : 21;
+    return ok && qr_n == want;
 }
 
 // Cancel/Discard: wipe the seed and go back to where the flow started.
 static void backup_cancel_cb(lv_event_t *) {
+    if (pass_card) { pass_card_back(); return; }
     UiScreen to = backup_cancel;
     new_seed_wipe();
     ui_goto(to);
@@ -2913,12 +2969,13 @@ static void build_backup_warning() {
     lv_obj_t *scr = screen();
     lv_obj_align(icon_badge(scr, ICON_WARNING, AMBER, AMBER_DIM, 64), LV_ALIGN_TOP_MID, 0, 36);
     lv_obj_align(text(scr, "Keep it offline", &rethink_24, TEXT), LV_ALIGN_TOP_MID, 0, 118);
-    lv_obj_align(para(scr, backup_existing ? "Anyone with this QR can take your bitcoin.\nNever photograph it or scan it anywhere else."
+    lv_obj_align(para(scr, pass_card ? "With your seed, this card opens your wallet.\nKeep them apart. Never photograph it."
+                           : backup_existing ? "Anyone with this QR can take your bitcoin.\nNever photograph it or scan it anywhere else."
                                            : "Anyone with these words can take your bitcoin.\nNever photograph them or type them anywhere else."),
                  LV_ALIGN_TOP_MID, 0, 154);
-    bottom_pair(btn_ghost(scr, backup_existing ? "Cancel" : "Discard",
-                          backup_cancel_cb, nullptr, TEXT),
-                btn_primary(scr, "I understand", go_cb, GO(backup_existing ? UI_BACKUP_QR : UI_BACKUP_WORDS)));
+    bool qr_next = backup_existing || pass_card;
+    bottom_pair(btn_ghost(scr, qr_next ? "Cancel" : "Discard", backup_cancel_cb, nullptr, TEXT),
+                btn_primary(scr, "I understand", go_cb, GO(qr_next ? UI_BACKUP_QR : UI_BACKUP_WORDS)));
     show(scr);
 }
 
@@ -3042,7 +3099,7 @@ static void build_backup_qr() {
         show(scr);
         return;
     }
-    topbar(scr, "Back up", to_warning_cb);
+    topbar(scr, pass_card ? "Passphrase card" : "Back up", to_warning_cb);
     const int cell = 180 / qr_n;
     whole_view = {0, 0, qr_n, qr_n, cell, false, 0, 0, qr_n, qr_n};
     lv_obj_t *c = white_card(scr, qr_n * cell + 17, qr_n * cell + 17);
@@ -3133,7 +3190,8 @@ static void build_backup_block() {
     lv_obj_add_event_cb(scr, block_gesture_cb, LV_EVENT_GESTURE, nullptr);
     bool last = block_i + 1 == n;
     // The seed is already backed up elsewhere (wallet, or the written words), so checking is optional.
-    lv_obj_t *secondary = last ? btn_ghost(scr, "Done", backup_exit_cb, nullptr, TEXT)
+    // A passphrase card is the only copy: it has to be checked (that also applies it).
+    lv_obj_t *secondary = last && !pass_card ? btn_ghost(scr, "Done", backup_exit_cb, nullptr, TEXT)
                                                   : btn_ghost(scr, ICON_LEFT, block_prev_cb, nullptr, TEXT);
     bottom_pair(secondary, btn_primary(scr, last ? "Check card" : "Next part", block_next_cb));
     show(scr);
@@ -3213,7 +3271,38 @@ static void build_seed_ready() {
     show(scr);
 }
 
+static bool printable_text(const uint8_t *d, size_t n) {
+    for (size_t i = 0; i < n; i++)
+        if (d[i] < 0x20 || d[i] > 0x7E) return false;
+    return n > 0;
+}
+
+// The card checked: apply the passphrase it holds, like OK on the keyboard.
+static void pass_card_confirm(QrPayload &p) {
+    bool same = p.len == pending.len && memcmp(p.data, pending.bytes, p.len) == 0;
+    bool text = printable_text(p.data, p.len);
+    memset(&p, 0, sizeof(p));
+    if (!same) {
+        if (text) scan_status("Wrong card", "It holds another passphrase", RED);
+        else scan_status("No passphrase found", "Some squares look off", AMBER);
+        return;
+    }
+    scan_stop();
+    scan_status("Deriving key" "\xE2\x80\xA6", "This takes a few seconds", TEXT);
+    lv_refr_now(nullptr);
+    char pass[PASS_CARD_MAX + 1];
+    memcpy(pass, pending.bytes, pending.len);
+    pass[pending.len] = 0;
+    bool ok = wallet_set_passphrase(pass);
+    secure_zero(pass, sizeof(pass));
+    if (!ok) { pass_card_back(); return; }
+    new_seed_wipe();
+    fresh_pass_card = true;
+    ui_goto(UI_WALLET);
+}
+
 static void handle_confirm_payload(QrPayload &p) {
+    if (pass_card) { pass_card_confirm(p); return; }
     SeedEntropy e;
     SeedQrResult r = seedqr_decode(p.data, p.len, &e);
     memset(&p, 0, sizeof(p));
@@ -3229,6 +3318,30 @@ static void handle_confirm_payload(QrPayload &p) {
     if (r == SEEDQR_OK) scan_status("Wrong seed", "This card has another seed", RED);
     else if (r == SEEDQR_BAD_CHECKSUM || r == SEEDQR_BAD_WORD_INDEX) scan_status("Damaged QR", "Check the squares again", RED);
     else scan_status("No seed found", "Some squares look off", AMBER);
+}
+
+// Passphrase card, scanned from the empty passphrase field: the text goes
+// into the field to check, then OK applies it like a typed one.
+static void handle_pass_payload(QrPayload &p) {
+    SeedEntropy e;
+    SeedQrResult r = seedqr_decode(p.data, p.len, &e);
+    seedqr_wipe(&e);
+    if (r == SEEDQR_OK) {   // checked first: a Standard SeedQR is printable too
+        memset(&p, 0, sizeof(p));
+        scan_status("That's a seed", "Show the passphrase card", AMBER);
+        return;
+    }
+    if (!printable_text(p.data, p.len) || p.len > size_t(PASS_MAX)) {
+        memset(&p, 0, sizeof(p));
+        scan_status("No passphrase found", "Letters, digits and symbols only", AMBER);
+        return;
+    }
+    scan_stop();
+    memcpy(pass_buf, p.data, p.len);
+    pass_buf[p.len] = 0;
+    memset(&p, 0, sizeof(p));
+    pass_scanned = true;
+    ui_goto(UI_PASSPHRASE);   // keeps pass_buf
 }
 
 // ---------------------------------------------------------------- BIP-85 child seed
@@ -4229,12 +4342,14 @@ void ui_goto(UiScreen s) {
     // (Words found shows preview_buf: the photo, kept there; scanning stopped before it)
     // Reading words keeps the camera on: a camera just woken gave blank frames, and the
     // sharp picture comes right after the still (the reading step stops it).
-    if (s != UI_SCAN_SEED && s != UI_SCAN && s != UI_BACKUP_SCAN && s != UI_PAGE_FOUND) scan_stop(s != UI_PAGE_READING);
+    if (s != UI_SCAN_SEED && s != UI_SCAN && s != UI_BACKUP_SCAN && s != UI_PASSPHRASE_SCAN && s != UI_PAGE_FOUND)
+        scan_stop(s != UI_PAGE_READING);
     if (s != UI_PASSPHRASE) pass_wipe();
     if (s != UI_EXPORT_XPUB && s != UI_MULTISIG_KEY) key_details = false;
-    if (s != UI_PASSPHRASE && s != UI_SCAN) pass_from_scan = false;
+    if (s != UI_PASSPHRASE && s != UI_PASSPHRASE_SCAN && s != UI_SCAN) pass_from_scan = false;
     // Load multisig's scanner comes back to Multisig only within that flow (not after a transaction).
-    if (s != UI_SCAN && s != UI_MULTISIG && s != UI_PASSPHRASE && s != UI_MULTISIG_OPTIONS) ms_scan = false;
+    if (s != UI_SCAN && s != UI_MULTISIG && s != UI_PASSPHRASE && s != UI_PASSPHRASE_SCAN && s != UI_MULTISIG_OPTIONS)
+        ms_scan = false;
     // A scanned descriptor that wasn't confirmed on its screen is never used.
     if (s != UI_MULTISIG && !ms_confirmed) multisig_clear();
     if (s == UI_MULTISIG && !multisig_loaded()) s = UI_WALLET;
@@ -4257,6 +4372,7 @@ void ui_goto(UiScreen s) {
         case UI_PASSPHRASE: build_passphrase(); break;
         case UI_WALLET_OPTIONS: build_wallet_options(); break;
         case UI_SCAN: build_scan(SCAN_WALLET); break;
+        case UI_PASSPHRASE_SCAN: build_scan(SCAN_PASS); break;
         case UI_VERIFY_RESULT: build_verify(); break;
         case UI_EXPORT_XPUB: build_export_xpub(); break;
         case UI_NETWORK: build_network(); break;

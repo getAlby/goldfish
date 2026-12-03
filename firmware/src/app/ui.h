@@ -11,6 +11,9 @@
 //   Wallet -> Wallet options -> Connect wallet | Back up as QR | Passphrase | Multisig | Child seed |
 //        Network | Wipe
 //   Passphrase (optional, BIP-39) -> keyboard -> confirm the text -> Wallet with the passphrase's fingerprint
+//        QR key, field empty: scan a passphrase card into the field (then OK)
+//        QR key, 1..32 typed: the seed's card flow for the passphrase (warning,
+//        whole QR, each block, card check required) -> applied -> Wallet
 //   Connect wallet: the single-key key's QR; tap it for fingerprint, path and the whole key
 //   Wallet options -> Network (Mainnet / Testnet) for that key, RAM only
 //   A confirmation over the screen comes before: a passphrase is applied or removed, the key
@@ -47,6 +50,7 @@ enum UiScreen {
     UI_SCAN_SEED,        // written words once held still (a SeedQR works too)
     UI_WALLET,           // home once a seed is loaded: fingerprint, Scan QR, Wallet options
     UI_PASSPHRASE,       // BIP-39 passphrase keyboard, from Wallet options
+    UI_PASSPHRASE_SCAN,  // a passphrase card, into the empty passphrase field
     UI_WALLET_OPTIONS,
     UI_SCAN,             // a transaction to sign or an address to verify (or a descriptor)
     UI_EXPORT_XPUB,
@@ -133,4 +137,5 @@ const char *ui_child_number();        // the child number as typed
 // A key of the passphrase keyboard, by its label: one character, or "space",
 // "Del", "abc", "ABC", "123", "#+=", "OK" (asks to confirm, then derives the key); "Clear" for the control
 // in the field that empties it.
+// ICON_QR (scan a passphrase card, or make one of the passphrase typed).
 void ui_passphrase_key(const char *key);
