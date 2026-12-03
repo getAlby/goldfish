@@ -315,7 +315,10 @@ an input that is already finalized, a full previous transaction that isn't the
 one spent or disagrees with the witness UTXO, and a redeem script (or a witness
 script on a single-sig input) are refused as invalid. More than 16 outputs are
 refused too, since review couldn't show them all, and so is a sighash other
-than ALL, which would leave outputs or inputs out of the signature. When no key path of an input
+than ALL, which would leave outputs or inputs out of the signature. So is a
+payment to a script with no address (bare multisig, P2PK, coins burnt to
+`OP_RETURN`): the screen couldn't show where it goes. An `OP_RETURN` of zero
+moves nothing and is still signed, shown as a non-standard output. When no key path of an input
 is ours, the screen tells two causes apart: another seed's ("for a different
 wallet"), or our key with fingerprint `00000000` (its path derives our key) or
 no fingerprint or key path at all, which is what wallet apps write when they
@@ -482,7 +485,9 @@ pio test -e test
   two coins refused without one or both of their previous transactions and
   signed with both; signing, wrong seed and garbage input; inputs with fingerprint
   `00000000` or no key path told apart from another seed's (single-sig and
-  multisig); more than 16 outputs; inputs refused for an input
+  multisig); more than 16 outputs; payments to P2PK, bare multisig, an
+  `OP_RETURN` with coins and junk refused, to every address type signed, and
+  a zero `OP_RETURN` signed; inputs refused for an input
   script that isn't our key's, a second unverified key path with our
   fingerprint, no outputs, a finalized input, a mismatched previous
   transaction, extra redeem or witness scripts, and a multisig witness script
@@ -566,7 +571,7 @@ before finalizing the transaction. Coins are made up; nothing is broadcast.
   warned about when a coin from the index before is spent; change in another account refused;
   two coins without their previous transactions refused, saying what to do, and one coin signed;
   a transaction whose key has fingerprint `00000000` or no key path; 9 outputs;
-  SIGHASH_NONE;
+  SIGHASH_NONE; a payment to bare multisig;
   a passphrase typed on the keyboard giving the key and signatures embit
   derives from the same words and passphrase, and removed again; the largest
   transactions the heap signs (60 inputs; 16 outputs), and 70 inputs refused as too big while signing

@@ -6,6 +6,7 @@ All seeds here are public test seeds. Never real funds.
 """
 import pytest
 from embit import bip39, bip85
+from embit.script import Script
 
 from flows import (address_on_screen, connect_wallet, fingerprint_on_screen, load_by_qr, load_by_words,
                    review_and_sign, type_words, verify_address)
@@ -194,6 +195,19 @@ def test_other_sighash_says_so(dev):
     dev.scan_animated(psbt_parts(psbt))
     assert dev.screen == "PSBT_ERROR", dev.text()
     assert "sighash other than ALL" in dev.text()
+
+
+def test_payment_without_address_is_refused(dev):
+    """Coins to a bare multisig script: the screen has no address to show for
+    it, so the signer can't say where they go. Refused, not signed."""
+    wallet = linked_wallet(dev)
+    psbt = wallet.create_psbt([wallet.fund(0, 90_000)], [(stranger_address(), 10_000)], fee=500)
+    key = STRANGER.root.derive("m/84h/1h/0h/0/0").key.sec()
+    psbt.outputs[0].script_pubkey = Script(b"\x51\x21" + key + b"\x51\xae")   # 1 <key> 1 OP_CHECKMULTISIG
+    dev.tap("Scan QR")
+    dev.scan_animated(psbt_parts(psbt))
+    assert dev.screen == "PSBT_ERROR", dev.text()
+    assert "Can't sign this" in dev.text() and "no address" in dev.text()
 
 
 def test_fake_change_blocks_signing(dev):
