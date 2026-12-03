@@ -36,8 +36,9 @@ Only the latest release is fixed.
   address, amount) and the fee before you can confirm.
 - New seeds come only from what you enter (dice rolls, coin flips or drawn
   words). There is no random number generator in the firmware.
-- Forget clears the seed, the transaction and the descriptor, and the memory
-  the screens and the camera used is zeroed.
+- Forget clears the seed, the passphrase-derived key and the descriptor, and
+  zeroes the memory the screens and the camera used. The last transaction and
+  your xpub can stay in RAM until you unplug.
 - The toolchain, the libraries and the CI actions are pinned by commit or
   hash.
 - The browser simulator (the website's hero, [`firmware/web/sim.js`](firmware/web/sim.js)) is a demo. Don't type a real seed into
