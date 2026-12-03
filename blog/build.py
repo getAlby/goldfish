@@ -31,7 +31,7 @@ sys.path.insert(0, str(ROOT / "layout"))
 import sync  # noqa: E402
 
 SITE = "https://goldfish.getalby.com"
-ABOUT = "Notes on keeping your own Bitcoin keys: trusting less, checking more."
+ABOUT = "How we build Goldfish, and why."
 
 
 def read(path):

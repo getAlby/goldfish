@@ -39,12 +39,6 @@
   h1 { font-size: clamp(36px, 5.6vw, 52px); font-weight: 700; letter-spacing: -0.02em; line-height: 1.05; margin: 0; text-wrap: balance; }
 
   .lede { color: var(--muted); max-width: 52ch; margin: 14px 0 0; font-size: 19px; }
-  /* top: the headline, and Goldfish turning beside it (the landing hero's sprite sheet: landing/img/turn, 36 frames, 6 a row) */
-  .top { display: grid; grid-template-columns: 1fr auto; gap: 48px; align-items: center; }
-  .spin { height: 200px; aspect-ratio: 366 / 571; margin-right: 40px; background: none no-repeat; background-size: 600% 600%;
-          pointer-events: none; filter: drop-shadow(0 14px 14px rgba(20, 34, 43, .2)); }
-  .spin img { width: 100%; height: 100%; display: block; }
-  .spin.ready img { visibility: hidden; }
   /* the newest post, large and dark, its picture beside it */
   .lead { display: grid; grid-template-columns: 5fr 6fr; align-items: center; margin-top: 40px; border-radius: 28px; overflow: hidden;
           background: linear-gradient(135deg, #1B2C37, #14222B); color: #fff; text-decoration: none; }
@@ -69,7 +63,7 @@
   time { font-size: 14px; font-weight: 500; color: var(--faint); }
   .lead time { color: #8FA0A9; margin-bottom: 10px; }
   .none { color: var(--muted); margin-top: 40px; }
-  @media (max-width: 820px) { .top { grid-template-columns: 1fr; } .spin { display: none; } .lead { grid-template-columns: 1fr; } .lead > div { padding: 36px 28px; order: 2; }
+  @media (max-width: 820px) { .lead { grid-template-columns: 1fr; } .lead > div { padding: 36px 28px; order: 2; }
                                .posts { grid-template-columns: 1fr; } }
   @media (prefers-reduced-motion: reduce) { .lead .go, .posts img { transition: none; } }
 </style>
@@ -79,37 +73,12 @@
 <!-- layout:header -->
 
 <main class="wrap">
-  <div class="top">
-    <div>
-      <h1>Blog</h1>
-      <p class="lede">{{description}}</p>
-    </div>
-    <div class="spin" aria-hidden="true"><img src="../img/turn/orange-0.webp" alt=""></div>
-  </div>
+  <h1>Blog</h1>
+  <p class="lede">{{description}}</p>
 {{posts}}
 </main>
 
 <!-- layout:footer -->
 
-<script>
-// Goldfish turns slowly beside the headline. With reduced motion it stays facing you.
-(() => {
-  const FRAMES = 36, COLS = 6, ROWS = 6;
-  const spin = document.querySelector('.spin'), sheet = new Image();
-  sheet.onload = () => {
-    spin.style.backgroundImage = `url(${sheet.src})`;
-    spin.classList.add('ready');
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const t0 = performance.now();
-    const step = (t) => {
-      const f = Math.floor((t - t0) / 110) % FRAMES;   // a full turn in about 4 s
-      spin.style.backgroundPosition = `${(f % COLS) / (COLS - 1) * 100}% ${Math.floor(f / COLS) / (ROWS - 1) * 100}%`;
-      requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
-  };
-  sheet.src = '../img/turn/orange.webp';
-})();
-</script>
 </body>
 </html>
