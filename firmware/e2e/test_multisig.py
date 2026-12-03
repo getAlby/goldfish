@@ -11,6 +11,8 @@ from embit.networks import NETWORKS
 from flows import (back_to, set_network, address_on_screen, connect_wallet, fingerprint_on_screen, load_by_words,
                    review_and_sign, verify_address)
 from hostwallet import Seed, Wallet, parse_key_export, psbt_parts, ur_parts, ur_single
+from device import qr_image
+from urtypes import Bytes
 
 MNEMONIC = "crew marble private differ race truly blush basket crater affair prepare unique"
 SIGNER = Seed(MNEMONIC)   # the test typed these words in, so it can know the signer's keys
@@ -218,6 +220,18 @@ def test_wallets_we_are_not_in_are_refused(dev):
     assert dev.screen == "SCAN" and "Key fingerprint missing" in dev.text(), dev.text()
     dev.scan(ur_single(*two_of_three().descriptor_ur(no_path=(1,))))
     assert dev.screen == "SCAN" and "Not supported yet" in dev.text(), dev.text()
+    # Nested far deeper than any wallet: refused before it's parsed (#132).
+    # Too long for one QR, so as an animated bytes UR, shown until refused.
+    assert "Damaged descriptor" not in dev.text()
+    nested = "wsh(" + "sh(" * 190 + "0" + ")" * 191
+    parts = ur_parts("bytes", Bytes(nested.encode()).to_cbor())
+    for _ in range(100):
+        dev.show(qr_image(next(parts)))
+        dev.wait(200)
+        if "Damaged descriptor" in dev.text():
+            break
+    dev.look_away()
+    assert dev.screen == "SCAN" and "Damaged descriptor" in dev.text(), dev.text()
     # A typo: the checksum catches it.
     good = two_of_three().descriptor()
     dev.scan(good.replace("sortedmulti(2", "sortedmulti(1"))

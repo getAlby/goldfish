@@ -218,6 +218,7 @@
         <li><b>Review</b> wants every coin's previous transaction when you spend more than one, so a wallet app can't hide a fee across two signings. It also refuses a mix of mainnet and testnet coins.</li>
         <li><b>Verify address</b> with a multisig wallet loaded no longer says "Address verified" for this seed's own single-key address: it warns that it isn't your multisig wallet.</li>
         <li><b>Change far down your address list</b> gets a warning with its path, since your wallet app may not find it. Change in another account is refused.</li>
+        <li><b>A multisig descriptor</b> nested far deeper than any wallet app writes is refused as damaged before it is read, instead of risking a crash.</li>
         <li><b>Forget</b> also clears the last QR code scanned and any words the screen showed.</li>
         <li><b>Buttons</b> can no longer freeze Goldfish when memory runs low.</li>
         <li><b>"Hold still"</b> shows only while the camera takes the picture.</li>
