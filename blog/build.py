@@ -4,7 +4,7 @@
 A post is one file, blog/posts/<slug>.html: a few `key: value` lines, a line of `---`,
 then the post's HTML (paragraphs, h2, lists, blockquote; no page chrome):
 
-    title: The invention of Goldfish
+    title: Why we built Goldfish
     date: 2026-12-03
     description: One or two sentences: the page's lede, its meta description and its line on /blog/.
     image: 07_hero_home.png        (one of landing/img/renders: the post's picture, also on its card)
