@@ -18,7 +18,7 @@ transactions go in and out through the camera and the screen.
   <img src="marketing/renders/out/13_backup_copy.png" width="32%" alt="Writing a new seed's words onto a paper word card">
 </p>
 
-Status: early, not for real funds. The firmware runs on the Waveshare board
+Status: the firmware runs on the Waveshare board
 (screen, touch and camera), in a desktop simulator, and in the browser
 (WebAssembly: plug in the device at the top of the website). It loads seeds from a
 photo of a handwritten backup, typed words or a SeedQR, makes new
@@ -26,7 +26,11 @@ seeds from dice, coins or drawn words, and reviews and signs
 single-sig and multisig transactions. On a real board,
 one 2-of-3 multisig wallet has been set up with Sparrow 2.5.2 on signet and a
 transaction signed and broadcast, and single-sig transactions have been
-signed with Sparrow, on mainnet too. The code hasn't been reviewed or audited.
+signed with Sparrow, on mainnet too.
+
+There has been no paid audit, and there won't be one. The code has been through
+several rounds of review by different AI models. Don't trust, verify:
+the website has [a prompt to hand your own coding agent](https://goldfish.getalby.com/#verify).
 
 ## Repository
 
@@ -62,8 +66,10 @@ signed with Sparrow, on mainnet too. The code hasn't been reviewed or audited.
    Dove (`companion/`) sends them.
 4. Verify address: Scan QR on a receive address to confirm it belongs to your
    seed. Signing and verifying share the one scanner.
-5. Child seed: derive a BIP-85 child seed and back it up as words and a QR
-   card, like a new seed.
+5. Child seed: derive a BIP-85 child seed from your seed and a number, then
+   sign with it (no words to write down), or export it to another wallet: its
+   words, a Standard SeedQR for a phone wallet, or a Compact one for a
+   signing device.
 6. Multisig: in Wallet options, Show my key gives this seed's key for a new
    wallet; Load multisig takes the wallet's descriptor QR to check on the
    device. Then sign that wallet's transactions as one of its cosigners

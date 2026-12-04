@@ -13,6 +13,10 @@
 
 #define MAX_PATH_LEN 8                 // our key's origin path, e.g. 48h/0h/0h/2h
 #define MAX_TEXT 2800                  // 15 keys of about 170 characters each
+// wsh(sortedmulti( is 3 deep. libwally parses each level by recursion
+// (~168 bytes of stack), so deeper text is refused by its pre-check before
+// it could run the board's 8 KB stack out.
+#define MAX_DEPTH_FLAGS (3u << WALLY_MINISCRIPT_DEPTH_SHIFT)
 
 static struct wally_descriptor *desc;
 static MsInfo info;
@@ -197,7 +201,7 @@ MsResult multisig_load(const char *text, size_t len, bool replace) {
     // only the receive chain: both are then read as /<0;1>/*.
     struct wally_descriptor *d = nullptr;
     uint32_t paths = 0;
-    bool as_written = wally_descriptor_parse(a, nullptr, WALLY_NETWORK_NONE, 0, &d) == WALLY_OK;
+    bool as_written = wally_descriptor_parse(a, nullptr, WALLY_NETWORK_NONE, MAX_DEPTH_FLAGS, &d) == WALLY_OK;
     if (!as_written && !strstr(a, "{0,1}")) return MS_BAD;
     if (!as_written || wally_descriptor_get_num_paths(d, &paths) != WALLY_OK || paths != 2) {
         if (d) wally_descriptor_free(d);
@@ -205,7 +209,7 @@ MsResult multisig_load(const char *text, size_t len, bool replace) {
         int replaced = normalize(a, b, sizeof(b));
         if (replaced < 0) return MS_BAD;
         if (replaced == 0) return MS_UNSUPPORTED;
-        if (wally_descriptor_parse(b, nullptr, WALLY_NETWORK_NONE, 0, &d) != WALLY_OK) return MS_BAD;
+        if (wally_descriptor_parse(b, nullptr, WALLY_NETWORK_NONE, MAX_DEPTH_FLAGS, &d) != WALLY_OK) return MS_BAD;
     }
 
     MsInfo found;

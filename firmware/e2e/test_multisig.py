@@ -11,6 +11,8 @@ from embit.networks import NETWORKS
 from flows import (back_to, set_network, address_on_screen, connect_wallet, fingerprint_on_screen, load_by_words,
                    review_and_sign, verify_address)
 from hostwallet import Seed, Wallet, parse_key_export, psbt_parts, ur_parts, ur_single
+from device import qr_image
+from urtypes import Bytes
 
 MNEMONIC = "crew marble private differ race truly blush basket crater affair prepare unique"
 SIGNER = Seed(MNEMONIC)   # the test typed these words in, so it can know the signer's keys
@@ -218,6 +220,18 @@ def test_wallets_we_are_not_in_are_refused(dev):
     assert dev.screen == "SCAN" and "Key fingerprint missing" in dev.text(), dev.text()
     dev.scan(ur_single(*two_of_three().descriptor_ur(no_path=(1,))))
     assert dev.screen == "SCAN" and "Not supported yet" in dev.text(), dev.text()
+    # Nested far deeper than any wallet: refused before it's parsed (#132).
+    # Too long for one QR, so as an animated bytes UR, shown until refused.
+    assert "Damaged descriptor" not in dev.text()
+    nested = "wsh(" + "sh(" * 190 + "0" + ")" * 191
+    parts = ur_parts("bytes", Bytes(nested.encode()).to_cbor())
+    for _ in range(100):
+        dev.show(qr_image(next(parts)))
+        dev.wait(200)
+        if "Damaged descriptor" in dev.text():
+            break
+    dev.look_away()
+    assert dev.screen == "SCAN" and "Damaged descriptor" in dev.text(), dev.text()
     # A typo: the checksum catches it.
     good = two_of_three().descriptor()
     dev.scan(good.replace("sortedmulti(2", "sortedmulti(1"))
@@ -510,3 +524,22 @@ def test_too_big_transaction_says_so(dev):
     assert "too big" in dev.text() and "fewer coins" in dev.text()
     dev.tap("Back to wallet")
     assert dev.screen == "WALLET"
+
+
+def test_child_seed_leaves_the_multisig_wallet(dev):
+    """Use it on a child seed sets the seed aside, and its multisig wallet
+    with it: the child's Wallet shows no M OF N, only CHILD #n."""
+    wallet = two_of_three()
+    loaded(dev)
+    dev.tap("Scan QR")
+    scan_descriptor(dev, wallet.descriptor(), wallet)
+    dev.tap("Use wallet")
+    dev.back()
+    assert dev.screen == "WALLET" and "2 OF 3" in dev.text(), dev.text()
+    dev.tap("Wallet options")
+    dev.tap("Child seed")
+    dev.tap("3")
+    dev.tap("OK")
+    dev.tap("Use it")
+    assert dev.screen == "WALLET", dev.text()
+    assert "CHILD #3" in dev.text() and "2 OF 3" not in dev.text()

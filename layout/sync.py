@@ -20,7 +20,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 LAYOUT = ROOT / "layout"
 MARK = ROOT / "marketing" / "mascot" / "goldfish-mark.svg"   # the logo, inlined so a page makes no extra request
 
-NOTE = "Goldfish is open source. Early, and not for real funds yet."
+NOTE = "Goldfish is open source. Don't trust, verify."
 
 # page -> where it is in the nav ("here"), and the footer's note
 PAGES = {
@@ -50,6 +50,10 @@ def nav_links(root, here):
         lines.append('    <a class="link wide here" href="./" aria-current="page">Wallet</a>')
     else:
         lines.append(f'    <a class="link wide" href="{root}wallet/">Wallet</a>')
+    if here == "blog":
+        lines.append(f'    <a class="link wide here" href="{root}blog/" aria-current="page">Blog</a>')
+    else:
+        lines.append(f'    <a class="link wide" href="{root}blog/">Blog</a>')
     lines.append(f'    <a class="link try" href="{root}#plug">Try it</a>')
     return "\n".join(lines)
 

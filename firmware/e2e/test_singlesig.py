@@ -5,7 +5,8 @@ through QR codes in both directions, like with Sparrow.
 All seeds here are public test seeds. Never real funds.
 """
 import pytest
-from embit import bip39
+from embit import bip39, bip85
+from embit.script import Script
 
 from flows import (address_on_screen, connect_wallet, fingerprint_on_screen, load_by_qr, load_by_words,
                    review_and_sign, type_words, verify_address)
@@ -89,6 +90,15 @@ def test_seedqr_loads_the_same_wallet(dev, compact):
     assert fingerprint_on_screen(dev) == Seed(MNEMONIC).fingerprint
     _, _, key = connect_wallet(dev)
     assert key == Seed(MNEMONIC).key("84h/1h/0h")
+
+
+@pytest.mark.parametrize("text", ["CORRECT HORSE BA", "1234567890123456", "THIRTY TWO CHARACTERS OF TEXT 32"])
+def test_short_text_qr_is_no_seed(dev, text):
+    """16 or 32 characters in a text or numeric QR are as long as a Compact
+    SeedQR's bytes, but only a byte-mode QR is taken as one."""
+    dev.tap("Scan")
+    dev.scan(text)
+    assert dev.screen == "SCAN_SEED" and "No seed found" in dev.text(), dev.text()
 
 
 def test_seedqr_card_is_copied_and_checked(dev):
@@ -194,6 +204,19 @@ def test_other_sighash_says_so(dev):
     dev.scan_animated(psbt_parts(psbt))
     assert dev.screen == "PSBT_ERROR", dev.text()
     assert "sighash other than ALL" in dev.text()
+
+
+def test_payment_without_address_is_refused(dev):
+    """Coins to a bare multisig script: the screen has no address to show for
+    it, so the signer can't say where they go. Refused, not signed."""
+    wallet = linked_wallet(dev)
+    psbt = wallet.create_psbt([wallet.fund(0, 90_000)], [(stranger_address(), 10_000)], fee=500)
+    key = STRANGER.root.derive("m/84h/1h/0h/0/0").key.sec()
+    psbt.outputs[0].script_pubkey = Script(b"\x51\x21" + key + b"\x51\xae")   # 1 <key> 1 OP_CHECKMULTISIG
+    dev.tap("Scan QR")
+    dev.scan_animated(psbt_parts(psbt))
+    assert dev.screen == "PSBT_ERROR", dev.text()
+    assert "Can't sign this" in dev.text() and "no address" in dev.text()
 
 
 def test_fake_change_blocks_signing(dev):
@@ -515,14 +538,79 @@ def test_switching_network_asks_first(dev):
 
 
 def test_child_seed_from_the_keypad(dev):
-    """Child seed: type a number on the keypad and confirm with its OK key."""
+    """Child seed: type a number on the keypad, confirm with its OK key, and
+    Use it to sign with the child: no words shown, nothing to write down."""
     load_by_words(dev, MNEMONIC)
     dev.tap("Wallet options")
     dev.tap("Child seed")
     assert dev.screen == "CHILD_INDEX", dev.text()
     dev.tap("3")
     dev.tap("OK")
-    assert dev.screen == "BACKUP_WARNING", dev.text()
+    assert dev.screen == "CHILD_READY", dev.text()
+    # The same child any BIP-85 tool derives from this seed and number.
+    child = Seed(bip85.derive_mnemonic(Seed(MNEMONIC).root, 12, 3))
+    dev.wait(500)
+    assert fingerprint_on_screen(dev) == child.fingerprint
+
+    dev.tap("Use it")
+    assert dev.screen == "WALLET", dev.text()
+    assert fingerprint_on_screen(dev) == child.fingerprint
+    assert "CHILD #3" in dev.text()
+    fingerprint, path, key = connect_wallet(dev)
+    assert (fingerprint, key) == (child.fingerprint, child.key("84h/1h/0h"))
+    wallet = Wallet.singlesig(key)
+    psbt = wallet.create_psbt([wallet.fund(0, 50_000)], [(stranger_address(), 40_000)], fee=500, change_index=0)
+    dev.tap("Scan QR")
+    dev.scan(psbt.to_base64())
+    assert dev.screen == "PSBT_OVERVIEW", dev.text()
+    signed, _ = review_and_sign(dev)
+    wallet.combine(psbt, signed)
+    assert wallet.signers(psbt) == {child.fingerprint}
+
+
+def test_child_seed_export(dev):
+    """Export on Child #n: Phone wallet shows the child as a Standard SeedQR,
+    the kind phone wallets such as BlueWallet read; Signing device as Compact;
+    Words leads on to the New seed flow, whose Seed ready still offers Use it."""
+    load_by_words(dev, MNEMONIC)
+    dev.tap("Wallet options")
+    dev.tap("Child seed")
+    dev.tap("3")
+    dev.tap("OK")
+    child = Seed(bip85.derive_mnemonic(Seed(MNEMONIC).root, 12, 3))
+    dev.tap("Export")
+    assert dev.screen == "CHILD_EXPORT", dev.text()
+
+    dev.tap("Phone wallet")
+    assert "Keep it private" in dev.text()
+    dev.tap("Cancel")                            # back to the list, the child still there
+    assert dev.screen == "CHILD_EXPORT", dev.text()
+    dev.tap("Phone wallet")
+    dev.tap("I understand")
+    assert dev.screen == "CHILD_QR", dev.text()
+    digits = dev.read_qr()
+    assert " ".join(bip39.WORDLIST[int(digits[i:i + 4])] for i in range(0, 48, 4)) == child.mnemonic
+    dev.back()
+
+    dev.tap("Signing device")
+    dev.tap("I understand")
+    assert dev.read_qr(raw=True) == bip39.mnemonic_to_bytes(child.mnemonic)
+    dev.back()
+
+    dev.tap("Words")
+    assert "Keep it offline" in dev.text()
+    dev.tap("I understand")
+    texts = dev.texts()
+    words = [texts[i + 1] for i, t in enumerate(texts) if t.isdigit()]
+    for _ in range(3):
+        dev.scroll_down()
+        dev.wait(500)
+    dev.tap("Written down")
+    assert " ".join(words) == child.mnemonic
+    assert fingerprint_on_screen(dev) == child.fingerprint
+    dev.tap("Use it")
+    assert dev.screen == "WALLET", dev.text()
+    assert fingerprint_on_screen(dev) == child.fingerprint
 
 
 def test_passphrase_gives_its_own_wallet(dev):
