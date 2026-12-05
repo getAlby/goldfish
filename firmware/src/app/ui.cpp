@@ -928,6 +928,18 @@ static void build_scan(ScanMode mode) {
         lv_obj_add_event_cb(zoom_chip, [](lv_event_t *) { ui_scan_zoom(); }, LV_EVENT_CLICKED, nullptr);
         lv_obj_add_event_cb(preview_img, [](lv_event_t *) { ui_scan_zoom(); }, LV_EVENT_SHORT_CLICKED, nullptr);
     }
+    // Turns the picture around, for a camera module that sits the other way
+    // up from the kit's: between the corner marks, mid left, opposite the zoom
+    lv_obj_t *rot = chip(scr, "", TEXT, SURFACE);
+    lv_obj_t *rot_icon = lv_obj_get_child(rot, 0);
+    lv_label_set_text(rot_icon, ICON_ROTATE);
+    lv_obj_set_style_text_font(rot_icon, &icons_17, 0);
+    lv_obj_set_style_text_letter_space(rot_icon, 0, 0);
+    lv_obj_update_layout(rot);
+    lv_obj_align(rot, LV_ALIGN_TOP_LEFT, 6, BAR + (PREV_H - lv_obj_get_height(rot)) / 2);
+    lv_obj_add_flag(rot, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(rot, 10);
+    lv_obj_add_event_cb(rot, [](lv_event_t *) { platform_camera_rotate(); }, LV_EVENT_CLICKED, nullptr);
     // a seed: a square as tall as the preview (a QR, or a written page, is still read anywhere in the picture)
     if (seed) corners(scr, W / 2, BAR + PREV_H / 2, PREV_H - 16, PREV_H - 16);
     else corners(scr, W / 2, BAR + PREV_H / 2, 150, 150);
