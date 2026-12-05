@@ -1092,11 +1092,13 @@ int page_strip_band(const uint8_t *band, int y0, int rows, int zoom, int dx, int
             strip[oy * WR_W + ox] = v;
             shade_hist[v]++;
         }
-    // the rest of the strip: plain paper, the strip's median
-    int n = WR_H * sw, seen = 0, med = 0;
-    for (; med < 255 && (seen += shade_hist[med]) <= n / 2; med++) {}
+    // the rest of the strip: plain paper, the 75th percentile of what was cut
+    // (not the median: next to the dark table round the page the median is
+    // a grey between the two, and a block of it reads as letters)
+    int n = WR_H * sw, seen = 0, paper = 0;
+    for (; paper < 255 && (seen += shade_hist[paper]) <= n * 3 / 4; paper++) {}
     for (int oy = 0; oy < WR_H; oy++)
-        for (int ox = sw; ox < WR_W; ox++) strip[oy * WR_W + ox] = uint8_t(med);
+        for (int ox = sw; ox < WR_W; ox++) strip[oy * WR_W + ox] = uint8_t(paper);
     secure_zero(shade_hist, sizeof(shade_hist));
     return sw;
 }
@@ -1221,10 +1223,34 @@ void page_band_refine(const uint8_t *band, int y0, int rows, int zoom, int dx, i
         }
         return false;
     };
-    const int b0 = int(ext), b1 = int(ext + (pw.u1 - pw.u0) * zoom), gap = int(h);
+    // a column dark nearly all the way down, a row's height of them side by
+    // side: the table round the page, not letters (a stroke is far narrower)
+    auto solid = [&](int b) {
+        int k = 0, m = 0;
+        for (int a = 0; a < nv; a++) {
+            if (line >> a & 1) continue;
+            int p = px(b, a);
+            m++;
+            k += p >= 0 && p < thr;
+        }
+        return m && k * 4 >= m * 3;
+    };
+    const int b0 = int(ext), b1 = int(ext + (pw.u1 - pw.u0) * zoom), gap = int(h), wide = gap > 3 ? gap : 3;
+    // walking out from the word: ink widens it until a gap; the table stops
+    // it, and the ink run into the table (its edge, seen at a slant) is dropped
     int last = b1, first = b0;
-    for (int b = b1; b < nu && b - last <= gap; b++) if (inked(b)) last = b;
-    for (int b = b0; b >= 0 && first - b <= gap; b--) if (inked(b)) first = b;
+    for (int b = b1, clear = b1; b < nu && b - last <= gap; b++) {
+        int e = b;
+        while (e < nu && e - b < wide && solid(e)) e++;
+        if (e - b >= wide) { if (last > clear) last = clear; break; }
+        if (inked(b)) last = b; else clear = b;
+    }
+    for (int b = b0, clear = b0; b >= 0 && first - b <= gap; b--) {
+        int e = b;
+        while (e >= 0 && b - e < wide && solid(e)) e--;
+        if (b - e >= wide) { if (first < clear) first = clear; break; }
+        if (inked(b)) first = b; else clear = b;
+    }
     float u1 = (U0 - ext + last + 1) / zoom, u0 = (U0 - ext + first) / zoom;
     const bool small = pw.u1 - pw.u0 < 2 * (pw.v1 - pw.v0);   // a row number's size
     for (int j = 0; j < page->n; j++) {   // never into another piece of the row

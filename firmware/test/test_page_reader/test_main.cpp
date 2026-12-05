@@ -390,6 +390,73 @@ static void test_last_row_at_card_edge() {
     free(low);
 }
 
+// The demo word card with the dark table right up to its second column
+// (left of "7 TANK" .. "12 SATOSHI", as if the card's left half were folded
+// away; seen on a board: a word near the card's edge). Widening a word in the
+// sharp picture once took the table for its ink and ran three row heights
+// into it; the strip's rest, filled with the median of what was cut, came out
+// a grey between table and paper, and that block read as letters ("mad" as
+// "analyst"). The boxes now stop at the table, and a strip cut into the table
+// anyway is filled with its paper.
+static const char *const DEMO_RIGHT[6] = {"tank", "sign", "forget", "hello", "again", "satoshi"};
+
+static void test_word_next_to_table() {
+    int w, h, n;
+    uint8_t *img = stbi_load("sim/samples/handwritten_page_demo.png", &w, &h, &n, 1);
+    TEST_ASSERT_NOT_NULL(img);
+    const int edge = 755;   // between the row numbers and the words
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < edge; x++) img[y * w + x] = uint8_t(45 + (x * 7 + y * 13) % 9 - 4);
+    const int Z = 2, lw = 240, lh = lw * h / w, hw = lw * Z, hh = lh * Z;
+    uint8_t *low = (uint8_t *)malloc((size_t)lw * lh), *hi = (uint8_t *)malloc((size_t)hw * hh);
+    for (int pass = 0; pass < 2; pass++) {
+        uint8_t *out = pass ? hi : low;
+        const int tw = pass ? hw : lw, th = pass ? hh : lh;
+        for (int y = 0; y < th; y++)
+            for (int x = 0; x < tw; x++) {
+                int xa = x * w / tw, xb = (x + 1) * w / tw, ya = y * h / th, yb = (y + 1) * h / th, sum = 0;
+                for (int yy = ya; yy < yb; yy++)
+                    for (int xx = xa; xx < xb; xx++) sum += img[yy * w + xx];
+                out[y * tw + x] = uint8_t(sum / ((xb - xa) * (yb - ya)));
+            }
+    }
+    stbi_image_free(img);
+    TEST_ASSERT_TRUE(page_find(low, lw, lh, &page));
+    TEST_ASSERT_EQUAL(6, page.n);
+    static Page found;
+    found = page;
+    const float table_x = edge * float(lw) / w;
+    static uint8_t strip[WR_H * WR_W];
+    int read = 0;
+    float worst = 1e9f;
+    for (int i = 0; i < page.n; i++) {
+        page_band_refine(hi, 0, hh, Z, 0, 0, &page, i);
+        float xy[8];
+        page_corners(&page, i, xy);
+        float left = fminf(xy[0], xy[6]);
+        if (left - table_x < worst) worst = left - table_x;
+        page_strip_band(hi, 0, hh, Z, 0, 0, &page, i, strip);
+        WordResult r;
+        read += word_reader_read(strip, nullptr, &r) && !strcmp(DEMO_RIGHT[i], seed_word(r.word));
+    }
+    // and a box run into the table anyway (as before): the strip's rest is paper, not grey
+    static Page wide;
+    wide = found;
+    PageWord &pw = wide.words[1];   // "sign": short, so the strip has a rest
+    pw.u0 -= 3 * (pw.v1 - pw.v0);
+    int sw = page_strip_band(hi, 0, hh, Z, 0, 0, &wide, 1, strip);
+    int fill = strip[WR_W - 1], table = strip[WR_W * WR_H / 2 + 1];
+    printf("word next to the table: closest box %.1f px from it, %d of 6 read, rest %d (table %d, %d columns cut)\n",
+           worst, read, fill, table, sw);
+    TEST_ASSERT_TRUE(worst > -1.0f);   // no box on the table
+    TEST_ASSERT_EQUAL(6, read);
+    TEST_ASSERT_TRUE(sw < WR_W);
+    TEST_ASSERT_TRUE(table < 80);
+    TEST_ASSERT_GREATER_THAN(200, fill);   // the paper is about 212; the median gave 171
+    free(low);
+    free(hi);
+}
+
 // Bold writing seen big: the sample page 400 pixels wide (a page close to
 // the camera, or the sharp picture), its strokes thickened to a marker's.
 // Black strokes are as dark as a table, but they're on the page: none of
@@ -535,6 +602,7 @@ int main() {
     RUN_TEST(test_grainy_board_still);
     RUN_TEST(test_page_on_dark_table);
     RUN_TEST(test_last_row_at_card_edge);
+    RUN_TEST(test_word_next_to_table);
     RUN_TEST(test_bold_writing_big);
     RUN_TEST(test_short_words_stacked_close);
     RUN_TEST(test_rows_run_together);

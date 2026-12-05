@@ -527,8 +527,10 @@ pio test -e test
   pixels right and 6 up, the shift is found for every word and the reading
   recovers (uncorrected, about a third is read); on pages 130 to 200 pixels
   wide, each box widened to the ink in the sharp picture (only along its row,
-  never overlapping the next piece) reads at least 5 more words in all, none
-  wrong; at 30% brightness (a dim
+  never overlapping the next piece, never into the table round the page)
+  reads at least 5 more words in all, none wrong; the demo card with the table
+  right up to its second column keeps every box off the table, reads all 6
+  words, and a strip cut into the table anyway is filled with paper, not grey; at 30% brightness (a dim
   room) every word is still found and as many read; with the writing a third
   as dark and a camera's grain (pale ink) every word is still found and at
   least 18 read; a real board still of 12 pale pencil words, blurry and
