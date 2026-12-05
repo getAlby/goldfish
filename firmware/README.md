@@ -752,7 +752,7 @@ computer, when a seed is loaded.
 - The picture is the right way up for the camera in Waveshare's -C kit
   (`DC-5M21-5640-803-V1` on its ribbon). Some other OV5640 modules sit the
   other way round in their holder (`FD5640 500W-V11`, from Amazon): the
-  rotate button at the left of every scan screen turns the picture around,
+  rotate button in the top right of every scan screen turns the picture around,
   until the device is unplugged (nothing is saved).
 
 ## Pin map
