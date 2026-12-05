@@ -1337,9 +1337,8 @@ static void build_wallet_options() {
 static int address_chunks(lv_obj_t *parent, const char *a);
 
 // A public key as a QR, and under it what's in it: the start and end of the
-// key, to compare with what the wallet app imported. Tapping the card swaps
-// the QR for everything in it: fingerprint, path and the whole key. Connect
-// wallet's single-key key and the Multisig screen's key both look like this.
+// key, to compare with what the wallet app imported. Key details shows the
+// fingerprint, path and full key on both Connect wallet and Multisig's Your key.
 static bool key_details;   // the card shows the text instead of the QR
 static char xpub[180];     // the key shown: Connect wallet's or Multisig's, one at a time
 
@@ -1350,7 +1349,7 @@ void ui_key_details() {
 }
 static void key_details_cb(lv_event_t *) { ui_key_details(); }
 
-static void build_key(const char *bar, lv_event_cb_t back, const char *xpub, const char *title, bool tn, const char *note) {
+static void build_key(const char *bar, lv_event_cb_t back, const char *xpub, const char *title, bool tn) {
     lv_obj_t *scr = screen();
     // In the details, Back returns to the QR.
     topbar(scr, bar, key_details ? key_details_cb : back);
@@ -1396,6 +1395,7 @@ static void build_key(const char *bar, lv_event_cb_t back, const char *xpub, con
         uint32_t groups = lv_obj_get_child_count(grid);   // none when there's no key
         int cw = groups ? lv_obj_get_width(lv_obj_get_child(grid, 0)) : 0;
         for (uint32_t i = 0; i < groups; i++) lv_obj_set_width(lv_obj_get_child(grid, i), cw);
+        lv_obj_align(quiet_link(scr, "Show QR code", key_details_cb, nullptr), LV_ALIGN_BOTTOM_MID, 0, -6);
         show(scr);
         return;
     }
@@ -1406,17 +1406,19 @@ static void build_key(const char *bar, lv_event_cb_t back, const char *xpub, con
     lv_obj_add_flag(qc, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(qc, key_details_cb, LV_EVENT_CLICKED, nullptr);
 
-    // What the QR is, then the start and end of the key; tap for all of it.
+    // What the QR is, then the start and end of the key beside the details button.
     // Testnet says so in amber, so it isn't mistaken for the real thing.
     lv_obj_align(text(scr, title, &inter_17_semi, tn ? AMBER : TEXT), LV_ALIGN_TOP_MID, 0, BAR + 2 + QR_CARD + 8);
     char shortkey[24] = "";
     if (n && strlen(key) >= 12) snprintf(shortkey, sizeof(shortkey), "%.8s\xE2\x80\xA6%s", key, key + strlen(key) - 4);
     lv_obj_t *sk = text(scr, shortkey, &mono_16, TEXT_2);
-    lv_obj_align(sk, LV_ALIGN_TOP_MID, 0, BAR + 2 + QR_CARD + 32);
+    lv_obj_t *details = quiet_link(scr, "Key details", key_details_cb, nullptr);
+    lv_obj_set_style_pad_hor(details, 8, 0);
+    lv_obj_align(details, LV_ALIGN_BOTTOM_RIGHT, -M, -6);
+    lv_obj_align_to(sk, details, LV_ALIGN_OUT_LEFT_MID, -4, 0);
     lv_obj_add_flag(sk, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_ext_click_area(sk, 8);
     lv_obj_add_event_cb(sk, key_details_cb, LV_EVENT_CLICKED, nullptr);
-    if (note) lv_obj_align(text(scr, note, &inter_13, TEXT_3), LV_ALIGN_BOTTOM_MID, 0, -16);
     show(scr);
 }
 
@@ -1425,7 +1427,7 @@ static void build_key(const char *bar, lv_event_cb_t back, const char *xpub, con
 static void build_export_xpub() {
     if (!wallet_export_xpub(xpub, sizeof(xpub))) xpub[0] = 0;
     bool tn = wallet_testnet();
-    build_key("Watch-only wallet", to_menu_cb, xpub, tn ? "Your testnet key" : "Your public key", tn, nullptr);
+    build_key("Watch-only wallet", to_menu_cb, xpub, tn ? "Your testnet key" : "Your public key", tn);
 }
 
 // ---------------------------------------------------------------- multisig screen
@@ -1452,19 +1454,16 @@ static void ms_leave_cb(lv_event_t *) {
         "Leave", ms_leave_apply);
 }
 
-// Under the key: the QR and the short key open the details, and nothing else says so.
-static const char *const KEY_TAP_HINT = "Tap for fingerprint and path";
 static void build_multisig_key() {
     const MsInfo *ms = multisig_info();
     if (ms) {
         if (!multisig_export_key(xpub, sizeof(xpub))) xpub[0] = 0;
-        build_key("Your key", go_cb_multisig, xpub, "Your key in this wallet", ms->testnet, KEY_TAP_HINT);
+        build_key("Your key", go_cb_multisig, xpub, "Your key in this wallet", ms->testnet);
         return;
     }
     if (!wallet_export_xpub(xpub, sizeof(xpub), true)) xpub[0] = 0;
     bool tn = wallet_testnet();
-    build_key("Your key", go_cb_multisig, xpub, tn ? "Testnet multisig key" : "Your multisig key", tn,
-              KEY_TAP_HINT);
+    build_key("Your key", go_cb_multisig, xpub, tn ? "Testnet multisig key" : "Your multisig key", tn);
 }
 
 // Fingerprints with "This seed" marked, and the first receive address: the
