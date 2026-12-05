@@ -31,6 +31,7 @@ PAGES = {
     "flasher":   dict(here=None, note="The firmware is copied from this page to the board. Nothing is uploaded."),
     "assemble":  dict(here=None, note=NOTE),
     "cards":     dict(here=None, note="This page sends nothing anywhere. Save it and print offline."),
+    "contribute": dict(here=None, note="Pictures stay in this page until you download them. Nothing is uploaded."),
     "start":     dict(here=None, note=NOTE),
     "metal":     dict(here=None, note=NOTE),
     "compare":   dict(here=None, note=NOTE),

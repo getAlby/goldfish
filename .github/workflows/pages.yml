@@ -13,12 +13,16 @@ name: Website
 #   /parts/    parts/ (what to buy, and the case files from case/exports to print)
 #   /assemble/ assemble/ (connecting the camera, closing the case)
 #   /start/    start/ (first use: a seed, then a wallet app; screens from firmware/docs/screens)
+#   /contribute/  contribute/index.html plus camdump.uf2 and camdump.json: handwriting
+#              test shots with the board's camera (camdump is a test firmware, not the signer)
 #   /sim/      the firmware built for the browser (firmware/web) that the landing hero runs,
 #              from the commit being deployed, not the release tag
 # The flasher offers the latest GitHub release's firmware.uf2 (release.yml),
 # checked here against its SHA256SUMS and build attestation, and again right
 # before upload; until the first release exists it offers the commit being
-# deployed. The release tag's own code (its screens) runs in a job of its own.
+# deployed. The same for camdump.uf2 on /contribute/ (releases from before it
+# have none: then this commit's). The release tag's own code (its screens) runs
+# in a job of its own.
 # Runs on pushes to master that touch the site and after each Release run.
 # Needs, once, in the repo settings: Pages > Source: GitHub Actions, and
 # Custom domain: goldfish.getalby.com (DNS: CNAME goldfish -> getalby.github.io).
@@ -26,7 +30,7 @@ name: Website
 on:
   push:
     branches: [master]
-    paths: ['landing/**', 'flasher/**', 'cards/**', 'metal/**', 'changelog/**', 'blog/**', 'compare/**', 'wallet/**', 'marketing/companion/*.svg', 'marketing/mascot/*.svg', 'parts/**', 'assemble/**', 'start/**', 'case/exports/**', 'firmware/src/**', 'firmware/web/**', 'firmware/platformio.ini', 'firmware/include/**', 'firmware/lib/**', 'firmware/sim/samples/**', 'firmware/docs/screens/**', 'marketing/renders/out/**', 'layout/**', '.github/workflows/pages.yml']
+    paths: ['landing/**', 'flasher/**', 'contribute/**', 'cards/**', 'metal/**', 'changelog/**', 'blog/**', 'compare/**', 'wallet/**', 'marketing/companion/*.svg', 'marketing/mascot/*.svg', 'parts/**', 'assemble/**', 'start/**', 'case/exports/**', 'firmware/src/**', 'firmware/web/**', 'firmware/platformio.ini', 'firmware/include/**', 'firmware/lib/**', 'firmware/sim/samples/**', 'firmware/docs/screens/**', 'marketing/renders/out/**', 'layout/**', '.github/workflows/pages.yml']
   workflow_run:
     workflows: [Release]
     types: [completed]
@@ -49,6 +53,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.release.outputs.tag }}
+      camdump: ${{ steps.release.outputs.camdump }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,20 +72,29 @@ jobs:
           if [ -n "$tag" ]; then
             commit=$(git rev-list -n1 "$tag")
             gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern firmware.uf2 --pattern SHA256SUMS --dir "$fw"
+            # camdump.uf2, the test firmware for /contribute/: releases from before it have none
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | grep -qx camdump.uf2; then
+              gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern camdump.uf2 --dir "$fw"
+              echo "camdump=1" >> "$GITHUB_OUTPUT"
+            fi
             (cd "$fw" && sha256sum -c SHA256SUMS)
-            gh attestation verify "$fw/firmware.uf2" --repo "$GITHUB_REPOSITORY" \
-              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
-              --source-ref "refs/tags/$tag" --source-digest "$commit"
+            for f in "$fw"/*.uf2; do
+              gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+                --source-ref "refs/tags/$tag" --source-digest "$commit"
+            done
             jq -n --arg version "$tag" --arg commit "$commit" '{$version, $commit}' > "$fw/firmware.json"
+            if [ -f "$fw/camdump.uf2" ]; then cp "$fw/firmware.json" "$fw/camdump.json"; fi
             echo "tag=$tag" >> "$GITHUB_OUTPUT"
           fi
-      # Until the first release exists, the commit being deployed.
-      - if: steps.release.outputs.tag == ''
+      # Until the first release exists, the commit being deployed (camdump too,
+      # while the release on offer has none).
+      - if: steps.release.outputs.tag == '' || steps.release.outputs.camdump == ''
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: 0.13.9   # checked against the checksum this action version ships
           require-checksums: true
-      - if: steps.release.outputs.tag == ''
+      - if: steps.release.outputs.tag == '' || steps.release.outputs.camdump == ''
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.platformio
@@ -95,6 +109,13 @@ jobs:
           # The version the firmware shows on its home screen (firmware/version.py).
           version=$(sed -n 's/#define FW_VERSION "\(.*\)"/\1/p' firmware/include/version.h)
           jq -n --arg version "$version" --arg commit "$GITHUB_SHA" '{$version, $commit}' > "$RUNNER_TEMP/fw/firmware.json"
+      - name: camdump from this commit
+        if: steps.release.outputs.camdump == ''
+        run: |
+          [ -x ~/pio/bin/pio ] || { uv venv ~/pio && uv pip install -p ~/pio --require-hashes -r .github/requirements/platformio.txt; }
+          (cd firmware && ~/pio/bin/pio run -e camdump)
+          cp firmware/.pio/build/camdump/firmware.uf2 "$RUNNER_TEMP/fw/camdump.uf2"
+          jq -n --arg version "$(git describe --tags --always)" --arg commit "$GITHUB_SHA" '{$version, $commit}' > "$RUNNER_TEMP/fw/camdump.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: firmware
@@ -192,7 +213,7 @@ jobs:
           path: ${{ runner.temp }}/screens
       - name: Assemble site
         run: |
-          mkdir -p site/flasher site/cards
+          mkdir -p site/flasher site/cards site/contribute
           # landing/img/{screens,renders} are symlinks into the repo: copy what they point to
           cp -rL landing/. site/
           # Only screens the repo already has are replaced.
@@ -204,6 +225,7 @@ jobs:
           fi
           cp flasher/index.html site/flasher/
           cp cards/index.html site/cards/
+          cp contribute/index.html "$RUNNER_TEMP/fw/camdump.uf2" "$RUNNER_TEMP/fw/camdump.json" site/contribute/
           # parts/files is a symlink too (case/exports); start/ uses the landing page's img/screens
           cp -rL parts assemble start metal wallet changelog compare site/
           cp -r "$RUNNER_TEMP/sim" site/sim && rm -rf site/sim/obj
@@ -229,6 +251,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.firmware.outputs.tag }}
+          CAMDUMP: ${{ needs.firmware.outputs.camdump }}
         run: |
           if [ -n "$TAG" ]; then
             commit=$(jq -r .commit site/flasher/firmware.json)
@@ -241,6 +264,13 @@ jobs:
             gh attestation verify site/flasher/firmware.uf2 --repo "$GITHUB_REPOSITORY" \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
               --source-ref "refs/tags/$TAG" --source-digest "$commit"
+            if [ -n "$CAMDUMP" ]; then
+              cmp site/flasher/firmware.json site/contribute/camdump.json
+              (cd site/contribute && grep -E '^[0-9a-f]{64}  camdump\.uf2$' "$sums/SHA256SUMS" | sha256sum -c)
+              gh attestation verify site/contribute/camdump.uf2 --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+                --source-ref "refs/tags/$TAG" --source-digest "$commit"
+            fi
           fi
           jq -r '"Firmware \(.version)"' site/flasher/firmware.json >> "$GITHUB_STEP_SUMMARY"
           # The page shows this same hash, computed in the browser.

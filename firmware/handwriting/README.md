@@ -120,6 +120,18 @@ plus `issues.jsonl`. After a reader change, `capture.py --redraw <that folder>`
 reads the shots again, redraws them and writes a `labels.json`, so
 `eval_pages.py <that folder>` scores them.
 
+Contributors without this checkout use the website's `/contribute/` page
+(`contribute/index.html`) instead: in Chrome or Edge it flashes `camdump.uf2`
+from the latest release, prints one sheet of three fill cards (numbered,
+lined, plain) whose words come from a random contributor code
+(`card_seed("<code>-F01")` here gives the same words),
+shoots them over Web Serial with `capture.py`'s checks, and downloads a zip in
+the same `still/<light>/`, `zoom/<light>/` layout with `labels.json` (plus
+`lines`, `contributor`, `moved`). Unzip it into `data/board/` to score it.
+Contributors can also shoot cards they already wrote (`lines: "own"`, ids
+`<code>-O01`, …): the words they typed are the `seed` (`null` when they typed
+none, so label those before scoring) and their `note` comes along.
+
 ## Where it stands
 
 `model/words.pt` was fine-tuned in two runs of 20k steps from the
