@@ -84,6 +84,12 @@
     font: inherit; font-size: 16px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px;
     background: var(--surface); color: var(--text);
   }
+  textarea { font: inherit; font-size: 16px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--surface); color: var(--text); width: 100%; max-width: 480px; display: block; }
+  .own { margin-top: 16px; display: grid; gap: 6px; max-width: 480px; }
+  .own label { color: var(--text-2); font-size: 15px; }
+  .own input[type=text] { width: 100%; }
+  .row label input[type=radio] { margin: 0 6px 0 0; }
   #code { width: 9ch; font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; text-transform: uppercase; }
 
   /* ---- step 4: shooting */
@@ -157,7 +163,8 @@
      people's handwriting, we need pictures taken with the board's own camera.
      This page walks you through it: a test firmware, a page of test cards, and
      one zip file you send us. It helps us test and train the reader.</p>
-  <p>You need a Goldfish board, a printer, a pen, and about 15 minutes.</p>
+  <p>You need a Goldfish board and about 15 minutes, plus a printer and a pen, or
+     a card you already wrote with test words.</p>
   <div class="note warn lead" id="support">This page needs Chrome or Edge on a computer: it talks to the
      board over USB. Other browsers and phones can't.</div>
 
@@ -178,9 +185,17 @@
 
     <li id="step-cards">
       <div class="mark">2</div>
-      <h2>Print the card sheet</h2>
-      <p>Print this one page at 100% size; its words are test words, never use them as a wallet.</p>
-      <button class="action" id="print">Print the sheet</button>
+      <h2>Get test cards</h2>
+      <div class="row" role="radiogroup" aria-label="Cards">
+        <label><input type="radio" name="mode" value="print" checked>Print new cards</label>
+        <label><input type="radio" name="mode" value="own">Use cards I already wrote</label>
+      </div>
+      <div id="print-part">
+        <p>Print this one page at 100% size; its words are test words, never use them as a wallet.</p>
+        <button class="action" id="print">Print the sheet</button>
+      </div>
+      <p id="own-part" hidden>Any card or sheet you already wrote works, if it holds <strong>test words, never
+         a real wallet's</strong>. Skip to step 4; there you can type what each card says (optional, but it helps).</p>
       <div class="row meta">
         <label for="code">Your code</label>
         <input type="text" id="code" maxlength="12" spellcheck="false" autocomplete="off">
@@ -211,13 +226,21 @@
       </div>
       <div class="note" id="link-status" hidden></div>
       <div class="shoot">
-        <div class="cards" id="shoot-cards"></div>
+        <div><div class="cards" id="shoot-cards"></div>
+          <button class="quiet" id="add-card" hidden>Another card</button></div>
         <div class="view">
           <h3 id="shot-title">No picture yet</h3>
           <canvas id="preview" width="240" height="180"></canvas>
           <div class="note" id="shot-status" hidden></div>
           <button class="action" id="shoot" disabled>Shoot</button>
           <div class="meta" id="shot-meta"></div>
+          <div class="own" id="own-fields" hidden>
+            <label for="own-words">Its words, in order (optional)</label>
+            <textarea id="own-words" rows="3" spellcheck="false" autocomplete="off" placeholder="happy gold fish swim …"></textarea>
+            <div class="meta" id="own-check"></div>
+            <label for="own-note">Note (optional)</label>
+            <input type="text" id="own-note" autocomplete="off" placeholder="pencil, card tilted, read &quot;mad&quot; as &quot;analyst&quot;">
+          </div>
         </div>
       </div>
     </li>
@@ -229,7 +252,7 @@
       <div class="grid" id="review"></div>
       <p id="review-empty">No pictures yet.</p>
       <label class="consent"><input type="checkbox" id="consent">
-        <span>I wrote these cards myself. I give these pictures and their labels to the
+        <span>I wrote these cards myself, with test words, not a real wallet's. I give these pictures and their labels to the
         public domain (CC0); they may be used to test and train Goldfish's handwriting reader.</span></label>
       <button class="action" id="download" disabled>Download the zip</button>
       <p class="meta">The zip is made in your browser; nothing is uploaded. Send it to us,
@@ -264,6 +287,8 @@ const shots = new Map();   // "<light>/<card id>" -> shot
 let unsaved = false;       // shots changed since the last zip, so leaving after it doesn't warn
 let cards = [];            // [{id: '<code>-F01', name: 'Card 1', seed, lines}]
 let current = 0;
+let mode = 'print';        // or 'own': cards the contributor already wrote
+const own = [];            // [{id: '<code>-O01', name: 'Your card 1', seed: [] (typed, may stay empty), lines: 'own', note}]
 
 // Remembered per browser: the code, nothing else.
 const store = {
@@ -293,10 +318,16 @@ function newCode() {
 
 async function makeCards() {
   const code = $('code').value;
-  cards = await Promise.all(LINES.map(async (lines, k) => {
-    const id = `${code}-F${String(k + 1).padStart(2, '0')}`;
-    return { id, name: 'Card ' + (k + 1), seed: await cardSeed(id), lines };
-  }));
+  if (mode === 'own') {
+    if (!own.length) own.push({ seed: [], lines: 'own', note: '' });
+    own.forEach((c, k) => { c.id = `${code}-O${String(k + 1).padStart(2, '0')}`; c.name = 'Your card ' + (k + 1); });
+    cards = own;
+  } else {
+    cards = await Promise.all(LINES.map(async (lines, k) => {
+      const id = `${code}-F${String(k + 1).padStart(2, '0')}`;
+      return { id, name: 'Card ' + (k + 1), seed: await cardSeed(id), lines };
+    }));
+  }
   current = Math.min(current, cards.length - 1);
   drawSheets();
   drawShootCards();
@@ -537,7 +568,8 @@ function got(shot) {
   else if (shot.mean < 40) note('shot-status', 'warn', 'Quite dark. More light helps the reader; shoot again if you can.');
   else {
     const next = cards.findIndex((c) => !shots.has(shot.light + '/' + c.id));
-    note('shot-status', 'ok', next >= 0 ? 'Saved. Next card.' : 'Saved. That was the last card.');
+    note('shot-status', 'ok', next >= 0 ? 'Saved. Next card.'
+      : mode === 'own' ? 'Saved. Type its words below if you like, or add another card.' : 'Saved. That was the last card.');
     if (next >= 0) current = next;
   }
   drawShootCards();
@@ -583,6 +615,23 @@ function drawShootCards() {
     return b;
   }));
   if (!link.pending) shootLabel();
+  ownFields();
+}
+
+// ---- own cards: what the card says, typed (optional), and a note
+function ownFields() {
+  const c = cards[current];
+  $('own-fields').hidden = !c || c.lines !== 'own';
+  if ($('own-fields').hidden) return;
+  $('own-words').value = c.seed.join(' ');
+  $('own-note').value = c.note;
+  checkWords();
+}
+function checkWords() {
+  const ws = $('own-words').value.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  const bad = ws.filter((w) => !WORDS.includes(w));
+  cards[current].seed = ws;
+  $('own-check').textContent = !ws.length ? '' : bad.length ? 'Not BIP-39 words: ' + bad.join(', ') + ' (keep them if that is what the card says)' : ws.length + ' words';
 }
 
 // ---- step 5: review and zip
@@ -682,8 +731,9 @@ async function download() {
       const dir = kind + '/' + s.light;
       files.push([dir + '/' + name, await png(s[kind])]);
       (labels[dir] ||= []).push({
-        file: name, seed: s.card.seed, exp: s.exp, gain: s.gain, max_exp: s.max_exp, frames: s.frames ?? 1, mean: s.mean,
+        file: name, seed: s.card.seed.length ? s.card.seed : null, exp: s.exp, gain: s.gain, max_exp: s.max_exp, frames: s.frames ?? 1, mean: s.mean,
         lines: s.card.lines, contributor: s.contributor, moved: Math.round(s.moved),
+        ...(s.card.lines === 'own' && { note: s.card.note }),
       });
     }
   }
@@ -807,6 +857,21 @@ async function start() {
     await makeCards();
   };
   $('print').onclick = () => window.print();
+  for (const radio of document.querySelectorAll('input[name=mode]')) radio.onchange = async () => {
+    mode = radio.value;
+    $('print-part').hidden = $('step-write').hidden = mode === 'own';
+    $('sheets').style.display = mode === 'own' ? 'none' : '';   // .sheets sets display, so hidden alone won't do
+    $('own-part').hidden = $('add-card').hidden = mode !== 'own';
+    current = 0;
+    await makeCards();
+  };
+  $('add-card').onclick = async () => {
+    own.push({ seed: [], lines: 'own', note: '' });
+    current = own.length - 1;
+    await makeCards();
+  };
+  $('own-words').oninput = checkWords;
+  $('own-note').oninput = () => { cards[current].note = $('own-note').value; };
   $('light').onchange = () => { drawShootCards(); };
   $('connect').onclick = async () => {
     let port;

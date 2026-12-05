@@ -119,6 +119,9 @@ from the latest release on the board, prints one sheet of three fill cards
 Serial with `capture.py`'s drain and moved checks, and downloads a zip in the
 same `still/<light>/`, `zoom/<light>/` layout with `labels.json` (plus
 `lines`, `contributor`, `moved`). Unzip it into `data/board/` to score it.
+Contributors can also shoot cards they already wrote (`lines: "own"`, ids
+`<code>-O01`, …): the words they typed are the `seed` (`null` when they typed
+none, so label those before scoring) and their `note` comes along.
 
 To collect what goes wrong, run `capture.py --issues` and shoot any card,
 typing its id and a note first (`P12 columns run together`). Each shot goes
