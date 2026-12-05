@@ -10,7 +10,7 @@ from embit.networks import NETWORKS
 
 from flows import (back_to, set_network, address_on_screen, connect_wallet, fingerprint_on_screen, load_by_words,
                    review_and_sign, verify_address)
-from hostwallet import Seed, Wallet, parse_key_export, psbt_parts, ur_parts, ur_single
+from hostwallet import NET, Seed, Wallet, parse_key_export, psbt_parts, ur_parts, ur_single
 from device import qr_image
 from urtypes import Bytes
 
@@ -34,6 +34,15 @@ def loaded(dev):
     load_by_words(dev, MNEMONIC)
 
 
+def key_end(key):
+    """The end of a descriptor key as the check screen shows it: the last
+    groups of four, counted from the start, of its tpub (xpub on mainnet),
+    as the descriptor and Sparrow's keystore write it."""
+    k = key.key.to_base58(NET["xpub"])
+    at = (len(k) - 1) // 4 * 4 - 8
+    return "\u2026" + " ".join(k[i:i + 4] for i in range(at, len(k), 4))
+
+
 def scan_descriptor(dev, shown, wallet):
     """Show the descriptor QR (a string, or UR parts) to the open scanner and
     check the Multisig wallet screen against the wallet app, as the user must."""
@@ -47,7 +56,10 @@ def scan_descriptor(dev, shown, wallet):
     assert "%d of %d multisig" % (wallet.desc.miniscript.args[0].num, n) in text
     for fingerprint in wallet.fingerprints():
         assert "%s %s" % (fingerprint[:4], fingerprint[4:]) in text
+    # Every key but ours (the signer checked that one itself) by its end too.
+    assert sum(key_end(k) in dev.texts() for k in wallet.desc.keys) == n - 1, text
     assert address_on_screen(dev) == wallet.address(0)
+    assert "Check this address on another cosigner too." in text
 
 
 def test_linked_key_to_broadcastable_transaction(dev):
@@ -68,7 +80,7 @@ def test_linked_key_to_broadcastable_transaction(dev):
     # The descriptor: checked on screen, and dropped if the user backs out.
     dev.tap("Scan it")
     scan_descriptor(dev, wallet.descriptor(), wallet)
-    assert "{FINGERPRINT}  This seed\n%s %s" % (fingerprint[:4], fingerprint[4:]) in dev.text()
+    assert "This seed\n%s %s" % (fingerprint[:4], fingerprint[4:]) in dev.text()
     dev.tap("Cancel")
     dev.scan_animated(psbt_parts(psbt))
     assert dev.screen == "PSBT_ERROR", "an unconfirmed descriptor was used"
@@ -238,6 +250,29 @@ def test_wallets_we_are_not_in_are_refused(dev):
     assert dev.screen == "SCAN" and "Damaged descriptor" in dev.text()
 
 
+def test_swapped_cosigner_key_shows(dev):
+    """A wallet app that swaps a cosigner's key for its own, under the real
+    cosigner's fingerprint and path, gets the same fingerprints on the check
+    screen, but not the same key end nor the same first address. That is
+    what the user compares with the cosigner's own device."""
+    real = two_of_three()
+    attacker = COSIGNERS[3]
+    swapped = attacker.key(BIP48).replace(attacker.fingerprint, COSIGNERS[1].fingerprint)
+    fake = Wallet.multisig(2, [SIGNER.key(BIP48), COSIGNERS[0].key(BIP48), swapped])
+    assert fake.fingerprints() == real.fingerprints()
+    seen = {}
+    loaded(dev)
+    dev.tap("Scan QR")
+    for name, wallet in (("real", real), ("fake", fake)):
+        scan_descriptor(dev, wallet.descriptor(), wallet)
+        seen[name] = dev.texts()
+        dev.tap("Cancel")
+    assert key_end(real.desc.keys[2]) in seen["real"] and key_end(real.desc.keys[2]) not in seen["fake"]
+    assert key_end(fake.desc.keys[2]) in seen["fake"]
+    assert key_end(real.desc.keys[1]) in seen["fake"]   # the real cosigner's key stays as it was
+    assert real.address(0) != fake.address(0)
+
+
 def test_change_to_another_multisig_blocks_signing(dev):
     """A compromised wallet app swaps the cosigners in the change output for
     its own keys, next to ours. Only the descriptor lets the signer notice."""
@@ -329,9 +364,11 @@ def test_multisig_screen(dev):
     assert dev.screen == "MULTISIG_OPTIONS", dev.text()
     text = dev.text()
     assert "2 of 3 multisig" in text and "Load multisig" not in text
-    assert "{FINGERPRINT}  This seed\n%s %s" % (SIGNER.fingerprint[:4], SIGNER.fingerprint[4:]) in text
+    assert "This seed\n%s %s" % (SIGNER.fingerprint[:4], SIGNER.fingerprint[4:]) in text
     for fingerprint in wallet.fingerprints():
         assert "%s %s" % (fingerprint[:4], fingerprint[4:]) in text
+    # Every key but ours (the signer checked that one itself) by its end too.
+    assert sum(key_end(k) in dev.texts() for k in wallet.desc.keys) == 2, text
     assert address_on_screen(dev) == wallet.address(0)
     dev.back()
     assert "2 of 3 in use" in dev.texts()
