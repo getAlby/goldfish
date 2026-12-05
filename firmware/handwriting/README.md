@@ -128,6 +128,9 @@ lined, plain) whose words come from a random contributor code
 shoots them over Web Serial with `capture.py`'s checks, and downloads a zip in
 the same `still/<light>/`, `zoom/<light>/` layout with `labels.json` (plus
 `lines`, `contributor`, `moved`). Unzip it into `data/board/` to score it.
+Contributors can also shoot cards they already wrote (`lines: "own"`, ids
+`<code>-O01`, …): the words they typed are the `seed` (`null` when they typed
+none, so label those before scoring) and their `note` comes along.
 
 ## Where it stands
 
