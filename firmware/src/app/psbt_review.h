@@ -14,12 +14,28 @@
 
 #define PSBT_MAX_OUTPUTS 16
 
+// An output of ours is only useful where a wallet app will look for it. The
+// device keeps nothing, so it goes by the transaction itself. An address of
+// ours is `far` unless its index is below PSBT_FREE_INDEXES, or no more than
+// PSBT_GAP_LIMIT (BIP 44's gap limit, Sparrow's default) past an input's in the
+// same account: an input at index n shows the wallet got that far. Either chain
+// counts, since a wallet's receive and change indexes grow at different paces
+// and a coin from receive address 3 says nothing about how much change it has
+// made. Below PSBT_FREE_INDEXES a wallet app finds it with a raised gap limit.
+// From PSBT_SCAN_LIMIT on it is far whatever the inputs say: a coin sent to a
+// high index on purpose would otherwise vouch for the next ones.
+#define PSBT_GAP_LIMIT 20
+#define PSBT_FREE_INDEXES 100
+#define PSBT_SCAN_LIMIT 1000
+
 struct PsbtOutput {
     char address[96];
     uint64_t amount;
     bool is_change;      // verified ours, internal chain (/1/n)
     bool is_self;        // verified ours, receive chain (/0/n): self-transfer
     bool suspicious;     // claims our fingerprint but doesn't verify
+    bool far;            // ours, but at an index a wallet app may not scan: shown with a warning
+    uint32_t index;      // its index on the chain, for ours
     char path[48];       // our key's derivation path for ours, e.g. m/84h/0h/0h/1/3
 };
 
@@ -36,6 +52,10 @@ enum PsbtError {
     PSBT_SUSPICIOUS,        // a "change" output failed verification
     PSBT_NEEDS_DESCRIPTOR,  // multisig inputs, but no wallet descriptor is loaded
     PSBT_WRONG_WALLET,      // multisig inputs that aren't the loaded descriptor's
+    PSBT_MIXED_NETWORK,     // inputs from both mainnet and testnet paths (coin type 0' and 1')
+    PSBT_NO_PREVIOUS_TX,    // several inputs, one without its full previous transaction: the fee can't be checked
+    PSBT_OTHER_ACCOUNT,     // an output of ours in an account none of the inputs is from
+    PSBT_NO_ADDRESS,        // coins to someone else's script that has no address to show
 };
 
 enum FeeLevel { FEE_OK = 0, FEE_HIGH, FEE_VERY_HIGH };

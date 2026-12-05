@@ -19,6 +19,9 @@
       <symbol id="i-out" viewBox="0 0 24 24"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></symbol>
       <symbol id="i-settings" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
       <symbol id="i-zap" viewBox="0 0 24 24"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+      <symbol id="i-server" viewBox="0 0 24 24"><rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 6h.01"/><path d="M6 18h.01"/></symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/></symbol>
       <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
       <symbol id="i-qr" viewBox="0 0 24 24"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></symbol>
       <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></symbol>
@@ -51,12 +54,12 @@
       </form>
       <div class="onboard-actions">
         <button id="unlock-go" form="unlock-form" class="primary wide"><span>Unlock</span></button>
-        <p class="hint" id="unlock-reset-hint" hidden>Dove forgets the wallet and server on this computer. Link it again from your signer; your coins stay where they are.</p>
+        <p class="hint" id="unlock-reset-hint" hidden>Dove forgets the wallet and server on this computer. Link it again from your signer; your coins stay where they are. A multisig wallet also needs its backup sheet, since the seeds alone can't bring it back.</p>
         <button type="button" id="unlock-reset" class="link center-block">Forgot password?</button>
       </div>
     </section>
 
-    <!-- First use: welcome, how many signers, link, server, password, check -->
+    <!-- First use: welcome, how many signers, link, password, check -->
     <section id="v-link" class="onboard">
       <div class="onboard-top">
         <span class="lockup"><img src="dove.svg" alt="">dove</span>
@@ -88,19 +91,6 @@
             <button type="button" data-backup="sheet" class="secondary wide"><svg><use href="#i-print"/></svg><span>Print backup sheet</span></button>
             <button type="button" data-backup="file" class="secondary wide"><svg><use href="#i-download"/></svg><span>Save as file</span></button>
             <button id="backup-copy" class="secondary wide copy"><svg><use href="#i-copy"/></svg><span>Copy descriptor</span></button>
-          </div>
-        </div>
-        <div id="wz-server" hidden>
-          <h1 class="display">Pick a server</h1>
-          <p class="para">Dove asks a server about your wallet's transactions.</p>
-          <div class="choices">
-            <button class="choice" data-server="public" aria-pressed="true"><span class="ic"><svg><use href="#i-zap"/></svg></span><span><b>Public server</b><small>Easy, but it sees your addresses.</small></span></button>
-            <button class="choice" data-server="own" aria-pressed="false"><span class="ic"><svg><use href="#i-settings"/></svg></span><span><b>My own node</b><small>Private: Electrum or Esplora you run.</small></span></button>
-          </div>
-          <div id="wz-own" class="paste" hidden>
-            <label class="field"><span>Server</span><input id="wz-url" spellcheck="false" autocomplete="off" placeholder="ssl://host:50002 or https://…"></label>
-            <label class="field"><span>Proxy</span><input id="wz-proxy" spellcheck="false" autocomplete="off" placeholder="none"></label>
-            <p class="field-hint">Using Tor with an Electrum server? Enter <code>socks5://127.0.0.1:9050</code>.</p>
           </div>
         </div>
         <form id="wz-password" hidden>
@@ -140,7 +130,7 @@
         <div id="link-ms" class="paste panel" hidden>
           <h2 class="left">Multisig wallet</h2>
           <p class="hint left">Paste the wallet's descriptor, or each cosigner's key on its own line.</p>
-          <p class="gf-hint"><img class="gf" src="goldfish.svg" alt="On Goldfish"><span>You'll find Goldfish's key in <b>Wallet options</b>, under <b>Connect wallet</b>.</span></p>
+          <p class="gf-hint"><img class="gf" src="goldfish.svg" alt="On Goldfish"><span>You'll find Goldfish's key in <b>Wallet options</b>, under <b>Multisig</b>, <b>Show my key</b>.</span></p>
           <textarea id="ms-keys" rows="6" spellcheck="false" placeholder="wsh(sortedmulti(2,[…]…))&#10;or&#10;[fingerprint/48h/1h/0h/2h]Vpub…&#10;[fingerprint/48h/1h/0h/2h]tpub…"></textarea>
           <button id="ms-scan" class="secondary"><svg><use href="#i-camera"/></svg><span>Scan a key or descriptor</span></button>
           <label class="field" id="ms-threshold-field"><span>Signatures needed</span><input id="ms-threshold" type="number" min="1" max="15" value="2"></label>
@@ -167,6 +157,7 @@
           <span class="wallet-id">
             <span class="pill" id="fp-pill"><svg><use href="#i-fingerprint"/></svg><span id="fp"></span><span id="fp-more" class="wide-only"></span><span id="net" class="net" hidden></span></span>
           </span>
+          <button id="conn" class="pill conn private"><svg><use href="#i-shield"/></svg><span id="conn-label" class="wide-only">Private · Tor</span></button>
           <button id="w-settings" class="icon settings" aria-label="Settings"><svg><use href="#i-settings"/></svg><span class="wide-only">Settings</span></button>
         </span>
       </header>
@@ -268,10 +259,17 @@
     <section id="v-settings" hidden>
       <header class="bar"><button class="back" aria-label="Back"><svg><use href="#i-back"/></svg></button><h2>Settings</h2></header>
       <form id="set-form">
-        <label class="field"><span>Server</span><input id="set-url" spellcheck="false" autocomplete="off" placeholder=""></label>
-        <p class="field-hint">For more privacy, use your own node: an Electrum server like <code>ssl://host:50002</code>, or an Esplora address like <code>https://…</code>. Leave it empty to use a public server.</p>
-        <label class="field"><span>Proxy</span><input id="set-proxy" spellcheck="false" autocomplete="off" placeholder="none"></label>
-        <p class="field-hint">Using Tor with an Electrum server? Enter <code>socks5://127.0.0.1:9050</code>.</p>
+        <p class="label">Find payments</p>
+        <div class="card radios">
+          <label class="radio"><input type="radio" name="set-mode" value="private"><span><b>Private</b><small>Through Tor. No server sees your addresses.</small></span></label>
+          <label class="radio"><input type="radio" name="set-mode" value="own"><span><b>My own node</b><small>Electrum, Esplora or Bitcoin Core you run.</small></span></label>
+          <label class="radio"><input type="radio" name="set-mode" value="public"><span><b>Public server</b><small>Quickest, but it sees your addresses.</small></span></label>
+        </div>
+        <div id="set-own" hidden>
+          <label class="field"><span>Server</span><input id="set-url" spellcheck="false" autocomplete="off" placeholder="ssl://host:50002, https://… or p2p://host:8333"></label>
+          <label class="field"><span>Proxy</span><input id="set-proxy" spellcheck="false" autocomplete="off" placeholder="none"></label>
+          <p class="field-hint">Enter <code>tor</code> to go through Dove's Tor (Electrum servers and <code>p2p://</code>).</p>
+        </div>
         <button id="set-save" class="primary wide"><span>Save</span></button>
         <p class="ok" id="set-ok" hidden></p>
       </form>
@@ -403,8 +401,7 @@
         <p class="para">It's on its way, and confirms once a miner puts it in a block.</p>
         <dl class="card kv"><dt>Transaction</dt><dd class="mono" id="sent-txid"></dd></dl>
         <div class="row">
-          <button id="sent-copy" class="secondary copy"><svg><use href="#i-copy"/></svg><span>Copy ID</span></button>
-          <button id="sent-explorer" class="secondary"><svg><use href="#i-external"/></svg>mempool.space</button>
+          <button id="sent-copy" class="secondary copy"><svg><use href="#i-copy"/></svg><span>Copy transaction ID</span></button>
         </div>
       </div>
       <div class="actions">

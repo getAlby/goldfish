@@ -1,7 +1,7 @@
 //! Tor built in, with arti (the Tor Project's Tor in Rust): nothing to
 //! install. It starts on first use and runs until Dove quits, behind a
-//! SOCKS5 proxy on a random localhost port that the broadcast's p2p node
-//! ([`crate::p2p`]) uses like any other proxy.
+//! SOCKS5 proxy on a random localhost port that the p2p node and the
+//! Electrum client use like any other proxy (proxy setting `tor`).
 
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
@@ -101,8 +101,10 @@ async fn serve(dir: PathBuf, ready: mpsc::Sender<Res<SocketAddr>>) {
 /// Just enough SOCKS5 (RFC 1928) for our own clients: no authentication,
 /// CONNECT, and Tor's RESOLVE (0xF0), which the p2p node uses to look up its
 /// DNS seeds through Tor. Every connection gets a circuit of its own, so
-/// each peer is reached through its own exit (most likely another one), and
-/// the peer we send to and the one we hear it back from don't share one.
+/// each peer is reached through its own exit (most likely another one): one
+/// exit can't feed both of the node's peers the same lie, or see all of a
+/// sync's traffic, and the peer we send to and the one we hear it back from
+/// don't share one.
 async fn socks5(mut s: TcpStream, tor: &TorClient<tor_rtcompat::PreferredRuntime>) -> Res<()> {
     let e = |e: std::io::Error| e.to_string();
     let mut prefs = StreamPrefs::new();

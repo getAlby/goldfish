@@ -4,6 +4,7 @@
 import base64, re, pathlib, hashlib, random, copy, struct, zlib
 import segno
 from embit.psbt import PSBT, DerivationPath
+from embit.transaction import Transaction
 from embit.ec import PrivateKey
 
 FW = pathlib.Path(__file__).resolve().parent.parent
@@ -16,11 +17,20 @@ def put(name, data):
     d.mkdir(parents=True, exist_ok=True)
     (d / hashlib.sha1(data).hexdigest()[:16]).write_bytes(data)
 
+def put_seedqr(data):
+    # fuzz_seedqr's first byte is the QR's mode (bit 0 set: byte mode)
+    put("seedqr", b"\x00" + data)
+    put("seedqr", b"\x01" + data)
+
 def cstr(name, text=None):
     m = re.search(r'%s\s*=\s*((?:"[^"]*"\s*)+);' % name, text or fixt)
     return "".join(re.findall(r'"([^"]*)"', m.group(1)))
 
-single_b64 = cstr("SINGLESIG_FRAME")
+# SeedSigner's frame with the transaction its coin comes from, as the signer
+# wants it; without it review stops at the first input.
+_ss = PSBT.parse(base64.b64decode(cstr("SINGLESIG_FRAME")))
+_ss.inputs[0].non_witness_utxo = Transaction.parse(bytes.fromhex(cstr("SINGLESIG_PREVIOUS_TX")))
+single_b64 = base64.b64encode(_ss.serialize()).decode()
 multi_b64 = cstr("UR_MULTISIG_BASE64")
 parts = re.findall(r"\"(UR:[^\"]+)\"", fixt, re.I)
 
@@ -51,9 +61,9 @@ put("ur", b"\x02" + bytes([0, 1]) + b"hello")
 # seedqr
 src = (FW / "test/test_seedqr/test_main.cpp").read_text()
 for digits in re.findall(r'"(\d{48}|\d{96})"', src):
-    put("seedqr", digits.encode())
-put("seedqr", bytes(range(16)))
-put("seedqr", bytes(range(32)))
+    put_seedqr(digits.encode())
+put_seedqr(bytes(range(16)))
+put_seedqr(bytes(range(32)))
 
 # address
 for a in ["bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu",
@@ -147,11 +157,11 @@ put("ur", b"\x02" + bytes([54, 3]) + bytes(random.randrange(256) for _ in range(
 
 # seedqr: lengths around the valid ones, index 2048, non-digits
 for n in (0, 1, 15, 17, 24, 31, 33, 47, 49, 95, 97):
-    put("seedqr", bytes(random.randrange(256) for _ in range(n)))
-    put("seedqr", ("1" * n).encode())
-put("seedqr", b"2048" * 12)
-put("seedqr", b"0000" * 11 + b"000\x00")
-put("seedqr", b" " + b"0" * 47)
+    put_seedqr(bytes(random.randrange(256) for _ in range(n)))
+    put_seedqr(("1" * n).encode())
+put_seedqr(b"2048" * 12)
+put_seedqr(b"0000" * 11 + b"000\x00")
+put_seedqr(b" " + b"0" * 47)
 
 # address: sign-message QRs and odd URIs
 for a in ["signmessage m/84h/0h/0h/0/0 ascii:hello", "signmessage m/84h/0h/0h/0/0 ascii:", "signmessage  ascii:x",
@@ -285,6 +295,7 @@ def psbt_variants(raw, our_fp):
     yield tweak(lambda p: setattr(p.outputs[-1], "value", 0))
     yield tweak(lambda p: setattr(p.inputs[0], "witness_script", None))
     yield tweak(lambda p: setattr(p.inputs[0], "witness_utxo", None))
+    yield tweak(lambda p: setattr(p.inputs[0], "non_witness_utxo", None))
     yield tweak(lambda p: setattr(p.inputs[0], "sighash_type", 2))
     yield tweak(lambda p: setattr(p.inputs[0], "sighash_type", 0x83))
     yield tweak(lambda p: p.inputs.append(copy.deepcopy(p.inputs[0])))

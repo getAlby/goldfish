@@ -5,7 +5,7 @@
 // the image are grey, like the simulator's border) is what the camera sees:
 // fitted to the 2x picture (480x360, as src/sim/fit.h), the 240x180 still
 // shrunk from it. Words are found on the still, then cut from the 2x picture
-// in bands as page_band does: page_band_shift, page_band_refine (kept only if
+// in bands of the size the board's heap allows (page_band_alloc), as page_band does: page_band_shift, page_band_refine (kept only if
 // it doesn't leave the band), page_strip_band, kept in the still's memory
 // (page_store: a strip past its 2x240x180 bytes is lost, read as blank
 // paper). No hand movement between the two pictures. Guessed rows (gaps in a column) are listed only when words
@@ -21,6 +21,12 @@
 #include "qrscan.h"
 #include "seed_create.h"
 #include "word_reader.h"
+// stb grows a PNG's inflated data without limit, so a small crafted file could
+// take gigabytes; no buffer for a real photo comes near 256 MB.
+#define STBI_LIMIT(n) ((size_t)(n) <= (256u << 20))
+#define STBI_MALLOC(n) (STBI_LIMIT(n) ? malloc(n) : nullptr)
+#define STBI_FREE(p) free(p)
+#define STBI_REALLOC(p, n) (STBI_LIMIT(n) ? realloc(p, n) : nullptr)
 #define STB_IMAGE_IMPLEMENTATION
 #include "../src/sim/stb_image.h"
 #include "../src/sim/fit.h"
@@ -72,11 +78,15 @@ int main(int argc, char **argv) {
             c.cut = false;
             page_strip_rows(&page, i, CAM_ZOOM, PAGE_SHIFT * CAM_ZOOM, &c.y0, &c.y1);
         }
-        // page_band_alloc, without a heap limit
+        // page_band_alloc: it halves the band until the heap gives it. In the
+        // simulator, which has the board's heap, the largest block left then is
+        // 91 KB: the 96 KB first ask (204 rows) fails and 102 rows are taken.
+        const size_t band_heap = 91 * 1024;
         int need = 1;
         for (int i = 0; i < nc; i++) need = cands[i].y1 - cands[i].y0 > need ? cands[i].y1 - cands[i].y0 : need;
         int band_rows = 96 * 1024 / ZW > need ? 96 * 1024 / ZW : need;
         if (band_rows > ZH) band_rows = ZH;
+        for (; band_rows >= 16 && (size_t)band_rows * ZW > band_heap; band_rows /= 2) {}
         size_t store_used = 0;
         // page_band, until every word is cut
         for (;;) {
@@ -118,8 +128,8 @@ int main(int argc, char **argv) {
             first = false;
             for (int k = 0; k < 8; k++)
                 printf("%s%.1f", k ? ", " : "", k % 2 ? (xy[k] * CAM_ZOOM - oy) / s + y0 : (xy[k] * CAM_ZOOM - ox) / s + x0);
-            printf("], \"column\": %d, \"row\": %d, \"guessed\": %s, \"word\": \"%s\", \"margin\": %.2f, \"ok\": %s}",
-                   page.words[i].column, page.words[i].row, page.words[i].guessed ? "true" : "false",
+            printf("], \"column\": %d, \"guessed\": %s, \"word\": \"%s\", \"margin\": %.2f, \"ok\": %s}",
+                   page.words[i].column, page.words[i].guessed ? "true" : "false",
                    res[i].word >= 0 ? seed_word(res[i].word) : "", res[i].margin, ok[i] ? "true" : "false");
         }
         printf("]}\n");

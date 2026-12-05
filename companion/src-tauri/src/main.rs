@@ -14,17 +14,35 @@ use age::secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
-/// What survives a restart: the watch-only key and the server. Saved as
+/// What survives a restart: the watch-only key, the server and the wallet's
+/// history. Saved as
 /// settings.json in the app's data folder, or, with a password, locked in
 /// settings.age (age format, scrypt). The seed is never here.
 #[derive(Default, Clone, Serialize, Deserialize)]
 struct Settings {
     key: Option<String>,
     server: ServerConfig,
+    /// what the wallet knew at the last sync: its transactions and the last
+    /// block synced. Nothing the key doesn't already show anyone who has it.
+    #[serde(default)]
+    chain: Option<bdk_wallet::ChangeSet>,
+    /// "this wallet is new": nothing was ever paid to it, so its first p2p
+    /// sync skips the scan of past blocks. Cleared once it has synced.
+    #[serde(default)]
+    new_wallet: bool,
     /// The newest receive address handed out, so a restart doesn't show an
     /// older one again before any coins have reached it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     receive_index: Option<u32>,
+}
+
+/// Move the wallet's changes since the last call into the saved settings.
+/// The caller saves them.
+fn keep_changes(app: &mut App) {
+    if let Some(cs) = app.wallet.as_mut().and_then(|w| w.take_staged()) {
+        use bdk_wallet::chain::Merge;
+        app.settings.chain.get_or_insert_with(Default::default).merge(cs);
+    }
 }
 
 fn settings_path(h: &AppHandle, ext: &str) -> Res<PathBuf> {
@@ -80,7 +98,7 @@ fn save_settings(h: &AppHandle) -> Res<()> {
 fn open_settings(app: &mut App, settings: Settings) {
     if let Some(key) = settings.key.clone() {
         if let Ok(account) = parse_wallet(&key) {
-            app.wallet = account.wallet().ok();
+            app.wallet = account.wallet_from(settings.chain.clone()).ok();
             if let (Some(w), Some(i)) = (app.wallet.as_mut(), settings.receive_index) {
                 let _ = w.reveal_addresses_to(KeychainKind::External, i);
             }
@@ -108,6 +126,8 @@ struct App {
     password: Option<SecretString>,
     /// the checked firmware.uf2, waiting for the board's drive
     firmware: Option<Vec<u8>>,
+    /// set to stop the p2p sync running now
+    stop_sync: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 type Shared = Mutex<App>;
@@ -137,6 +157,8 @@ fn link_account(app: &mut App, account: Account) -> Res<Overview> {
         app.settings.receive_index = None;
     }
     app.settings.key = Some(saved);
+    app.settings.chain = None;
+    app.settings.new_wallet = false;
     Ok(overview)
 }
 
@@ -301,18 +323,25 @@ fn forget_wallet(handle: AppHandle, state: State<Shared>) -> Res<()> {
         unlocked(&app)?;
         (app.account, app.wallet, app.unsigned, app.encoder, app.signed) = (None, None, None, None, None);
         (app.settings.key, app.settings.receive_index) = (None, None);
+        app.settings.chain = None;
+        app.settings.new_wallet = false;
     }
     save_settings(&handle)
 }
 
-/// Check the server answers, then save it.
+/// Check the server answers, then save it. The peer-to-peer network isn't
+/// asked for fees here (before a first sync that means fetching years of
+/// block headers); its built-in Tor is started, so a Tor problem shows now.
 #[tauri::command(async)]
-fn set_server(url: String, proxy: String, handle: AppHandle, state: State<Shared>) -> Res<FeeRates> {
+fn set_server(url: String, proxy: String, handle: AppHandle, state: State<Shared>) -> Res<Option<FeeRates>> {
     let server = ServerConfig { url: url.trim().into(), proxy: proxy.trim().into() };
     let network = state.lock().unwrap().account.as_ref().map(|a| a.network).unwrap_or(bdk_wallet::bitcoin::Network::Signet);
     let backend = server.connect(network)?;
     backend.check_network(network)?;
-    let rates = backend.fee_rates()?;
+    let rates = match backend {
+        Backend::P2p(_) => None,
+        b => Some(b.fee_rates()?),
+    };
     {
         let mut app = state.lock().unwrap();
         unlocked(&app)?;
@@ -322,13 +351,29 @@ fn set_server(url: String, proxy: String, handle: AppHandle, state: State<Shared
     Ok(rates)
 }
 
-fn backend(state: &State<Shared>) -> Res<Backend> {
-    let (server, network) = {
+/// "This wallet is new", during a first p2p sync: stop scanning past blocks
+/// and follow only new ones. The page syncs again once the scan has stopped.
+#[tauri::command]
+fn skip_scan(handle: AppHandle, state: State<Shared>) -> Res<()> {
+    {
         let mut app = state.lock().unwrap();
-        let network = loaded(&mut app)?.0.network;
-        (app.settings.server.clone(), network)
+        app.settings.new_wallet = true;
+        app.stop_sync.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    save_settings(&handle)
+}
+
+fn backend(state: &State<Shared>) -> Res<Backend> {
+    let (server, network, start) = {
+        let mut app = state.lock().unwrap();
+        let server = app.settings.server.clone();
+        let (a, w) = loaded(&mut app)?;
+        (server, a.network, p2p::start_for(w))
     };
-    let backend = server.connect(network)?;
+    let mut backend = server.connect(network)?;
+    if let Backend::P2p(p) = &mut backend {
+        p.start = start;
+    }
     backend.check_network(network)?;
     Ok(backend)
 }
@@ -339,17 +384,53 @@ fn fee_rates(state: State<Shared>) -> Res<FeeRates> {
 }
 
 #[tauri::command(async)]
-fn sync(state: State<Shared>) -> Res<Overview> {
+fn sync(handle: AppHandle, state: State<Shared>) -> Res<Overview> {
+    {
+        // a sync still running (say, of the server before Settings changed
+        // it) stops: its result would be stale
+        let mut app = state.lock().unwrap();
+        app.stop_sync.store(true, std::sync::atomic::Ordering::Relaxed);
+        app.stop_sync = Default::default();
+    }
     let backend = backend(&state)?;
+    if let Backend::P2p(p) = &backend {
+        let (client, span, stop) = {
+            let mut app = state.lock().unwrap();
+            let new = app.settings.new_wallet;
+            let stop = app.stop_sync.clone();
+            let (client, span) = p.prepare(loaded(&mut app)?.1, new)?;
+            (client, span, stop)
+        };
+        let h = handle.clone();
+        let progress = move |p: p2p::Progress| drop(h.emit("sync-progress", p));
+        let update = p2p::P2p::run(client, span, progress, stop)?;   // no lock held over the network
+        let overview = {
+            let mut app = state.lock().unwrap();
+            let (a, w) = loaded(&mut app)?;
+            w.apply_update(update).map_err(|e| e.to_string())?;
+            let overview = overview(a, w);
+            keep_changes(&mut app);
+            app.settings.new_wallet = false;
+            overview
+        };
+        save_settings(&handle)?;
+        return Ok(overview);
+    }
     let request = {
         let mut app = state.lock().unwrap();
         loaded(&mut app)?.1.start_full_scan().build()
     };
     let update = backend.full_scan(request)?;   // no lock held over the network
-    let mut app = state.lock().unwrap();
-    let (a, w) = loaded(&mut app)?;
-    w.apply_update(update).map_err(|e| e.to_string())?;
-    Ok(overview(a, w))
+    let overview = {
+        let mut app = state.lock().unwrap();
+        let (a, w) = loaded(&mut app)?;
+        w.apply_update(update).map_err(|e| e.to_string())?;
+        let overview = overview(a, w);
+        keep_changes(&mut app);
+        overview
+    };
+    save_settings(&handle)?;
+    Ok(overview)
 }
 
 #[derive(Serialize)]
@@ -556,12 +637,18 @@ fn scan_start(mode: String, handle: AppHandle, state: State<Shared>) -> Res<()> 
     let device = std::env::var("GOLDFISH_CAMERA").unwrap_or_else(|_| "/dev/video0".into());
     let h = handle.clone();
     let preview_handle = handle.clone();
+    let mut texts = TextScanner::default();
     let camera = Camera::start(&device, move |text| {
         let shared = h.state::<Shared>();
         if mode == "text" {
-            // a cosigner's key or a descriptor, for the page to place
-            let _ = h.emit("text", text);
-            return true;
+            // a cosigner's key or a descriptor (the backup sheet's in parts), for the page to place
+            return match texts.receive(&text) {
+                Ok(Some(text)) => {
+                    let _ = h.emit("text", text);
+                    true
+                }
+                Ok(None) | Err(_) => false,   // more parts to come, or a damaged one: keep looking
+            };
         }
         if mode == "key" {
             let linked = link(&mut shared.lock().unwrap(), &text);
@@ -621,13 +708,13 @@ fn tor_ready(state: State<Shared>) -> Res<bool> {
 /// `via_server`: through the wallet's server after all, when Tor or the
 /// peers couldn't be reached and the user chose to.
 #[tauri::command(async)]
-fn broadcast_signed(via_server: bool, state: State<Shared>) -> Res<String> {
+fn broadcast_signed(via_server: bool, handle: AppHandle, state: State<Shared>) -> Res<String> {
     let (tx, network, start, tor) = {
         let mut app = state.lock().unwrap();
         let tor = !via_server && over_tor(&app);
         let tx = app.signed.clone().ok_or("nothing signed")?;
         let w = loaded(&mut app)?.1;
-        (tx, w.network(), p2p::start(w), tor)
+        (tx, w.network(), p2p::broadcast_start(w), tor)
     };
     let txid = if tor { p2p::broadcast(network, start, Some(tor::proxy()?), &tx)? } else { backend(&state)?.broadcast(&tx)? };
     let mut app = state.lock().unwrap();
@@ -636,6 +723,10 @@ fn broadcast_signed(via_server: bool, state: State<Shared>) -> Res<String> {
     }
     app.signed = None;
     app.unsigned = None;
+    keep_changes(&mut app);
+    drop(app);
+    // it's sent either way; an unsaved change goes with the next save
+    let _ = save_settings(&handle);
     Ok(txid.to_string())
 }
 
@@ -695,6 +786,7 @@ fn main() {
             save_backup_sheet,
             set_server,
             fee_rates,
+            skip_scan,
             create_bump,
             import_key,
             sync,

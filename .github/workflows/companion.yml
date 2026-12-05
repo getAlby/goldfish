@@ -5,7 +5,7 @@ name: Companion
 # the companion's round trip drives the simulator.
 on:
   push:
-    branches: [main]
+    branches: [master]
     paths: [companion/**, firmware/src/app/**, firmware/e2e/**, .github/workflows/companion.yml]
   pull_request:
     paths: [companion/**, firmware/src/app/**, firmware/e2e/**, .github/workflows/companion.yml]
@@ -24,6 +24,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: 0.13.9   # checked against the checksum this action version ships
+          require-checksums: true
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.platformio
@@ -35,7 +38,8 @@ jobs:
             ~/.cargo/git
             companion/src-tauri/target
           key: cargo-${{ hashFiles('companion/src-tauri/Cargo.lock') }}
-      - run: uv tool install platformio==6.1.19
+      # PlatformIO and every Python package it needs, hash-checked
+      - run: uv venv ~/pio && uv pip install -p ~/pio --require-hashes -r "$GITHUB_WORKSPACE/.github/requirements/platformio.txt" && echo ~/pio/bin >> "$GITHUB_PATH"
       # Tauri on Linux needs WebKitGTK; the camera's V4L2 bindings need libclang;
       # the simulator links against X11.
       - run: >-

@@ -8,7 +8,7 @@ Nothing is ever saved on the device, the board has no Wi-Fi or Bluetooth
 hardware, and the firmware has no USB stack, so the USB cable only powers it:
 transactions go in and out through the camera and the screen.
 
-🌐 [Website](https://reneaaron.github.io/goldfish/)
+🌐 [Website](https://goldfish.getalby.com/)
 
 ![Goldfish start screen: Scan QR or enter words](marketing/renders/out/07_hero_home.png)
 
@@ -18,15 +18,19 @@ transactions go in and out through the camera and the screen.
   <img src="marketing/renders/out/13_backup_copy.png" width="32%" alt="Writing a new seed's words onto a paper word card">
 </p>
 
-Status: early, not for real funds. The firmware runs on the Waveshare board
+Status: the firmware runs on the Waveshare board
 (screen, touch and camera), in a desktop simulator, and in the browser
 (WebAssembly: plug in the device at the top of the website). It loads seeds from a
-photo of a handwritten backup (experimental), typed words or a SeedQR, makes new
+photo of a handwritten backup, typed words or a SeedQR, makes new
 seeds from dice, coins or drawn words, and reviews and signs
 single-sig and multisig transactions. On a real board,
 one 2-of-3 multisig wallet has been set up with Sparrow 2.5.2 on signet and a
 transaction signed and broadcast, and single-sig transactions have been
-signed with Sparrow, on mainnet too. The code hasn't been reviewed or audited.
+signed with Sparrow, on mainnet too.
+
+There has been no paid audit, and there won't be one. The code has been through
+several rounds of review by different AI models. Don't trust, verify:
+the website has [a prompt to hand your own coding agent](https://goldfish.getalby.com/#verify).
 
 ## Repository
 
@@ -42,7 +46,7 @@ signed with Sparrow, on mainnet too. The code hasn't been reviewed or audited.
 
 ## How it works
 
-1. Scan your written words (12 or 24, experimental): hold the paper
+1. Scan your written words (12 or 24): hold the paper
    still in front of the camera, then check each word the device read
    against it. Or type the words; a SeedQR scans too. The device shows
    the seed's fingerprint so you can match it with your wallet. New seed
@@ -56,14 +60,20 @@ signed with Sparrow, on mainnet too. The code hasn't been reviewed or audited.
    your balance and builds transactions.
 3. Sign transaction: Scan QR on the transaction from your wallet, check the
    amount, fee, change and every address, slide to sign, and scan the signed
-   QR back into your wallet to broadcast it.
+   QR back into your wallet to broadcast it. A payment that spends several
+   coins needs each coin's previous transaction, to check the fee. Sparrow's
+   QR leaves them out, so from Sparrow you can spend one coin at a time;
+   Dove (`companion/`) sends them.
 4. Verify address: Scan QR on a receive address to confirm it belongs to your
    seed. Signing and verifying share the one scanner.
-5. Child seed: derive a BIP-85 child seed and back it up as words and a QR
-   card, like a new seed.
-6. Multisig: show your wallet's descriptor QR to Scan QR, check it on the
-   device, then sign that wallet's transactions as
-   one of its cosigners (native segwit `wsh(sortedmulti)`).
+5. Child seed: derive a BIP-85 child seed from your seed and a number, then
+   sign with it (no words to write down), or export it to another wallet: its
+   words, a Standard SeedQR for a phone wallet, or a Compact one for a
+   signing device.
+6. Multisig: in Wallet options, Show my key gives this seed's key for a new
+   wallet; Load multisig takes the wallet's descriptor QR to check on the
+   device. Then sign that wallet's transactions as one of its cosigners
+   (native segwit `wsh(sortedmulti)`).
 
 On any screen, drag down from the top edge to set the screen's brightness.
 
@@ -82,5 +92,5 @@ simulator's test images, and [`case/README.md`](case/README.md) for printing.
 
 ## Roadmap
 
-Tracked as [issues](https://github.com/reneaaron/goldfish/issues):
+Tracked as [issues](https://github.com/getAlby/goldfish/issues):
 address explorer and more.

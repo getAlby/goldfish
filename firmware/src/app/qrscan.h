@@ -5,9 +5,16 @@
 // QR decoding of grayscale camera frames with quirc. The platform (board camera
 // or simulator image loader) supplies frames; the app only sees decoded payloads.
 
+// QR encoding modes, as quirc numbers them (QUIRC_DATA_TYPE_*).
+#define QR_MODE_NUMERIC 1
+#define QR_MODE_ALPHA   2
+#define QR_MODE_BYTE    4
+#define QR_MODE_KANJI   8
+
 struct QrPayload {
     uint8_t data[3072];     // enough for a single-frame base64 PSBT
     size_t len;
+    int mode;               // QR_MODE_*: the highest mode of the QR's segments
 };
 
 bool qrscan_init(int width, int height);
@@ -44,3 +51,18 @@ void platform_camera_stop();
 uint8_t *platform_camera_still(int *width, int *height, size_t *room);
 bool platform_camera_band(int y0, int rows, uint8_t *buf);
 void platform_camera_still_free();
+// Platform hook: Scan seed holds a seed still (a SeedQR or a written page), so
+// auto exposure may go up to 40ms there; other scans keep it short for
+// animated QRs. The board only; a no-op in sim and web.
+void platform_camera_long_exposure(bool on);
+// Platform hook: Scan QR's 2x zoom, for a code too fine for the whole view:
+// while on, platform_camera_frame gives the middle of the view at twice the
+// size (still 240x180). The simulator and the browser ignore it.
+void platform_camera_zoom(bool on);
+// Platform hook: in light too dim for one frame (the board, at its highest
+// gain), make the still the mean of several, waited for (up to ~0.4s: call
+// it from a timer, not a tap, with the user told to hold still). True if it
+// did: then the bands would be as noisy as one frame, and the app cuts the
+// strips from the still instead. False in sim and web, unless SIM_DIM is set
+// (to test that path).
+bool platform_camera_still_average();

@@ -251,6 +251,40 @@ static void test_faint_ink() {
     free(hi);
 }
 
+// A real board still (sim/samples/board_grainy_card.png, 480x360): a 12-word
+// test seed in pale pencil capitals on a ruled sheet, a little out of focus.
+// The paper's grain passes the pale-ink bar as many small blobs; the letter
+// height must still come from the letters, or every real letter is too tall
+// to be one and only specks are found. Found on the half-size preview, cut
+// from the full picture, as on the board.
+static const char *const GRAINY[12] = {"powder", "gym", "until", "hero", "advice", "consider",
+                                       "pool", "fall", "matrix", "snap", "garden", "canoe"};
+
+static void test_grainy_board_still() {
+    int w, h, n;
+    uint8_t *hi = stbi_load("sim/samples/board_grainy_card.png", &w, &h, &n, 1);
+    TEST_ASSERT_NOT_NULL(hi);
+    const int lw = w / 2, lh = h / 2;
+    uint8_t *low = (uint8_t *)malloc((size_t)lw * lh);
+    for (int y = 0; y < lh; y++)
+        for (int x = 0; x < lw; x++)
+            low[y * lw + x] = uint8_t((hi[2 * y * w + 2 * x] + hi[2 * y * w + 2 * x + 1] + hi[(2 * y + 1) * w + 2 * x] +
+                                       hi[(2 * y + 1) * w + 2 * x + 1]) / 4);
+    TEST_ASSERT_TRUE(page_find(low, lw, lh, &page));
+    static uint8_t strip[WR_H * WR_W];
+    int in_place = 0;
+    for (int i = 0; i < page.n; i++) {
+        page_strip_band(hi, 0, h, 2, 0, 0, &page, i, strip);
+        WordResult r;
+        if (i < 12 && word_reader_read(strip, nullptr, &r) && !strcmp(GRAINY[i], seed_word(r.word))) in_place++;
+    }
+    printf("grainy board still: %d words found, %d read in place\n", page.n, in_place);
+    TEST_ASSERT_LESS_OR_EQUAL(14, page.n);
+    TEST_ASSERT_GREATER_OR_EQUAL(10, in_place);
+    free(low);
+    stbi_image_free(hi);
+}
+
 // The sample page held over a dark table (60, a little grainy) in the board's
 // 4:3 view, 3 degrees turned, 80% as wide as the view, its top edge a tenth of
 // the way down: the frame's top shows the table, darker still along the
@@ -348,11 +382,11 @@ static void test_last_row_at_card_edge() {
     stbi_image_free(img);
     TEST_ASSERT_TRUE(page_find(low, lw, lh, &page));
     const float k = float(lw) / w;
-    bool lion = word_at(345 * k, 718 * k), enroll = word_at(880 * k, 733 * k);   // the last row, both columns
-    printf("card cut under its last row: %d words found, LION %s, ENROLL %s\n", page.n, lion ? "found" : "missed",
-           enroll ? "found" : "missed");
-    TEST_ASSERT_TRUE(lion);
-    TEST_ASSERT_TRUE(enroll);
+    bool glass = word_at(345 * k, 718 * k), satoshi = word_at(880 * k, 733 * k);   // the last row, both columns
+    printf("card cut under its last row: %d words found, GLASS %s, SATOSHI %s\n", page.n, glass ? "found" : "missed",
+           satoshi ? "found" : "missed");
+    TEST_ASSERT_TRUE(glass);
+    TEST_ASSERT_TRUE(satoshi);
     free(low);
 }
 
@@ -382,6 +416,109 @@ static void test_bold_writing_big() {
     free(bold);
 }
 
+// Two words without tall letters ("cream" over "ocean") on rows written close
+// together: each is about 0.6 of a word tall, so together they're as tall as
+// a word and a bit. They touch but don't overlap: two words, not one word's
+// pieces. Letters here are plain blocks: 4 to a word, words 20 (tall) or 12
+// pixels high, two columns of six.
+static void test_short_words_stacked_close() {
+    const int W = 240, H = 180;
+    static uint8_t img[W * H];
+    memset(img, 210, sizeof(img));
+    auto word = [&](int x, int y, int hgt) {
+        for (int l = 0; l < 4; l++)
+            for (int yy = y; yy < y + hgt; yy++)
+                for (int xx = x + l * 11; xx < x + l * 11 + 8; xx++) img[yy * W + xx] = 40;
+    };
+    // column 1: rows 3 and 4 short, 1 pixel apart; column 2: tall words, evenly spaced
+    const int ys[6] = {10, 38, 66, 79, 104, 132}, hs[6] = {20, 20, 12, 12, 20, 20};
+    for (int r = 0; r < 6; r++) {
+        word(20, ys[r], hs[r]);
+        word(130, 10 + 28 * r, 20);
+    }
+    TEST_ASSERT_TRUE(page_find(img, W, H, &page));
+    int found = 0;
+    for (int i = 0; i < page.n; i++) found += !page.words[i].guessed;
+    printf("two short words stacked close: %d words found\n", found);
+    TEST_ASSERT_EQUAL(12, found);
+}
+
+// A blurry still (dim light, a moving hand): a letter runs into the one below
+// it, joined by a thin neck. The two rows are still two words, not one box
+// over both. A long tail on a letter of the last row ("g", "y"), as tall
+// against its row but stroke-thick all the way, isn't cut off.
+static void test_rows_run_together() {
+    const int W = 240, H = 180;
+    static uint8_t img[W * H];
+    memset(img, 210, sizeof(img));
+    auto box = [&](int x0, int y0, int x1, int y1) {
+        for (int yy = y0; yy < y1; yy++)
+            for (int xx = x0; xx < x1; xx++) img[yy * W + xx] = 40;
+    };
+    auto word = [&](int x, int y) {
+        for (int l = 0; l < 4; l++) box(x + l * 11, y, x + l * 11 + 8, y + 16);
+    };
+    for (int r = 0; r < 6; r++) {
+        word(20, 10 + 22 * r);
+        word(130, 10 + 22 * r);
+    }
+    box(34, 10 + 22 * 2 + 16, 36, 10 + 22 * 3);         // column 1: rows 3 and 4 joined by a neck (under 40 pixels down, so not a line the eraser takes)
+    box(152, 10 + 22 * 5 + 16, 155, 10 + 22 * 5 + 34);  // column 2: a tail under row 6
+    TEST_ASSERT_TRUE(page_find(img, W, H, &page));
+    int found = 0, tall = 0;
+    float tail = 0;
+    for (int i = 0; i < page.n; i++) {
+        const PageWord &pw = page.words[i];
+        if (pw.guessed) continue;
+        found++;
+        tall += pw.v1 - pw.v0 > 22 && pw.u0 < 100;   // a box over two rows of column 1
+        if (pw.u0 > 100 && pw.v0 > 10 + 22 * 5 - 4) tail = pw.v1;
+    }
+    printf("rows run together: %d words found, %d over two rows, last row ends at %.0f\n", found, tall, tail);
+    TEST_ASSERT_EQUAL(12, found);
+    TEST_ASSERT_EQUAL(0, tall);
+    TEST_ASSERT_TRUE(tail >= 10 + 22 * 5 + 30);   // the tail is still part of its word
+}
+
+// Grain on a dark still pulls the page's letter height down (here to 9, by
+// dashes of grain between the columns), so every letter of an ordinary row is
+// twice that. Letters with a thin waist ("8", "B", "X") are as tall as the
+// letters beside them, so they aren't cut in half.
+static void test_grain_lowers_letter_height() {
+    const int W = 240, H = 180;
+    static uint8_t img[W * H];
+    memset(img, 210, sizeof(img));
+    auto box = [&](int x0, int y0, int x1, int y1) {
+        for (int yy = y0; yy < y1; yy++)
+            for (int xx = x0; xx < x1; xx++) img[yy * W + xx] = 40;
+    };
+    auto word = [&](int x, int y) {   // three letters, each two blocks joined by a thin waist
+        for (int l = 0; l < 3; l++) {
+            box(x + l * 11, y, x + l * 11 + 8, y + 8);
+            box(x + l * 11 + 3, y + 8, x + l * 11 + 5, y + 12);
+            box(x + l * 11, y + 12, x + l * 11 + 8, y + 20);
+        }
+    };
+    for (int r = 0; r < 6; r++) {
+        word(20, 10 + 28 * r);
+        word(130, 10 + 28 * r);
+    }
+    const int dash_x[9] = {76, 88, 100, 112, 184, 196, 208, 220, 232};
+    for (int c = 0; c < 9; c++)   // grain: dashes 2 x 9, too narrow to be words
+        for (int y = 0; y + 9 <= H; y += 10) box(dash_x[c], y, dash_x[c] + 2, y + 9);
+    TEST_ASSERT_TRUE(page_find(img, W, H, &page));
+    int found = 0, short_ = 0;
+    for (int i = 0; i < page.n; i++) {
+        const PageWord &pw = page.words[i];
+        if (pw.guessed) continue;
+        found++;
+        short_ += pw.v1 - pw.v0 < 16;   // half a letter: a word cut at its waist
+    }
+    printf("grain lowers the letter height: %d words found, %d cut at the waist\n", found, short_);
+    TEST_ASSERT_EQUAL(12, found);
+    TEST_ASSERT_EQUAL(0, short_);
+}
+
 static void test_blank_page() {
     memset(gray, 210, (size_t)gw * gh);
     TEST_ASSERT_FALSE(page_find(gray, gw, gh, &page));
@@ -395,9 +532,13 @@ int main() {
     RUN_TEST(test_band_refine);
     RUN_TEST(test_dim_page);
     RUN_TEST(test_faint_ink);
+    RUN_TEST(test_grainy_board_still);
     RUN_TEST(test_page_on_dark_table);
     RUN_TEST(test_last_row_at_card_edge);
     RUN_TEST(test_bold_writing_big);
+    RUN_TEST(test_short_words_stacked_close);
+    RUN_TEST(test_rows_run_together);
+    RUN_TEST(test_grain_lowers_letter_height);
     RUN_TEST(test_blank_page);
     return UNITY_END();
 }

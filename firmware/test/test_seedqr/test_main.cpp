@@ -23,7 +23,7 @@ static const char *SPEC12_BITS =
 
 void test_standard_24() {
     SeedEntropy e;
-    TEST_ASSERT_EQUAL(SEEDQR_OK, seedqr_decode((const uint8_t *)V1_STANDARD, strlen(V1_STANDARD), &e));
+    TEST_ASSERT_EQUAL(SEEDQR_OK, seedqr_decode((const uint8_t *)V1_STANDARD, strlen(V1_STANDARD), false, &e));
     TEST_ASSERT_EQUAL(32, e.len);
     TEST_ASSERT_EQUAL(24, seedqr_word_count(e));
     uint8_t want[32];
@@ -35,17 +35,29 @@ void test_compact_24() {
     uint8_t raw[32];
     from_bits(V1_COMPACT_BITS, raw, 32);
     SeedEntropy e;
-    TEST_ASSERT_EQUAL(SEEDQR_OK, seedqr_decode(raw, 32, &e));
+    TEST_ASSERT_EQUAL(SEEDQR_OK, seedqr_decode(raw, 32, true, &e));
     TEST_ASSERT_EQUAL_HEX8_ARRAY(raw, e.bytes, 32);
 }
 
 void test_standard_12() {
     SeedEntropy e;
-    TEST_ASSERT_EQUAL(SEEDQR_OK, seedqr_decode((const uint8_t *)SPEC12_STANDARD, 48, &e));
+    TEST_ASSERT_EQUAL(SEEDQR_OK, seedqr_decode((const uint8_t *)SPEC12_STANDARD, 48, false, &e));
     TEST_ASSERT_EQUAL(16, e.len);
     uint8_t want[16];
     from_bits(SPEC12_BITS, want, 16);
     TEST_ASSERT_EQUAL_HEX8_ARRAY(want, e.bytes, 16);
+}
+
+// Encoding gives back the spec's digits, and they decode to the same entropy.
+void test_standard_encode() {
+    const char *vectors[] = {SPEC12_STANDARD, V1_STANDARD};
+    for (const char *v : vectors) {
+        SeedEntropy e;
+        TEST_ASSERT_EQUAL(SEEDQR_OK, seedqr_decode((const uint8_t *)v, strlen(v), false, &e));
+        char out[97];
+        seedqr_standard(e, out);
+        TEST_ASSERT_EQUAL_STRING(v, out);
+    }
 }
 
 void test_bad_checksum() {
@@ -53,7 +65,7 @@ void test_bad_checksum() {
     memcpy(s, SPEC12_STANDARD, 49);
     memcpy(s + 44, "1211", 4);     // change the last (checksum) word
     SeedEntropy e;
-    TEST_ASSERT_EQUAL(SEEDQR_BAD_CHECKSUM, seedqr_decode((const uint8_t *)s, 48, &e));
+    TEST_ASSERT_EQUAL(SEEDQR_BAD_CHECKSUM, seedqr_decode((const uint8_t *)s, 48, false, &e));
     TEST_ASSERT_EQUAL(0, e.len);
 }
 
@@ -62,13 +74,34 @@ void test_bad_index() {
     memcpy(s, SPEC12_STANDARD, 49);
     memcpy(s, "2048", 4);
     SeedEntropy e;
-    TEST_ASSERT_EQUAL(SEEDQR_BAD_WORD_INDEX, seedqr_decode((const uint8_t *)s, 48, &e));
+    TEST_ASSERT_EQUAL(SEEDQR_BAD_WORD_INDEX, seedqr_decode((const uint8_t *)s, 48, false, &e));
 }
 
 void test_not_seedqr() {
     const char *url = "https://example.com";
     SeedEntropy e;
-    TEST_ASSERT_EQUAL(SEEDQR_NOT_SEEDQR, seedqr_decode((const uint8_t *)url, strlen(url), &e));
+    TEST_ASSERT_EQUAL(SEEDQR_NOT_SEEDQR, seedqr_decode((const uint8_t *)url, strlen(url), true, &e));
+}
+
+// A Standard SeedQR is digits whatever mode its QR is in (the checksum guards it).
+void test_standard_in_byte_mode() {
+    SeedEntropy e;
+    TEST_ASSERT_EQUAL(SEEDQR_OK, seedqr_decode((const uint8_t *)SPEC12_STANDARD, 48, true, &e));
+    TEST_ASSERT_EQUAL(16, e.len);
+}
+
+// 16 or 32 bytes are a Compact SeedQR only from a byte-mode QR: the same
+// characters from a text (alphanumeric) or numeric QR are no seed.
+void test_compact_needs_byte_mode() {
+    const char *texts[] = {"CORRECT HORSE BA", "1234567890123456", "THIRTY TWO CHARACTERS OF TEXT 32"};
+    for (const char *t : texts) {
+        SeedEntropy e;
+        TEST_ASSERT_EQUAL_MESSAGE(SEEDQR_NOT_SEEDQR, seedqr_decode((const uint8_t *)t, strlen(t), false, &e), t);
+        TEST_ASSERT_EQUAL(0, e.len);
+    }
+    SeedEntropy e;
+    TEST_ASSERT_EQUAL(SEEDQR_OK, seedqr_decode((const uint8_t *)texts[0], 16, true, &e));
+    TEST_ASSERT_EQUAL(16, e.len);
 }
 
 int main() {
@@ -76,8 +109,11 @@ int main() {
     RUN_TEST(test_standard_24);
     RUN_TEST(test_compact_24);
     RUN_TEST(test_standard_12);
+    RUN_TEST(test_standard_encode);
     RUN_TEST(test_bad_checksum);
     RUN_TEST(test_bad_index);
     RUN_TEST(test_not_seedqr);
+    RUN_TEST(test_standard_in_byte_mode);
+    RUN_TEST(test_compact_needs_byte_mode);
     return UNITY_END();
 }

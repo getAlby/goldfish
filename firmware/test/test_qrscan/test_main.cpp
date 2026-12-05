@@ -45,15 +45,32 @@ void test_standard_seedqr() {
     TEST_ASSERT_TRUE(qrscan_frame(frame, &p));
     TEST_ASSERT_EQUAL(strlen(V1_STANDARD), p.len);
     TEST_ASSERT_EQUAL_MEMORY(V1_STANDARD, p.data, p.len);
+    TEST_ASSERT_EQUAL(QR_MODE_NUMERIC, p.mode);
 }
 
 void test_compact_seedqr() {
     load("sim/samples/vector4_compact_12word.png");
     TEST_ASSERT_TRUE(qrscan_frame(frame, &p));
     TEST_ASSERT_EQUAL(16, p.len);
+    TEST_ASSERT_EQUAL(QR_MODE_BYTE, p.mode);
     SeedEntropy e;
-    TEST_ASSERT_EQUAL(SEEDQR_OK, seedqr_decode(p.data, p.len, &e));
+    TEST_ASSERT_EQUAL(SEEDQR_OK, seedqr_decode(p.data, p.len, p.mode == QR_MODE_BYTE, &e));
     TEST_ASSERT_EQUAL(12, seedqr_word_count(e));
+}
+
+// Every SeedQR in sim/samples still loads with its QR's own mode.
+void test_sample_seedqrs() {
+    const char *files[] = {"sim/samples/vector1_compact_24word.png", "sim/samples/vector1_standard_24word.png",
+                           "sim/samples/vector4_compact_12word.png", "sim/samples/vector4_standard_12word.png",
+                           "sim/samples/demoseed_happy_gold_fish_12word.png",
+                           "sim/samples/testseed_height_demise_standard_12word.png"};
+    for (const char *f : files) {
+        load(f);
+        TEST_ASSERT_TRUE_MESSAGE(qrscan_frame(frame, &p), f);
+        SeedEntropy e;
+        TEST_ASSERT_EQUAL_MESSAGE(SEEDQR_OK, seedqr_decode(p.data, p.len, p.mode == QR_MODE_BYTE, &e), f);
+        seedqr_wipe(&e);
+    }
 }
 
 void test_psbt() {
@@ -78,6 +95,7 @@ int main() {
     UNITY_BEGIN();
     RUN_TEST(test_standard_seedqr);
     RUN_TEST(test_compact_seedqr);
+    RUN_TEST(test_sample_seedqrs);
     RUN_TEST(test_psbt);
     RUN_TEST(test_no_qr);
     RUN_TEST(test_frame_before_init);

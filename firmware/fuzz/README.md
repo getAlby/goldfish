@@ -10,7 +10,7 @@ These tools test that path on a PC, with AddressSanitizer and UBSan.
 |---|---|---|
 | `fuzz_psbt` | `psbt_load` → `psbt_sign` → `psbt_serialize` (libwally PSBT parser) | totals add up; signed PSBT parses, same transaction, signed inputs as reported |
 | `fuzz_ur` | `ur_decoder_add`: raw text, structured parts with valid CRC, encode/decode round trip | payload stays in bounds, progress 0–100 %, round trip is exact |
-| `fuzz_seedqr` | `seedqr_decode` | decoded entropy re-encodes to the scanned digits; nothing left behind on failure |
+| `fuzz_seedqr` | `seedqr_decode` (first byte: a flag, bit 0 set (`0x01`) for byte mode, clear (`0x00`) for any other) | decoded entropy re-encodes to the scanned digits; Compact only from byte mode; nothing left behind on failure |
 | `fuzz_address` | `address_parse` | accepted addresses are 42-char bc1q/tb1q |
 | `fuzz_qr` | quirc: cell-grid decoding and small images through `qrscan_frame` | payload length in bounds |
 | `fuzz_multisig` | with a 2-of-3 cosigner seed: `multisig_load` (descriptor text), `multisig_load_ur_output` (crypto-output CBOR), PSBT review and signing with the descriptor loaded, `address_parse` + `address_verify_step` for P2WSH | a loaded descriptor is usable: M-of-N in range, our key found, scripts and addresses derive; the `fuzz_psbt` checks on multisig PSBTs |
@@ -58,8 +58,10 @@ signing code), and compares with what embit says is true:
 
 - **hard**: every amount, address, change/self/spend label and the fee match
   the real transaction; PSBTs the firmware is meant to refuse (inputs or
-  change that aren't really ours, change outside the BIP84 account, more than
-  8 outputs, totals above 21M BTC) are refused; every
+  change that aren't really ours, change outside the BIP84 account or in
+  another account than the inputs, more than
+  8 outputs, totals above 21M BTC) are refused; change far past any gap limit
+  is marked for the warning; every
   signature verifies for exactly the reviewed transaction with SIGHASH_ALL.
 - **soft**: policy issues that get through to signing (counted only).
 

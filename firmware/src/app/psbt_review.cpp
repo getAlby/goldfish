@@ -41,6 +41,10 @@ const char *psbt_error_text(PsbtError e) {
         case PSBT_SUSPICIOUS: return "An address claims to be your change but isn't. The transaction may have been tampered with.";
         case PSBT_NEEDS_DESCRIPTOR: return "A multisig transaction needs its wallet's descriptor QR.";
         case PSBT_WRONG_WALLET: return "This transaction doesn't spend from the multisig wallet you loaded.";
+        case PSBT_MIXED_NETWORK: return "It mixes mainnet and testnet coins. Make it from one wallet.";
+        case PSBT_NO_PREVIOUS_TX: return "The fee can't be checked when several coins are spent at once. Spend one coin at a time.";
+        case PSBT_OTHER_ACCOUNT: return "It sends coins to a part of your wallet no wallet app looks at.";
+        case PSBT_NO_ADDRESS: return "It pays somewhere with no address, so where the coins go can't be shown.";
     }
     return "";
 }
@@ -155,7 +159,43 @@ static bool multisig_claim_verifies(const Claim &c, const uint8_t *script, size_
     return ok;
 }
 
-static void format_address(const uint8_t *script, size_t len, bool testnet, char *out, size_t cap) {
+// Where a verified claim sits: its chain and index, and for single-sig its
+// account (m/84h/coin'/account'/chain/index). A multisig wallet has one
+// account, the descriptor's.
+static void claim_place(const Claim &c, bool multi, uint32_t *account, int *chain, uint32_t *index) {
+    *account = 0;
+    *chain = 0;
+    *index = 0;
+    if (multi) { multisig_path(c.path, c.path_len, chain, index); return; }
+    *account = c.path[2];
+    *chain = int(c.path[3]);
+    *index = c.path[4];
+}
+
+// How far a wallet app's scan reaches in `account`, going by the inputs (all
+// verified by then): indexes below *reach, on either chain. False if no input
+// is from that account. See PSBT_FREE_INDEXES.
+static bool inputs_reach(bool multi, const uint8_t fp[4], uint32_t account, uint64_t *reach) {
+    bool same_account = false;
+    *reach = PSBT_FREE_INDEXES;
+    for (size_t i = 0; i < psbt->num_inputs; i++) {
+        Claim claims[MAX_CLAIMS];
+        const size_t n_claims = find_claims(&psbt->inputs[i].keypaths, fp, claims);
+        for (size_t k = 0; k < n_claims && k < MAX_CLAIMS; k++) {
+            uint32_t a, index;
+            int ch;
+            claim_place(claims[k], multi, &a, &ch, &index);
+            if (a != account) continue;
+            same_account = true;
+            if (uint64_t(index) + 1 + PSBT_GAP_LIMIT > *reach) *reach = uint64_t(index) + 1 + PSBT_GAP_LIMIT;
+        }
+    }
+    if (*reach > PSBT_SCAN_LIMIT) *reach = PSBT_SCAN_LIMIT;
+    return same_account;
+}
+
+// False if the script has no address: then `out` only says so.
+static bool format_address(const uint8_t *script, size_t len, bool testnet, char *out, size_t cap) {
     char *s = nullptr;
     if (wally_addr_segwit_from_bytes(script, len, testnet ? "tb" : "bc", 0, &s) != WALLY_OK &&
         wally_scriptpubkey_to_address(script, len,
@@ -164,6 +204,7 @@ static void format_address(const uint8_t *script, size_t len, bool testnet, char
         s = nullptr;
     snprintf(out, cap, "%s", s ? s : "(non-standard output)");
     if (s) wally_free_string(s);
+    return s != nullptr;
 }
 
 // With the full previous transaction attached, it must be the one this input
@@ -250,7 +291,11 @@ PsbtError psbt_load(const uint8_t *data, size_t len, PsbtReview *r) {
         const size_t n_claims = find_claims(&in.keypaths, fp, claims);
         if (n_claims == 0) return r->error = why_not_ours(&in.keypaths);
         if (n_claims > MAX_CLAIMS) return r->error = PSBT_PARSE_FAILED;
-        if (claims[0].path_len >= 2) r->testnet = (claims[0].path[1] & 0x7FFFFFFF) == 1;
+        // One network for the whole transaction: it decides every address and
+        // label shown, so inputs from both coin types are refused, in any order.
+        const bool testnet = claims[0].path_len >= 2 && (claims[0].path[1] & 0x7FFFFFFF) == 1;
+        if (i && testnet != r->testnet) return r->error = PSBT_MIXED_NETWORK;
+        r->testnet = testnet;
 
         // Anything but ALL leaves outputs or other inputs out of the signature,
         // so what is shown here would not be what gets signed.
@@ -267,6 +312,16 @@ PsbtError psbt_load(const uint8_t *data, size_t len, PsbtReview *r) {
         const struct wally_tx_output *utxo = nullptr;
         if (wally_psbt_get_input_best_utxo(psbt, i, &utxo) != WALLY_OK || !utxo || utxo->satoshi == 0)
             return r->error = PSBT_MISSING_AMOUNTS;
+        // A segwit v0 signature commits to its own input's amount only. With
+        // two inputs, a wallet app could ask twice for one payment, each time
+        // giving a different input's amount falsely (and the other's previous
+        // transaction, so it checks out), and combine the valid signature of
+        // each round into a transaction whose fee is far above what either
+        // review showed. So with more than one input, every one must come with
+        // the transaction that made its coin, to check its amount against. A
+        // lone input may come without (Sparrow's QR leaves them out): given
+        // falsely, its amount makes its only signature invalid.
+        if (!in.utxo && psbt->num_inputs > 1) return r->error = PSBT_NO_PREVIOUS_TX;
         if (in.utxo && !utxo_matches_prevout(i, utxo)) return r->error = PSBT_PARSE_FAILED;
         size_t type = 0;
         if (wally_scriptpubkey_get_type(utxo->script, utxo->script_len, &type) != WALLY_OK ||
@@ -314,7 +369,7 @@ PsbtError psbt_load(const uint8_t *data, size_t len, PsbtReview *r) {
         o.amount = v0 ? psbt->tx->outputs[i].satoshi : m.amount;
         out_total += o.amount;
         out_vsize += 8 + (script_len < 253 ? 1 : 3) + script_len;
-        format_address(script, script_len, r->testnet, o.address, sizeof(o.address));
+        const bool has_address = format_address(script, script_len, r->testnet, o.address, sizeof(o.address));
 
         Claim claims[MAX_CLAIMS];
         const size_t n_claims = find_claims(&m.keypaths, fp, claims);
@@ -329,14 +384,26 @@ PsbtError psbt_load(const uint8_t *data, size_t len, PsbtReview *r) {
             if (k == 0) chain = ck;
             else verified = verified && ck == chain;
         }
-        if (verified) {
+        uint32_t account = 0;
+        uint64_t reach = 0;
+        if (verified) claim_place(claims[0], multi, &account, &chain, &o.index);
+        if (verified && !inputs_reach(multi, fp, account, &reach)) {
+            // Ours, but where no wallet app would look: any of 2^31 accounts.
+            // Not signed, and not counted as coming back.
+            if (r->error == PSBT_OK) r->error = PSBT_OTHER_ACCOUNT;
+        } else if (verified) {
             format_path(claims[0], o.path, sizeof(o.path));
+            o.far = o.index >= reach;
             if (chain == 1) { o.is_change = true; r->change += o.amount; }
             else { o.is_self = true; r->self += o.amount; }
         } else if (claimed) {
             o.suspicious = true;
             r->error = PSBT_SUSPICIOUS;
         } else {
+            // Coins sent to a script with no address (bare multisig, P2PK, a
+            // burn to OP_RETURN, ...): the screen couldn't show where they go.
+            // A data-only OP_RETURN of zero moves nothing and stays allowed.
+            if (!has_address && o.amount && r->error == PSBT_OK) r->error = PSBT_NO_ADDRESS;
             r->spend += o.amount;
         }
     }

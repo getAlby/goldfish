@@ -372,14 +372,105 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
             if (r.v > b.v1) b.v1 = r.v;
             b.n += r.u1 - r.u0 + 1;
         }
-        // the letter height: median height of blobs that aren't specks
+        // the letter height: median height of blobs that aren't specks, each
+        // counted by its ink (up to 64 pixels). Camera grain on a blurry
+        // still makes many small blobs; counted one each, they outnumbered
+        // the letters and every real letter was then too tall to be one.
+        // Height and ink are packed in one int, so sorting sorts by height.
         static int hs[MAX_HS];   // static: the board's stack is small
-        int nh = 0;
-        for (int i = 0; i < nruns && nh < MAX_HS; i++)
-            if (find_run(i) == i && blobs[i].n >= 8 && blobs[i].v1 - blobs[i].v0 >= 3) hs[nh++] = blobs[i].v1 - blobs[i].v0 + 1;
-        if (!nh) goto done;
-        qsort(hs, nh, sizeof(int), cmp_int);
-        int lh = hs[nh / 2];
+        auto median_height = [&]() {
+            int nh = 0;
+            long ink_total = 0;
+            for (int i = 0; i < nruns && nh < MAX_HS; i++)
+                if (find_run(i) == i && blobs[i].n >= 8 && blobs[i].v1 - blobs[i].v0 >= 3) {
+                    int n = blobs[i].n < 64 ? blobs[i].n : 64;
+                    hs[nh++] = (blobs[i].v1 - blobs[i].v0 + 1) << 8 | n;
+                    ink_total += n;
+                }
+            if (!nh) return 0;
+            qsort(hs, nh, sizeof(int), cmp_int);
+            int k = 0;
+            for (long seen = hs[0] & 255; k < nh - 1 && seen * 2 < ink_total; seen += hs[++k] & 255) {}
+            return hs[k] >> 8;
+        };
+        int lh = median_height();
+        if (!lh) goto done;
+        {
+            // Rows that touch: on a blurry still (dim light, a moving hand) a
+            // letter can run into the one below it, and the two rows' words
+            // then come out as one box over both, which can't be read. A blob
+            // twice a letter tall that narrows to a thin neck at least most
+            // of a letter from its top and bottom is cut there. One letter
+            // reaching up and down ("g", "f") is rarely that tall, and a stroke
+            // through it seldom that thin next to its others.
+            // hs is free until the letter height is taken again: the first
+            // 256 hold the blob's ink per map row, the next 64 its neighbours' heights.
+            int *prof = hs, *nb = hs + 256;
+            // three rows run together take two cuts, and a later pass sees
+            // neighbours cut; a pass that cuts nothing ends it
+            for (int pass = 0, cuts = 1; pass < 3 && cuts; pass++) {
+                cuts = 0;
+                for (int i = 0; i < nruns; i++) {
+                    if (find_run(i) != i) continue;
+                    Blob &b = blobs[i];
+                    int bh = b.v1 - b.v0 + 1;
+                    if (bh < 2 * lh || bh > 3 * lh || b.u1 - b.u0 + 1 > lh * 12 || bh > 256) continue;   // not a picture
+                    memset(prof, 0, sizeof(int) * bh);
+                    for (int r = i; r < nruns && runs[r].v <= b.v1; r++)
+                        if (find_run(r) == i) prof[runs[r].v - b.v0] += runs[r].u1 - runs[r].u0 + 1;
+                    int lo = lh * 7 / 10, cut = -1;
+                    for (int v = lo; v < bh - lo; v++)
+                        if (cut < 0 || prof[v] < prof[cut]) cut = v;
+                    // thin: under a third of the blob's ink per row
+                    if (cut < 0 || prof[cut] * 3 * bh >= b.n) continue;
+                    // and twice as tall as the letters beside it, not only as the
+                    // page's letter height: grain on a dark still makes that low,
+                    // and every letter of an ordinary row is then twice as tall
+                    int nn = 0;
+                    for (int j = 0; j < nruns && nn < 64; j++) {
+                        if (j == i || find_run(j) != j) continue;
+                        const Blob &q = blobs[j];
+                        if (q.n * 6 < b.n || q.v1 - q.v0 < 3) continue;   // grain
+                        if (q.u1 < b.u0 - 6 * lh || q.u0 > b.u1 + 6 * lh || q.v1 < b.v0 || q.v0 > b.v1) continue;
+                        nb[nn++] = q.v1 - q.v0 + 1;
+                    }
+                    if (nn < 2) continue;
+                    for (int x = 1; x < nn; x++)   // insertion sort: a few
+                        for (int y = x; y > 0 && nb[y - 1] > nb[y]; y--) { int t = nb[y]; nb[y] = nb[y - 1]; nb[y - 1] = t; }
+                    if (bh * 10 < nb[nn / 2] * 17) continue;
+                    // the rows below the neck become a blob of their own,
+                    // rooted at its first run (union-find roots are the first);
+                    // every run first points straight at its root, so moving
+                    // one doesn't move those found through it
+                    for (int r = i; r < nruns && runs[r].v <= b.v1; r++) runs[r].parent = find_run(r);
+                    int below = -1;
+                    for (int r = i; r < nruns && runs[r].v <= b.v1; r++) {
+                        if (runs[r].parent != i) continue;
+                        if (runs[r].v - b.v0 > cut) {
+                            if (below < 0) below = r;
+                            runs[r].parent = below;
+                        } else {
+                            runs[r].parent = i;
+                        }
+                    }
+                    if (below < 0) continue;
+                    Blob top = {b.u1, b.v0, b.u0, b.v0, 0}, bot = {b.u1, int16_t(b.v0 + cut + 1), b.u0, b.v1, 0};
+                    for (int r = i; r < nruns && runs[r].v <= b.v1; r++) {
+                        Blob *t = runs[r].parent == i && r != below ? &top : runs[r].parent == below ? &bot : nullptr;
+                        if (!t) continue;
+                        if (runs[r].u0 < t->u0) t->u0 = runs[r].u0;
+                        if (runs[r].u1 > t->u1) t->u1 = runs[r].u1;
+                        if (t == &top && runs[r].v > t->v1) t->v1 = runs[r].v;
+                        t->n += runs[r].u1 - runs[r].u0 + 1;
+                    }
+                    blobs[i] = top;
+                    blobs[below] = bot;
+                    cuts++;
+                }
+            }
+            int lh2 = median_height();
+            if (lh2) lh = lh2;
+        }
         letter_h = lh;
         // letters: not specks, not pictures
         auto is_letter = [&](int i) {
@@ -403,10 +494,39 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
                 if (i == j) continue;
                 const Blob &p = letters[i], &q = letters[j];
                 int gap = q.u0 - p.u1;
-                if (gap < -lh || gap > lh * 9 / 10) continue;
+                if (gap < -lh || gap > lh * 6 / 10) continue;
                 int ov = (p.v1 < q.v1 ? p.v1 : q.v1) - (p.v0 > q.v0 ? p.v0 : q.v0);
                 int mh = (p.v1 - p.v0) < (q.v1 - q.v0) ? (p.v1 - p.v0) : (q.v1 - q.v0);
                 if (ov * 5 >= mh * 2) lunite(i, j);
+            }
+        // Closer than 0.6 of a letter, not 0.9: columns written a word's gap
+        // apart ("5. basic  9. gravity") stay apart. A letter that sits a
+        // little further from the rest of its word would come off it, and
+        // alone it's too small to be kept: a small piece within 0.9 of a letter
+        // of the piece on its left is joined to it, unless something follows
+        // it as closely (then it's a row number, in front of its word). Not
+        // on a picture of noise (more letters than a few pages hold): each
+        // such pair looks at every letter, too slow for that many.
+        auto same_line = [&](const Blob &p, const Blob &q) {
+            int ov = (p.v1 < q.v1 ? p.v1 : q.v1) - (p.v0 > q.v0 ? p.v0 : q.v0);
+            int mh = (p.v1 - p.v0) < (q.v1 - q.v0) ? (p.v1 - p.v0) : (q.v1 - q.v0);
+            return ov * 5 >= mh * 2;
+        };
+        for (int i = 0; i < nl && nl <= 600; i++)
+            for (int j = 0; j < nl; j++) {
+                const Blob &p = letters[i], &q = letters[j];
+                int gap = q.u0 - p.u1;
+                if (i == j || gap <= lh * 6 / 10 || gap > lh * 9 / 10 || !same_line(p, q)) continue;
+                int s = lfind(j);
+                if (lfind(i) == s) continue;
+                int su0 = q.u0, su1 = q.u1;   // the piece on the right
+                for (int k = 0; k < nl; k++)
+                    if (lfind(k) == s) { su0 = letters[k].u0 < su0 ? letters[k].u0 : su0; su1 = letters[k].u1 > su1 ? letters[k].u1 : su1; }
+                if (su1 - su0 >= lh) continue;   // a word of its own
+                bool number = false;
+                for (int k = 0; k < nl && !number; k++)
+                    number = lfind(k) != s && letters[k].u0 > su1 && letters[k].u0 - su1 <= lh * 9 / 10 && same_line(q, letters[k]);
+                if (!number) lunite(i, j);
             }
         // A letter next to the table round the page (see the corners, below),
         // or (frame) next to the picture's border; pad: how far round it to look.
@@ -461,6 +581,7 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
             if (ww < lh * 8 / 10 || wh < lh / 2) continue;   // a lone speck or dash
             PageWord &pw = page->words[page->n++];
             pw.u0 = wb.u0 + umin; pw.u1 = wb.u1 + 1 + umin;
+            pw.u_text = pw.u0;
             pw.v0 = wb.v0 + vmin; pw.v1 = wb.v1 + 1 + vmin;
             pw.edge = !inside;
         }
@@ -516,36 +637,237 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
         if (!page->n) goto done;
     }
     {
-        // columns: where words sit across all rows, merged where they overlap.
-        // Unsure pieces (mostly strays) and pieces on the page's edge don't
-        // make columns; one outside them is dropped.
-        static float cu0[PAGE_MAX_WORDS], cu1[PAGE_MAX_WORDS];
-        int nc = 0;
-        int idx[PAGE_MAX_WORDS];
-        for (int i = 0; i < page->n; i++) idx[i] = i;
-        for (int i = 1; i < page->n; i++)
-            for (int j = i; j > 0 && page->words[idx[j]].u0 < page->words[idx[j - 1]].u0; j--) {
-                int t2 = idx[j]; idx[j] = idx[j - 1]; idx[j - 1] = t2;
-            }
-        for (int k = 0; k < page->n; k++) {
-            const PageWord &pw = page->words[idx[k]];
-            if (pw.unsure || pw.edge) continue;
-            if (nc && pw.u0 <= cu1[nc - 1]) { if (pw.u1 > cu1[nc - 1]) cu1[nc - 1] = pw.u1; }
-            else { cu0[nc] = pw.u0; cu1[nc] = pw.u1; nc++; }
+        static float sz[PAGE_MAX_WORDS];   // not on the stack
+        // the page's typical word: median height and width
+        for (int i = 0; i < page->n; i++) sz[i] = page->words[i].v1 - page->words[i].v0;
+        qsort(sz, page->n, sizeof(float), cmp_float);
+        float mh = sz[page->n / 2];
+        for (int i = 0; i < page->n; i++) sz[i] = page->words[i].u1 - page->words[i].u0;
+        qsort(sz, page->n, sizeof(float), cmp_float);
+        float mw = sz[page->n / 2];
+        // a speck (a dot, the corner of a frame) is far smaller than the page's words both ways
+        int k = 0;
+        for (int i = 0; i < page->n; i++) {
+            const PageWord &pw = page->words[i];
+            if (!(pw.u1 - pw.u0 < 0.3f * mw && pw.v1 - pw.v0 < 0.7f * mh)) page->words[k++] = pw;
         }
+        page->n = k;
+
+        // Columns start where several words start: a backup's columns are
+        // left-aligned, while a long word may reach under the next column, so
+        // where words overlap says little. Left edges within 1.5 word heights
+        // of each other make one start; a start needs a third as many words
+        // as the busiest one (and at least 2), so a word broken in two doesn't
+        // make a column of its piece.
+        // Unsure pieces (mostly strays) and pieces on the page's edge don't
+        // make columns; one left of them all is dropped.
+        float *st = sz;   // sz is free again: the left edges go there
+        static float cs[16], cr[16];   // column starts and their words' usual right edge
+        int ns = 0;
+        for (int i = 0; i < page->n; i++)
+            if (!page->words[i].unsure && !page->words[i].edge) st[ns++] = page->words[i].u0;
+        qsort(st, ns, sizeof(float), cmp_float);
+        const float tol = 1.5f * mh;
+        int busiest = 0;
+        for (int i = 0; i < ns;) {
+            int j = i + 1;
+            while (j < ns && st[j] - st[j - 1] <= tol) j++;
+            if (j - i > busiest) busiest = j - i;
+            i = j;
+        }
+        int nc = 0;
+        for (int i = 0; i < ns;) {
+            int j = i + 1;
+            while (j < ns && st[j] - st[j - 1] <= tol) j++;
+            if (j - i >= 2 && 3 * (j - i) >= busiest && nc < 16) cs[nc++] = st[i];
+            i = j;
+        }
+        // Two starts closer than a word is wide are one column: on a card with
+        // printed row numbers a word starts at its number where the two touch
+        // and at its first letter where they don't. Columns are a word apart.
+        int kc = 0;
+        for (int c = 0; c < nc; c++)
+            if (!kc || cs[c] - cs[kc - 1] >= 0.6f * mw) cs[kc++] = cs[c];
+        nc = kc;
+        // where a column's words usually end: the median right edge of those
+        // that start in it (not only at its start: with printed row numbers,
+        // what starts exactly there may be mostly the short pieces)
+        for (int c = 0; c < nc; c++) {
+            int n = 0;
+            for (int i = 0; i < page->n; i++) {
+                const PageWord &pw = page->words[i];
+                if (!pw.unsure && !pw.edge && pw.u0 >= cs[c] - tol && (c + 1 == nc || pw.u0 < cs[c + 1] - tol)) st[n++] = pw.u1;
+            }
+            qsort(st, n, sizeof(float), cmp_float);
+            cr[c] = n ? st[n / 2] : cs[c];
+        }
+        // each word belongs to the last column starting at or before its
+        // letters: a row number joined in front ("12. GRAPE", where the other
+        // rows' numbers were too faint to find) can start it further left than
+        // its column's tolerance, into the column before. Unless what was
+        // joined in front starts a column itself: then it was a short word
+        // ("SPIKE  SMOKE"), and the box is cut at the next column below. One
+        // that starts further in, is centred past the column's words and
+        // shares no row with them (a title over the list) isn't one of its rows: it
+        // gets a column of its own, after the others, so it moves no word
+        // out of its slot.
         int kept = 0;
         for (int i = 0; i < page->n; i++) {
             PageWord pw = page->words[i];
-            float mid = (pw.u0 + pw.u1) / 2;
-            int col = -1;
-            for (int k = 0; k < nc; k++)
-                if (mid >= cu0[k] && mid <= cu1[k]) col = k;
-            if (col < 0 && (pw.unsure || pw.edge)) continue;
-            if (col >= 0) pw.column = col;
+            if (nc && pw.u0 + tol < cs[0] && (pw.unsure || pw.edge)) continue;
+            float u = pw.u_text;
+            for (int c = 0; c < nc && u != pw.u0; c++)
+                if (fabsf(pw.u0 - cs[c]) <= tol && cs[c] + tol < pw.u_text) u = pw.u0;
+            pw.column = 0;
+            for (int c = 0; c < nc; c++)
+                if (cs[c] <= u + tol) pw.column = c;
+            if (nc && pw.u0 > cs[pw.column] + tol && (pw.u0 + pw.u1) / 2 > cr[pw.column]) {
+                // a word after its number ("22.  CERTAIN") shares a row with a piece at the start
+                bool on_row = false;
+                for (int j = 0; j < page->n && !on_row; j++) {
+                    const PageWord &q = page->words[j];
+                    on_row = j != i && q.u0 <= cs[pw.column] + tol && q.u0 >= cs[pw.column] - tol &&
+                             fminf(q.v1, pw.v1) - fmaxf(q.v0, pw.v0) > 0.4f * fminf(q.v1 - q.v0, pw.v1 - pw.v0);
+                }
+                if (!on_row) pw.column = nc + i;
+            }
             page->words[kept++] = pw;
         }
         page->n = kept;
         if (!page->n) goto done;
+        // those set apart, in order top to bottom (not in the order their
+        // letters happened to be grouped)
+        for (int i = 0; i < page->n; i++) {
+            PageWord &pw = page->words[i];
+            if (pw.column < nc) continue;
+            int rank = 0;
+            for (int j = 0; j < page->n; j++) {
+                const PageWord &q = page->words[j];
+                rank += j != i && q.column >= nc && (q.v0 < pw.v0 || (q.v0 == pw.v0 && j < i));
+            }
+            pw.column = nc + PAGE_MAX_WORDS + rank;   // past every nc + i, so none is taken twice
+        }
+        for (int i = 0; i < page->n; i++)
+            if (page->words[i].column >= nc + PAGE_MAX_WORDS) page->words[i].column -= PAGE_MAX_WORDS;
+        // two words run together across a column's start ("MUFF FAUL" on a
+        // narrow card): cut at the start
+        for (int i = 0; i < page->n; i++) {
+            PageWord &pw = page->words[i];
+            int c = pw.column + 1;
+            if (c >= nc || pw.u1 < cs[c] + mh || pw.u0 > cs[c] - mh || page->n >= PAGE_MAX_WORDS) continue;
+            if (pw.u1 - pw.u0 < 1.6f * mw) continue;   // only a box as long as two words
+            PageWord right = pw;
+            right.u0 = cs[c];
+            right.column = c;
+            pw.u1 = cs[c] - 0.2f * mh;
+            page->words[page->n++] = right;   // looked at again: it may cross the next start too
+        }
+        // one word per row of a column: pieces side by side in the same
+        // column and row (a word broken into specks, a number apart) are one
+        for (int i = 0; i < page->n; i++)
+            for (int j = i + 1; j < page->n; j++) {
+                PageWord &a = page->words[i], &b = page->words[j];
+                if (a.column != b.column) continue;
+                float ov = fminf(a.v1, b.v1) - fmaxf(a.v0, b.v0);
+                if (ov < 0.4f * fminf(a.v1 - a.v0, b.v1 - b.v0)) continue;
+                // close: pieces of one word, not two columns found as one
+                if (fmaxf(a.u0, b.u0) - fminf(a.u1, b.u1) > 2 * mh) continue;
+                if (fminf(a.u1 - a.u0, b.u1 - b.u0) > 0.6f * mw) continue;   // one of them is a fragment
+                // the row's height is the longer piece's (the word's, not a tall "1" in front of it):
+                // the strip is scaled to the box
+                if (b.u1 - b.u0 > a.u1 - a.u0) { a.v0 = b.v0; a.v1 = b.v1; }
+                a.u0 = fminf(a.u0, b.u0); a.u1 = fmaxf(a.u1, b.u1);
+                a.unsure = a.unsure && b.unsure;
+                a.edge = a.edge && b.edge;
+                page->words[j] = page->words[--page->n];
+                j = i;   // a has grown: look at the others again
+            }
+        // A piece above or below a word, within its width and touching it, is
+        // part of it, not a row of its own: a sliver under half a word tall (a
+        // descender, the tops of tall letters the threshold cut off), or a
+        // word broken across (its lower half fainter) when the two together are
+        // about a word tall. Two words of a column, however tight the rows,
+        // are more: even two without tall letters ("cream" over "ocean") are
+        // each over half a word tall, and their boxes don't overlap.
+        for (int i = 0; i < page->n; i++)
+            for (int j = 0; j < page->n; j++) {
+                if (i == j) continue;
+                PageWord &a = page->words[i], &b = page->words[j];
+                float ah = a.v1 - a.v0, bh = b.v1 - b.v0;
+                if (a.column != b.column || bh > ah) continue;
+                if (fminf(a.u1, b.u1) - fmaxf(a.u0, b.u0) < 0.8f * (b.u1 - b.u0)) continue;
+                if (fmaxf(a.v0, b.v0) - fminf(a.v1, b.v1) > 0.25f * mh) continue;
+                float v0 = fminf(a.v0, b.v0), v1 = fmaxf(a.v1, b.v1);
+                bool sliver = bh < 0.5f * mh;
+                // boxes that overlap are one word's pieces up to 1.3 words; two words
+                // without tall letters reach into each other's box no further than touching
+                bool overlap = fminf(a.v1, b.v1) > fmaxf(a.v0, b.v0);
+                if (!sliver && v1 - v0 > (overlap ? 1.3f : 1.1f) * fmaxf(mh, ah)) continue;
+                if (!sliver) { a.v0 = v0; a.v1 = v1; a.u0 = fminf(a.u0, b.u0); a.u1 = fmaxf(a.u1, b.u1); }
+                a.unsure = a.unsure && b.unsure;
+                a.edge = a.edge && b.edge;
+                page->words[j] = page->words[--page->n];
+                i = -1;   // indexes moved: start over (a page has few words)
+                break;
+            }
+        // A row above the list: the columns of a backup start on the same row
+        // (1 and 7 side by side). A column's first piece that sits a row or so
+        // above where every other column starts, with its second piece level
+        // with them, is something written over the list (the fingerprint in a
+        // card's boxes, "EF5F E801"): it's dropped, as is a piece beside it on
+        // that row that's already off the columns, so it moves no word out of
+        // its slot and its letters aren't offered as a word ("EF5F" as "effort").
+        {
+            float f[16], s2[16], stp[16];
+            int cnt[16];
+            for (int c = 0; c < nc; c++) {
+                int n = 0;
+                for (int i = 0; i < page->n; i++)
+                    if (page->words[i].column == c && !page->words[i].unsure)
+                        st[n++] = (page->words[i].v0 + page->words[i].v1) / 2;
+                qsort(st, n, sizeof(float), cmp_float);
+                cnt[c] = n;
+                f[c] = n ? st[0] : 0;
+                s2[c] = n > 1 ? st[1] : 0;
+                stp[c] = n > 2 ? (st[n - 1] - st[1]) / (n - 2) : 0;
+            }
+            for (int c = 0; c < nc; c++) {
+                if (cnt[c] < 4 || stp[c] <= 0) continue;
+                float other = 1e9f;
+                for (int d = 0; d < nc; d++)
+                    if (d != c && cnt[d] >= 4) other = fminf(other, f[d]);
+                if (other > 1e8f || f[c] > other - 0.6f * stp[c] || fabsf(s2[c] - other) > 0.35f * stp[c]) continue;
+                for (int i = 0; i < page->n; i++) {
+                    PageWord &pw = page->words[i];
+                    if (pw.column != c || pw.unsure || (pw.v0 + pw.v1) / 2 != f[c]) continue;
+                    // a row across the card has another piece beside it; a first word
+                    // written a little high has nothing at its height
+                    bool company = false;
+                    for (int j = 0; j < page->n && !company; j++) {
+                        const PageWord &q = page->words[j];
+                        company = j != i && q.column != c &&
+                                  fminf(q.v1, pw.v1) - fmaxf(q.v0, pw.v0) > 0.4f * fminf(q.v1 - q.v0, pw.v1 - pw.v0);
+                    }
+                    if (company) pw.column = -2;
+                    break;
+                }
+            }
+            // dropped, with what lies on its row beside it (the fingerprint's
+            // other half): neither is a word of the list
+            int kept3 = 0;
+            for (int i = 0; i < page->n; i++) {
+                const PageWord &pw = page->words[i];
+                bool beside = false;
+                for (int j = 0; j < page->n && !beside; j++) {
+                    const PageWord &q = page->words[j];
+                    beside = q.column == -2 && fminf(q.v1, pw.v1) - fmaxf(q.v0, pw.v0) > 0.4f * fminf(q.v1 - q.v0, pw.v1 - pw.v0) &&
+                             pw.column >= nc;   // only pieces already off the columns (the title rule's)
+                }
+                if (pw.column != -2 && !beside) page->words[kept3++] = pw;
+            }
+            page->n = kept3;
+            if (!page->n) goto done;
+        }
         // reading order: column, then down the page
         for (int i = 1; i < page->n; i++)
             for (int j = i; j > 0; j--) {
@@ -886,8 +1208,17 @@ void page_band_refine(const uint8_t *band, int y0, int rows, int zoom, int dx, i
         for (int b = 0; b < nu; b++) { int p = px(b, a); k += p >= 0 && p < thr; }
         if (k * 2 > nu) line |= 1ull << a;
     }
+    // a letter's stroke: ink down a quarter of the row, not a speck of grain
+    // or a line across (a ruled line a little off the tilt, a dark band of
+    // the sensor's), which would run the word on to the picture's edge
+    const int stroke = nv / 4 > 2 ? nv / 4 : 2;
     auto inked = [&](int b) {
-        for (int a = 0; a < nv; a++) { int p = px(b, a); if (!(line >> a & 1) && p >= 0 && p < thr) return true; }
+        int run = 0;
+        for (int a = 0; a < nv; a++) {
+            int p = px(b, a);
+            run = !(line >> a & 1) && p >= 0 && p < thr ? run + 1 : 0;
+            if (run >= stroke) return true;
+        }
         return false;
     };
     const int b0 = int(ext), b1 = int(ext + (pw.u1 - pw.u0) * zoom), gap = int(h);

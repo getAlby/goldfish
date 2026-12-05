@@ -3,8 +3,8 @@ name: Release
 # Builds the board firmware for a release tag (v0.1.0) and publishes it as a
 # GitHub release: firmware.uf2, SHA256SUMS and a build provenance attestation,
 # so anyone can check the file came from this workflow at this tag:
-#   gh attestation verify firmware.uf2 --repo reneaaron/goldfish \
-#     --signer-workflow reneaaron/goldfish/.github/workflows/release.yml --source-ref refs/tags/v0.1.0
+#   gh attestation verify firmware.uf2 --repo getAlby/goldfish \
+#     --signer-workflow getAlby/goldfish/.github/workflows/release.yml --source-ref refs/tags/v0.1.0
 # The build is reproducible, so a local build of the tag gives the same hash.
 # camdump.uf2 goes along, checked the same way: a test firmware, not the signer,
 # that sends camera pictures to contribute/ (handwriting test shots).
@@ -32,13 +32,17 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-      - run: uv tool install platformio==6.1.19
+        with:
+          version: 0.13.9   # checked against the checksum this action version ships
+          require-checksums: true
+      # PlatformIO and every Python package it needs, hash-checked
+      - run: uv venv ~/pio && uv pip install -p ~/pio --require-hashes -r "$GITHUB_WORKSPACE/.github/requirements/platformio.txt" && echo ~/pio/bin >> "$GITHUB_PATH"
       # No cache: nothing an earlier run left in ~/.platformio goes into a release.
-      # PlatformIO checks no hash for packages it downloads by URL, so fetch those
-      # here, check them against toolchain.sha256, and put them where PlatformIO
-      # looks first (its download cache, keyed by sha1 of the URL): it installs
-      # these exact bytes instead of downloading again.
-      - name: Fetch the toolchain, checked against toolchain.sha256
+      # PlatformIO checks no hash for packages it downloads by URL (the toolchain,
+      # LVGL), so fetch those here, check them against toolchain.sha256, and put
+      # them where PlatformIO looks first (its download cache, keyed by sha1 of the
+      # URL): it installs these exact bytes instead of downloading again.
+      - name: Fetch the toolchain and LVGL, checked against toolchain.sha256
         run: |
           dl=~/.platformio/.cache/downloads && mkdir -p "$dl"
           while read -r sum url; do
@@ -49,9 +53,9 @@ jobs:
       - run: pio run && pio run -e camdump
       - name: Check every package fetched by URL was one checked above
         run: |
-          for f in ~/.platformio/packages/*/.piopm; do
+          for f in ~/.platformio/packages/*/.piopm .pio/libdeps/*/*/.piopm; do
             url=$(jq -r '.spec.uri // empty' "$f")
-            case "$url" in http*.git*|"") continue ;; esac
+            case "$url" in http*.git*|symlink://*|"") continue ;; esac
             grep -q "  $url\$" toolchain.sha256 || { echo "Not in toolchain.sha256: $url"; exit 1; }
           done
       - name: Check the version the firmware shows

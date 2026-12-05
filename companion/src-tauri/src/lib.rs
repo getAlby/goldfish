@@ -138,7 +138,7 @@ pub fn parse_key_export(text: &str) -> Res<Account> {
 }
 
 /// A `threshold`-of-n `wsh(sortedmulti)` wallet from its cosigners' keys,
-/// each `[fingerprint/path]key` (Goldfish's multisig Connect wallet key is one).
+/// each `[fingerprint/path]key` (Goldfish's key from Multisig -> Show my key is one).
 pub fn multisig_from_keys(threshold: usize, keys: &[&str]) -> Res<Account> {
     let keys = keys.iter().filter(|k| !k.trim().is_empty()).map(|k| Key::parse(k)).collect::<Res<Vec<_>>>()?;
     let n = keys.len();
@@ -226,6 +226,23 @@ impl Account {
             .network(self.network)
             .create_wallet_no_persist()
             .map_err(err)
+    }
+
+    /// The wallet with what `saved` knew (transactions, addresses handed
+    /// out, the last block synced), so a sync only looks at what's new. A
+    /// changeset for other descriptors or another network is ignored.
+    pub fn wallet_from(&self, saved: Option<bdk_wallet::ChangeSet>) -> Res<Wallet> {
+        let fresh = self.wallet()?;
+        let same = |w: &Wallet| {
+            [KeychainKind::External, KeychainKind::Internal]
+                .iter()
+                .all(|k| w.public_descriptor(*k) == fresh.public_descriptor(*k))
+                && w.network() == fresh.network()
+        };
+        match saved.map(|cs| Wallet::load().load_wallet_no_persist(cs)) {
+            Some(Ok(Some(w))) if same(&w) => Ok(w),
+            _ => Ok(fresh),
+        }
     }
 
     pub fn is_multisig(&self) -> bool {
@@ -323,19 +340,31 @@ impl BackupSheet {
                     r#"<div class="signer"><span class="no">{no}</span>
   <div><span class="cap">Fingerprint</span><span class="mono fp">{fp}</span></div>
   <div><span class="cap">Path</span><span class="mono">{path}</span></div>
-  <div><span class="cap">Held by</span><span class="line"></span></div>
-  <div class="key"><span class="cap">Public key</span><span class="mono">{xpub}</span></div>
+  <div><span class="cap">Note</span><span class="line"></span></div>
 </div>
 "#,
                     no = i + 1,
                     fp = grouped(&c.fingerprint),
                     path = escape(&c.path),
-                    xpub = grouped(&c.xpub)
                 )
             })
             .collect();
-        // the descriptor's QR, to scan it back in; a very long one may not fit a code
-        let qr = qr_svg(&self.descriptor).map(|s| format!("<div class=\"qr\">{s}</div>")).unwrap_or_default();
+        // the descriptor to scan back in: each part of the `bytes` UR Dove
+        // animates, as a code of its own. One code with the whole descriptor
+        // is too dense for Goldfish's 240x180 camera view.
+        let mut encoder = text_encoder(&self.descriptor).ok();
+        let parts = encoder.as_ref().map_or(0, |e| e.fragment_count());
+        let codes: String = (1..=parts)
+            .filter_map(|i| {
+                let part = encoder.as_mut()?.next_part().ok()?;
+                qr_svg(&part).ok().map(|s| format!("<figure>{s}<figcaption>{i} of {parts}</figcaption></figure>"))
+            })
+            .collect();
+        let codes = if codes.is_empty() {
+            String::new()
+        } else {
+            format!("\n  <div><span class=\"cap\">Scan each code, in any order, with Dove or Goldfish</span><div class=\"codes\">{codes}</div></div>")
+        };
         let fewer = if m < n { format!(" With only {m} of the {n} seeds, you need this sheet too.") } else { String::new() };
         format!(
             r##"<!doctype html>
@@ -388,19 +417,23 @@ impl BackupSheet {
   .strip .wide {{ grid-column: 1 / -1; border-left: 0; border-top: .2mm solid var(--line); }}
   .line {{ display: block; height: 5mm; border-bottom: .2mm solid var(--line); }}
 
+  /* one row per signer: their public keys are in the descriptor, in full */
   .signers {{ display: flex; flex-direction: column; gap: 2mm; }}
   .signer {{ display: grid; grid-template-columns: 9mm 32mm 38mm 1fr; border: .3mm solid var(--line); border-radius: 2mm; break-inside: avoid; }}
   .signer > div {{ padding: 2mm 3.5mm 2.2mm; display: flex; flex-direction: column; gap: 1mm; border-left: .2mm solid var(--line); min-width: 0; }}
-  .signer .no {{ grid-row: 1 / 3; display: flex; align-items: center; justify-content: center; font-size: 3.2mm; font-weight: 600; }}
-  .signer .key {{ grid-column: 2 / -1; border-top: .2mm solid var(--line); }}
+  .signer .no {{ display: flex; align-items: center; justify-content: center; font-size: 3.2mm; font-weight: 600; }}
   .signer .fp {{ font-size: 3.6mm; font-weight: 600; }}
 
-  .desc {{ display: grid; grid-template-columns: 38mm 1fr; border: .3mm solid var(--line); border-radius: 2mm; break-inside: avoid; }}
+  .desc {{ border: .3mm solid var(--line); border-radius: 2mm; }}
   .desc > div {{ padding: 3mm 4mm; display: flex; flex-direction: column; gap: 1.2mm; min-width: 0; }}
-  .desc > div + div {{ border-left: .2mm solid var(--line); }}
-  .keep {{ display: flex; flex-direction: column; gap: 1.5mm; break-inside: avoid; }}
-  .keep .sec {{ margin: 0; }}
-  .qr svg {{ width: 30mm; height: auto; display: block; }}
+  .desc > div + div {{ border-top: .2mm solid var(--line); }}
+  .desc > div {{ break-inside: avoid; }}   /* the text, and all the codes, each on one page */
+  .codes {{ display: flex; flex-wrap: wrap; gap: 3mm 6mm; }}
+  .codes figure {{ margin: 0; text-align: center; font-size: 2.8mm; color: var(--grey); break-inside: avoid; }}
+  .codes svg {{ width: 52mm; height: auto; display: block; }}
+  /* the descriptor on a page of its own: text, first address and every code */
+  .keep {{ display: flex; flex-direction: column; gap: 1.5mm; break-before: page; }}
+  .keep .sec {{ margin: 0; break-after: avoid; }}
   .desc .mono {{ font-size: 2.7mm; line-height: 1.45; }}
 
   .steps {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 6mm; margin: 0; padding: 0; list-style: none;
@@ -410,7 +443,7 @@ impl BackupSheet {
                       border: .25mm solid var(--ink); color: var(--ink); font-size: 2.8mm; font-weight: 600;
                       display: flex; align-items: center; justify-content: center; }}
   .steps strong, .store strong {{ color: var(--ink); font-weight: 600; font-size: 3.1mm; }}
-  .store {{ margin-top: auto; padding-top: 3mm; border-top: .2mm solid var(--line); display: grid; grid-template-columns: repeat(3, 1fr);
+  .store {{ padding-top: 3mm; border-top: .2mm solid var(--line); display: grid; grid-template-columns: repeat(3, 1fr);
            gap: 2.5mm 6mm; font-size: 2.6mm; line-height: 1.4; color: var(--grey); break-inside: avoid; }}
   .store > .cap {{ grid-column: 1 / -1; color: var(--ink); font-weight: 600; }}
   .store > div {{ display: grid; grid-template-columns: 6mm 1fr; grid-template-rows: min-content 1fr; column-gap: 2.5mm; }}
@@ -431,23 +464,22 @@ impl BackupSheet {
 <span class="cap sec">Signers</span>
 <div class="signers">
 {signers}</div>
-<div class="keep"><span class="cap sec">Descriptor</span>
-<div class="desc">
-  <div>{qr}</div>
-  <div><span class="mono">{descriptor}</span>
-  <span class="cap" style="margin-top:2mm">First address</span><span class="mono">{address}</span></div>
-</div></div>
 <ol class="steps">
-  <li><strong>Add the wallet</strong><span>In a wallet app that takes a descriptor, such as Dove or Sparrow: scan the QR or type it in.</span></li>
-  <li><strong>Check the address</strong><span>The app's first receive address must match the one on this sheet.</span></li>
-  <li><strong>Sign with any {m}</strong><span>Any {m} of the {n} seeds sign a payment.{fewer}</span></li>
+  <li><strong>Add the wallet</strong><span>In Dove, scan the codes on page 2, in any order. In another wallet app, open the descriptor file or type it in.</span></li>
+  <li><strong>Check before funding</strong><span>The first address, and each seed's fingerprint with its passphrase if it has one, must match this sheet.</span></li>
+  <li><strong>Sign with any {m}</strong><span>Any {m} of the {n} seeds sign, with their passphrases if any.{fewer}</span></li>
 </ol>
 <div class="store">
   <span class="cap">Storing it</span>
-  <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20s-4.5-4.6-4.5-8.3a4.5 4.5 0 0 1 9 0C11.5 15.4 7 20 7 20z"/><circle cx="7" cy="11.7" r="1.5"/><path d="M17 15s-4.5-4.6-4.5-8.3a4.5 4.5 0 0 1 9 0C21.5 10.4 17 15 17 15z"/><circle cx="17" cy="6.7" r="1.5"/></svg><strong>One with each seed</strong><span>Then any {m} of the places hold all you need to get your coins back.</span></div>
+  <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20s-4.5-4.6-4.5-8.3a4.5 4.5 0 0 1 9 0C11.5 15.4 7 20 7 20z"/><circle cx="7" cy="11.7" r="1.5"/><path d="M17 15s-4.5-4.6-4.5-8.3a4.5 4.5 0 0 1 9 0C21.5 10.4 17 15 17 15z"/><circle cx="17" cy="6.7" r="1.5"/></svg><strong>One with each seed</strong><span>Then any {m} of the places, and any passphrases, hold all you need.</span></div>
   <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.5"/><path d="M4 20 20 4"/></svg><strong>Private, not secret</strong><span>It can't move coins, but it shows your balance and every payment.</span></div>
   <div><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9.5" r="2.5"/><path d="M15.5 14.4A5 5 0 0 1 21 19"/></svg><strong>Plan for heirs</strong><span>Someone you trust should know this sheet and the seeds exist, and where.</span></div>
 </div>
+<div class="keep"><span class="cap sec">Descriptor, {m} of {n}, {network}</span>
+<div class="desc">
+  <div><span class="mono">{descriptor}</span>
+  <span class="cap" style="margin-top:2mm">First address</span><span class="mono">{address}</span></div>{codes}
+</div></div>
 </main>
 </body></html>
 "##,
@@ -462,9 +494,14 @@ impl BackupSheet {
 // ------------------------------------------------------------ chain
 
 /// Where the wallet syncs, and broadcasts when it's your own server (else
-/// they go to peers over Tor, see [`p2p`]): an Esplora API (`https://…`) or an
-/// Electrum server (`ssl://host:port`, `tcp://host:port`), optionally through
-/// a proxy. Empty `url` means a public Electrum server for the key's network.
+/// they go to peers over Tor, see [`p2p`]): an Esplora API (`https://…`), an
+/// Electrum server (`ssl://host:port`, `tcp://host:port`), or Bitcoin's
+/// peer-to-peer network with compact block filters (`p2p://`, or
+/// `p2p://host:port` for your own node), optionally through a proxy. Proxy
+/// `tor` is the built-in Tor ([`tor`]). Empty `url` is Private, the default:
+/// the peer-to-peer network through the built-in Tor, so no server learns
+/// the wallet's addresses. A public server is used only when picked by hand
+/// ([`PUBLIC`]), never as a fallback.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct ServerConfig {
     pub url: String,
@@ -474,6 +511,7 @@ pub struct ServerConfig {
 pub enum Backend {
     Esplora(esplora_client::BlockingClient),
     Electrum(BdkElectrumClient<electrum_client::Client>),
+    P2p(p2p::P2p),
 }
 
 const TIMEOUT_S: u64 = 30;
@@ -502,7 +540,20 @@ fn own_host(host: &str) -> bool {
         }
 }
 
+/// The `url` that picks a public Electrum server for the key's network
+/// ([`default_server`]), which learns the wallet's addresses.
+pub const PUBLIC: &str = "public";
+
 impl ServerConfig {
+    /// The server and proxy this setting connects to: see [`ServerConfig`].
+    pub fn resolve(&self, network: Network) -> (&str, &str) {
+        match self.url.trim() {
+            "" => ("p2p://", "tor"),
+            PUBLIC => (default_server(network), self.proxy.trim()),
+            url => (url, self.proxy.trim()),
+        }
+    }
+
     /// Your own server (on .onion, .local or a private address): broadcasts
     /// go to it, not over the built-in Tor, since it already knows the
     /// wallet and it's how a regtest or local-only setup reaches its node.
@@ -515,9 +566,21 @@ impl ServerConfig {
     }
 
     pub fn connect(&self, network: Network) -> Res<Backend> {
-        let url = self.url.trim();
-        let url = if url.is_empty() { default_server(network) } else { url };
-        let proxy = self.proxy.trim();
+        let (url, proxy) = self.resolve(network);
+        if proxy == "tor" && (url.starts_with("https://") || url.starts_with("http://")) {
+            return Err("Esplora can't go through Dove's Tor. Use an Electrum server (ssl://…) or p2p:// with Tor, or an HTTP proxy.".into());
+        }
+        let builtin_tor;
+        let proxy = match proxy {
+            "tor" => {
+                builtin_tor = format!("socks5://{}", tor::proxy()?);
+                builtin_tor.as_str()
+            }
+            p => p,
+        };
+        if url == "p2p" || url.starts_with("p2p://") {
+            return Ok(Backend::P2p(p2p::P2p::new(network, url.trim_start_matches("p2p").trim_start_matches("://"), proxy)?));
+        }
         if let Some(rest) = url.strip_prefix("ssl://").or_else(|| url.strip_prefix("tcp://")) {
             let host = rest.rsplit_once(':').map(|(h, _)| h).ok_or("an Electrum server needs a port, like ssl://host:50002")?;
             let mut config = electrum_client::ConfigBuilder::new()
@@ -534,7 +597,7 @@ impl ServerConfig {
             return Ok(Backend::Electrum(BdkElectrumClient::new(client)));
         }
         if !(url.starts_with("https://") || url.starts_with("http://")) {
-            return Err("server: use https://… for Esplora, or ssl://host:port or tcp://host:port for Electrum".into());
+            return Err("server: use https://… for Esplora, ssl://host:port or tcp://host:port for Electrum, or p2p:// for the peer-to-peer network".into());
         }
         let mut builder = esplora_client::Builder::new(url).timeout(TIMEOUT_S);
         if !proxy.is_empty() {
@@ -562,6 +625,7 @@ impl Backend {
         match self {
             Backend::Esplora(c) => c.full_scan(request, 20, 4).map_err(err),
             Backend::Electrum(c) => c.full_scan(request, 20, 10, true).map_err(err),
+            Backend::P2p(_) => Err("p2p syncs through p2p::P2p::prepare".into()),
         }
     }
 
@@ -573,6 +637,7 @@ impl Backend {
             Backend::Electrum(c) => {
                 c.transaction_broadcast(tx).map_err(err)?;
             }
+            Backend::P2p(p) => return p.broadcast(tx),
         }
         Ok(tx.compute_txid())
     }
@@ -581,6 +646,8 @@ impl Backend {
     /// a mainnet server shows a test wallet empty, and the other way round.
     pub fn check_network(&self, network: Network) -> Res<()> {
         let genesis = match self {
+            // peers on another network fail the handshake
+            Backend::P2p(_) => return Ok(()),
             Backend::Esplora(c) => c.get_block_hash(0).map_err(err)?,
             Backend::Electrum(c) => c.inner.block_header(0).map_err(err)?.block_hash(),
         };
@@ -588,6 +655,9 @@ impl Backend {
     }
 
     pub fn fee_rates(&self) -> Res<FeeRates> {
+        if let Backend::P2p(p) = self {
+            return p.fee_rates();
+        }
         let at = |target: u16| -> Res<f64> {
             match self {
                 Backend::Esplora(c) => {
@@ -604,6 +674,7 @@ impl Backend {
                     targets.sort_by_key(|(t, _)| *t);
                     targets.iter().find(|(t, _)| *t >= target).or(targets.last()).map(|(_, r)| *r).ok_or("no fee estimates".into())
                 }
+                Backend::P2p(_) => unreachable!(),
                 Backend::Electrum(c) => {
                     // BTC/kvB; -1 when the server has no estimate
                     let btc_kvb = c.inner.estimate_fee(target as usize, None).map_err(err)?;
@@ -775,7 +846,8 @@ pub fn build_bump(wallet: &mut Wallet, txid: &str, sat_per_vb: f64) -> Res<Psbt>
         e => e.to_string(),
     })?;
     builder.fee_rate(fee_rate(sat_per_vb)?).only_witness_utxo();
-    builder.finish().map_err(spend_error)
+    let psbt = builder.finish().map_err(spend_error)?;
+    Ok(for_goldfish(wallet, psbt))
 }
 
 pub fn build_psbt(wallet: &mut Wallet, to: &str, amount_sat: u64, sat_per_vb: f64) -> Res<Psbt> {
@@ -795,10 +867,19 @@ pub fn build_psbt(wallet: &mut Wallet, to: &str, amount_sat: u64, sat_per_vb: f6
     builder
         .add_recipient(address.script_pubkey(), Amount::from_sat(amount_sat))
         .fee_rate(fee_rate)
-        // Witness UTXOs only: a smaller PSBT, fewer QR frames. Goldfish
-        // checks the amount it signs for against the witness UTXO.
+        // Previous transactions are added by for_goldfish, only when needed.
         .only_witness_utxo();
-    builder.finish().map_err(spend_error)
+    let psbt = builder.finish().map_err(spend_error)?;
+    Ok(for_goldfish(wallet, psbt))
+}
+
+/// What Goldfish needs to check the fee. A segwit signature covers only its
+/// own input's amount, so with several inputs Goldfish refuses any whose
+/// whole previous transaction is missing: amounts given falsely over two
+/// signings could otherwise hide a fee. A single coin's amount is in its
+/// only signature, so it stays bare for a shorter QR.
+fn for_goldfish(wallet: &Wallet, psbt: Psbt) -> Psbt {
+    if psbt.inputs.len() > 1 { psbt_for_export(wallet, &psbt) } else { psbt }
 }
 
 /// BDK's errors in words: the two a person can act on.
@@ -969,7 +1050,7 @@ pub fn fund_for_demo(wallet: &mut Wallet, sat: u64) {
         input: vec![TxIn {
             previous_output: OutPoint::new(
                 "0707070707070707070707070707070707070707070707070707070707070707".parse().unwrap(),
-                0,
+                sat as u32, // another amount, another coin
             ),
             ..Default::default()
         }],
@@ -1126,6 +1207,47 @@ impl PsbtScanner {
     }
 }
 
+/// Collects a cosigner's key or a descriptor from what the camera reads: the
+/// text of one QR, or a `bytes` UR in parts, as the backup sheet prints the
+/// descriptor (scanned in any order).
+#[derive(Default)]
+pub struct TextScanner {
+    decoder: ur::Decoder,
+    total: usize,
+}
+
+impl TextScanner {
+    /// Feed one decoded QR. Ok(Some) once the whole text is in.
+    pub fn receive(&mut self, text: &str) -> Res<Option<String>> {
+        let t = text.trim();
+        let lower = t.to_lowercase();
+        if !lower.starts_with("ur:bytes/") {
+            return Ok(Some(t.to_string()));
+        }
+        let cbor = match part_indices(&lower) {
+            None => ur::decode(&lower).map_err(err)?.1,
+            Some((_, n)) => {
+                // parts of another text: start over with them
+                if self.total != n {
+                    *self = Self { total: n, ..Self::default() };
+                }
+                if self.decoder.receive(&lower).is_err() {
+                    // a part of another text with as many parts starts over
+                    // with it; a damaged one is skipped, keeping what we have
+                    let mut fresh = ur::Decoder::default();
+                    fresh.receive(&lower).map_err(err)?;
+                    *self = Self { decoder: fresh, total: n };
+                }
+                match self.decoder.message().map_err(err)? {
+                    Some(m) if self.decoder.complete() => m,
+                    _ => return Ok(None),
+                }
+            }
+        };
+        String::from_utf8(cbor_unbytes(&cbor)?.to_vec()).map(Some).map_err(err)
+    }
+}
+
 pub fn psbt_base64(psbt: &Psbt) -> String {
     B64.encode(psbt.serialize())
 }
@@ -1136,7 +1258,8 @@ pub fn psbt_from_base64(s: &str) -> Res<Psbt> {
 
 /// `psbt` for a signer that isn't Goldfish (a .psbt file, or copied as
 /// text): with each input's whole previous transaction, which Trezor and
-/// Ledger ask for. Goldfish's QR leaves them out to stay small.
+/// Ledger ask for. Goldfish's QR has them only with several inputs
+/// (for_goldfish), to stay small.
 pub fn psbt_for_export(wallet: &Wallet, psbt: &Psbt) -> Psbt {
     let mut out = psbt.clone();
     for (input, txin) in out.inputs.iter_mut().zip(&psbt.unsigned_tx.input) {
@@ -1300,6 +1423,21 @@ mod tests {
         }
     }
 
+    /// No setting, and settings saved before Private was the default, sync
+    /// privately; a public server only when picked.
+    #[test]
+    fn private_unless_a_public_server_is_picked() {
+        for n in [Network::Bitcoin, Network::Signet, Network::Testnet4, Network::Regtest] {
+            assert_eq!(ServerConfig::default().resolve(n), ("p2p://", "tor"));
+            let old: ServerConfig = serde_json::from_str(r#"{"url":"","proxy":""}"#).unwrap();
+            assert_eq!(old.resolve(n), ("p2p://", "tor"));
+            let public = ServerConfig { url: PUBLIC.into(), proxy: String::new() };
+            assert_eq!(public.resolve(n), (default_server(n), ""));
+        }
+        let own = ServerConfig { url: "ssl://10.0.0.2:50002".into(), proxy: String::new() };
+        assert_eq!(own.resolve(Network::Bitcoin), ("ssl://10.0.0.2:50002", ""));
+    }
+
     #[test]
     fn server_urls_are_checked() {
         let bad = |url: &str, proxy: &str| ServerConfig { url: url.into(), proxy: proxy.into() }.connect(Network::Signet).err().unwrap();
@@ -1307,6 +1445,8 @@ mod tests {
         assert!(bad("ssl://electrum.example.com", "").contains("port"));
         assert!(bad("https://mempool.space/api", "socks5://127.0.0.1:9050").contains("HTTPTunnelPort"));
         assert!(bad("ssl://127.0.0.1:1", "http://127.0.0.1:8080").contains("SOCKS5"));
+        // checked before the built-in Tor starts
+        assert!(bad("https://esplora.example.com/api", "tor").contains("Electrum"));
         // building an Esplora client doesn't touch the network
         let esplora = ServerConfig { url: "https://mempool.space/signet/api".into(), proxy: String::new() };
         assert!(matches!(esplora.connect(Network::Signet), Ok(Backend::Esplora(_))));
@@ -1459,6 +1599,27 @@ mod tests {
         (root, format!("[{}/48h/1h/0h/2h]{xpub}", root.fingerprint(&secp)))
     }
 
+    #[test]
+    fn a_saved_wallet_opens_with_its_history() {
+        let account = abandon_account();
+        let mut w = account.wallet().unwrap();
+        fund_for_demo(&mut w, 50_000);
+        // through JSON, the way settings.json keeps it
+        let json = serde_json::to_vec(&w.take_staged().unwrap()).unwrap();
+        let saved: bdk_wallet::ChangeSet = serde_json::from_slice(&json).unwrap();
+        let back = account.wallet_from(Some(saved.clone())).unwrap();
+        assert_eq!(back.balance().total(), Amount::from_sat(50_000));
+        assert_eq!(back.latest_checkpoint().block_id(), w.latest_checkpoint().block_id());
+        // another wallet's history isn't used
+        let other = parse_descriptor(&format!(
+            "wsh(sortedmulti(2,{}))",
+            three_cosigners().iter().map(|(_, k)| format!("{k}/<0;1>/*")).collect::<Vec<_>>().join(",")
+        ))
+        .unwrap();
+        let fresh = other.wallet_from(Some(saved)).unwrap();
+        assert_eq!(fresh.balance().total(), Amount::ZERO);
+    }
+
     fn three_cosigners() -> Vec<(Xpriv, String)> {
         [
             "crew marble private differ race truly blush basket crater affair prepare unique",
@@ -1541,6 +1702,9 @@ mod tests {
         assert!(plain.contains(&b.first_address) && html.contains("2026-11-28") && html.contains("Sign with any 2"));
         assert!(html.contains(&a.descriptor.replace('<', "&lt;").replace('>', "&gt;")) && !html.contains("<0;1>"));
         assert!(html.contains("No seed or private key") && html.contains("only 2 of the 3 seeds") && html.contains("<svg"));
+        // a seed with a passphrase needs it too, and the restored fingerprints are checked first
+        assert!(html.contains("Any 2 of the 3 seeds sign, with their passphrases if any.") && html.contains("and any passphrases, hold all you need"));
+        assert!(html.contains("each seed's fingerprint with its passphrase if it has one, must match this sheet"));
         assert!(html.contains(&format!("<i>{}</i><i>{}</i>", &b.cosigners[0].fingerprint[..4], &b.cosigners[0].fingerprint[4..])));
         assert!(!html.contains("tprv") && !html.contains("src=") && !html.contains("<link"));
 
@@ -1548,6 +1712,75 @@ mod tests {
         let all = backup_sheet(&multisig_from_keys(3, &keys).unwrap(), "2026-11-28").unwrap();
         assert!(!all.html().contains("only 3 of the 3"));
         assert!(backup_sheet(&abandon_account(), "2026-11-28").is_err());
+    }
+
+    #[test]
+    fn the_sheet_prints_the_descriptor_in_parts_goldfish_can_read() {
+        let mut c = three_cosigners();
+        c.push(cosigner("abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"));
+        c.push(cosigner("letter advice cage absurd amount doctor acoustic avoid letter advice cage above"));
+        let keys: Vec<&str> = c.iter().map(|(_, k)| k.as_str()).collect();
+        for (m, n) in [(2, 3), (3, 5)] {
+            // each part of the descriptor's bytes UR, a small code of its own,
+            // and together they give the descriptor back
+            let sheet = backup_sheet(&multisig_from_keys(m, &keys[..n]).unwrap(), "2026-12-01").unwrap();
+            let html = sheet.html();
+            let mut encoder = text_encoder(&sheet.descriptor).unwrap();
+            let parts = encoder.fragment_count();
+            assert!(parts > 1 && html.contains(&format!("1 of {parts}<")) && html.contains(&format!("{parts} of {parts}<")));
+            assert!(html.contains("Scan each code, in any order, with Dove or Goldfish") && html.matches("<figure>").count() == parts);
+            let mut decoder = ur::Decoder::default();
+            for part in (0..parts).map(|_| encoder.next_part().unwrap()).collect::<Vec<_>>().iter().rev() {
+                assert!(html.contains(&qr_svg(part).unwrap()));
+                // version 10 at most: the board reads it well short of filling its view
+                assert!(qrcode::QrCode::with_error_correction_level(part.to_uppercase(), qrcode::EcLevel::L).unwrap().width() <= 57);
+                decoder.receive(part).unwrap();
+            }
+            assert_eq!(cbor_unbytes(&decoder.message().unwrap().unwrap()).unwrap(), sheet.descriptor.as_bytes());
+            // Dove's own scanner reads them too, in any order, and the text links
+            let mut scanner = TextScanner::default();
+            let mut encoder = text_encoder(&sheet.descriptor).unwrap();
+            let mut parts: Vec<String> = (0..parts).map(|_| encoder.next_part().unwrap().to_uppercase()).collect();
+            parts.rotate_left(2);
+            let last = parts.pop().unwrap();
+            for part in &parts {
+                assert_eq!(scanner.receive(part).unwrap(), None);
+            }
+            let text = scanner.receive(&last).unwrap().unwrap();
+            assert_eq!(parse_wallet(&text).unwrap().descriptor, sheet.descriptor);
+        }
+    }
+
+    #[test]
+    fn the_text_scanner_passes_plain_text_and_starts_over_on_other_parts() {
+        let mut scanner = TextScanner::default();
+        assert_eq!(scanner.receive("  [d4ff2c22/48h/1h/0h/2h]tpubABC \n").unwrap().as_deref(), Some("[d4ff2c22/48h/1h/0h/2h]tpubABC"));
+        let long = "x".repeat(450);
+        let mut a = text_encoder(&long).unwrap();
+        let mut b = text_encoder(&"y".repeat(450)).unwrap();
+        assert_eq!(a.fragment_count(), b.fragment_count());
+        assert_eq!(scanner.receive(&a.next_part().unwrap()).unwrap(), None);
+        // a part of another text of the same length: that one from here on
+        let mut got = None;
+        for _ in 0..b.fragment_count() {
+            got = scanner.receive(&b.next_part().unwrap()).unwrap();
+        }
+        assert_eq!(got.as_deref(), Some("y".repeat(450).as_str()));
+
+        // a damaged part is skipped: the parts already read are kept
+        let mut scanner = TextScanner::default();
+        let mut c = text_encoder(&long).unwrap();
+        let parts: Vec<String> = (0..c.fragment_count()).map(|_| c.next_part().unwrap()).collect();
+        assert_eq!(scanner.receive(&parts[0]).unwrap(), None);
+        let mut damaged = parts[1].clone();
+        let at = damaged.len() - 3;
+        damaged.replace_range(at..at + 1, if &damaged[at..at + 1] == "a" { "b" } else { "a" });
+        assert!(scanner.receive(&damaged).is_err());
+        let mut got = None;
+        for part in &parts[1..] {
+            got = scanner.receive(part).unwrap();
+        }
+        assert_eq!(got.as_deref(), Some(long.as_str()));
     }
 
     #[test]
@@ -1622,6 +1855,25 @@ mod tests {
         signed.inputs[0].partial_sigs.insert(bdk_wallet::bitcoin::PublicKey::new(other), sig);
         assert!(add_signatures(&w, &mut psbt, signed, 2).unwrap_err().contains("doesn't check out"));
         assert!(psbt.inputs[0].partial_sigs.is_empty(), "nothing merged");
+    }
+
+    #[test]
+    fn several_coins_carry_their_previous_transactions() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        fund_for_demo(&mut w, 50_000);
+        let to = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl";
+        // both coins: each input with the transaction that made its coin
+        let both = build_psbt(&mut w, to, 120_000, 1.0).unwrap();
+        assert_eq!(both.inputs.len(), 2);
+        for (input, txin) in both.inputs.iter().zip(&both.unsigned_tx.input) {
+            let prev = input.non_witness_utxo.as_ref().expect("Goldfish refuses several coins without them");
+            assert_eq!(prev.compute_txid(), txin.previous_output.txid);
+        }
+        // one coin: its amount is in its only signature, the QR stays small
+        let one = build_psbt(&mut w, to, 30_000, 1.0).unwrap();
+        assert_eq!(one.inputs.len(), 1);
+        assert!(one.inputs[0].non_witness_utxo.is_none());
     }
 
     #[test]

@@ -14,7 +14,9 @@
 #include <string>
 #include "../../src/app/multisig.h"
 #include "../../src/app/psbt_review.h"
+#include "../../src/app/ur.h"
 #include "../../src/app/wallet.h"
+#include "../fixtures/mixed_network_vectors.h"
 #include "../fixtures/multisig_vectors.h"
 #include "../fixtures/seedsigner_vectors.h"
 
@@ -29,10 +31,37 @@ static void load_seed(const char *mnemonic) {
     TEST_ASSERT_TRUE(wallet_load(e));
 }
 
-void setUp() {
-    multisig_clear();
+// SeedSigner's frame as a wallet app has to send it: with the transaction its
+// coin comes from. The transaction and its signature stay the same.
+static void load_singlesig_frame(bool previous_tx = true) {
     TEST_ASSERT_EQUAL(WALLY_OK, wally_base64_to_bytes(SINGLESIG_FRAME, 0, raw, sizeof(raw), &raw_len));
     TEST_ASSERT_GREATER_THAN(0, raw_len);
+    if (!previous_tx) return;
+    struct wally_psbt *p = nullptr;
+    struct wally_tx *prev = nullptr;
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_from_bytes(raw, raw_len, 0, &p));
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_from_hex(SINGLESIG_PREVIOUS_TX, 0, &prev));
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_set_input_utxo(p, 0, prev));
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_to_bytes(p, 0, raw, sizeof(raw), &raw_len));
+    wally_tx_free(prev);
+    wally_psbt_free(p);
+}
+
+void setUp() {
+    multisig_clear();
+    load_singlesig_frame();
+}
+
+// A segwit v0 signature commits to its own input's amount only. One amount
+// on the PSBT's word is safe (given falsely, its signature is invalid), and
+// Sparrow's QR sends none: SeedSigner's bare frame, one input, is signed.
+void test_one_input_without_previous_tx_signed() {
+    load_seed(SINGLESIG_MNEMONIC);
+    load_singlesig_frame(false);
+    PsbtReview r;
+    TEST_ASSERT_EQUAL(PSBT_OK, psbt_load(raw, raw_len, &r));
+    TEST_ASSERT_EQUAL_UINT64(143, r.fee);
+    TEST_ASSERT_EQUAL(1, psbt_sign());
 }
 
 void test_review_matches_seedsigner() {
@@ -49,6 +78,54 @@ void test_review_matches_seedsigner() {
     TEST_ASSERT_EQUAL(2, r.n_outputs);
 }
 
+// The signed PSBT, trimmed to the transaction and the signature. The same
+// bytes uBitcoin produced before the move to libwally.
+static const char SIGNED[] =
+    "70736274ff010072020000000100e8e5ecbed8722b354904c6c161b089afd4e2b571803dc7f6d18d8403fb451a0100000000"
+    "fdffffff02983a00000000000017a91456e55911c769436ce00016bd75150d6070f856e68781260000000000001600141a2c"
+    "4e2dd096c3460e2936799c7fe7005887326b0000000000220203f665119bd0b9b6fa3e67272bebe59ddf1a7ed627ad0f301d"
+    "84b1b03f2d0e9eb547304402202507d0e0d7986bc711575faca13864dca01f29326b1b725d65eae72d08fa487c0220432daa"
+    "2df9215e3f0079600c924bd03ce6ea5a588e407fe3e79928e2c7958c1a01000000";
+
+static void test_signed_ur_exports_seedsigner_transaction() {
+    load_seed(SINGLESIG_MNEMONIC);
+    PsbtReview review;
+    TEST_ASSERT_EQUAL(PSBT_OK, psbt_load(raw, raw_len, &review));
+    TEST_ASSERT_EQUAL(1, psbt_sign());
+    uint8_t bytes[512];
+    const size_t len = psbt_serialize(bytes, sizeof(bytes));
+    psbt_clear();
+    TEST_ASSERT_EQUAL_UINT32(233, len);
+
+    // Exercise the cached-checksum encoder used by the signed QR screen.
+    // CRC32 over CBOR 0x58 0xe9 followed by the uBitcoin signed golden vector.
+    const uint32_t checksum = ur_checksum(bytes, len);
+    TEST_ASSERT_EQUAL_HEX32(0xe91fc478, checksum);
+    const size_t fragment_len = 30;
+    TEST_ASSERT_EQUAL_UINT32(8, ur_part_count(len, fragment_len));
+    static UrDecoder decoder;
+    ur_decoder_reset(&decoder);
+    const uint8_t *payload = nullptr;
+    size_t payload_len = 0;
+    for (unsigned seq = 1; seq <= 8; ++seq) {
+        char frame[128], prefix[32];
+        const size_t n = ur_encode_part(bytes, len, fragment_len, seq, checksum, frame, sizeof(frame));
+        TEST_ASSERT_GREATER_THAN(0, n);
+        snprintf(prefix, sizeof(prefix), "UR:CRYPTO-PSBT/%u-8/", seq);
+        TEST_ASSERT_EQUAL_STRING_LEN(prefix, frame, strlen(prefix));
+        TEST_ASSERT_EQUAL(seq == 8 ? UR_COMPLETE : UR_PROGRESS,
+                          ur_decoder_add(&decoder, frame, n, &payload, &payload_len));
+    }
+    TEST_ASSERT_EQUAL(UR_TYPE_PSBT, decoder.type);
+    TEST_ASSERT_NOT_NULL(payload);
+    TEST_ASSERT_EQUAL_UINT32(233, payload_len);
+    uint8_t expected[(sizeof(SIGNED) - 1) / 2];
+    size_t expected_len = 0;
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_hex_to_bytes(SIGNED, expected, sizeof(expected), &expected_len));
+    TEST_ASSERT_EQUAL(expected_len, payload_len);
+    TEST_ASSERT_EQUAL_MEMORY(expected, payload, expected_len);
+}
+
 void test_sign_adds_signature() {
     load_seed(SINGLESIG_MNEMONIC);
     PsbtReview r;
@@ -56,14 +133,6 @@ void test_sign_adds_signature() {
     TEST_ASSERT_EQUAL(1, psbt_sign());
     static uint8_t out[8192];
     size_t n = psbt_serialize(out, sizeof(out));
-    // The signed PSBT, trimmed to the transaction and the signature. The same
-    // bytes uBitcoin produced before the move to libwally.
-    static const char *SIGNED =
-        "70736274ff010072020000000100e8e5ecbed8722b354904c6c161b089afd4e2b571803dc7f6d18d8403fb451a0100000000"
-        "fdffffff02983a00000000000017a91456e55911c769436ce00016bd75150d6070f856e68781260000000000001600141a2c"
-        "4e2dd096c3460e2936799c7fe7005887326b0000000000220203f665119bd0b9b6fa3e67272bebe59ddf1a7ed627ad0f301d"
-        "84b1b03f2d0e9eb547304402202507d0e0d7986bc711575faca13864dca01f29326b1b725d65eae72d08fa487c0220432daa"
-        "2df9215e3f0079600c924bd03ce6ea5a588e407fe3e79928e2c7958c1a01000000";
     static char hex[2 * sizeof(out) + 1];
     for (size_t i = 0; i < n; i++) snprintf(hex + 2 * i, 3, "%02x", out[i]);
     TEST_ASSERT_EQUAL_STRING(SIGNED, hex);
@@ -239,6 +308,117 @@ void test_our_key_at_odd_path_is_suspicious() {
         claim_output(path);
         expect_suspicious();
     }
+}
+
+// One coin of ours at `in_path` (50,000) spent to somebody else (30,000) and
+// to our own key at `out_path` (19,000), both paths in the PSBT. Needs the
+// seed loaded.
+static void spend_with_change(const uint32_t in_path[5], const uint32_t out_path[5]) {
+    uint8_t to[22] = {0x00, 20}, txid[32], fp[4], pub[33], script[22];
+    memset(to + 2, 0x11, 20);
+    memset(txid, 0x22, sizeof(txid));
+    wallet_fingerprint(fp);
+
+    struct wally_tx *tx = nullptr;
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_init_alloc(2, 0, 1, 2, &tx));
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_add_raw_input(tx, txid, 32, 0, 0xfffffffd, nullptr, 0, nullptr, 0));
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_add_raw_output(tx, 30000, to, sizeof(to), 0));
+    p2wpkh_at(out_path, pub, script);
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_add_raw_output(tx, 19000, script, sizeof(script), 0));
+
+    struct wally_psbt *p = nullptr;
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_from_tx(tx, 0, 0, &p));
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_add_output_keypath(p, 1, pub, sizeof(pub), fp, sizeof(fp), out_path, 5));
+    struct wally_tx_output utxo;
+    p2wpkh_at(in_path, pub, script);
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_output_init(50000, script, sizeof(script), &utxo));
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_set_input_witness_utxo(p, 0, &utxo));
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_add_input_keypath(p, 0, pub, sizeof(pub), fp, sizeof(fp), in_path, 5));
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_to_bytes(p, 0, raw, sizeof(raw), &raw_len));
+    wally_psbt_free(p);
+    wally_tx_free(tx);
+}
+
+// Loads it: ours on chain `chain` (1 change, 0 receive), far or not, and
+// signed either way: far is a warning on the screen, not a refusal.
+static void expect_ours(int chain, bool far, const char *path) {
+    PsbtReview r;
+    TEST_ASSERT_EQUAL(PSBT_OK, psbt_load(raw, raw_len, &r));
+    TEST_ASSERT_EQUAL(chain == 1, r.outputs[1].is_change);
+    TEST_ASSERT_EQUAL(chain == 0, r.outputs[1].is_self);
+    TEST_ASSERT_EQUAL_MESSAGE(far, r.outputs[1].far, path);
+    TEST_ASSERT_EQUAL_STRING(path, r.outputs[1].path);
+    TEST_ASSERT_FALSE(r.outputs[0].far);
+    TEST_ASSERT_EQUAL_UINT64(19000, chain ? r.change : r.self);
+    TEST_ASSERT_EQUAL(1, psbt_sign());
+}
+
+// Below PSBT_FREE_INDEXES an address of ours is ordinary with no input to
+// vouch for it (a raised gap limit finds it); from there on it is flagged.
+void test_index_past_the_free_indexes_is_far() {
+    load_seed(SINGLESIG_MNEMONIC);
+    const uint32_t in[] = {H + 84, H, H, 0, 0};
+    const uint32_t c99[] = {H + 84, H, H, 1, 99}, c100[] = {H + 84, H, H, 1, 100};
+    const uint32_t r99[] = {H + 84, H, H, 0, 99}, r100[] = {H + 84, H, H, 0, 100};
+    const uint32_t huge[] = {H + 84, H, H, 1, 2000000000};
+    spend_with_change(in, c99); expect_ours(1, false, "m/84h/0h/0h/1/99");
+    spend_with_change(in, c100); expect_ours(1, true, "m/84h/0h/0h/1/100");
+    spend_with_change(in, r99); expect_ours(0, false, "m/84h/0h/0h/0/99");
+    spend_with_change(in, r100); expect_ours(0, true, "m/84h/0h/0h/0/100");
+    spend_with_change(in, huge); expect_ours(1, true, "m/84h/0h/0h/1/2000000000");
+    PsbtReview r;
+    psbt_load(raw, raw_len, &r);
+    TEST_ASSERT_EQUAL_UINT32(2000000000, r.outputs[1].index);
+}
+
+// An input at index n shows the wallet got that far, so its scan reaches n +
+// PSBT_GAP_LIMIT, on either chain: receive and change grow at their own pace.
+void test_an_input_vouches_for_the_next_indexes() {
+    load_seed(SINGLESIG_MNEMONIC);
+    const uint32_t in_c150[] = {H + 84, H, H, 1, 150}, in_r150[] = {H + 84, H, H, 0, 150};
+    const uint32_t c170[] = {H + 84, H, H, 1, 170}, c171[] = {H + 84, H, H, 1, 171};
+    const uint32_t r170[] = {H + 84, H, H, 0, 170}, r171[] = {H + 84, H, H, 0, 171};
+    spend_with_change(in_c150, c170); expect_ours(1, false, "m/84h/0h/0h/1/170");
+    spend_with_change(in_c150, c171); expect_ours(1, true, "m/84h/0h/0h/1/171");
+    spend_with_change(in_r150, r170); expect_ours(0, false, "m/84h/0h/0h/0/170");
+    spend_with_change(in_r150, r171); expect_ours(0, true, "m/84h/0h/0h/0/171");
+    spend_with_change(in_r150, c170); expect_ours(1, false, "m/84h/0h/0h/1/170");
+    spend_with_change(in_c150, r171); expect_ours(0, true, "m/84h/0h/0h/0/171");
+}
+
+// A coin sent to a high index of ours on purpose must not vouch for the ones
+// after it: from PSBT_SCAN_LIMIT on, an index is far whatever is spent.
+void test_no_input_vouches_past_the_scan_limit() {
+    load_seed(SINGLESIG_MNEMONIC);
+    const uint32_t in990[] = {H + 84, H, H, 1, 990}, in5000[] = {H + 84, H, H, 1, 5000};
+    const uint32_t c999[] = {H + 84, H, H, 1, 999}, c1000[] = {H + 84, H, H, 1, 1000}, c5001[] = {H + 84, H, H, 1, 5001};
+    spend_with_change(in990, c999); expect_ours(1, false, "m/84h/0h/0h/1/999");
+    spend_with_change(in990, c1000); expect_ours(1, true, "m/84h/0h/0h/1/1000");
+    spend_with_change(in5000, c5001); expect_ours(1, true, "m/84h/0h/0h/1/5001");
+}
+
+// Our key, but in an account the transaction doesn't spend from: with the
+// account free too, nobody would find it. Refused, at any index.
+void test_output_in_another_account_rejected() {
+    load_seed(SINGLESIG_MNEMONIC);
+    const uint32_t in[] = {H + 84, H, H, 0, 0};
+    const uint32_t outs[][5] = {
+        {H + 84, H, H + 1, 1, 0},
+        {H + 84, H, H + 1, 0, 0},
+        {H + 84, H, H + 1987654321, 1, 2000000000},
+    };
+    for (const auto &out : outs) {
+        spend_with_change(in, out);
+        PsbtReview r;
+        TEST_ASSERT_EQUAL(PSBT_OTHER_ACCOUNT, psbt_load(raw, raw_len, &r));
+        TEST_ASSERT_FALSE(r.outputs[1].is_change || r.outputs[1].is_self);
+        TEST_ASSERT_EQUAL_UINT64(0, r.change + r.self);
+        TEST_ASSERT_EQUAL(0, psbt_sign());
+    }
+    // The same account as the input, other than account 0: fine.
+    const uint32_t in5[] = {H + 84, H, H + 5, 0, 0}, out5[] = {H + 84, H, H + 5, 1, 0};
+    spend_with_change(in5, out5);
+    expect_ours(1, false, "m/84h/0h/5h/1/0");
 }
 
 // Re-serializes the PSBT in `raw` after changing it with libwally.
@@ -491,6 +671,69 @@ void test_signing_is_deterministic() {
     TEST_ASSERT_EQUAL_MEMORY(embit_sig, ms.data(), embit_len);
 }
 
+// Spend two synthetic outputs to the same P2WPKH key. Only the output index
+// differs between the inputs, so the signer must distinguish their outpoints.
+void test_same_key_two_inputs_sign_deterministically() {
+    load_seed(SINGLESIG_MNEMONIC);
+    const uint32_t path[] = {H + 84, H + 1, H, 0, 0};
+    uint8_t pub[33], ours[22], fp[4];
+    p2wpkh_at(path, pub, ours);
+    wallet_fingerprint(fp);
+    const uint8_t recipient[22] = {0x00, 20, 0x11};
+    // Both inputs spend outputs of one previous transaction, attached in full.
+    struct wally_tx *prev = nullptr;
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_init_alloc(2, 0, 1, 2, &prev));
+    const uint8_t prev_in[32] = {0x42};
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_add_raw_input(prev, prev_in, sizeof(prev_in), 0, 0xfffffffd, nullptr, 0, nullptr, 0));
+    for (int i = 0; i < 2; i++)
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_add_raw_output(prev, 25000, ours, sizeof(ours), 0));
+    uint8_t txid[32];
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_get_txid(prev, txid, sizeof(txid)));
+    struct wally_tx *tx = nullptr;
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_init_alloc(2, 0, 2, 1, &tx));
+    for (uint32_t i = 0; i < 2; i++)
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_add_raw_input(tx, txid, sizeof(txid), i, 0xfffffffd, nullptr, 0, nullptr, 0));
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_add_raw_output(tx, 49000, recipient, sizeof(recipient), 0));
+    struct wally_psbt *p = nullptr;
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_from_tx(tx, 0, 0, &p));
+    wally_tx_free(tx);
+    struct wally_tx_output *utxo = nullptr;
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_output_init_alloc(25000, ours, sizeof(ours), &utxo));
+    for (size_t i = 0; i < 2; i++) {
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_set_input_utxo(p, i, prev));
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_set_input_witness_utxo(p, i, utxo));
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_add_input_keypath(p, i, pub, sizeof(pub), fp, sizeof(fp), path, 5));
+    }
+    wally_tx_output_free(utxo);
+    wally_tx_free(prev);
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_to_bytes(p, 0, raw, sizeof(raw), &raw_len));
+    wally_psbt_free(p);
+
+    std::string first[2];
+    for (int pass = 0; pass < 2; pass++) {
+        PsbtReview r;
+        TEST_ASSERT_EQUAL(PSBT_OK, psbt_load(raw, raw_len, &r));   // original unsigned bytes each time
+        TEST_ASSERT_EQUAL(2, psbt_sign());
+        uint8_t out[1024];
+        size_t n = psbt_serialize(out, sizeof(out));
+        TEST_ASSERT_GREATER_THAN(0, n);
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_from_bytes(out, n, 0, &p));
+        TEST_ASSERT_EQUAL(2, p->num_inputs);
+        for (size_t i = 0; i < 2; i++) {
+            TEST_ASSERT_EQUAL(1, p->inputs[i].signatures.num_items);
+            const auto &sig = p->inputs[i].signatures.items[0];
+            TEST_ASSERT_EQUAL(sizeof(pub), sig.key_len);
+            TEST_ASSERT_EQUAL_MEMORY(pub, sig.key, sizeof(pub));
+            std::string der((const char *)sig.value, sig.value_len);
+            if (pass == 0) first[i] = der;
+            else TEST_ASSERT_TRUE(first[i] == der);
+        }
+        wally_psbt_free(p);
+        psbt_clear();
+    }
+    TEST_ASSERT_TRUE(sig_r(first[0]) != sig_r(first[1]));
+}
+
 // The smallest change to the transaction gives another nonce. Two signatures
 // by one key that share a nonce over different transactions give the key away.
 void test_any_change_gives_another_nonce() {
@@ -664,10 +907,151 @@ void test_too_many_outputs_rejected() {
     psbt_clear();
 }
 
+// Output 0 of SINGLESIG_FRAME (₿15,000 to someone else) paid to `script`
+// instead, the amount unchanged.
+static uint8_t pay_script[80];
+static size_t pay_script_len;
+static PsbtError pay_to(const uint8_t *script, size_t len, PsbtReview *r) {
+    setUp();
+    memcpy(pay_script, script, len);
+    pay_script_len = len;
+    edit_psbt([](struct wally_psbt *p) {
+        struct wally_tx_output o;
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_output_init(p->tx->outputs[0].satoshi, pay_script, pay_script_len, &o));
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_remove_output(p, 0));
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_add_tx_output_at(p, 0, 0, &o));
+    });
+    return psbt_load(raw, raw_len, r);
+}
+
+// Coins to a script with no address can't be shown for what they are: the
+// screen would only say "(non-standard output)". Refused, never signed.
+void test_output_without_address_rejected() {
+    load_seed(SINGLESIG_MNEMONIC);
+    uint8_t key[33];
+    memset(key, 0x02, sizeof(key));
+    uint8_t p2pk[35] = {33};
+    memcpy(p2pk + 1, key, 33);
+    p2pk[34] = 0xac;                              // <key> OP_CHECKSIG
+    uint8_t bare_ms[37] = {0x51, 33};
+    memcpy(bare_ms + 2, key, 33);
+    bare_ms[35] = 0x51;
+    bare_ms[36] = 0xae;                           // 1 <key> 1 OP_CHECKMULTISIG
+    const uint8_t burn[] = {0x6a, 2, 'h', 'i'};   // OP_RETURN, with coins in it
+    const uint8_t junk[] = {0xff, 0xff};
+    const struct { const uint8_t *s; size_t n; } refused[] = {
+        {p2pk, sizeof(p2pk)}, {bare_ms, sizeof(bare_ms)}, {burn, sizeof(burn)}, {junk, sizeof(junk)},
+    };
+    PsbtReview r;
+    for (const auto &x : refused) {
+        TEST_ASSERT_EQUAL(PSBT_NO_ADDRESS, pay_to(x.s, x.n, &r));
+        TEST_ASSERT_EQUAL_STRING("(non-standard output)", r.outputs[0].address);
+        TEST_ASSERT_EQUAL(0, psbt_sign());
+    }
+
+    // Every kind of address still pays: P2WPKH, P2WSH (a multisig wallet's),
+    // P2TR, P2PKH and P2SH.
+    uint8_t p2wpkh[22] = {0x00, 20}, p2wsh[34] = {0x00, 32}, p2tr[34] = {0x51, 32};
+    uint8_t p2pkh[25] = {0x76, 0xa9, 20}, p2sh[23] = {0xa9, 20};
+    memset(p2wpkh + 2, 0x11, 20);
+    memset(p2wsh + 2, 0x22, 32);
+    memset(p2tr + 2, 0x33, 32);
+    memset(p2pkh + 3, 0x44, 20);
+    p2pkh[23] = 0x88;
+    p2pkh[24] = 0xac;
+    memset(p2sh + 2, 0x55, 20);
+    p2sh[22] = 0x87;
+    const struct { const uint8_t *s; size_t n; const char *prefix; } paid[] = {
+        {p2wpkh, sizeof(p2wpkh), "tb1q"}, {p2wsh, sizeof(p2wsh), "tb1q"}, {p2tr, sizeof(p2tr), "tb1p"},
+        {p2pkh, sizeof(p2pkh), "m"}, {p2sh, sizeof(p2sh), "2"},
+    };
+    for (const auto &x : paid) {
+        TEST_ASSERT_EQUAL(PSBT_OK, pay_to(x.s, x.n, &r));
+        TEST_ASSERT_EQUAL(0, strncmp(r.outputs[0].address, x.prefix, strlen(x.prefix)));
+        TEST_ASSERT_EQUAL_UINT64(15000 + 9857, r.spend);   // output 1, ours, comes without its path
+        TEST_ASSERT_EQUAL(1, psbt_sign());
+    }
+
+    // A data-only OP_RETURN moves nothing: still signed.
+    setUp();
+    edit_psbt([](struct wally_psbt *p) {
+        static const uint8_t data[] = {0x6a, 2, 'h', 'i'};
+        struct wally_tx_output o;
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_output_init(0, data, sizeof(data), &o));
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_add_tx_output_at(p, uint32_t(p->num_outputs), 0, &o));
+    });
+    TEST_ASSERT_EQUAL(PSBT_OK, psbt_load(raw, raw_len, &r));
+    TEST_ASSERT_EQUAL(3, r.n_outputs);
+    TEST_ASSERT_EQUAL(1, psbt_sign());
+}
+
 // Every error has its own text: none falls through to an empty screen.
 void test_error_texts() {
-    for (int e = PSBT_PARSE_FAILED; e <= PSBT_WRONG_WALLET; e++)
+    for (int e = PSBT_PARSE_FAILED; e <= PSBT_NO_ADDRESS; e++)
         TEST_ASSERT_GREATER_THAN(20, strlen(psbt_error_text(PsbtError(e))));
+}
+
+// A made-up transaction that pays `amount` to `script` in its output 0, for
+// an input to spend. *txid gets its id. Free it with wally_tx_free.
+static struct wally_tx *funding_tx(const uint8_t *script, size_t script_len, uint64_t amount, uint8_t txid[32]) {
+    struct wally_tx *prev = nullptr;
+    uint8_t from[32];
+    memset(from, 0x33, sizeof(from));
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_init_alloc(2, 0, 1, 1, &prev));
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_add_raw_input(prev, from, 32, 0, 0xffffffff, nullptr, 0, nullptr, 0));
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_add_raw_output(prev, amount, script, script_len, 0));
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_get_txid(prev, txid, 32));
+    return prev;
+}
+
+// Two coins of ours (50,000 each, receive 0 and 1) spent to somebody else
+// (99,000), each with its previous transaction or without.
+static void two_coins(bool previous_0, bool previous_1) {
+    const uint32_t paths[2][5] = {{H + 84, H + 1, H, 0, 0}, {H + 84, H + 1, H, 0, 1}};
+    const bool previous[2] = {previous_0, previous_1};
+    uint8_t to[22] = {0x00, 20}, fp[4], pub[2][33], script[2][22], txid[2][32];
+    struct wally_tx *prev[2], *tx = nullptr;
+    memset(to + 2, 0x11, 20);
+    wallet_fingerprint(fp);
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_init_alloc(2, 0, 2, 1, &tx));
+    for (int i = 0; i < 2; i++) {
+        p2wpkh_at(paths[i], pub[i], script[i]);
+        prev[i] = funding_tx(script[i], sizeof(script[i]), 50000, txid[i]);
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_add_raw_input(tx, txid[i], 32, 0, 0xfffffffd, nullptr, 0, nullptr, 0));
+    }
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_add_raw_output(tx, 99000, to, sizeof(to), 0));
+    struct wally_psbt *p = nullptr;
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_from_tx(tx, 0, 0, &p));
+    for (int i = 0; i < 2; i++) {
+        struct wally_tx_output utxo;
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_output_init(50000, script[i], sizeof(script[i]), &utxo));
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_set_input_witness_utxo(p, i, &utxo));
+        if (previous[i]) TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_set_input_utxo(p, i, prev[i]));
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_add_input_keypath(p, i, pub[i], 33, fp, sizeof(fp), paths[i], 5));
+        wally_tx_free(prev[i]);
+    }
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_to_bytes(p, 0, raw, sizeof(raw), &raw_len));
+    wally_psbt_free(p);
+    wally_tx_free(tx);
+}
+
+// Two coins: a wallet app could ask twice for this payment, each time giving
+// one input's amount falsely and the other's previous transaction, and
+// combine the valid signature of each round into a transaction with a fee
+// neither review showed. So with more than one input, each needs its previous
+// transaction: none or only one of the two is refused, both signs.
+void test_two_inputs_without_previous_tx_rejected() {
+    load_seed(SINGLESIG_MNEMONIC);
+    PsbtReview r;
+    for (int with = 0; with < 3; with++) {
+        two_coins(with == 1, with == 2);
+        TEST_ASSERT_EQUAL(PSBT_NO_PREVIOUS_TX, psbt_load(raw, raw_len, &r));
+        TEST_ASSERT_EQUAL(0, psbt_sign());
+    }
+    two_coins(true, true);
+    TEST_ASSERT_EQUAL(PSBT_OK, psbt_load(raw, raw_len, &r));
+    TEST_ASSERT_EQUAL_UINT64(1000, r.fee);
+    TEST_ASSERT_EQUAL(2, psbt_sign());
 }
 
 // Our fingerprint, path and real pubkey on an input whose script pays someone
@@ -681,7 +1065,7 @@ void test_input_with_foreign_script_rejected() {
 
     struct wally_tx *tx = nullptr;
     uint8_t txid[32];
-    memset(txid, 0x22, sizeof(txid));
+    struct wally_tx *prev = funding_tx(theirs, sizeof(theirs), 50000, txid);
     TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_init_alloc(2, 0, 1, 1, &tx));
     TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_add_raw_input(tx, txid, 32, 0, 0xfffffffd, nullptr, 0, nullptr, 0));
     TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_add_raw_output(tx, 49000, theirs, sizeof(theirs), 0));
@@ -693,6 +1077,8 @@ void test_input_with_foreign_script_rejected() {
     TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_from_tx(tx, 0, 0, &p));
     TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_output_init(50000, theirs, sizeof(theirs), &utxo));
     TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_set_input_witness_utxo(p, 0, &utxo));
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_set_input_utxo(p, 0, prev));
+    wally_tx_free(prev);
     TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_add_input_keypath(p, 0, pub, sizeof(pub), fp, sizeof(fp), path, 5));
     TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_to_bytes(p, 0, raw, sizeof(raw), &raw_len));
     wally_psbt_free(p);
@@ -842,15 +1228,49 @@ void test_bogus_existing_signature_not_signed() {
     psbt_clear();
 }
 
+// One input at m/84'/0'/..., the other at m/84'/1'/...: no one network for
+// the addresses and labels, so the review refuses it in either order.
+static void check_mixed_network(const char *b64) {
+    load_seed(SINGLESIG_MNEMONIC);
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_base64_to_bytes(b64, 0, raw, sizeof(raw), &raw_len));
+    // Two inputs need their previous transactions, or they are refused for
+    // that first: each input spends a made-up one paying its witness UTXO.
+    struct wally_psbt *p = nullptr;
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_from_bytes(raw, raw_len, 0, &p));
+    for (size_t i = 0; i < p->num_inputs; i++) {
+        const struct wally_tx_output *u = p->inputs[i].witness_utxo;
+        struct wally_tx *prev = funding_tx(u->script, u->script_len, u->satoshi, p->tx->inputs[i].txhash);
+        p->tx->inputs[i].index = 0;
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_set_input_utxo(p, i, prev));
+        wally_tx_free(prev);
+    }
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_to_bytes(p, 0, raw, sizeof(raw), &raw_len));
+    wally_psbt_free(p);
+    PsbtReview r;
+    TEST_ASSERT_EQUAL(PSBT_MIXED_NETWORK, psbt_load(raw, raw_len, &r));
+    TEST_ASSERT_EQUAL(0, psbt_sign());
+    psbt_clear();
+}
+
+void test_mixed_network_mainnet_first() { check_mixed_network(MIXED_NET_MAIN_FIRST); }
+void test_mixed_network_testnet_first() { check_mixed_network(MIXED_NET_TEST_FIRST); }
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_review_matches_seedsigner);
     RUN_TEST(test_sign_adds_signature);
+    RUN_TEST(test_signed_ur_exports_seedsigner_transaction);
     RUN_TEST(test_wrong_seed_rejected);
     RUN_TEST(test_garbage_rejected);
     RUN_TEST(test_foreign_script_with_our_derivation_is_suspicious);
+    RUN_TEST(test_one_input_without_previous_tx_signed);
+    RUN_TEST(test_two_inputs_without_previous_tx_rejected);
     RUN_TEST(test_real_change_is_change);
     RUN_TEST(test_receive_address_is_self);
+    RUN_TEST(test_index_past_the_free_indexes_is_far);
+    RUN_TEST(test_an_input_vouches_for_the_next_indexes);
+    RUN_TEST(test_no_input_vouches_past_the_scan_limit);
+    RUN_TEST(test_output_in_another_account_rejected);
     RUN_TEST(test_our_key_at_odd_path_is_suspicious);
     RUN_TEST(test_other_sighash_rejected);
     RUN_TEST(test_already_signed);
@@ -864,11 +1284,13 @@ int main() {
     RUN_TEST(test_multisig_fake_change);
     RUN_TEST(test_multisig_wrong_wallet);
     RUN_TEST(test_signing_is_deterministic);
+    RUN_TEST(test_same_key_two_inputs_sign_deterministically);
     RUN_TEST(test_any_change_gives_another_nonce);
     RUN_TEST(test_single_sig_with_descriptor_loaded);
     RUN_TEST(test_input_with_foreign_script_rejected);
     RUN_TEST(test_missing_fingerprint_told_apart);
     RUN_TEST(test_too_many_outputs_rejected);
+    RUN_TEST(test_output_without_address_rejected);
     RUN_TEST(test_error_texts);
     RUN_TEST(test_no_outputs_rejected);
     RUN_TEST(test_finalized_input_rejected);
@@ -877,6 +1299,8 @@ int main() {
     RUN_TEST(test_multisig_wrong_witness_script);
     RUN_TEST(test_second_unverified_claim_rejected);
     RUN_TEST(test_bogus_existing_signature_not_signed);
+    RUN_TEST(test_mixed_network_mainnet_first);
+    RUN_TEST(test_mixed_network_testnet_first);
     RUN_TEST(test_fee_rate);
     RUN_TEST(test_fee_level);
     RUN_TEST(test_fee_base);

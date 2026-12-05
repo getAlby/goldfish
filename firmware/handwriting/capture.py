@@ -12,15 +12,30 @@ Run from firmware/ (page_cli: handwriting/build.sh):
   uv run --with pyserial --with pillow python handwriting/capture.py --light desk-lamp
       Enter: shoot, or tap the board's screen;  s: skip card;  r: redo last;  q: quit
       --cards P01,P05,F02   only these;  --shots 2   shots per card
+      --angles straight,rotated,tilted,far   one shot per angle and card, named in
+                      the prompt and saved as "angle" (instead of --shots)
+      --note pen=pencil   saved with every shot of this run (e.g. the pen used)
       --max-exp 868   let auto exposure go to 868 lines (40ms) instead of 217 (10ms),
                       in whole 10ms bands of 217 lines; saved as <light>-exp868, scored
                       apart. Going up only seems to work from a fresh boot (the sensor
                       starts near 868); lowering works any time.
+      --frames 4   average 4 frames per shot (still and each zoom band), for dim
+                      light; saved as <light>-a4, scored apart
       --sweep-focus 0,100,200,...   one card (the first of --cards), shot by itself at
                       each lens position after one Enter; prop board and card so
                       neither moves. Prints a sharpness per position; folders <light>-f<code>
   uv run --with pyserial --with pillow python handwriting/capture.py --score
       scores every light setup shot so far, still and zoom
+  uv run --with pyserial --with pillow python handwriting/capture.py --issues
+      collects shots that go wrong: type a card id (optional) and a note, Enter
+      shoots (or tap the board). Each shot goes through the board's reader
+      (out/board_cli) at once and is saved to <out>/issues/<day>/ with the
+      boxes drawn as the board shows them: green right slot, orange right word
+      in the wrong slot, red a wrong word, grey not read, blue a guessed row.
+      issues.jsonl there lists every shot with its note and counts.
+  uv run --with pyserial --with pillow python handwriting/capture.py --redraw <issues folder>
+      reads those shots again with the current reader (after a change): new
+      boxes and counts, and a labels.json so eval_pages.py can score the folder
   uv run --with pyserial python handwriting/capture.py --boot
       reboots the board to its BOOT drive, to flash the signer back
 """
@@ -32,9 +47,10 @@ import select
 import subprocess
 import sys
 import time
+from datetime import datetime
 
 import serial
-from PIL import Image, ImageChops, ImageFilter, ImageStat
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -80,7 +96,7 @@ def read_shot(ser):
             return shot
 
 
-def save(out, light, cid, n, shot, seed):
+def save(out, light, cid, n, shot, seed, extra=None):
     for kind in ("still", "zoom"):
         d = os.path.join(out, kind, light)
         os.makedirs(d, exist_ok=True)
@@ -90,7 +106,7 @@ def save(out, light, cid, n, shot, seed):
         labels = json.load(open(lp)) if os.path.exists(lp) else []
         labels = [e for e in labels if e["file"] != name]
         labels.append({"file": name, "seed": seed, "exp": shot.get("exp"), "gain": shot.get("gain"),
-                       "max_exp": shot.get("max_exp"),
+                       "max_exp": shot.get("max_exp"), "frames": shot.get("frames", 1), **(extra or {}),
                        "mean": round(ImageStat.Stat(shot["still"]).mean[0])})
         json.dump(sorted(labels, key=lambda e: e["file"]), open(lp, "w"), indent=1)
 
@@ -144,6 +160,119 @@ def sweep(ser, args, key, cid, light):
     score(args.out)
 
 
+def right_word(text, word):
+    return word == text or (len(text) == 4 and word.startswith(text))
+
+
+def board_read(path):
+    """The board's reader on a 480x360 picture: the words it lists, in order."""
+    cli = os.path.join(HERE, "out", "board_cli")
+    if not os.path.exists(cli):
+        subprocess.run([os.path.join(HERE, "build.sh")], check=True)
+    out = subprocess.run([cli, path, "0", "0", "0", "0"], capture_output=True, text=True, check=True).stdout
+    return json.loads(out.splitlines()[0]).get("words", [])
+
+
+def draw_issue(zoom, words, seed, path):
+    """The picture with the board's boxes, slot numbers and words, scaled 2x for reading."""
+    im = zoom.convert("RGB").resize((zoom.width * 2, zoom.height * 2), Image.BICUBIC)
+    d = ImageDraw.Draw(im)
+    counts = {"read": 0, "in slot": 0, "wrong slot": 0, "wrong": 0}
+    marks = []
+    for i, w in enumerate(words):
+        if not w["ok"]:
+            kind = "guessed" if w.get("guessed") else "unread"
+        elif seed is None:
+            kind = "read"
+        elif i < len(seed) and right_word(seed[i], w["word"]):
+            kind = "in slot"
+        elif any(right_word(t, w["word"]) for t in seed):
+            kind = "wrong slot"
+        else:
+            kind = "wrong"
+        col = {"guessed": (60, 110, 230), "unread": (150, 150, 150), "read": (40, 170, 80), "in slot": (40, 170, 80),
+               "wrong slot": (240, 140, 20), "wrong": (220, 40, 40)}[kind]
+        counts["read"] += w["ok"]
+        if kind in ("in slot", "wrong slot", "wrong"):
+            counts[kind] += 1
+        marks.append((kind, i, w, col))
+    # the ones that need fixing last, on top
+    order = ["unread", "guessed", "read", "in slot", "wrong slot", "wrong"]
+    for kind, i, w, col in sorted(marks, key=lambda m: order.index(m[0])):
+        c = [v * 2 for v in w["corners"]]
+        d.polygon([(c[0], c[1]), (c[2], c[3]), (c[4], c[5]), (c[6], c[7])], outline=col, width=3)
+        label = f"{i + 1} {w['word'] if w['ok'] else '?'}"
+        d.rectangle([c[0], c[1] - 18, c[0] + 9 * len(label), c[1] - 2], fill=col)
+        d.text((c[0] + 3, c[1] - 17), label, fill=(255, 255, 255))
+    im.save(path)
+    return counts
+
+
+def redraw(d):
+    """Read every collected shot in d again with the current reader: new boxes,
+    new counts in issues.jsonl, and labels.json for eval_pages.py."""
+    log = os.path.join(d, "issues.jsonl")
+    entries = [json.loads(l) for l in open(log) if l.strip()]
+    for e in entries:
+        z = Image.open(os.path.join(d, e["file"]))
+        words = board_read(os.path.join(d, e["file"]))
+        e.update(draw_issue(z, words, e.get("seed"), os.path.join(d, e["file"].replace("_zoom.png", "_boxes.png"))))
+        e["slots"] = len(words)
+        print(f"  {e['file']} {e.get('card') or '-'}: {len(words)} slots, {e['read']} read" +
+              (f", {e['in slot']} in slot, {e['wrong slot']} wrong slot, {e['wrong']} wrong" if e.get("seed") else "") +
+              (f"  ({e['note']})" if e.get("note") else ""))
+    with open(log, "w") as f:
+        f.writelines(json.dumps(e) + "\n" for e in entries)
+    json.dump([{"file": e["file"], "seed": e["seed"]} for e in entries if e.get("seed")],
+              open(os.path.join(d, "labels.json"), "w"), indent=1)
+
+
+def issues(ser, args, key):
+    day = datetime.now().strftime("%Y-%m-%d")
+    d = os.path.join(args.out, "issues", day)
+    os.makedirs(d, exist_ok=True)
+    log = os.path.join(d, "issues.jsonl")
+    ser.write(b"id issues: tap or Enter\n")
+    print(f"saving to {d}")
+    while True:
+        print("card id (optional) and a note, Enter to shoot, q to quit: ", end="", flush=True)
+        r, _, _ = select.select([sys.stdin, ser], [], [])
+        line = ""
+        if sys.stdin in r:
+            line = sys.stdin.readline().strip()
+            if line.lower() == "q":
+                break
+            drain(ser)
+            ser.write(b"c\n")
+        else:
+            print()   # tapped on the board
+        shot = read_shot(ser)
+        if "still" not in shot:
+            print(f"  no picture: {shot['error']}, try again")
+            continue
+        first = line.split(" ", 1)[0].upper() if line else ""
+        card = first if first in key else None
+        note = line.split(" ", 1)[1] if card and " " in line else ("" if card else line)
+        name = datetime.now().strftime("%H%M%S") + (f"_{card}" if card else "")
+        while os.path.exists(os.path.join(d, f"{name}_zoom.png")):
+            name += "b"
+        for kind in ("still", "zoom"):
+            shot[kind].save(os.path.join(d, f"{name}_{kind}.png"))
+        words = board_read(os.path.join(d, f"{name}_zoom.png"))
+        seed = key[card]["seed"] if card else None
+        counts = draw_issue(shot["zoom"], words, seed, os.path.join(d, f"{name}_boxes.png"))
+        entry = {"file": f"{name}_zoom.png", "card": card, "note": note, "slots": len(words), **counts,
+                 "exp": shot.get("exp"), "gain": shot.get("gain"), "moved": round(moved(shot), 1)}
+        if seed:
+            entry["seed"] = seed
+        with open(log, "a") as f:
+            f.write(json.dumps(entry) + "\n")
+        print(f"  {name}: {len(words)} slots, {counts['read']} read" +
+              (f", {counts['in slot']} in slot, {counts['wrong slot']} wrong slot, {counts['wrong']} wrong" if seed else "") +
+              (", MOVED" if moved(shot) > 15 else ""))
+    ser.write(b"id done\n")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--key", default=os.path.join(HERE, "data", "sheets", "key.json"))
@@ -151,39 +280,58 @@ def main():
     ap.add_argument("--light", help="name of this light setup, e.g. daylight, desk-lamp, dim, side-shadow, glare")
     ap.add_argument("--cards", help="comma-separated ids (default: all in the key)")
     ap.add_argument("--shots", type=int, default=1)
+    ap.add_argument("--angles", help="comma-separated: one shot per angle and card, e.g. straight,rotated,tilted,far")
+    ap.add_argument("--note", help="key=value saved with every shot, e.g. pen=pencil")
     ap.add_argument("--max-exp", type=int, help="longest exposure in lines, whole bands of 217 (10ms), at most 868")
+    ap.add_argument("--frames", type=int, help="frames averaged per shot, 1..8 (camdump's own default: 1)")
     ap.add_argument("--sweep-focus", help="comma-separated lens positions, 0..1023")
     ap.add_argument("--port")
     ap.add_argument("--score", action="store_true")
     ap.add_argument("--boot", action="store_true")
+    ap.add_argument("--issues", action="store_true", help="collect shots that go wrong, with the board's boxes drawn")
+    ap.add_argument("--redraw", metavar="DIR", help="an issues folder: read its shots again with the current reader")
     args = ap.parse_args()
 
     if args.score:
         return score(args.out)
-    ser = serial.Serial(args.port or find_port(), 115200, timeout=5)
+    if args.redraw:
+        return redraw(args.redraw)
+    # averaged shots take a frame per band and frame: give them time
+    ser = serial.Serial(args.port or find_port(), 115200, timeout=5 * (args.frames or 1))
     if args.boot:
         ser.write(b"b\n")
         print("rebooting to the BOOT drive: copy the signer's firmware.uf2 onto it")
         return
+    key = json.load(open(args.key)) if os.path.exists(args.key) else {}
+    if args.issues:
+        drain(ser)
+        ser.write(f"e {args.max_exp or 217}\n".encode())
+        return issues(ser, args, key)
     if not args.light:
         raise SystemExit("--light <name>: one folder per light setup, so each is scored apart")
-    key = json.load(open(args.key))
     cards = args.cards.split(",") if args.cards else list(key)
     drain(ser)
     light = args.light
     # always set: camdump keeps the last run's limit until it restarts
     ser.write(f"e {args.max_exp or 217}\n".encode())
+    ser.write(f"a {args.frames or 1}\n".encode())
     if args.max_exp:
         light = f"{light}-exp{args.max_exp}"
+    if args.frames and args.frames > 1:
+        light = f"{light}-a{args.frames}"
 
     if args.sweep_focus:
         return sweep(ser, args, key, cards[0], light)
 
+    angles = args.angles.split(",") if args.angles else None
+    shots = len(angles) if angles else args.shots
+    extra = dict([args.note.split("=", 1)]) if args.note else {}
     i, n, last = 0, 1, None
     while i < len(cards):
         cid = cards[i]
-        ser.write(f"id {cid} {n}/{args.shots}  {light}\n".encode())
-        print(f"{cid} shot {n}/{args.shots} [{light}]: hold the card under the camera, Enter or tap to shoot ",
+        how = f" {angles[n - 1].upper()}" if angles else ""
+        ser.write(f"id {cid} {n}/{shots}{how}  {light}\n".encode())
+        print(f"{cid} shot {n}/{shots}{how} [{light}]: hold the card under the camera, Enter or tap to shoot ",
               end="", flush=True)
         r, _, _ = select.select([sys.stdin, ser], [], [])
         cmd = ""
@@ -206,14 +354,14 @@ def main():
         if "still" not in shot:
             print(f"  no picture: {shot['error']}, try again")
             continue
-        save(args.out, light, cid, n, shot, key[cid]["seed"])
+        save(args.out, light, cid, n, shot, key[cid]["seed"], dict(extra, **({"angle": angles[n - 1]} if angles else {})))
         print(f"  saved (exp {shot.get('exp')}, gain {shot.get('gain', 0) / 16:.1f}x)" +
               (f", zoom failed: {shot['error']}" if shot["error"] else ""))
         if moved(shot) > 15:
             print(f"  MOVED during the shot (difference {moved(shot):.0f}): hold still until 'saved', r to redo")
         last = (i, n)
         n += 1
-        if n > args.shots:
+        if n > shots:
             i, n = i + 1, 1
     ser.write(b"id done\n")
     score(args.out)
