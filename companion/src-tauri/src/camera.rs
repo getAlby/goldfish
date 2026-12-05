@@ -1,6 +1,14 @@
 //! Webcam QR reader (Linux, V4L2). Capture happens in Rust, not in the
-//! webview: WebKitGTK's getUserMedia is unreliable. YUYV frames carry the
-//! grey image the QR decoder wants in every other byte, so no conversion.
+//! webview: WebKitGTK's getUserMedia is unreliable.
+//!
+//! Frames come as MJPEG at 1280x720 where the camera offers it (most only
+//! give 640x480 uncompressed), else as YUYV at 640x480; either way only the
+//! grey image is kept. More pixels on each of the QR's modules lets the
+//! camera stand further back, where a fixed-focus webcam is sharp. The
+//! decoder is rxing, a port of ZXing (what Sparrow reads QRs with): it reads
+//! codes of 1.5 to 2 pixels a module and blurred ones that rqrr, which needs
+//! about 3 and a sharp picture, sees but can't read. rqrr is kept to outline
+//! a code ZXing couldn't read, so the preview shows it was seen.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
@@ -13,13 +21,17 @@ use v4l::video::Capture;
 use v4l::FourCC;
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
+use rxing::multi::MultipleBarcodeReader;
+use rxing::{BarcodeFormat, BinaryBitmap, DecodeHints, Luma8Source, Point, Reader};
 use serde::Serialize;
+use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
+use zune_jpeg::JpegDecoder;
 
 use crate::Res;
 
-/// What the page shows of the camera: a half-size grey frame (base64, one
-/// byte a pixel) and the outline of each QR code found in it, `read` once
-/// its content was decoded.
+/// What the page shows of the camera: a 320x240 grey frame (base64, one byte
+/// a pixel; the middle 4:3 of a wider frame) and the outline of each QR code
+/// found in it, `read` once its content was decoded.
 #[derive(Serialize, Clone)]
 pub struct Preview {
     pub width: usize,
@@ -36,6 +48,11 @@ pub struct Outline {
 
 /// About 10 previews a second: enough to aim the camera by, and cheap.
 const PREVIEW_EVERY: std::time::Duration = std::time::Duration::from_millis(100);
+const PREVIEW_W: usize = 320;
+const PREVIEW_H: usize = 240;
+
+const MJPG: FourCC = FourCC { repr: *b"MJPG" };
+const YUYV: FourCC = FourCC { repr: *b"YUYV" };
 
 /// What a person can do about a camera that won't open.
 fn camera_error(device: &str, e: &std::io::Error) -> String {
@@ -45,6 +62,127 @@ fn camera_error(device: &str, e: &std::io::Error) -> String {
         Some(13) => format!("No permission to use {device}. Add your user to the video group and log in again."),
         _ => format!("The camera at {device} didn't open ({e})."),
     }
+}
+
+/// MJPEG at 1280x720 if the camera gives it, else YUYV at 640x480.
+fn open(device: &str) -> std::io::Result<(Device, v4l::Format)> {
+    let dev = Device::with_path(device)?;
+    let mut fmt = dev.format()?;
+    fmt.width = 1280;
+    fmt.height = 720;
+    fmt.fourcc = MJPG;
+    if let Ok(got) = dev.set_format(&fmt) {
+        if got.fourcc == MJPG && got.width >= 1280 {
+            return Ok((dev, got));
+        }
+    }
+    fmt.width = 640;
+    fmt.height = 480;
+    fmt.fourcc = YUYV;
+    let got = dev.set_format(&fmt)?;
+    Ok((dev, got))
+}
+
+/// The grey image of a YUYV frame: every other byte.
+fn yuyv_grey(buf: &[u8], stride: usize, w: usize, h: usize, out: &mut [u8]) -> bool {
+    if buf.len() < h * stride {
+        return false;
+    }
+    for y in 0..h {
+        let row = &buf[y * stride..];
+        for x in 0..w {
+            out[y * w + x] = row[2 * x];
+        }
+    }
+    true
+}
+
+/// The grey image of an MJPEG frame (zune-jpeg fills in the Huffman tables
+/// that webcams leave out). False for a damaged frame or one of another size.
+pub fn jpeg_grey(data: &[u8], w: usize, h: usize, out: &mut [u8]) -> bool {
+    let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::Luma);
+    let mut d = JpegDecoder::new_with_options(ZCursor::new(data), options);
+    if d.decode_headers().is_err() || d.dimensions() != Some((w, h)) {
+        return false;
+    }
+    d.output_buffer_size() == Some(w * h) && d.decode_into(out).is_ok()
+}
+
+/// The QR codes read in one grey frame: the text of one that isn't `last`,
+/// if any, and outlines for the preview (`outline`: also where rqrr sees a
+/// code that didn't read).
+pub fn read_frame(grey: &[u8], w: usize, h: usize, last: &str, outline: bool) -> (Option<String>, Vec<Outline>) {
+    let mut codes = vec![];
+    let mut found = None;
+    if let Ok(source) = Luma8Source::new_with_slice(grey, w as u32, h as u32) {
+        let mut bitmap = BinaryBitmap::new(rxing::common::HybridBinarizer::new(source));
+        let hints = DecodeHints {
+            TryHarder: Some(true),
+            PossibleFormats: Some([BarcodeFormat::QR_CODE].into()),
+            ..Default::default()
+        };
+        if let Ok(r) = rxing::qrcode::QRCodeReader.decode_with_hints(&mut bitmap, &hints) {
+            codes.push(zxing_outline(r.getPoints()));
+            if r.getText() != last {
+                found = Some(r.getText().to_string());
+            } else if let Ok(all) = rxing::multi::qrcode::QRCodeMultiReader::new().decode_multiple_with_hints(&mut bitmap, &hints) {
+                // The same code as before: with several in view (the
+                // backup sheet's descriptor in parts), the others.
+                for r in all.iter().filter(|r| r.getText() != last) {
+                    codes.push(zxing_outline(r.getPoints()));
+                    found.get_or_insert_with(|| r.getText().to_string());
+                }
+            }
+        }
+    }
+    if codes.is_empty() && outline {
+        let mut img = rqrr::PreparedImage::prepare_from_greyscale(w, h, |x, y| grey[y * w + x]);
+        for grid in img.detect_grids() {
+            let decoded = grid.decode().ok().map(|(_, text)| text);
+            codes.push(Outline { corners: grid.bounds.map(|p| (p.x, p.y)), read: decoded.is_some() });
+            if let Some(text) = decoded {
+                if text != last && found.is_none() {
+                    found = Some(text);
+                }
+            }
+        }
+    }
+    (found, codes)
+}
+
+/// ZXing gives the centres of the three finder patterns (bottom left, top
+/// left, top right, then maybe an alignment pattern): the fourth corner
+/// completes the parallelogram, and the outline is grown a little past the
+/// centres towards the code's edge.
+fn zxing_outline(p: &[Point]) -> Outline {
+    let [bl, tl, tr] = match p {
+        [bl, tl, tr, ..] => [*bl, *tl, *tr],
+        _ => return Outline { corners: [(0, 0); 4], read: true },
+    };
+    let br = Point { x: tr.x + bl.x - tl.x, y: tr.y + bl.y - tl.y };
+    let (cx, cy) = ((tl.x + br.x) / 2.0, (tl.y + br.y) / 2.0);
+    let grow = |q: Point| ((cx + (q.x - cx) * 1.25) as i32, (cy + (q.y - cy) * 1.25) as i32);
+    Outline { corners: [grow(tl), grow(tr), grow(br), grow(bl)], read: true }
+}
+
+/// The middle 4:3 of the frame at PREVIEW_W x PREVIEW_H, with the outlines
+/// moved onto it.
+fn preview(grey: &[u8], w: usize, h: usize, codes: Vec<Outline>) -> Preview {
+    let cw = (h * 4 / 3).min(w);
+    let x0 = (w - cw) / 2;
+    let mut out = Vec::with_capacity(PREVIEW_W * PREVIEW_H);
+    for y in 0..PREVIEW_H {
+        let row = &grey[(y * h / PREVIEW_H) * w + x0..];
+        out.extend((0..PREVIEW_W).map(|x| row[x * cw / PREVIEW_W]));
+    }
+    let to_preview = |(x, y): (i32, i32)| {
+        ((x - x0 as i32) * PREVIEW_W as i32 / cw as i32, y * PREVIEW_H as i32 / h as i32)
+    };
+    let codes = codes
+        .into_iter()
+        .map(|c| Outline { corners: c.corners.map(to_preview), read: c.read })
+        .collect();
+    Preview { width: PREVIEW_W, height: PREVIEW_H, grey: B64.encode(out), codes }
 }
 
 pub struct Camera {
@@ -66,22 +204,13 @@ impl Camera {
         let device = device.to_string();
         let stop_flag = stop.clone();
         let thread = std::thread::spawn(move || {
-            let opened = (|| -> std::io::Result<_> {
-                let dev = Device::with_path(&device)?;
-                let mut fmt = dev.format()?;
-                fmt.width = 640;
-                fmt.height = 480;
-                fmt.fourcc = FourCC::new(b"YUYV");
-                let fmt = dev.set_format(&fmt)?;
-                Ok((dev, fmt))
-            })();
-            let (dev, fmt) = match opened {
+            let (dev, fmt) = match open(&device) {
                 Ok(v) => v,
                 Err(e) => return drop(ready_tx.send(Err(camera_error(&device, &e)))),
             };
-            if fmt.fourcc != FourCC::new(b"YUYV") {
+            if fmt.fourcc != YUYV && fmt.fourcc != MJPG {
                 return drop(ready_tx.send(Err(format!(
-                    "This camera doesn't give the picture format the companion reads (YUYV, it offers {}). Try another one with GOLDFISH_CAMERA.",
+                    "This camera doesn't give a picture format the companion reads (MJPEG or YUYV, it offers {}). Try another one with GOLDFISH_CAMERA.",
                     fmt.fourcc
                 ))));
             }
@@ -91,37 +220,25 @@ impl Camera {
             };
             let _ = ready_tx.send(Ok(()));
             let (w, h, stride) = (fmt.width as usize, fmt.height as usize, fmt.stride as usize);
+            let mut grey = vec![0u8; w * h];
             let mut last = String::new();
             let mut last_preview = std::time::Instant::now() - PREVIEW_EVERY;
             while !stop_flag.load(Ordering::Relaxed) {
-                let Ok((buf, _)) = stream.next() else { break };
-                if buf.len() < h * stride {
+                let Ok((buf, meta)) = stream.next() else { break };
+                let ok = if fmt.fourcc == MJPG {
+                    let used = (meta.bytesused as usize).min(buf.len());
+                    jpeg_grey(&buf[..used], w, h, &mut grey)
+                } else {
+                    yuyv_grey(buf, stride, w, h, &mut grey)
+                };
+                if !ok {
                     continue;
                 }
-                let mut img = rqrr::PreparedImage::prepare_from_greyscale(w, h, |x, y| buf[y * stride + 2 * x]);
-                let mut codes = vec![];
-                let mut found = None;
-                for grid in img.detect_grids() {
-                    let decoded = grid.decode().ok().map(|(_, text)| text);
-                    codes.push(Outline {
-                        corners: grid.bounds.map(|p| (p.x / 2, p.y / 2)),
-                        read: decoded.is_some(),
-                    });
-                    if let Some(text) = decoded {
-                        if text != last && found.is_none() {
-                            found = Some(text);
-                        }
-                    }
-                }
-                if last_preview.elapsed() >= PREVIEW_EVERY {
+                let show = last_preview.elapsed() >= PREVIEW_EVERY;
+                let (found, codes) = read_frame(&grey, w, h, &last, show);
+                if show {
                     last_preview = std::time::Instant::now();
-                    let (pw, ph) = (w / 2, h / 2);
-                    let mut grey = Vec::with_capacity(pw * ph);
-                    for y in 0..ph {
-                        let row = &buf[2 * y * stride..];
-                        grey.extend((0..pw).map(|x| row[4 * x]));
-                    }
-                    on_preview(Preview { width: pw, height: ph, grey: B64.encode(grey), codes });
+                    on_preview(preview(&grey, w, h, codes));
                 }
                 if let Some(text) = found {
                     last = text.clone();
@@ -144,5 +261,86 @@ impl Drop for Camera {
                 let _ = t.join();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KEY: &str = "[09213e05/84h/0h/0h]zpub6s1MsyKgG2Ku4QyxAvaBtoU78K4NJM4XGnyxbib36aGw5UV3DDrqJzni1ags3S1VUTdYB4PQqzhov6bfEfEzMSJGGfHXUN2b8goNECMRZ5v";
+
+    /// A 640x480 grey camera frame of QR codes on a white card (each at its
+    /// left edge `x`, top 120), `px` camera pixels a module, turned by
+    /// `degrees`, each pixel the average of 4x4 samples (a little blur), in
+    /// the dull contrast of a webcam looking at a screen.
+    fn shot(codes: &[(&str, f32)], px: f32, degrees: f32) -> Vec<u8> {
+        let (w, h) = (640usize, 480usize);
+        let grids: Vec<_> = codes
+            .iter()
+            .map(|(text, x)| {
+                let c = qrcode::QrCode::with_error_correction_level(text, qrcode::EcLevel::L).unwrap();
+                (c.width(), c.to_colors(), *x)
+            })
+            .collect();
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let dark_at = |fx: f32, fy: f32| {
+            // turned about the frame's centre
+            let (dx, dy) = (fx - w as f32 / 2.0, fy - h as f32 / 2.0);
+            let (fx, fy) = (w as f32 / 2.0 + dx * cos - dy * sin, h as f32 / 2.0 + dx * sin + dy * cos);
+            for (n, colors, x0) in &grids {
+                let (mx, my) = ((fx - x0) / px, (fy - 120.0) / px);
+                if mx >= 0.0 && my >= 0.0 && (mx as usize) < *n && (my as usize) < *n {
+                    return colors[my as usize * n + mx as usize] == qrcode::Color::Dark;
+                }
+            }
+            false
+        };
+        let mut out = vec![0u8; w * h];
+        for y in 0..h {
+            for x in 0..w {
+                let dark = (0..16).filter(|i| dark_at(x as f32 + (i % 4) as f32 / 4.0, y as f32 + (i / 4) as f32 / 4.0)).count();
+                out[y * w + x] = (190 - dark * 130 / 16) as u8;
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn reads_a_key_far_from_the_camera() {
+        // Goldfish's Connect wallet key is 41 modules: at 1.75 pixels a
+        // module it's 72 pixels wide, about 16 cm from a 640x480 webcam
+        let frame = shot(&[(KEY, 280.0)], 1.75, 4.0);
+        let (text, codes) = read_frame(&frame, 640, 480, "", true);
+        assert_eq!(text.as_deref(), Some(KEY));
+        assert!(codes.iter().any(|c| c.read));
+    }
+
+    #[test]
+    fn reads_every_code_in_view_in_turn() {
+        // the backup sheet's descriptor in parts, two in view at once
+        let frame = shot(&[("UR:BYTES/1-2/FIRST", 100.0), ("UR:BYTES/2-2/SECOND", 400.0)], 4.0, 0.0);
+        let (first, _) = read_frame(&frame, 640, 480, "", false);
+        let first = first.unwrap();
+        let (second, _) = read_frame(&frame, 640, 480, &first, false);
+        let second = second.unwrap();
+        assert_ne!(first, second);
+        assert!([&first, &second].iter().all(|t| t.starts_with("UR:BYTES/")));
+    }
+
+    #[test]
+    fn same_code_again_is_not_news() {
+        let frame = shot(&[(KEY, 200.0)], 3.0, 0.0);
+        assert_eq!(read_frame(&frame, 640, 480, KEY, false).0, None);
+    }
+
+    #[test]
+    fn preview_keeps_the_middle_four_by_three() {
+        // a 1280x720 frame: its middle 960x720 shown at 320x240
+        let grey = vec![128u8; 1280 * 720];
+        let code = Outline { corners: [(160, 0), (1120, 0), (1120, 720), (160, 720)], read: true };
+        let p = preview(&grey, 1280, 720, vec![code]);
+        assert_eq!((p.width, p.height), (320, 240));
+        assert_eq!(p.codes[0].corners, [(0, 0), (320, 0), (320, 240), (0, 240)]);
     }
 }
