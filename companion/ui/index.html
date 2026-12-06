@@ -372,7 +372,10 @@
         </div>
       </div>
       <div class="actions">
-        <progress id="sign-progress" max="100" value="0" hidden></progress>
+        <div id="sign-progress" class="scan-progress" role="status" hidden>
+          <progress max="100" value="0"></progress>
+          <span></span>
+        </div>
         <button id="sign-scan" class="primary wide"><svg><use href="#i-camera"/></svg><span>Scan signed QR</span></button>
       </div>
     </section>

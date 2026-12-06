@@ -1160,6 +1160,10 @@ pub struct PsbtScanner {
 pub struct ScanProgress {
     pub percent: u8,
     pub done: bool,
+    /// of an animated QR: the parts of the message known so far, of `total`
+    /// (0 of 0 before the first part, or for a QR read in one go)
+    pub parts: usize,
+    pub total: usize,
 }
 
 impl PsbtScanner {
@@ -1201,9 +1205,9 @@ impl PsbtScanner {
     }
 
     pub fn progress(&self) -> ScanProgress {
-        let got = self.decoder.resolved_fragment_count().unwrap_or(0);
+        let got = self.decoder.resolved_fragment_count().unwrap_or(0).min(self.total);
         let percent = if self.total == 0 { 0 } else { (100 * got / self.total).min(99) as u8 };
-        ScanProgress { percent, done: false }
+        ScanProgress { percent, done: false, parts: got, total: self.total }
     }
 }
 
@@ -1402,6 +1406,41 @@ mod tests {
         }
         assert_eq!(got.unwrap(), psbt);
     }
+    #[test]
+    fn animated_psbt_reads_through_the_webcam_with_progress() {
+        // Goldfish's signed QR: 30-byte fragments, a part every 300 ms. Each
+        // part as a webcam sees it (2.5 pixels a module, a little turned and
+        // blurred), every third one missed as if the decoder were still busy:
+        // the fountain parts make up for it, and the part count only grows.
+        let a = parse_key_export(&abandon_export()).unwrap();
+        let mut w = a.wallet().unwrap();
+        fund_for_demo(&mut w, 100_000);
+        let to = w.peek_address(KeychainKind::External, 5).address.to_string();
+        let psbt = build_psbt(&mut w, &to, 30_000, 2.0).unwrap();
+        let mut enc = ur::Encoder::new(&cbor_bytes(&psbt.serialize()), 30, "crypto-psbt").unwrap();
+        let mut scan = PsbtScanner::default();
+        let (mut last, mut parts, mut got) = (String::new(), 0, None);
+        for n in 0..300 {
+            let part = enc.next_part().unwrap().to_uppercase();
+            if n % 3 == 2 {
+                continue;
+            }
+            let frame = crate::camera::tests::shot(&[(&part, 260.0)], 2.5, 3.0);
+            let Some(text) = crate::camera::read_frame(&frame, 640, 480, &last, false).0 else { continue };
+            assert_eq!(text, part);
+            last = text.clone();
+            if let Some(p) = scan.receive(&text).unwrap() {
+                got = Some(p);
+                break;
+            }
+            let p = scan.progress();
+            assert!(p.total > 1 && p.parts >= parts && p.parts < p.total, "{} of {}", p.parts, p.total);
+            parts = p.parts;
+        }
+        assert_eq!(got.unwrap(), psbt);
+        assert!(parts > 0);
+    }
+
     #[test]
     fn own_server_broadcasts_itself() {
         let own = |url: &str| ServerConfig { url: url.into(), proxy: String::new() }.own_server();
