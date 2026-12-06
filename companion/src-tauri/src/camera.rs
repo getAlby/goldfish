@@ -265,7 +265,7 @@ impl Drop for Camera {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     const KEY: &str = "[09213e05/84h/0h/0h]zpub6s1MsyKgG2Ku4QyxAvaBtoU78K4NJM4XGnyxbib36aGw5UV3DDrqJzni1ags3S1VUTdYB4PQqzhov6bfEfEzMSJGGfHXUN2b8goNECMRZ5v";
@@ -274,7 +274,7 @@ mod tests {
     /// left edge `x`, top 120), `px` camera pixels a module, turned by
     /// `degrees`, each pixel the average of 4x4 samples (a little blur), in
     /// the dull contrast of a webcam looking at a screen.
-    fn shot(codes: &[(&str, f32)], px: f32, degrees: f32) -> Vec<u8> {
+    pub(crate) fn shot(codes: &[(&str, f32)], px: f32, degrees: f32) -> Vec<u8> {
         let (w, h) = (640usize, 480usize);
         let grids: Vec<_> = codes
             .iter()
