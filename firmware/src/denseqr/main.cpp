@@ -10,10 +10,11 @@
 //         bytes per fragment, frames shown <ms_a> and <ms_b> ms in turn, QR
 //         canvas <side> px square (165 = the card, 204 = the full-screen view,
 //         240 = the screen's width), ECC 0..3 (L, M, Q, H), backlight 0..100
+//   m <mask>  QR mask: -1 automatic (the signer's choice), 0..7 fixed
 //   b     reboot to the BOOT drive
 // Reports:
 //   GFD cfg <len> <frag> <count> <modules> <scale>     after each c
-//   GFD f <seq> <t_ms> <enc_ms>                        each frame, when drawn
+//   GFD f <seq> <t_ms> <enc_ms> <ur_us> <qr_us> <px_us> <refr_us>   each frame, when drawn
 #include <Arduino.h>
 #include <lvgl.h>
 #include <string.h>
@@ -29,7 +30,8 @@ void platform_backlight(int percent);
 constexpr int W = 240, H = 320, MAX_SIDE = 240;
 static uint8_t payload_buf[UR_MAX_MESSAGE];
 static size_t cfg_len = 5800, cfg_frag = 91;
-static int cfg_ms_a = 250, cfg_ms_b = 350, cfg_side = 204, cfg_ecc = 0, cfg_bright = 100;
+static int cfg_ms_a = 250, cfg_ms_b = 350, cfg_side = 204, cfg_ecc = 0, cfg_bright = 100, cfg_mask = -1;
+static uint32_t t_qr, t_px;
 static uint32_t checksum, seq;
 static lv_obj_t *sq, *canvas, *info;
 static lv_timer_t *timer;
@@ -54,8 +56,12 @@ static void draw(const char *s) {
     uint32_t stride = buf.header.stride;
     int side = buf.header.w;
     memset(px, 0, stride * side);
-    if (qrcodegen_encodeText(s, tmp, qr, qrcodegen_Ecc(cfg_ecc), qrcodegen_VERSION_MIN, qrcodegen_VERSION_MAX,
-                             qrcodegen_Mask_AUTO, false)) {
+    uint32_t t0 = micros();
+    bool ok = qrcodegen_encodeText(s, tmp, qr, qrcodegen_Ecc(cfg_ecc), qrcodegen_VERSION_MIN, qrcodegen_VERSION_MAX,
+                                   qrcodegen_Mask(cfg_mask), false);
+    t_qr = micros() - t0;
+    t0 = micros();
+    if (ok) {
         int n = qrcodegen_getSize(qr), scale = side / n, off = (side - n * scale) / 2;
         last_modules = n;
         last_scale = scale;
@@ -66,6 +72,7 @@ static void draw(const char *s) {
     } else {
         last_modules = last_scale = 0;
     }
+    t_px = micros() - t0;
     lv_image_cache_drop(&buf);
     lv_obj_invalidate(canvas);
 }
@@ -73,12 +80,18 @@ static void draw(const char *s) {
 static void tick(lv_timer_t *) {
     static char part[600];
     seq++;
-    uint32_t t0 = millis();
+    uint32_t t0 = millis(), u0 = micros();
     size_t n = ur_encode_part(payload_buf, cfg_len, cfg_frag, seq, checksum, part, sizeof(part));
+    uint32_t t_ur = micros() - u0;
+    t_qr = t_px = 0;
     if (n) draw(part);
     uint32_t enc = millis() - t0;
+    u0 = micros();
     lv_refr_now(nullptr);   // on screen now, so the reported time is when it shows
-    Serial.printf("GFD f %lu %lu %lu\n", (unsigned long)seq, (unsigned long)millis(), (unsigned long)enc);
+    uint32_t t_refr = micros() - u0;
+    Serial.printf("GFD f %lu %lu %lu %lu %lu %lu %lu\n", (unsigned long)seq, (unsigned long)millis(),
+                  (unsigned long)enc, (unsigned long)t_ur, (unsigned long)t_qr, (unsigned long)t_px,
+                  (unsigned long)t_refr);
     lv_timer_set_period(timer, seq & 1 ? cfg_ms_a : cfg_ms_b);
 }
 
@@ -117,6 +130,10 @@ static void serial_in() {
         line[line_n] = 0;
         line_n = 0;
         if (!strcmp(line, "b")) rp2040.rebootToBootloader();
+        else if (!strncmp(line, "m ", 2)) {
+            int m = atoi(line + 2);
+            if (m >= -1 && m <= 7) { cfg_mask = m; restart(); }
+        }
         else if (!strncmp(line, "c ", 2)) {
             unsigned len, frag;
             int a, b, side, ecc, br;

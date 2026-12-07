@@ -112,6 +112,28 @@ without help.
   backlight below 100 % at the right focus, other webcams, Sparrow, and Dove
   itself.
 
+## Where a frame's time goes
+
+Measured 2026-12-07 on the board with `denseqr` (`m <mask>` picks the QR mask,
+each frame reports its stages in µs; `dense_qr/frame_time.py`, raw numbers in
+`dense_qr/results/frame_time.json`). 204 px canvas, ECC L, median of 14
+frames.
+
+| Fragment | UR encode | QR encode, automatic mask | QR encode, fixed mask | Pixels | Screen refresh | Frame, automatic | Frame, fixed |
+|---|---|---|---|---|---|---|---|
+| 30 B | 0.3 ms | 43 ms | 5.6 ms | 17 ms | 49 ms | 109 ms | 72 ms |
+| 91 B | 0.4 ms | 75 ms | 9.0 ms | 19 ms | 49 ms | 143 ms | 77 ms |
+| 150 B | 0.5 ms | 101 ms | 10.8 ms | 15 ms | 49 ms | 165 ms | 75 ms |
+| 256 B | 0.7 ms | 153 ms | 19.1 ms | 9 ms | 49 ms | 212 ms | 78 ms |
+
+The automatic mask choice (`qrcodegen_Mask_AUTO`: the code built and scored
+with all 8 masks) is most of a dense frame: 153 of 212 ms at 256 B. Any one
+fixed mask takes the same ~19 ms, so a 256-byte frame could be drawn in
+~80 ms (about 12 a second, against 4.7). The screen refresh is a flat 49 ms.
+Not yet measured: whether a webcam reads fixed-mask frames as reliably (the
+automatic choice avoids patterns that look like finder patterns and big
+blocks of one colour).
+
 ## Fountain coding
 
 A scanner that joins an animation already past its first `count` parts (the
