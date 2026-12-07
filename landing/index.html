@@ -581,7 +581,7 @@
         </details>
         <details>
           <summary>How do I check the firmware I'm installing?</summary>
-          <p>Each <a href="https://github.com/getAlby/goldfish/releases">GitHub release</a> has <code>firmware.uf2</code>, its <code>SHA256SUMS</code> and a build provenance attestation. This site checks both before the flasher offers the file, and the flasher shows the file's SHA-256, worked out in your browser. The page and the file come from the same place, though, so compare that hash with the release, run <code>gh attestation verify</code>, or build the release yourself: the build is reproducible.</p>
+          <p>Each <a href="https://github.com/getAlby/goldfish/releases/latest">GitHub release</a> says what changed and how soon to update, and has <code>firmware.uf2</code>, its <code>SHA256SUMS</code> and a build provenance attestation. This site checks both before the flasher offers the file, and the flasher shows the file's SHA-256, worked out in your browser. The page and the file come from the same place, though, so compare that hash with the release, run <code>gh attestation verify</code>, or build the release yourself: the build is reproducible.</p>
         </details>
         <details>
           <summary>Is it air-gapped?</summary>

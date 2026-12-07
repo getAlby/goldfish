@@ -305,7 +305,7 @@
        dragging it there yourself. The SHA-256 is computed in your browser from
        the file it is about to write. To check it against something this page
        doesn't serve, compare it with <code>SHA256SUMS</code> on the
-       <a href="https://github.com/getAlby/goldfish/releases">GitHub release</a>
+       <a id="release" href="https://github.com/getAlby/goldfish/releases/latest">GitHub release</a>
        of that version, or build the version yourself.</p>
   </div>
   <div class="bs-foot" hidden>
@@ -374,7 +374,11 @@ async function load() {
   try {
     const info = await (await fetch('firmware.json', { cache: 'no-store' })).json();
     version = info.version;
-    $('version').textContent = version;
+    // The release says what changed and how soon to update.
+    const rel = document.createElement('a');
+    rel.href = $('release').href = REPO + '/releases/tag/' + encodeURIComponent(version);
+    rel.textContent = version;
+    $('version').replaceChildren(rel);
     const a = document.createElement('a');
     a.href = REPO + '/commit/' + info.commit;
     a.textContent = info.commit.slice(0, 7);
