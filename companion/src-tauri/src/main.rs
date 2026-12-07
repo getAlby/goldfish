@@ -643,7 +643,9 @@ fn scan_start(mode: String, handle: AppHandle, state: State<Shared>) -> Res<()> 
     let h = handle.clone();
     let preview_handle = handle.clone();
     let mut texts = TextScanner::default();
-    let camera = Camera::start(&device, move |text| {
+    // the key and the signed PSBT come off Goldfish's screen; "text" may be paper
+    let screen = mode != "text";
+    let camera = Camera::start(&device, screen, move |text| {
         let shared = h.state::<Shared>();
         if mode == "text" {
             // a cosigner's key or a descriptor (the backup sheet's in parts), for the page to place

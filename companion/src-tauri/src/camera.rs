@@ -9,13 +9,24 @@
 //! codes of 1.5 to 2 pixels a module and blurred ones that rqrr, which needs
 //! about 3 and a sharp picture, sees but can't read. rqrr is kept to outline
 //! a code ZXing couldn't read, so the preview shows it was seen.
+//!
+//! Reading Goldfish's screen (`Camera::start` with `screen`), the camera is
+//! set for a close, bright screen where it lets us: autofocus off and the
+//! focus stepped until codes read (`FocusSearch`), exposure low and fixed.
+//! A big signed PSBT comes in 256-byte frames, a 69-module code at 2 screen
+//! pixels a module, which a webcam only reads held still a few centimetres
+//! away at the right focus, and with the screen's white not bloomed over the
+//! modules (`firmware/docs/dense-qr-test.md`). The camera's own settings are
+//! put back when scanning stops.
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use v4l::buffer::Type;
+use v4l::control::{Control, Value};
 use v4l::io::traits::CaptureStream;
 use v4l::prelude::*;
 use v4l::video::Capture;
@@ -203,6 +214,161 @@ fn preview(grey: &[u8], w: usize, h: usize, codes: Vec<Outline>) -> Preview {
     Preview { width: PREVIEW_W, height: PREVIEW_H, grey: B64.encode(out), codes }
 }
 
+const FOCUS_AUTO: u32 = 0x009a_090c; // V4L2_CID_FOCUS_AUTO
+const FOCUS_ABSOLUTE: u32 = 0x009a_090a; // V4L2_CID_FOCUS_ABSOLUTE
+const EXPOSURE_AUTO: u32 = 0x009a_0901; // V4L2_CID_EXPOSURE_AUTO (menu)
+const EXPOSURE_ABSOLUTE: u32 = 0x009a_0902; // V4L2_CID_EXPOSURE_ABSOLUTE, 100 µs units
+const EXPOSURE_AUTO_PRIORITY: u32 = 0x009a_0903; // lets auto exposure drop the frame rate
+const EXPOSURE_MANUAL: i64 = 1;
+/// 2 ms: a screen is a light. On a C920 at 4.5 ms or more its white blooms
+/// over 2-pixel modules and nothing reads; 1.5 to 3 ms reads.
+const SCREEN_EXPOSURE: i64 = 20;
+
+/// A focus range as the camera gives it: higher is usually closer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FocusRange {
+    pub min: i64,
+    pub max: i64,
+    pub step: i64,
+}
+
+/// Steps the lens through its range until codes read, and stays there while
+/// they do. Fed every frame with whether a code was read in it (new or
+/// not); answers the focus to set when it is time to move.
+pub struct FocusSearch {
+    range: FocusRange,
+    order: Vec<i64>,
+    at: usize,
+    moved: Duration,
+    read: Option<Duration>,
+}
+
+/// The lens moving and the frames already queued: not judged until this has passed.
+const FOCUS_SETTLE: Duration = Duration::from_millis(300);
+/// Then this long without a read at one focus moves on: a couple of the
+/// board's frames.
+const FOCUS_DWELL: Duration = Duration::from_millis(450);
+/// Where codes read, this long without one starts the search again (the
+/// board moved, or went away).
+const FOCUS_LOST: Duration = Duration::from_millis(1500);
+
+impl FocusSearch {
+    /// Starts a third of the way into the range from its far end (a C920's
+    /// focus for the board 6 cm away is 85 of 0 to 250), then alternates
+    /// outward from there, in steps of about a sixteenth of the range: at
+    /// one distance a C920 reads 2-pixel modules over about 20 of its 250.
+    pub fn new(r: FocusRange, now: Duration) -> FocusSearch {
+        let start = r.min + (r.max - r.min) * 34 / 100;
+        FocusSearch { range: r, order: Self::outward(r, start), at: 0, moved: now, read: None }
+    }
+
+    fn outward(r: FocusRange, centre: i64) -> Vec<i64> {
+        let unit = r.step.max(1);
+        let step = (((r.max - r.min) / 16 + unit / 2) / unit * unit).max(unit);
+        let snap = |v: i64| r.min + (v - r.min + unit / 2) / unit * unit;
+        let centre = snap(centre.clamp(r.min, r.max));
+        let mut order = vec![centre];
+        for k in 1.. {
+            let (up, down) = (centre + k * step, centre - k * step);
+            if up > r.max && down < r.min {
+                break;
+            }
+            if up <= r.max {
+                order.push(up);
+            }
+            if down >= r.min {
+                order.push(down);
+            }
+        }
+        order
+    }
+
+    /// The focus to set first.
+    pub fn focus(&self) -> i64 {
+        self.order[self.at]
+    }
+
+    /// Called with each frame: `read` if a code decoded in it. Some(focus)
+    /// when the lens should move there now.
+    pub fn frame(&mut self, now: Duration, read: bool) -> Option<i64> {
+        if now < self.moved + FOCUS_SETTLE {
+            return None;
+        }
+        if read {
+            self.read = Some(now);
+            return None;
+        }
+        match self.read {
+            Some(t) if now < t + FOCUS_LOST => None,
+            Some(_) => {
+                // lost where it read: search again, outward from here
+                self.order = Self::outward(self.range, self.focus());
+                self.at = 0;
+                self.read = None;
+                self.step(now)
+            }
+            None if now >= self.moved + FOCUS_SETTLE + FOCUS_DWELL => self.step(now),
+            None => None,
+        }
+    }
+
+    fn step(&mut self, now: Duration) -> Option<i64> {
+        self.at = (self.at + 1) % self.order.len();
+        self.moved = now;
+        Some(self.focus())
+    }
+}
+
+/// The camera's settings before `screen_settings` changed them, to put back.
+struct Saved(Vec<Control>);
+
+fn get(dev: &Device, id: u32) -> Option<Value> {
+    dev.control(id).ok().map(|c| c.value)
+}
+
+fn set(dev: &Device, id: u32, value: Value) -> bool {
+    dev.set_control(Control { id, value }).is_ok()
+}
+
+/// Autofocus off and manual exposure at SCREEN_EXPOSURE, on a camera that
+/// has a manual focus (else nothing changes, as before). Done once the
+/// stream runs: set before, a C920 didn't keep them. Each set is its own
+/// call: a focus sent along with autofocus off is refused.
+fn screen_settings(dev: &Device) -> Option<(Saved, FocusRange)> {
+    let controls = dev.query_controls().ok()?;
+    let focus = controls.iter().find(|c| c.id == FOCUS_ABSOLUTE)?;
+    let range = FocusRange { min: focus.minimum, max: focus.maximum, step: focus.step.max(1) as i64 };
+    let ids = [FOCUS_AUTO, EXPOSURE_AUTO, EXPOSURE_AUTO_PRIORITY, FOCUS_ABSOLUTE, EXPOSURE_ABSOLUTE];
+    let saved = Saved(
+        ids.iter()
+            .filter(|id| controls.iter().any(|c| c.id == **id))
+            .filter_map(|&id| Some(Control { id, value: get(dev, id)? }))
+            .collect(),
+    );
+    set(dev, FOCUS_AUTO, Value::Boolean(false));
+    if let Some(e) = controls.iter().find(|c| c.id == EXPOSURE_ABSOLUTE) {
+        set(dev, EXPOSURE_AUTO, Value::Integer(EXPOSURE_MANUAL));
+        set(dev, EXPOSURE_AUTO_PRIORITY, Value::Boolean(false));
+        set(dev, EXPOSURE_ABSOLUTE, Value::Integer(SCREEN_EXPOSURE.clamp(e.minimum, e.maximum)));
+    }
+    Some((saved, range))
+}
+
+/// Sets the focus and says whether the camera took it.
+fn set_focus(dev: &Device, focus: i64) -> bool {
+    set(dev, FOCUS_ABSOLUTE, Value::Integer(focus)) && get(dev, FOCUS_ABSOLUTE) == Some(Value::Integer(focus))
+}
+
+/// The values first, while focus and exposure are still manual, then the
+/// automatic modes.
+fn restore(dev: &Device, saved: Saved) {
+    let (values, modes): (Vec<_>, Vec<_>) =
+        saved.0.into_iter().partition(|c| c.id == FOCUS_ABSOLUTE || c.id == EXPOSURE_ABSOLUTE);
+    for c in values.into_iter().chain(modes.into_iter().rev()) {
+        let _ = dev.set_control(c);
+    }
+}
+
 pub struct Camera {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
@@ -212,8 +378,10 @@ impl Camera {
     /// Opens `device` and reads QR codes until stopped. `on_text` gets each
     /// QR not read in the last moments; returning true stops.
     /// `on_preview` gets a picture of what the camera sees, ~10 times a second.
+    /// `screen`: the codes are on Goldfish's screen, held close (see the top).
     pub fn start(
         device: &str,
+        screen: bool,
         mut on_text: impl FnMut(String) -> bool + Send + 'static,
         mut on_preview: impl FnMut(Preview) + Send + 'static,
     ) -> Res<Camera> {
@@ -243,8 +411,25 @@ impl Camera {
             let mut last_new = std::time::Instant::now();
             let mut jpeg = Vec::new();
             let mut last_preview = std::time::Instant::now() - PREVIEW_EVERY;
+            let started = std::time::Instant::now();
+            // Set for the screen once the first frame is in, the focus
+            // checked and set again until the camera has it.
+            let mut tuned: Option<(Saved, FocusSearch)> = None;
+            let mut want_focus = None;
             while !stop_flag.load(Ordering::Relaxed) {
                 let Ok((buf, meta)) = stream.next() else { break };
+                if screen && tuned.is_none() {
+                    if let Some((saved, range)) = screen_settings(&dev) {
+                        let search = FocusSearch::new(range, started.elapsed());
+                        want_focus = Some(search.focus());
+                        tuned = Some((saved, search));
+                    }
+                }
+                if let Some(f) = want_focus {
+                    if set_focus(&dev, f) {
+                        want_focus = None;
+                    }
+                }
                 let ok = if fmt.fourcc == MJPG {
                     let used = (meta.bytesused as usize).min(buf.len());
                     jpeg_grey(&buf[..used], w, h, &mut jpeg, &mut grey)
@@ -256,6 +441,12 @@ impl Camera {
                 }
                 let show = last_preview.elapsed() >= PREVIEW_EVERY;
                 let (found, codes) = read_frame(&grey, w, h, &seen, show);
+                if let Some((_, search)) = &mut tuned {
+                    let read = found.is_some() || codes.iter().any(|c| c.read);
+                    if let Some(f) = search.frame(started.elapsed(), read) {
+                        want_focus = Some(f);
+                    }
+                }
                 if show {
                     last_preview = std::time::Instant::now();
                     on_preview(preview(&grey, w, h, codes));
@@ -267,9 +458,12 @@ impl Camera {
                     seen.insert(text.clone());
                     last_new = std::time::Instant::now();
                     if on_text(text) {
-                        return;
+                        break;
                     }
                 }
+            }
+            if let Some((saved, _)) = tuned {
+                restore(&dev, saved);
             }
         });
         ready_rx.recv().map_err(|e| e.to_string())??;
@@ -351,6 +545,54 @@ pub(crate) mod tests {
             assert!(seen.insert(text), "read twice");
         }
         assert_eq!(seen, parts.iter().map(|p| p.to_string()).collect());
+    }
+
+    const C920: FocusRange = FocusRange { min: 0, max: 250, step: 5 };
+    const MS: fn(u64) -> Duration = Duration::from_millis;
+
+    #[test]
+    fn focus_search_starts_near_and_steps_outward_over_the_range() {
+        let s = FocusSearch::new(C920, MS(0));
+        // 85 is where a C920 read the board 6 cm away; steps of 15
+        assert_eq!(s.focus(), 85);
+        assert_eq!(&s.order[..5], &[85, 100, 70, 115, 55]);
+        assert!(s.order.iter().all(|f| (0..=250).contains(f) && f % 5 == 0));
+        // every 15 from 10 to 250 once: no stretch of 20 (one distance's sharp range) is missed
+        let mut sorted = s.order.clone();
+        sorted.sort();
+        assert!(sorted.windows(2).all(|w| w[1] - w[0] == 15), "{sorted:?}");
+        assert_eq!((sorted[0], *sorted.last().unwrap()), (10, 250));
+        // a camera with an odd range and a coarse step still gets every step in range
+        let odd = FocusSearch::new(FocusRange { min: 1, max: 9, step: 4 }, MS(0));
+        assert_eq!(odd.order, vec![5, 9, 1]);
+    }
+
+    #[test]
+    fn focus_search_moves_on_without_reads_and_stays_where_codes_read() {
+        let mut s = FocusSearch::new(C920, MS(0));
+        // nothing judged while the lens settles, then a dwell with no read moves on
+        assert_eq!(s.frame(MS(100), false), None);
+        assert_eq!(s.frame(MS(700), false), None);
+        assert_eq!(s.frame(MS(750), false), Some(100));
+        assert_eq!(s.frame(MS(1500), false), Some(70));
+        // reads at 70: it stays, through a missed frame or two
+        assert_eq!(s.frame(MS(1900), true), None);
+        for t in (2000..3300).step_by(40) {
+            assert_eq!(s.frame(MS(t), t % 200 == 0), None, "{t}");
+        }
+        // the board went away: the search starts again around 70
+        assert_eq!(s.frame(MS(4700), false), Some(85));
+        assert_eq!(s.frame(MS(5450), false), Some(55));
+    }
+
+    #[test]
+    fn reads_a_dense_256_byte_frame() {
+        // Goldfish's densest signed frame: a 256-byte fragment as a UR part,
+        // 69 modules, here at 2.5 camera pixels a module
+        let part = format!("UR:CRYPTO-PSBT/7-23/{}", "LPAMCHCFATTTCYADSWBY".repeat(28));
+        let part = &part[..part.len().min(541)];
+        let frame = shot(&[(part, 200.0)], 2.5, 2.0);
+        assert_eq!(read_frame(&frame, 640, 480, &HashSet::new(), false).0.as_deref(), Some(part));
     }
 
     #[test]
