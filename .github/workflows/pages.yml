@@ -28,7 +28,7 @@ on:
     branches: [master]
     paths: ['landing/**', 'flasher/**', 'cards/**', 'metal/**', 'changelog/**', 'blog/**', 'compare/**', 'wallet/**', 'marketing/companion/*.svg', 'marketing/mascot/*.svg', 'parts/**', 'assemble/**', 'start/**', 'case/exports/**', 'firmware/src/**', 'firmware/web/**', 'firmware/platformio.ini', 'firmware/include/**', 'firmware/lib/**', 'firmware/sim/samples/**', 'firmware/docs/screens/**', 'marketing/renders/out/**', 'layout/**', '.github/workflows/pages.yml']
   workflow_run:
-    workflows: [Release]
+    workflows: [Release, Companion release]   # the changelog's chips show each product's latest version
     types: [completed]
   workflow_dispatch:
 
@@ -71,7 +71,7 @@ jobs:
             gh attestation verify "$fw/firmware.uf2" --repo "$GITHUB_REPOSITORY" \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
               --source-ref "refs/tags/$tag" --source-digest "$commit"
-            jq -n --arg version "$tag" --arg commit "$commit" '{$version, $commit}' > "$fw/firmware.json"
+            jq -n --arg version "$tag" --arg commit "$commit" '{$version, $commit, release: true}' > "$fw/firmware.json"
             echo "tag=$tag" >> "$GITHUB_OUTPUT"
           fi
       # Until the first release exists, the commit being deployed.
@@ -94,7 +94,7 @@ jobs:
           cp firmware/.pio/build/rp2350_touch_lcd_2/firmware.uf2 "$RUNNER_TEMP/fw/"
           # The version the firmware shows on its home screen (firmware/version.py).
           version=$(sed -n 's/#define FW_VERSION "\(.*\)"/\1/p' firmware/include/version.h)
-          jq -n --arg version "$version" --arg commit "$GITHUB_SHA" '{$version, $commit}' > "$RUNNER_TEMP/fw/firmware.json"
+          jq -n --arg version "$version" --arg commit "$GITHUB_SHA" '{$version, $commit, release: false}' > "$RUNNER_TEMP/fw/firmware.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: firmware
@@ -191,6 +191,9 @@ jobs:
           name: screens
           path: ${{ runner.temp }}/screens
       - name: Assemble site
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FW_TAG: ${{ needs.firmware.outputs.tag }}
         run: |
           mkdir -p site/flasher site/cards
           # landing/img/{screens,renders} are symlinks into the repo: copy what they point to
@@ -209,6 +212,15 @@ jobs:
           cp -r "$RUNNER_TEMP/sim" site/sim && rm -rf site/sim/obj
           # the shared nav, footer and their CSS go into every page here (layout/sync.py)
           python3 layout/sync.py site
+          # The changelog's chips link each product's latest release and show its
+          # version; until a product has one, they keep their generic links.
+          companion=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+            --limit 1000 --json tagName -q '[.[] | select(.tagName | startswith("dove-v"))][0].tagName // empty')
+          for pair in "goldfish $FW_TAG ${FW_TAG}" "companion $companion ${companion#dove-v}"; do
+            set -- $pair
+            [ -n "${2:-}" ] || continue
+            sed -i -E "/data-latest=\"$1\"/ { s#href=\"[^\"]*\"#href=\"https://github.com/$GITHUB_REPOSITORY/releases/tag/$2\"#; s#<span class=\"v\">latest</span>#<span class=\"v\">$3</span># }" site/changelog/index.html
+          done
           # Renders are ~2 MB lossless PNGs; serve them as WebP (~15-45 KB each).
           # The repo's pages keep pointing at the PNGs so they still open locally.
           "$RUNNER_TEMP/pillow/bin/python" -I - site/img/renders <<'EOF'
