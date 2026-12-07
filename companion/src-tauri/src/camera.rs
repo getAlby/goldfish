@@ -51,6 +51,10 @@ pub struct Outline {
 const PREVIEW_EVERY: std::time::Duration = std::time::Duration::from_millis(100);
 const PREVIEW_W: usize = 320;
 const PREVIEW_H: usize = 240;
+/// After this long with no new code, the codes read so far are forgotten
+/// and read again: the page may have dropped them (parts of another
+/// backup sheet came in between, or one was turned away).
+const FORGET_AFTER: std::time::Duration = std::time::Duration::from_secs(1);
 
 const MJPG: FourCC = FourCC { repr: *b"MJPG" };
 const YUYV: FourCC = FourCC { repr: *b"YUYV" };
@@ -206,7 +210,7 @@ pub struct Camera {
 
 impl Camera {
     /// Opens `device` and reads QR codes until stopped. `on_text` gets each
-    /// QR not read before in this run; returning true stops.
+    /// QR not read in the last moments; returning true stops.
     /// `on_preview` gets a picture of what the camera sees, ~10 times a second.
     pub fn start(
         device: &str,
@@ -236,6 +240,7 @@ impl Camera {
             let (w, h, stride) = (fmt.width as usize, fmt.height as usize, fmt.stride as usize);
             let mut grey = vec![0u8; w * h];
             let mut seen = HashSet::new();
+            let mut last_new = std::time::Instant::now();
             let mut jpeg = Vec::new();
             let mut last_preview = std::time::Instant::now() - PREVIEW_EVERY;
             while !stop_flag.load(Ordering::Relaxed) {
@@ -255,8 +260,12 @@ impl Camera {
                     last_preview = std::time::Instant::now();
                     on_preview(preview(&grey, w, h, codes));
                 }
+                if found.is_none() && last_new.elapsed() >= FORGET_AFTER {
+                    seen.clear();
+                }
                 if let Some(text) = found {
                     seen.insert(text.clone());
+                    last_new = std::time::Instant::now();
                     if on_text(text) {
                         return;
                     }
