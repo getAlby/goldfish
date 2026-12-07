@@ -158,7 +158,9 @@ the guides still use Sparrow.
   proof of work. Then the same scan a `bitcoind://` node runs
   (`src/node.rs`, below), with the hashes from those headers: filters from
   several peers at once (10,000 blocks at a time over eight connections,
-  sixteen directly, each over its own Tor circuit, in ranges of 250; each
+  sixteen directly, each over its own Tor circuit, in ranges of 250, 100
+  directly, each connection asking for its next range before the last
+  one is in, so no round trip comes between; each
   filter tested as it arrives and not kept; when none is left to start, an
   idle connection fetches the range that has run longest too, and a
   connection still reading once all are in is closed and replaced (at
@@ -173,7 +175,8 @@ the guides still use Sparrow.
   that match fetched while the next 10,000 blocks' filters come, each from
   a peer of its own, six at a time (one not in after 10 seconds, 30
   through Tor, is asked of a second peer too, and the first to send it
-  wins), checked against its header and merkle root, with decoys as below (Settings, Advanced). Connecting directly
+  wins; a peer that hangs up when asked for one isn't asked again that
+  sync), checked against its header and merkle root, with decoys as below (Settings, Advanced). Connecting directly
   (Tor off, no proxy), Dove remembers the fastest filter peers, by
   address, in `filter-peers-<chain>.txt` in its data folder, and tries
   them first next time; through Tor or a proxy it keeps none, as the same

@@ -120,8 +120,11 @@ const FILTER_CONNS: usize = 8;
 const DIRECT_FILTER_CONNS: usize = 16;
 /// Peers dropped for failing (not for being slow) before the sync gives up.
 const PEER_TRIES: usize = 12;
-/// Filters asked of one connection at a time.
+/// Filters asked of one connection at a time: over Tor or a proxy, where
+/// each ask costs a slow round trip, and directly. Smaller ranges end a
+/// step sooner: its last ones, on the slower peers, are less to wait for.
 const RANGE: usize = 250;
+const DIRECT_RANGE: usize = 100;
 /// Seconds a batch waits, once all its filters are in, for its fast peers
 /// still reading and for the next one's filter hashes.
 const GRACE_S: u64 = 2;
@@ -213,6 +216,12 @@ pub struct Node {
     abort: std::sync::atomic::AtomicBool,
     /// how long a block may take from one peer before another is asked too
     hedge: Duration,
+    /// filters asked of one connection at a time
+    range: usize,
+    /// peers that hung up when asked for a block (most likely past their
+    /// upload limit, which old blocks count against): not asked for one
+    /// again this sync
+    no_blocks: Mutex<HashSet<String>>,
 }
 
 /// Your own node as a peer: where, what it offers, and the connection to it,
@@ -427,6 +436,8 @@ impl Node {
             stop: Default::default(),
             abort: Default::default(),
             hedge: Duration::from_secs(if Route::of(proxy) == Route::Direct { BLOCK_HEDGE_S } else { BLOCK_HEDGE_TOR_S }),
+            range: if Route::of(proxy) == Route::Direct { DIRECT_RANGE } else { RANGE },
+            no_blocks: Default::default(),
         }
     }
 
@@ -890,6 +901,7 @@ impl Node {
     }
 
     fn sync_with(&self, t: &mut dyn SyncTarget, info: ChainInfo, index: Option<u32>) -> Res<()> {
+        let began = std::time::Instant::now();
         let top = index.map_or(info.height, |h| h.min(info.height));
         let mut filters = match (&index, &self.own) {
             (Some(_), _) => Filters::Index,
@@ -979,6 +991,10 @@ impl Node {
         let forward_from = next;
         let whole = forward_from..=top;
         let peer_filters = matches!(filters, Filters::Peers(_));
+        if next <= top {
+            eprintln!("companion: scan of blocks {next}..={top} starts after {:.1?} (the wallet, a reorg check)", began.elapsed());
+        }
+        let scanning = std::time::Instant::now();
         std::thread::scope(|sc| -> Res<()> {
             let mut armed = Abort(&self.abort, true);
             // the last step's blocks, fetched while this step's filters come
@@ -1057,6 +1073,7 @@ impl Node {
             armed.1 = false;
             Ok(())
         })?;
+        eprintln!("companion: scan done in {:.1?}", scanning.elapsed());
 
         if self.rpc.is_some() {
             let began = std::time::Instant::now();
@@ -1484,12 +1501,14 @@ fn reachable(addr: &str) -> bool {
     !crate::local_host(host)
 }
 
+const HUNG_UP: &str = "the peer hung up";
+
 /// A peer's silence or hang-up, in words.
 fn io(e: std::io::Error) -> String {
     use std::io::ErrorKind::*;
     match e.kind() {
         WouldBlock | TimedOut => "no answer in time".into(),
-        UnexpectedEof | ConnectionReset | ConnectionAborted | BrokenPipe => "the peer hung up".into(),
+        UnexpectedEof | ConnectionReset | ConnectionAborted | BrokenPipe => HUNG_UP.into(),
         _ => e.to_string(),
     }
 }
@@ -1595,9 +1614,11 @@ impl Node {
         prune_height: u32,
         mut got: impl FnMut(Block, BlockId) -> Res<()>,
     ) -> Res<()> {
-        let seeds = self.seeds_first();
+        let shunned = self.no_blocks.lock().unwrap().clone();
+        let mut seeds = self.seeds_first();
+        seeds.retain(|p| !shunned.contains(p));
         let pool = Mutex::new(match self.candidates(ServiceFlags::NETWORK) {
-            Ok(rest) => Pool::preferring(seeds, rest),
+            Ok(rest) => Pool::preferring(seeds, rest.into_iter().filter(|p| !shunned.contains(p)).collect()),
             Err(_) if !seeds.is_empty() => Pool::new(seeds),
             Err(e) => return Err(e),
         });
@@ -1789,7 +1810,13 @@ impl Node {
                         if won.load(SeqCst) {
                             return Err("not needed any more".into());
                         }
-                        let block = request_block(&mut stream, magic, hash).map_err(|e| format!("{peer}: {e}"))?;
+                        let block = request_block(&mut stream, magic, hash).map_err(|e| {
+                            // not when another attempt won and closed this one
+                            if e == HUNG_UP && !won.load(SeqCst) {
+                                self.no_blocks.lock().unwrap().insert(peer.clone());
+                            }
+                            format!("{peer}: {e}")
+                        })?;
                         check_block(&block, hash)?;
                         Ok(block)
                     });
@@ -2130,7 +2157,7 @@ impl Node {
     /// Which of blocks `hashes` (from height `from` on) may pay one of
     /// `scripts`, from their filters, from peers. [`Node::filter_peers`] of
     /// them give their hash of every filter (`cfheaders`), all at once; then
-    /// every connection downloads ranges of [`RANGE`] filters at once, each
+    /// every connection downloads ranges of [`Node::range`] filters at once, each
     /// over its own circuit, and each filter must match a hash one of the
     /// first gave. Each is tested as it arrives and not kept. Where those
     /// disagree, the other version is fetched too and tested, so one honest
@@ -2208,7 +2235,7 @@ impl Node {
             .collect();
 
         // Every filter, from every connection at once, tested as it comes.
-        let mut got = Got::new(hashes.len());
+        let mut got = Got::new(hashes.len(), self.range);
         loop {
             if got.ranges_left() == 0 {
                 break;
@@ -2287,10 +2314,12 @@ fn test(filter: &BlockFilter, hash: &BlockHash, scripts: &[ScriptBuf]) -> Res<bo
     filter.match_any(hash, scripts.iter().map(|s| s.as_bytes())).map_err(err)
 }
 
-/// A batch's filters from peers so far: which ranges of [`RANGE`] are in,
+/// A batch's filters from peers so far: which ranges of `range` filters are in,
 /// which blocks may pay the wallet, and for blocks whose verifiers disagree,
 /// which versions were tested.
 struct Got {
+    /// filters in a range
+    range: usize,
     done: Vec<bool>,
     hits: Vec<bool>,
     tested: HashMap<usize, Vec<FilterHash>>,
@@ -2304,8 +2333,8 @@ struct Got {
 }
 
 impl Got {
-    fn new(blocks: usize) -> Got {
-        Got { done: vec![false; blocks.div_ceil(RANGE)], hits: vec![false; blocks], tested: HashMap::new(), filters: 0, bytes: 0, tail: Duration::ZERO, step: HashMap::new() }
+    fn new(blocks: usize, range: usize) -> Got {
+        Got { range, done: vec![false; blocks.div_ceil(range)], hits: vec![false; blocks], tested: HashMap::new(), filters: 0, bytes: 0, tail: Duration::ZERO, step: HashMap::new() }
     }
     fn ranges_left(&self) -> usize {
         self.done.iter().filter(|d| !**d).count()
@@ -2314,7 +2343,9 @@ impl Got {
 
 /// Fetch the ranges of `got` not in yet (of `hashes`, from height `from`
 /// on), each connection on its own thread taking the next range until none
-/// is left, testing each filter against `scripts` as it comes. With none
+/// is left (while more are left than connections, asking for the one after
+/// before reading this one, so no round trip comes between), testing each
+/// filter against `scripts` as it comes. With none
 /// left, the first connections done ask for the filter hashes of the step
 /// `next` (if its block hashes are in), then an idle one fetches the range
 /// that has been running longest too (at most twice at once), and whichever
@@ -2361,7 +2392,8 @@ fn download(
         Range(usize),
         Ahead(&'h Ahead, &'h [BlockHash]),
     }
-    let bounds = |r: usize| (r * RANGE, ((r + 1) * RANGE).min(hashes.len()));
+    let range = got.range;
+    let bounds = |r: usize| (r * range, ((r + 1) * range).min(hashes.len()));
     let queue: Vec<usize> = (0..got.done.len()).rev().filter(|r| !got.done[*r]).collect();
     let n = conns.len();
     let names: Vec<String> = conns.iter().map(|(p, _)| p.clone()).collect();
@@ -2369,11 +2401,117 @@ fn download(
     // a second handle on each, to close the slow ones from here
     let handles: Vec<Option<TcpStream>> = conns.iter().map(|(_, s)| s.try_clone().ok()).collect();
     let running = std::sync::atomic::AtomicUsize::new(n);
+    /// `f` given up by a connection: back in the queue, unless another copy is on it
+    fn back(j: &mut Jobs, f: usize) {
+        if let Some(e) = j.busy.get_mut(&f) {
+            e.1 -= 1;
+        }
+        if !j.got.done[f] && j.busy.get(&f).is_none_or(|e| e.1 == 0) {
+            j.busy.remove(&f);
+            j.queue.push(f);
+        }
+    }
+    // Range `r` on connection `c`, asked for already if `sent`: the range
+    // asked for next (see below) when it's in, None when the connection is
+    // done with (failed, or too slow).
+    let fetch = |c: usize, name: &String, stream: &mut TcpStream, r: usize, sent: bool| -> Option<Option<usize>> {
+        let began = std::time::Instant::now();
+        // The next one asked for too, before this one is read, so it comes
+        // right after it with no round trip between. Only while more are
+        // left than connections: none ends a step holding two.
+        let follow = {
+            let mut j = jobs.lock().unwrap();
+            if !sent {
+                j.busy.entry(r).or_insert((began, 0)).1 += 1;
+            }
+            j.reading[c] = Some(r);
+            let f = if j.queue.len() > n { j.queue.pop() } else { None };
+            if let Some(f) = f {
+                j.busy.entry(f).or_insert((began, 0)).1 += 1;
+            }
+            f
+        };
+        let (a, b) = bounds(r);
+        let fetched = (|| {
+            if !sent {
+                ask_filters(stream, magic, from + a as u32, &hashes[a..b])?;
+            }
+            if let Some(f) = follow {
+                let (fa, fb) = bounds(f);
+                ask_filters(stream, magic, from + fa as u32, &hashes[fa..fb])?;
+            }
+            read_filters(stream, magic, &hashes[a..b], Some(&claims[a..b]))
+        })();
+        let took = began.elapsed();
+        // tested here, on this thread, before taking the lock
+        let tested = fetched.and_then(|fs| {
+            let bytes: u64 = fs.iter().map(|f| f.content.len() as u64).sum();
+            let results = fs.iter().enumerate().map(|(k, f)| Ok((test(f, &hashes[a + k], scripts)?, FilterHash::hash(&f.content)))).collect::<Res<Vec<(bool, FilterHash)>>>()?;
+            Ok((results, bytes))
+        });
+        let mut j = jobs.lock().unwrap();
+        let j = &mut *j;
+        j.reading[c] = None;
+        if let Some(e) = j.busy.get_mut(&r) {
+            e.1 -= 1;
+        }
+        match tested {
+            Ok((results, bytes)) => {
+                for s in [j.speeds.entry(name.clone()).or_default(), j.got.step.entry(name.clone()).or_default()] {
+                    (s.bytes, s.time, s.ranges) = (s.bytes + bytes, s.time + took, s.ranges + 1);
+                }
+                if !j.got.done[r] {
+                    j.got.done[r] = true;
+                    for (k, (hit, fh)) in results.into_iter().enumerate() {
+                        let i = a + k;
+                        j.got.hits[i] |= hit;
+                        if claims[i].len() > 1 {
+                            j.got.tested.entry(i).or_default().push(fh);
+                        }
+                    }
+                    j.got.filters += b - a;
+                    j.got.bytes += bytes;
+                    j.count += b - a;
+                }
+                // far slower than most: its next range is better left to
+                // another, and its place to a new peer
+                if !j.queue.is_empty() && too_slow(name, &names, j.speeds) {
+                    if let Some(f) = follow {
+                        back(j, f);
+                    }
+                    j.bad.push((c, "much slower than the others".into(), false));
+                    return None;
+                }
+                Some(follow)
+            }
+            Err(e) => {
+                // back in the queue, unless another copy is on it
+                if !j.got.done[r] && j.busy.get(&r).is_none_or(|e| e.1 == 0) {
+                    j.busy.remove(&r);
+                    j.queue.push(r);
+                }
+                if let Some(f) = follow {
+                    back(j, f);
+                }
+                j.bad.push((c, e, true));
+                None
+            }
+        }
+    };
     std::thread::scope(|sc| {
         for (c, (name, stream)) in conns.iter_mut().enumerate() {
-            let (jobs, running, names, name) = (&jobs, &running, &names, &*name);
+            let (jobs, running, name, fetch) = (&jobs, &running, &*name, &fetch);
             sc.spawn(move || {
+                // a range asked for already, while the one before it was read
+                let mut asked: Option<usize> = None;
                 while !stop.load(SeqCst) {
+                    if let Some(r) = asked.take() {
+                        match fetch(c, name, stream, r, true) {
+                            Some(f) => asked = f,
+                            None => break,
+                        }
+                        continue;
+                    }
                     // taken in its own statement: the lock is let go before the fetch
                     let task = {
                         let mut j = jobs.lock().unwrap();
@@ -2415,62 +2553,9 @@ fn download(
                         }
                         Some(Task::Range(r)) => r,
                     };
-                    {
-                        let mut j = jobs.lock().unwrap();
-                        let e = j.busy.entry(r).or_insert((std::time::Instant::now(), 0));
-                        e.1 += 1;
-                        j.reading[c] = Some(r);
-                    }
-                    let (a, b) = bounds(r);
-                    let began = std::time::Instant::now();
-                    let fetched = filters_from(stream, magic, from + a as u32, &hashes[a..b], Some(&claims[a..b]));
-                    let took = began.elapsed();
-                    // tested here, on this thread, before taking the lock
-                    let tested = fetched.and_then(|fs| {
-                        let bytes: u64 = fs.iter().map(|f| f.content.len() as u64).sum();
-                        let results = fs.iter().enumerate().map(|(k, f)| Ok((test(f, &hashes[a + k], scripts)?, FilterHash::hash(&f.content)))).collect::<Res<Vec<(bool, FilterHash)>>>()?;
-                        Ok((results, bytes))
-                    });
-                    let mut j = jobs.lock().unwrap();
-                    j.reading[c] = None;
-                    if let Some(e) = j.busy.get_mut(&r) {
-                        e.1 -= 1;
-                    }
-                    match tested {
-                        Ok((results, bytes)) => {
-                            let j = &mut *j;
-                            for s in [j.speeds.entry(name.clone()).or_default(), j.got.step.entry(name.clone()).or_default()] {
-                                (s.bytes, s.time, s.ranges) = (s.bytes + bytes, s.time + took, s.ranges + 1);
-                            }
-                            if !j.got.done[r] {
-                                j.got.done[r] = true;
-                                for (k, (hit, fh)) in results.into_iter().enumerate() {
-                                    let i = a + k;
-                                    j.got.hits[i] |= hit;
-                                    if claims[i].len() > 1 {
-                                        j.got.tested.entry(i).or_default().push(fh);
-                                    }
-                                }
-                                j.got.filters += b - a;
-                                j.got.bytes += bytes;
-                                j.count += b - a;
-                            }
-                            // far slower than most: its next range is better
-                            // left to another, and its place to a new peer
-                            if !j.queue.is_empty() && too_slow(name, names, j.speeds) {
-                                j.bad.push((c, "much slower than the others".into(), false));
-                                break;
-                            }
-                        }
-                        Err(e) => {
-                            // back in the queue, unless another copy is on it
-                            if !j.got.done[r] && j.busy.get(&r).is_none_or(|e| e.1 == 0) {
-                                j.busy.remove(&r);
-                                j.queue.push(r);
-                            }
-                            j.bad.push((c, e, true));
-                            break;
-                        }
+                    match fetch(c, name, stream, r, false) {
+                        Some(f) => asked = f,
+                        None => break,
                     }
                 }
                 running.fetch_sub(1, SeqCst);
@@ -2570,8 +2655,19 @@ fn filter_hashes(stream: &mut TcpStream, magic: Magic, from: u32, hashes: &[Bloc
 /// The filters of `hashes` (from height `from` on, at most 1000), each
 /// checked against the hashes claimed for it, if any are given.
 fn filters_from(stream: &mut TcpStream, magic: Magic, from: u32, hashes: &[BlockHash], claims: Option<&[Vec<FilterHash>]>) -> Res<Vec<BlockFilter>> {
+    ask_filters(stream, magic, from, hashes)?;
+    read_filters(stream, magic, hashes, claims)
+}
+
+/// Ask for the filters of `hashes` (from height `from` on, at most 1000).
+fn ask_filters(stream: &mut TcpStream, magic: Magic, from: u32, hashes: &[BlockHash]) -> Res<()> {
     let stop_hash = *hashes.last().ok_or("no blocks")?;
-    send(stream, magic, NetworkMessage::GetCFilters(GetCFilters { filter_type: 0, start_height: from, stop_hash }))?;
+    send(stream, magic, NetworkMessage::GetCFilters(GetCFilters { filter_type: 0, start_height: from, stop_hash }))
+}
+
+/// The filters of `hashes` asked for with [`ask_filters`], in order, each
+/// checked against the hashes claimed for it, if any are given.
+fn read_filters(stream: &mut TcpStream, magic: Magic, hashes: &[BlockHash], claims: Option<&[Vec<FilterHash>]>) -> Res<Vec<BlockFilter>> {
     let mut out = Vec::with_capacity(hashes.len());
     while out.len() < hashes.len() {
         match receive(stream)? {
@@ -2912,7 +3008,7 @@ mod tests {
         let claims = vec![vec![FilterHash::hash(&[0u8])]; hashes.len()];
         let (fast, silent) = (fake_filter_peer(magic, hashes.clone(), false), fake_filter_peer(magic, hashes.clone(), true));
         let mut conns = vec![("fast".to_string(), TcpStream::connect(fast).unwrap()), ("silent".to_string(), TcpStream::connect(silent).unwrap())];
-        let mut got = Got::new(hashes.len());
+        let mut got = Got::new(hashes.len(), RANGE);
         let scripts = [ScriptBuf::from_bytes(vec![0x51])];
         let stop = std::sync::atomic::AtomicBool::new(false);
         let t = std::time::Instant::now();
@@ -2938,7 +3034,7 @@ mod tests {
                 (format!("peer{i}"), TcpStream::connect(fake_filter_peer_paced(magic, hashes.clone(), false, pause)).unwrap())
             })
             .collect();
-        let mut got = Got::new(hashes.len());
+        let mut got = Got::new(hashes.len(), RANGE);
         let mut speeds = HashMap::new();
         let stop = std::sync::atomic::AtomicBool::new(false);
         let bad = download(&mut conns, magic, 0, &hashes, &claims, &[ScriptBuf::from_bytes(vec![0x51])], &mut got, None, &mut speeds, &stop, &mut |_| {});
@@ -2947,6 +3043,58 @@ mod tests {
         // the rest, if any: still on a range another copy brought, as the batch ended
         assert!(bad.iter().all(|b| b.0 == 4 || (b.1.as_str(), b.2) == ("slower than the others", false)), "{bad:?}");
         assert!(speeds["peer4"].ranges < 5, "{:?}", speeds["peer4"]);
+    }
+
+    /// Each connection asks for its next range before reading this one, so
+    /// the peer has it in hand when done with this one (no round trip
+    /// between), while more are left than connections.
+    #[test]
+    fn the_next_range_is_asked_for_before_this_one_is_read() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        let magic = Magic::from(Network::Regtest);
+        let hashes: Vec<BlockHash> = (0..6 * RANGE as u32).map(|i| BlockHash::hash(&i.to_le_bytes())).collect();
+        let claims = vec![vec![FilterHash::hash(&[0u8])]; hashes.len()];
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        // answers a request at once when the next one is in, else after a while
+        let early = std::sync::Arc::new(AtomicUsize::new(0));
+        let (counter, served) = (early.clone(), hashes.clone());
+        std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut waiting: Option<GetCFilters> = None;
+            let answer = |s: &mut TcpStream, ask: GetCFilters| {
+                let end = served.iter().position(|h| *h == ask.stop_hash).unwrap();
+                for h in &served[ask.start_height as usize..=end] {
+                    send(s, magic, NetworkMessage::CFilter(CFilter { filter_type: 0, block_hash: *h, filter: vec![0] })).unwrap();
+                }
+            };
+            loop {
+                s.set_read_timeout(waiting.as_ref().map(|_| Duration::from_millis(500))).unwrap();
+                let mut head = [0u8; 24];
+                match s.read_exact(&mut head) {
+                    Ok(()) => {
+                        let mut payload = vec![0u8; u32::from_le_bytes(head[16..20].try_into().unwrap()) as usize];
+                        s.set_read_timeout(None).unwrap();
+                        s.read_exact(&mut payload).unwrap();
+                        let ask: GetCFilters = deserialize(&payload).unwrap();
+                        if let Some(w) = waiting.replace(ask) {
+                            counter.fetch_add(1, SeqCst);
+                            answer(&mut s, w);
+                        }
+                    }
+                    Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => answer(&mut s, waiting.take().unwrap()),
+                    Err(_) => return,
+                }
+            }
+        });
+        let mut conns = vec![("peer".to_string(), TcpStream::connect(addr).unwrap())];
+        let mut got = Got::new(hashes.len(), RANGE);
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let bad = download(&mut conns, magic, 0, &hashes, &claims, &[ScriptBuf::from_bytes(vec![0x51])], &mut got, None, &mut HashMap::new(), &stop, &mut |_| {});
+        assert!(bad.is_empty(), "{bad:?}");
+        assert_eq!((got.ranges_left(), got.filters), (0, hashes.len()));
+        // all but the last two, when no more were left than connections
+        assert_eq!(early.load(SeqCst), 4);
     }
 
     /// The first connections done ask for the next step's filter hashes,
@@ -2961,7 +3109,7 @@ mod tests {
         let (now, later) = hashes.split_at(4 * RANGE);
         let next = Ahead::new(4 * RANGE as u32, 2);
         next.hashes.set(later.to_vec()).unwrap();
-        let mut got = Got::new(now.len());
+        let mut got = Got::new(now.len(), RANGE);
         let stop = std::sync::atomic::AtomicBool::new(false);
         let bad = download(&mut conns, magic, 0, now, &claims[..now.len()], &[], &mut got, Some(&next), &mut HashMap::new(), &stop, &mut |_| {});
         assert!(bad.is_empty(), "{bad:?}");
@@ -3031,6 +3179,41 @@ mod tests {
         assert_eq!(block.block_hash(), genesis.block_hash());
         assert_eq!(asked.load(SeqCst), 2);
         assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+        // the first attempt was closed by us, not hung up on: still asked
+        assert!(node.no_blocks.lock().unwrap().is_empty());
+    }
+
+    /// A peer that hangs up when asked for a block isn't asked for one
+    /// again this sync.
+    #[test]
+    fn a_peer_that_hangs_up_on_a_block_is_not_asked_again() {
+        let magic = Magic::from(Network::Regtest);
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        std::thread::spawn(move || {
+            for s in listener.incoming() {
+                let Ok(mut s) = s else { return };
+                std::thread::spawn(move || {
+                    let nowhere = PeerAddress::new(&"0.0.0.0:0".parse().unwrap(), ServiceFlags::NONE);
+                    let v = VersionMessage::new(ServiceFlags::NETWORK, 0, nowhere.clone(), nowhere, 1, "/fake/".into(), 0);
+                    let _ = send(&mut s, magic, NetworkMessage::Version(v)).and_then(|_| send(&mut s, magic, NetworkMessage::Verack));
+                    let mut head = [0u8; 24];
+                    while s.read_exact(&mut head).is_ok() {
+                        let mut payload = vec![0u8; u32::from_le_bytes(head[16..20].try_into().unwrap()) as usize];
+                        s.read_exact(&mut payload).unwrap();
+                        if head[4..16].starts_with(b"getdata") {
+                            return; // past its upload limit
+                        }
+                    }
+                });
+            }
+        });
+        let node = Node::blank(Peers::Direct(vec![addr.clone()]), "");
+        let _ = node.network.set(Network::Regtest);
+        let genesis = bdk_wallet::bitcoin::constants::genesis_block(Network::Regtest);
+        let pool = Mutex::new(Pool::new(vec![addr.clone()]));
+        assert!(node.fetch_from_peers(&pool, magic, genesis.block_hash(), 1).is_err());
+        assert!(node.no_blocks.lock().unwrap().contains(&addr));
     }
 
     #[test]

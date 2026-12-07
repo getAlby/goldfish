@@ -275,6 +275,7 @@ pub fn seed_peers(network: Network, proxy: &str) -> Vec<IpAddr> {
         return vec![];
     }
     // a set: each address once, in an order of its own
+    let began = Instant::now();
     let found = match route {
         Route::Tor => crate::tor::resolve_all(&names, SEED_WAIT),
         Route::Proxy => socks_resolve_all(&socks, &names, SEED_WAIT),
@@ -286,7 +287,7 @@ pub fn seed_peers(network: Network, proxy: &str) -> Vec<IpAddr> {
         Route::Proxy => " through your proxy",
         Route::Direct => "",
     };
-    eprintln!("p2p: {} peers from the DNS seeds{how}", ips.len());
+    eprintln!("p2p: {} peers from the DNS seeds{how} in {:.1?}", ips.len(), began.elapsed());
     if !ips.is_empty() {
         *kept = Some((network, socks, Instant::now(), ips.clone()));
     }
@@ -575,15 +576,22 @@ impl P2p {
                 let _ = tx.send(Heard::Done(done));
             });
             let mut peers = 0u8;
+            let began = Instant::now();
+            let mut reached: Option<Duration> = None;
             t.progress(progress("connecting", 1, from.height, 0));
             loop {
                 match rx.recv_timeout(Duration::from_millis(300)) {
                     Ok(Heard::Peer) => {
+                        reached.get_or_insert(began.elapsed());
                         peers = peers.saturating_add(1);
                         t.progress(progress("connecting", 1, from.height, peers.min(1)));
                     }
                     Ok(Heard::Height(h)) => t.progress(progress("headers", 2, h, peers.min(1))),
                     Ok(Heard::Done(r)) => {
+                        if let Ok((tip, _)) = &r {
+                            let reached = reached.map_or("no peer".into(), |d| format!("a peer in {d:.1?}"));
+                            eprintln!("companion: headers {}..={tip} in {:.1?} ({reached})", from.height, began.elapsed());
+                        }
                         return match r {
                             Err(_) if t.stopped() => Err(STOPPED.into()),
                             Err(e) if e == NO_PEERS && self.own.is_some() => Err(format!("Your node at {} didn't send block headers. Is it on?", self.own.as_deref().unwrap_or(""))),
