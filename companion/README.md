@@ -58,10 +58,19 @@ the guides still use Sparrow.
   watch-only key and what anyone with that key can look up. It does not hide anything from the server, which still sees
   every address Dove asks about, and a deleted `settings.json` may stay
   readable in the disk's free space.
-- Server: your own Electrum server (`ssl://host:50002`, `tcp://host:50001`) or
-  Esplora API (`https://…`), optionally through a proxy. Tor:
+- Server: your own Bitcoin Core (`bitcoind://`, below), Electrum server
+  (`ssl://host:50002`, `tcp://host:50001`) or Esplora API (`https://…`),
+  optionally through a proxy. Tor: Use Tor (the built-in one) or
   `socks5://127.0.0.1:9050` for Electrum; the Esplora client takes only an
-  HTTP proxy (Tor's `HTTPTunnelPort`). TLS isn't checked against a domain on
+  HTTP proxy (Tor's `HTTPTunnelPort`). A server at a local address (a
+  private, loopback or link-local IP, 100.64.0.0/10 as Tailscale gives out,
+  a `.local` name, `localhost`; `lib.rs` `local_host`) is reached directly
+  even with Use Tor on, since a Tor exit can't reach it; other names
+  (`.lan`, a bare name) go the way Use Tor says. Settings lists each kind of
+  server with its usual address on the wallet's network (RPC 8332, peer
+  8333, Electrum 50002/50001, Esplora `…/api`); picking one fills it in
+  with the host selected, to type over. Under My own node, `p2p://` needs
+  your node's `host:port`: with none it's Private's setting. TLS isn't checked against a domain on
   .onion, .local and private addresses, where self-signed certificates are
   normal. Public server (saved as `public`) is a public Electrum server
   (Blockstream on mainnet, mempool.space on signet): Esplora on
@@ -80,28 +89,49 @@ the guides still use Sparrow.
   sync, since it knows the wallet's addresses. Tor is arti (it keeps its
   state in the app's data folder, `tor/`); it starts when a payment is made,
   so it's up by the time the signed PSBT comes back, and never for a wallet
-  that's only looked at. The broadcast runs a short-lived bdk_kyoto node
-  that follows headers from the wallet's last block. Each peer connection
+  that's only looked at. The broadcast runs a short-lived kyoto
+  (`bip157`) node that follows headers from the wallet's last block. Each peer connection
   gets its own Tor circuit. The transaction goes to one random peer; it
   counts as sent once it comes back over a second connection that listens
   to what the network relays, and goes out again to a random peer otherwise
-  (three rounds of a minute). If Tor or the peers can't be reached, Dove
-  says so, keeps the transaction, and offers to send it through the server
-  instead. Your own server (.onion, .local or a private address) and regtest
-  get it directly, without Tor.
+  (three rounds of a minute). This is so whatever Use Tor says: the switch
+  is for syncing, which is long and slower over Tor, while a broadcast takes
+  a few seconds and is what ties a transaction to an IP address. With Use
+  Tor off and a SOCKS5 proxy of your own, it goes through that proxy
+  instead. If Tor or the peers can't be reached, Dove says so, keeps the
+  transaction, and offers to send it through the server (if there is one;
+  Private has none) or directly to peers, which then see your IP address.
+  Your own server (.onion, .local or a private address) and regtest get it
+  themselves, without Tor; `bitcoind://` sends it through the node
+  (`sendrawtransaction`), which can tie your IP address to it unless the
+  node runs over Tor (`onlynet=onion`).
 - Sent shows the transaction ID with a Copy button and no block explorer
   link: opening one from this computer right after the broadcast would tie
   its IP to the transaction. Activity shows it confirm.
 - Finding payments, in Settings: Private (the peer-to-peer network below,
-  `p2p://` through the built-in Tor), My own node (the fields above) or
-  Public server. Private is the default: no setting, and settings saved
+  `p2p://`), My own node (the fields above) or Public server, and a Use Tor
+  switch, on by default ("Hides your IP address from peers and servers, but
+  syncing is slower"), for how all three reach peers and servers: the
+  built-in Tor (proxy `tor` in the settings file), or with it off directly
+  or through a SOCKS5 proxy typed in the Proxy field, which shows only
+  then. Private is the default: no setting, and settings saved
   before it was (when empty meant the public server), sync privately; a
   public server is used only when picked in Settings, and Dove never falls
   back to one when Tor or the peers can't be reached (it says so instead).
-  The top bar shows which one is in use: green "Private · Tor", blue "Your
+  The top bar shows which one is in use: green "Private · Tor" ("Private"
+  with Use Tor off), blue "Your
   node", or amber "Public server" (just the icon in a narrow window), and
   opens Settings when clicked. Its first sync checks past blocks once; "Skip: this
-  wallet is new" stops that and follows new blocks only. While it syncs,
+  wallet is new" stops that and follows new blocks only. Settings' "Wallet
+  created" date (also reached from the first sync's card) starts that check
+  at the last of Dove's built-in mainnet blocks (one per 10,000 since
+  490,000, taken from one Electrum server and checked against two others)
+  a day or more before the date, instead of at segwit's activation; a
+  payment before it isn't found. Changing the date makes a synced wallet
+  forget what it found and check again from there. Test networks still
+  check from their first block. With a date set, the first sync's card
+  shows it ("Wallet created 1 May 2023", with a pencil that opens the date)
+  instead of Skip and "Set when it was created". While it syncs,
   Activity shows the step (finding peers, block headers, block filters,
   checking past blocks; later syncs check only new blocks and offer no
   Skip) as "Step N of M" with a bar and its percent, and once it has run
@@ -113,32 +143,144 @@ the guides still use Sparrow.
   stops one still running. Fee suggestions wait for the first sync, since
   before it a node would fetch years of headers first; Send keeps a typed
   rate. If a broadcast over Tor fails on Private, there's no server to fall
-  back to, so Dove offers none. Proxy `tor` works for Electrum and `p2p://`;
-  Esplora with it is refused, since that client takes only an HTTP proxy.
+  back to, so Dove offers none. Use Tor works for Electrum, `p2p://` and
+  the peers `bitcoind://` uses; Esplora with it is refused (except at a
+  local address), since that client takes only an HTTP proxy. The card's
+  notes wrap inside it; where other peers stand in for your node it says
+  what they send and how they're reached (over Tor, through your proxy, or
+  directly, where they see your IP address).
 - Peer-to-peer (a spike, `src/p2p.rs`): `p2p://` syncs from Bitcoin's
-  peer-to-peer network with compact block filters (BIP157/158, bdk_kyoto),
-  so no server learns the wallet's addresses: peers send a filter per block,
-  Dove checks it itself and downloads only the whole blocks that match.
-  `p2p://host:8333` uses only your own node (Bitcoin Core with
-  `blockfilterindex=1` and `peerblockfilters=1`; a pruned node should work
-  for the blocks it still has, untested). Tor: proxy `tor` uses Tor built
+  peer-to-peer network with compact block filters (BIP157/158), so no
+  server learns the wallet's addresses: peers send a filter per block,
+  Dove checks it itself and downloads only the whole blocks that match. A
+  sync has two parts. First the block headers, from a headers-only node of
+  kyoto's `bip157` 0.9 as released (no patched copies), which checks their
+  proof of work. Then the same scan a `bitcoind://` node runs
+  (`src/node.rs`, below), with the hashes from those headers: filters from
+  several peers at once (10,000 blocks at a time over eight connections,
+  sixteen directly, each over its own Tor circuit, in ranges of 250; each
+  filter tested as it arrives and not kept; when none is left to start, an
+  idle connection fetches the range that has run longest too, and a
+  connection still reading once all are in is closed and replaced (at
+  once if slower than most, else after two seconds), as is one four times
+  slower than most; peers that drop are replaced from the
+  node's address book, gone over again when it runs out, and the sync
+  gives up only when filters stop coming), each filter checked against
+  the filter hashes three peers sent at once (`getcfheaders`; for the next
+  10,000 blocks, the first connections done ask for them while the rest
+  finish; where they disagree, every version is fetched and tested, so one
+  honest peer of the three is enough not to miss a payment); the blocks
+  that match fetched while the next 10,000 blocks' filters come, each from
+  a peer of its own, six at a time (one not in after 10 seconds, 30
+  through Tor, is asked of a second peer too, and the first to send it
+  wins), checked against its header and merkle root, with decoys as below (Settings, Advanced). Connecting directly
+  (Tor off, no proxy), Dove remembers the fastest filter peers, by
+  address, in `filter-peers-<chain>.txt` in its data folder, and tries
+  them first next time; through Tor or a proxy it keeps none, as the same
+  peers every time would tie one sync to the next. Headers need proof of
+  work and blocks must match their headers, so no peer can make up a
+  payment. Progress is saved every 10,000 blocks, so a long first scan
+  picks up where it stopped, and later syncs fetch headers and test
+  filters only from a few blocks before where the last one ended.
+  `p2p://host:8333` is your own node as a peer. Before each sync (and on
+  saving it in Settings, which then says what it found) Dove asks the node
+  what it offers, from its version message. It always gives the headers.
+  With filters (`blockfilterindex=1` and `peerblockfilters=1`) it gives
+  those too, as they come (it's yours); with every block, the blocks, so
+  the sync runs on it alone. Otherwise other peers send what it lacks: the
+  filters, checked as above, and the blocks it has pruned (it keeps the
+  last 288). Those peers are found the way Use Tor and the Proxy field
+  say: through the DNS seeds over the built-in Tor, through your SOCKS5
+  proxy (with Tor's RESOLVE, which Tor's own SOCKS port has), or directly
+  (peers then see your IP address and which blocks you fetch), and only
+  when the sync needs them. Your node itself is dialed directly when it's
+  at a local address (a `.local` name is looked up on this computer, as
+  Tor can't). The sync card says what other peers send; fee rates come
+  from your node's recent blocks, and sending goes to other peers, like
+  Private's. Tor: Use Tor (proxy `tor`) is Tor built
   into Dove (arti, `src/tor.rs`; nothing to install, a few seconds to start,
   its directory cached in the app's data folder under `tor/`), or
   `socks5://127.0.0.1:9050` for a Tor you run; DNS seeds are looked up
-  through Tor too, and each connection gets its own circuit and exit, so
-  no one exit relays both of the node's peers (exits run by one operator
-  can still sit on different circuits). Over any proxy, kyoto talks to
-  clearnet peers in plaintext (v1), not BIP324's encrypted v2 transport, so
-  an exit sees which blocks it fetches and a broadcast transaction, though
-  not where they come from; without a proxy it uses v2 with peers that
-  offer it. Proxy `tor` works for Electrum servers as well. A
-  wallet's first sync scans from genesis on test networks and from segwit's
-  activation on mainnet, which takes long; after that Dove keeps what it
-  found (see Settings), so later syncs, after a restart too, check only
-  blocks since the last one. No
-  mempool: an incoming payment shows once it is in a block. Fee suggestions
-  are what the last three blocks paid on average. Each sync, broadcast and
-  fee lookup runs a node only for as long as it needs.
+  through Tor too (with the built-in Tor, Dove asks every seed for peers
+  with filters at once, each name three times over different circuits,
+  kept in memory for half an hour; through a proxy, the header node gives
+  peers 15 seconds to connect rather than kyoto's 2, which a new Tor
+  circuit often needs), and each connection gets its own circuit and
+  exit, so no one exit relays more than one of the sync's peers (exits
+  run by one operator can still sit on different circuits). Peers are
+  spoken to in plaintext (v1), not BIP324's encrypted v2 transport (kyoto
+  uses v2 with peers that offer it, but only without a proxy), so an exit,
+  or directly anyone on the path, sees which blocks are fetched and a
+  broadcast transaction; filters are all fetched, so they tell nothing.
+  Proxy `tor` works for Electrum servers as well. A wallet's first sync
+  scans from genesis on test networks and from segwit's activation on
+  mainnet (or the wallet's created date's checkpoint), which takes long;
+  after that Dove keeps what it found (see Settings), so later syncs,
+  after a restart too, check only blocks since the last one. No mempool:
+  an incoming payment shows once it is in a block. Fee suggestions are
+  what the last three blocks paid on average. Each sync, broadcast and fee
+  lookup runs only for as long as it needs.
+- Your own Bitcoin Core over its RPC (`src/node.rs`), pruned or not, with
+  no Electrum, Esplora or Core wallet in between (nothing is imported, the
+  node never rescans): `bitcoind://127.0.0.1:8332`, logging in with the
+  node's cookie file (the default data folder for the key's network, or
+  `?cookie=/path/.cookie`) or `bitcoind://user:password@host:port`. The
+  node needs `server=1`. The node itself is always reached directly, at any
+  address, never over Tor (so not at an .onion); Use Tor covers the other
+  peers it needs. Where `p2p://` treats your node as a peer (no
+  login; its filters only with `peerblockfilters=1`, else other peers'),
+  `bitcoind://` uses its filter index with `blockfilterindex=1` alone,
+  pruned or not, and its mempool. Saving it in Settings says what the node
+  has and where a sync gets what ("Your node is pruned and has a block
+  filter index. Payments are found with its filters; blocks it has pruned
+  come from other peers over Tor."). How it syncs:
+  - Its chain (genesis block) has to be the wallet's network. Fees are
+    `estimatesmartfee` for 1, 6 and 144 blocks (the mempool's minimum when
+    the node has no estimate yet); pending transactions come from
+    `getrawmempool`, only new ones fetched each time, so a payment shows
+    before it's in a block.
+  - With a built filter index: the wallet's scripts (both chains, 100 past
+    the last one used or handed out, widened when a used one comes within
+    20 of the end; the new ones are tested again from the first block this
+    sync found one of those near the end paid in, as addresses are handed
+    out in order (a payment to a later address made before an earlier one
+    was paid would be missed), or from the start when the wallet handed
+    them out since the last sync) are tested against
+    every block's BIP158 filter (`getblockfilter`), on this computer, from
+    segwit's activation (mainnet, testnet3), the genesis block, or the
+    wallet's created date's block (as above, mainnet). "Skip: this wallet
+    is new" works here too. Each block that matches is read with
+    `getblock`. Progress is saved every 10,000 blocks, so a long first scan
+    picks up where it stopped, and later syncs test only the new blocks. A
+    reorg drops the wallet's blocks from the old chain and tests again from
+    where the two agree.
+  - A matching block the node has pruned comes from another peer: the DNS
+    seeds' (`x49.`, looked up the way Use Tor says: peers seen lately,
+    most of them up, keeping every block) first, then random ones from
+    the node's address book (`getnodeaddresses`: onion ones first over
+    Tor, then clearnet; IPv6 ones only if this computer has IPv6), one new
+    connection (and over Tor one circuit: the built-in Tor gives each
+    connection its own, another Tor gets a new random SOCKS login) per
+    block, eight tried at once (24 directly). Two random pruned
+    blocks are fetched for each one the wallet needs, mixed in and fetched
+    along with them, six at a time; filter false positives come on top.
+    Settings' Advanced section (under Use Tor, for `bitcoind://` and
+    `p2p://` alike) turns the decoys off (a third of the download), or
+    spreads the fetches out: one at a time, each after a random wait of
+    0.5 to 4 seconds, so peers watching together can't link them by when
+    they come (much slower; only over Tor or a proxy, as directly the IP
+    address links them anyway). Each block
+    is checked: its hash is the one in the node's header chain, and its
+    merkle root and witness commitment match its transactions. With Use
+    Tor off they're fetched directly, and those peers see your IP address.
+  - Without a filter index (or while it's still being built), the
+    filters come from other peers, as for `p2p://` above: the node's own
+    outbound peers that serve them and the DNS seeds' first, then its
+    address book (whose flags are hearsay and whose addresses are often
+    unreachable), found the way Use Tor says, each filter checked against the hashes three of
+    them sent. Block hashes, the blocks it still has, the mempool, fees
+    and sending still go through the node. Settings and the sync card say which.
+  - Not yet: other script types.
 - Multisig: link from the wallet's descriptor (`<0;1>`, `{0,1}` or `0`
   children, checksum checked when present) or from the cosigners' keys plus
   the signatures needed; Goldfish's key from Multisig -> Show my key (`Vpub`) is
@@ -182,7 +324,8 @@ the guides still use Sparrow.
   under `/run/media/$USER`, `/media/$USER` or `/media`) and copies the file
   onto. The board restarts as soon as the last block is in, so a final flush
   that fails because the drive is gone counts as done. An HTTP proxy in
-  Settings is used; a SOCKS one refuses, rather than going around it.
+  Settings is used; a SOCKS one, or Use Tor on, refuses rather than going
+  around it (the flasher page is the other way).
 - Look: the draft brand, Dove (mark, wordmark and app icon); its blue (the
   case blue) where Goldfish's screen uses orange, which is otherwise only in
   the mark's feet; and
@@ -195,7 +338,9 @@ the guides still use Sparrow.
 | core: wallet logic, no UI (BDK, Electrum and Esplora, descriptors, PSBTs, UR codec, QR rendering) | `src-tauri/src/lib.rs` |
 | firmware update: GitHub release download, SHA256SUMS and UF2 checks, the RP2350 drive (tests inside) | `src-tauri/src/firmware.rs` |
 | app: Tauri commands, webcam QR reader (V4L2 + rqrr, in Rust because WebKitGTK's `getUserMedia` is unreliable), the page (plain HTML/JS, no build step) | `src-tauri/src/main.rs`, `src-tauri/src/camera.rs`, `ui/` |
-| tests for core | `#[cfg(test)]` in `lib.rs` |
+| your own Bitcoin Core: JSON-RPC, BIP158 filter scan from its index, pruned blocks from peers (SOCKS5 or direct, P2P), mempool | `src-tauri/src/node.rs` |
+| tests for core | `#[cfg(test)]` in `lib.rs` and `node.rs` |
+| `bitcoind://` on regtest: a pruned node with the filter index (a full node as the peer; history older than the prune height, lookahead widening, mempool, a reorg, a restart, Skip) and one without (the peer-to-peer sync on a full node with `-peerblockfilters`, the mempool from the pruned one) | `src-tauri/tests/node_regtest.rs` (skipped without `bitcoind` on PATH; CI fetches Core 31.3, pinned by hash) |
 | e2e: round trips with the firmware simulator, over QR codes both ways | `e2e/`, driving `src-tauri/src/bin/cli.rs` |
 
 ## Shared with the firmware
@@ -216,7 +361,7 @@ and libclang (the V4L2 bindings are generated at build time).
 ```bash
 cd src-tauri
 cargo run                 # the app; GOLDFISH_CAMERA=/dev/video2 for another camera
-cargo test                # logic tests
+cargo test                # logic tests; the regtest ones need bitcoind and bitcoin-cli on PATH
 cd .. && uv run --with-requirements ../firmware/e2e/requirements.txt pytest e2e   # with the simulator
 ```
 
@@ -245,4 +390,5 @@ gh attestation verify dove-0.2.0-x86_64.AppImage --repo getAlby/goldfish \
 ## Not done yet
 
 Android/iOS builds, CPFP, coin control and labels, multisig descriptors as
-`crypto-output` UR (only text is read), swaps and buying.
+`crypto-output` UR (only text is read), swaps and buying. With your own
+Bitcoin Core: Dove running `bitcoind` itself.

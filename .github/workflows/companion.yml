@@ -46,6 +46,17 @@ jobs:
           sudo apt-get update && sudo apt-get install -y
           libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
           librsvg2-dev libclang-dev libx11-dev
+      # For the own-node sync tests on regtest (tests/node_regtest.rs),
+      # which skip without it. Pinned by the release's SHA256SUMS.
+      - name: Bitcoin Core
+        env:
+          VERSION: "31.3"
+          SHA256: 864a06a5106e437a1b87b3c048cd7f14ee6140555262aae9d0e9e3b7bea87568
+        run: |
+          curl -sSfLo core.tar.gz "https://bitcoincore.org/bin/bitcoin-core-$VERSION/bitcoin-$VERSION-x86_64-linux-gnu.tar.gz"
+          echo "$SHA256  core.tar.gz" | sha256sum -c
+          tar xzf core.tar.gz
+          echo "$PWD/bitcoin-$VERSION/bin" >> "$GITHUB_PATH"
       - name: Unit tests
         working-directory: companion/src-tauri
         run: cargo test --locked

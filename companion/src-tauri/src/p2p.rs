@@ -1,28 +1,37 @@
 //! The wallet's chain data from Bitcoin's peer-to-peer network with compact
-//! block filters (BIP157/158), through bdk_kyoto: no server learns which
-//! addresses are the wallet's. Peers send a small filter per block; the
-//! wallet checks them itself and fetches only whole blocks that match. Headers
-//! are checked for proof of work, blocks against their headers, filters
-//! against the filter-header chain.
+//! block filters (BIP157/158): no server learns which addresses are the
+//! wallet's. Peers send a small filter per block; Dove checks them itself
+//! and fetches only whole blocks that match.
 //!
-//! Each call runs a node for as long as it needs, then stops it: nothing
-//! runs in the background and nothing is written to disk.
+//! A sync has two parts. The block headers come from a headers-only kyoto
+//! node ([`bip157`], as released), which checks their proof of work: from
+//! your own node when there is one (`p2p://host:port`), else from peers the
+//! DNS seeds give. Then the scan ([`crate::node::Node::sync`], the same one
+//! a `bitcoind://` node's sync runs) takes filters and blocks from your
+//! node where it has them, and from other peers for the rest: filters from
+//! several at once, each checked against the hashes three of them gave;
+//! blocks each from its own peer, checked against the headers.
+//!
+//! Each call runs for as long as it needs, then stops: nothing runs in the
+//! background and nothing is written to disk.
 //!
 //! Broadcasts ([`broadcast`]) go straight to the network over the built-in
 //! Tor ([`crate::tor`]), whatever the wallet syncs from: not to a server,
 //! which knows the wallet's addresses and would tie the transaction to them,
 //! and not from this computer's IP.
 
-use std::net::SocketAddr;
-use std::time::Duration;
+use std::collections::{BTreeMap, HashSet};
+use std::net::{IpAddr, SocketAddr};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
-use bdk_kyoto::bip157::{self, chain::ChainState, tokio, Builder as NodeBuilder, Event, GossipMonitorRequestBuilder, Socks5Proxy};
-use bdk_kyoto::builder::BuilderExt;
-use bdk_kyoto::{state::Idle, wallets::Single};
-use bdk_kyoto::{HashCheckpoint, LightClient, Requester, SyncConfig, TrustedPeer};
+use bdk_wallet::bitcoin::p2p::ServiceFlags;
 use bdk_wallet::bitcoin::{BlockHash, Network, Transaction, Txid};
-use bdk_wallet::{Update, Wallet};
+use bdk_wallet::Wallet;
+use bip157::chain::{BlockHeaderChanges, ChainState};
+use bip157::{tokio, Builder as NodeBuilder, Event, GossipMonitorRequestBuilder, HashCheckpoint, Requester, Socks5Proxy, TrustedPeer};
 
+use crate::node::{Node, NodeScan, SyncTarget};
 use crate::{err, FeeRates, Res};
 
 /// A wallet's first sync scans filters from here: native segwit, so nothing
@@ -34,12 +43,114 @@ fn anchor(network: Network) -> HashCheckpoint {
     }
 }
 
+/// Mainnet blocks every 10,000 from 490,000: height, hash, and the time in
+/// its header (unix seconds). A wallet's birthday ([`birthday_checkpoint`])
+/// starts its first scan at the last of these before it, not at segwit's
+/// activation. Taken from an Electrum server and checked against two
+/// others; each hash's proof of work shows in its leading zeros, and the
+/// node checks every header after it against it, so a wrong one here would
+/// stop the sync, not change what it finds.
+const MAINNET_CHECKPOINTS: &[(u32, &str, u64)] = &[
+    (490000, "000000000000000000de069137b17b8d5a3dfbd5b145b2dcfb203f15d0c4de90", 1508090237),
+    (500000, "00000000000000000024fb37364cbf81fd49cc2d51c09c75c35433c3a1945d04", 1513622125),
+    (510000, "000000000000000000152678f83ec36b6951ed3f7e1cc3b04c5828cab8017329", 1519083654),
+    (520000, "0000000000000000000d26984c0229c9f6962dc74db0a6d525f2f1640396f69c", 1524739217),
+    (530000, "000000000000000000024e9be1c7b56cab6428f07920f21ad8457221a91371ae", 1530421638),
+    (540000, "00000000000000000011b3e92e82e0f9939093dccc3614647686c20e5ebe3aa6", 1536120856),
+    (550000, "000000000000000000223b7a2298fb1c6c75fb0efc28a4c56853ff4112ec6bc9", 1542162941),
+    (560000, "0000000000000000002c7b276daf6efb2b6aa68e2ce3be67ef925b3264ae7122", 1548389645),
+    (570000, "0000000000000000000822cf76247f1ecec0a82dbecb3b482ec4d2d154e0cd1d", 1554283208),
+    (580000, "00000000000000000003a93e72663961c2449dd1c92a004d39a6ff0df4ac72a3", 1560113607),
+    (590000, "000000000000000000061610767eaa0394cab83c70ff1c09dd6b2a2bdad5d1d1", 1565743888),
+    (600000, "00000000000000000007316856900e76b4f7a9139cfbfba89842c8d196cd5f91", 1571443461),
+    (610000, "0000000000000000000a6f607f74db48dae0a94022c10354536394c17672b7f7", 1577447627),
+    (620000, "0000000000000000000a9fae27289c097e69ca79f54183cae5b52a5e5a3c4cfa", 1583246560),
+    (630000, "000000000000000000024bead8df69990852c202db0e0097c1a12ea637d7e96d", 1589225023),
+    (640000, "0000000000000000000b3021a283b981dd08f4ccf318b684b214f995d102af43", 1595230869),
+    (650000, "0000000000000000000060e32d547b6ae2ded52aadbc6310808e4ae42b08cc6a", 1601077165),
+    (660000, "00000000000000000008eddcaf078f12c69a439dde30dbb5aac3d9d94e9c18f6", 1607132955),
+    (670000, "0000000000000000000411ab5253403532ca82aa6cfe164b4261829155a919f4", 1612962571),
+    (680000, "000000000000000000076c036ff5119e5a5a74df77abf64203473364509f7732", 1618999138),
+    (690000, "00000000000000000002a23d6df20eecec15b21d32c75833cce28f113de888b7", 1625643787),
+    (700000, "0000000000000000000590fc0f3eba193a278534220b2b37e9849e1a770ca959", 1631333672),
+    (710000, "00000000000000000007822e1ddba0bed6a55f0072aa1584c70a2f81c275f587", 1637076118),
+    (720000, "00000000000000000000664d48a530c8a9047ae31f6ba81ff5c49c22072d4536", 1642919046),
+    (730000, "0000000000000000000384f28cb3b9cf4377a39cfd6c29ae9466951de38c0529", 1648829449),
+    (740000, "00000000000000000005f28764680afdbd8375216ff8f30b17eeb26bd98aac63", 1654751887),
+    (750000, "0000000000000000000592a974b1b9f087cb77628bb4a097d5c2c11b3476a58e", 1660845772),
+    (760000, "00000000000000000003e1d91b245eb32787afb10afe49b61621375361221c38", 1666548007),
+    (770000, "00000000000000000004ea65f5ffe55bfc0adbc001d3a8e154cc9f19da959ba8", 1672651665),
+    (780000, "00000000000000000000b0e5e00e6cd256aa03b58f01454ebe2f2c63c750a421", 1678361724),
+    (790000, "00000000000000000001ba9dc00c25c451516958a640a0c4c556a291bbf9d63e", 1684240076),
+    (800000, "00000000000000000002a7c4c1e48d76c5a37902165a270156b7a8d72728a054", 1690168629),
+    (810000, "000000000000000000028028ca82b6aa81ce789e4eb9e0321b74c3cbaf405dd1", 1696067464),
+    (820000, "00000000000000000000ba232574c32b4f0cd023e133c05125310625626d6571", 1701860856),
+    (830000, "000000000000000000011d55599ed27d7efca05f5849b755319c89eb2cffbc1f", 1707675457),
+    (840000, "0000000000000000000320283a032748cef8227873ff4872689bf23f1cda83a5", 1713571767),
+    (850000, "00000000000000000002a0b5db2a7f8d9087464c2586b546be7bce8eb53b8187", 1719689674),
+    (860000, "0000000000000000000095dd5c0c8e176a6498eb335c491b96df1a1ae178bfbd", 1725539528),
+    (870000, "0000000000000000000152dd9d6059126e4e4dbc2732246bef2b8496ef1d971d", 1731419746),
+    (880000, "000000000000000000010b17283c3c400507969a9c2afd1dcf2082ec5cca2880", 1737337343),
+    (890000, "00000000000000000001f49fb5fb37753c06d78f1a811d707aebf6194bb147e5", 1743269341),
+    (900000, "000000000000000000010538edbfd2d5b809a33dd83f284aeea41c6d0d96968a", 1749188499),
+    (910000, "0000000000000000000108970acb9522ffd516eae17acddcb1bd16469194a821", 1755163555),
+    (920000, "000000000000000000005e9de5d9e008d923ced659896d9ad012e347882bdc87", 1760995477),
+    (930000, "00000000000000000000df0f80044130bb616de91fb0a1d61f27cdcf20458233", 1767006884),
+    (940000, "000000000000000000002afe1e2f7e176047529419532b2a6773c45623a02c12", 1773063620),
+    (950000, "000000000000000000010b93c9ea1c29fea277383f0f7d1f26de8b5802e885ff", 1779141269),
+    (960000, "000000000000000000001268aab06132c2dd203f77b6020462cd177942d6959d", 1785256412),
+    (970000, "000000000000000000014e6a9bad5f954f266cfb3e8f63f8c2fb7967f29b5a07", 1791197130),
+];
+
+/// A day of room: a block's time can run up to two hours ahead of the
+/// clock, and a birthday is a date, not a moment.
+const BIRTHDAY_MARGIN_S: u64 = 24 * 60 * 60;
+
+/// Where the first scan of a wallet created at `birthday` (unix seconds)
+/// starts: the last checkpoint at least a day before it. None on test
+/// networks (they scan from their first block, which is quick) and for a
+/// birthday before the first checkpoint (segwit's activation then).
+pub fn birthday_checkpoint(network: Network, birthday: u64) -> Option<HashCheckpoint> {
+    if network != Network::Bitcoin {
+        return None;
+    }
+    let (height, hash, _) = MAINNET_CHECKPOINTS.iter().rev().find(|(_, _, time)| time + BIRTHDAY_MARGIN_S <= birthday)?;
+    HashCheckpoint::try_from((*height, hash.to_string())).ok()
+}
+
+/// Where a new wallet's headers start ("this wallet is new": no past blocks
+/// to scan, only the tip to find): the last checkpoint on mainnet.
+fn latest(network: Network) -> HashCheckpoint {
+    match MAINNET_CHECKPOINTS.last() {
+        Some((height, hash, _)) if network == Network::Bitcoin => HashCheckpoint::try_from((*height, hash.to_string())).unwrap_or_else(|_| anchor(network)),
+        _ => anchor(network),
+    }
+}
+
 /// What a sync stopped on purpose returns.
 pub const STOPPED: &str = "stopped";
+/// The header node gave up: no peer to sync from.
+const NO_PEERS: &str = "the node stopped: no peers";
 
 /// Stop waiting on the network after this long.
 const SYNC_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const CALL_TIMEOUT: Duration = Duration::from_secs(3 * 60);
+
+/// The header sync's share of a sync's progress, in percent: the scan after
+/// it takes far longer.
+pub const HEADER_SHARE: u32 = 10;
+/// Steps of the header sync: finding a peer, then the headers.
+const HEADER_STEPS: u8 = 2;
+
+/// How long a peer gets to answer through a proxy. The node's default is 2
+/// seconds, but through Tor each connection first builds a circuit of its
+/// own (see [`crate::tor`]), which alone often takes longer: almost every
+/// peer timed out, and a sync could wait minutes for its first one.
+const PROXY_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long a peer gets to answer a request (headers, a block) before it's
+/// dropped. A block can be 2 MB: over Tor, more than kyoto's 5 seconds.
+const RESPONSE_TIMEOUT: Duration = Duration::from_secs(10);
+const PROXY_RESPONSE_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// A broadcast goes out up to this many times, each waiting this long to
 /// hear it back from the network.
@@ -49,13 +160,212 @@ const ROUND: Duration = Duration::from_secs(60);
 #[derive(Clone, Debug)]
 pub struct P2p {
     network: Network,
-    /// your own node, the only peer then; else peers from DNS seeds
+    /// your own node; else peers from DNS seeds
     peer: Option<TrustedPeer>,
+    /// that node's `host:port` (a local name already looked up), to ask
+    /// what it offers ([`P2p::own_services`]) and to fetch from
+    own: Option<String>,
+    /// it's at a local address: dialed directly, never through the proxy
+    local: bool,
     proxy: Option<Socks5Proxy>,
+    /// the proxy setting, resolved (`socks5://host:port`, or empty)
+    proxy_setting: String,
     /// where the header chain starts for broadcasts and fee rates, from
     /// [`start_for`]: near the wallet's last synced block, so only a few
     /// headers are fetched
     pub start: Option<HashCheckpoint>,
+    /// when the wallet was created (unix seconds), if the user said: its
+    /// first scan starts there ([`birthday_checkpoint`])
+    pub birthday: Option<u64>,
+    /// how peers are reached
+    route: Route,
+    /// other peers, reached directly at these, not found through the DNS
+    /// seeds (tests on regtest, which has none)
+    direct: Option<Vec<String>>,
+    /// decoys per block fetched from other peers, and random waits between
+    /// fetches ([`crate::ServerConfig`])
+    pub decoys: usize,
+    pub pace: bool,
+}
+
+/// How peers are reached: through the built-in Tor, through a proxy of the
+/// user's, or directly.
+#[derive(serde::Serialize, Clone, Copy, Debug, Default, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Route {
+    #[default]
+    Direct,
+    Tor,
+    Proxy,
+}
+
+impl Route {
+    /// For a proxy setting as resolved (`socks5://host:port`, or empty).
+    pub fn of(proxy: &str) -> Route {
+        let addr = proxy.trim().trim_start_matches("socks5h://").trim_start_matches("socks5://");
+        match addr.parse::<SocketAddr>() {
+            _ if addr.is_empty() => Route::Direct,
+            Ok(a) if crate::tor::is_builtin(a) => Route::Tor,
+            _ => Route::Proxy,
+        }
+    }
+}
+
+/// The DNS seeds the node asks when it has no peers (bip157's list).
+fn dns_seeds(network: Network) -> &'static [&'static str] {
+    match network {
+        Network::Bitcoin => &[
+            "dnsseed.bluematt.me",
+            "seed.bitcoin.jonasschnelli.ch",
+            "seed.btc.petertodd.net",
+            "seed.bitcoin.sprovoost.nl",
+            "dnsseed.emzy.de",
+            "seed.bitcoin.wiz.biz",
+            "seed.mainnet.achownodes.xyz",
+            "seed.rustaceanrob.com",
+        ],
+        Network::Signet => &["seed.dlsouza.lol", "seed.signet.bitcoin.sprovoost.nl", "seed.signet.achownodes.xyz"],
+        Network::Testnet4 => &["seed.testnet4.bitcoin.sprovoost.nl", "seed.testnet4.wiz.biz"],
+        Network::Testnet => &[
+            "testnet-seed.bitcoin.jonasschnelli.ch",
+            "seed.tbtc.petertodd.net",
+            "testnet-seed.bluematt.me",
+            "seed.testnet.achownodes.xyz",
+        ],
+        _ => &[],
+    }
+}
+
+/// Each seed name is looked up this many times through a proxy, over
+/// different circuits: a lookup through Tor gives one address, a random one
+/// of the seed's.
+const SEED_LOOKUPS: usize = 3;
+/// What has come back by then is used; the rest is left.
+const SEED_WAIT: Duration = Duration::from_secs(6);
+/// Looked-up peers are kept in memory (never on disk) this long.
+const SEEDS_KEPT: Duration = Duration::from_secs(30 * 60);
+/// Looked-up peers: for which network, through which proxy ("" directly),
+/// when, and the peers.
+type KeptSeeds = (Network, String, Instant, Vec<IpAddr>);
+static SEEDS: Mutex<Option<KeptSeeds>> = Mutex::new(None);
+
+/// Peers serving compact block filters, from the DNS seeds, in a random
+/// order: `x49.` asks a seed for peers with filters; on test networks the
+/// plain name too. Every lookup goes out at once (about 25 peers in 3 to 6
+/// seconds), the way `proxy` says: over the built-in Tor (none when it
+/// isn't running), through a SOCKS5 proxy of yours with Tor's RESOLVE (as
+/// Tor's own SOCKS port has; none from a proxy without it), or with this
+/// computer's resolver when there's no proxy.
+pub fn seed_peers(network: Network, proxy: &str) -> Vec<IpAddr> {
+    let route = Route::of(proxy);
+    let socks = proxy.trim().trim_start_matches("socks5h://").trim_start_matches("socks5://").to_string();
+    let mut kept = SEEDS.lock().unwrap();
+    if let Some((n, p, at, ips)) = kept.as_ref() {
+        if *n == network && *p == socks && at.elapsed() < SEEDS_KEPT {
+            return ips.iter().copied().collect::<HashSet<_>>().into_iter().collect();
+        }
+    }
+    let prefixes: &[&str] = if network == Network::Bitcoin { &["x49."] } else { &["x49.", ""] };
+    // a lookup here gives all of a seed's addresses at once
+    let rounds = if route == Route::Direct { 1 } else { SEED_LOOKUPS };
+    let names: Vec<String> = (0..rounds)
+        .flat_map(|_| dns_seeds(network).iter().flat_map(|s| prefixes.iter().map(move |p| format!("{p}{s}"))))
+        .collect();
+    if names.is_empty() {
+        return vec![];
+    }
+    // a set: each address once, in an order of its own
+    let found = match route {
+        Route::Tor => crate::tor::resolve_all(&names, SEED_WAIT),
+        Route::Proxy => socks_resolve_all(&socks, &names, SEED_WAIT),
+        Route::Direct => resolve_all(&names, SEED_WAIT),
+    };
+    let ips: Vec<IpAddr> = found.into_iter().collect::<HashSet<_>>().into_iter().collect();
+    let how = match route {
+        Route::Tor => " over Tor",
+        Route::Proxy => " through your proxy",
+        Route::Direct => "",
+    };
+    eprintln!("p2p: {} peers from the DNS seeds{how}", ips.len());
+    if !ips.is_empty() {
+        *kept = Some((network, socks, Instant::now(), ips.clone()));
+    }
+    ips
+}
+
+/// [`seed_peers`] as `host:port`, at the chain's usual port.
+pub fn seed_addrs(network: Network, proxy: &str) -> Vec<String> {
+    let port = crate::node::peer_port(network);
+    seed_peers(network, proxy).into_iter().map(|ip| SocketAddr::new(ip, port).to_string()).collect()
+}
+
+/// `names` looked up with this computer's resolver, all at once; what came
+/// back within `wait`.
+fn resolve_all(names: &[String], wait: Duration) -> Vec<IpAddr> {
+    use std::net::ToSocketAddrs;
+    gather(names, wait, |name| (name.as_str(), 8333).to_socket_addrs().map(|a| a.map(|a| a.ip()).collect()).unwrap_or_default())
+}
+
+/// `names` looked up through the SOCKS5 proxy at `socks` with Tor's RESOLVE
+/// command, all at once; what came back within `wait`.
+fn socks_resolve_all(socks: &str, names: &[String], wait: Duration) -> Vec<IpAddr> {
+    let socks = socks.to_string();
+    gather(names, wait, move |name| socks_resolve(&socks, name).into_iter().collect())
+}
+
+fn socks_resolve(socks: &str, name: &str) -> Option<IpAddr> {
+    use std::io::{Read, Write};
+    let addr: SocketAddr = socks.parse().ok()?;
+    let mut s = std::net::TcpStream::connect_timeout(&addr, SEED_WAIT).ok()?;
+    s.set_read_timeout(Some(SEED_WAIT)).ok()?;
+    s.write_all(&[5, 1, 0]).ok()?;
+    let mut r = [0u8; 2];
+    s.read_exact(&mut r).ok()?;
+    if r != [5, 0] || name.len() > 255 {
+        return None;
+    }
+    let mut req = vec![5, 0xF0, 0, 3, name.len() as u8];
+    req.extend(name.as_bytes());
+    req.extend([0, 0]);
+    s.write_all(&req).ok()?;
+    let mut head = [0u8; 4];
+    s.read_exact(&mut head).ok()?;
+    if head[1] != 0 {
+        return None;
+    }
+    match head[3] {
+        1 => {
+            let mut ip = [0u8; 4];
+            s.read_exact(&mut ip).ok()?;
+            Some(IpAddr::from(ip))
+        }
+        4 => {
+            let mut ip = [0u8; 16];
+            s.read_exact(&mut ip).ok()?;
+            Some(IpAddr::from(ip))
+        }
+        _ => None,
+    }
+}
+
+/// `look` on each of `names` at once, each on a thread of its own; what
+/// came back within `wait`.
+fn gather(names: &[String], wait: Duration, look: impl Fn(&String) -> Vec<IpAddr> + Send + Sync + Clone + 'static) -> Vec<IpAddr> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    for name in names {
+        let (tx, name, look) = (tx.clone(), name.clone(), look.clone());
+        std::thread::spawn(move || drop(tx.send(look(&name))));
+    }
+    drop(tx);
+    let deadline = Instant::now() + wait;
+    let mut ips = vec![];
+    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+        match rx.recv_timeout(left) {
+            Ok(found) => ips.extend(found),
+            Err(_) => break,
+        }
+    }
+    ips
 }
 
 /// A block a few below the wallet's tip, so a node started there has the
@@ -66,95 +376,233 @@ pub fn start_for(wallet: &Wallet) -> Option<HashCheckpoint> {
     (cp.height() > 0).then(|| HashCheckpoint::new(cp.height(), cp.hash()))
 }
 
+/// What the header sync tells the thread that waits on it.
+enum Heard {
+    Peer,
+    Height(u32),
+    Done(Res<(u32, Vec<BlockHash>)>),
+}
+
 impl P2p {
     /// `rest` is what follows `p2p://`: empty for peers found on the
     /// network, `host:port` for your own node. `proxy` is a SOCKS5 address
     /// (`socks5://127.0.0.1:9050` for Tor).
     pub fn new(network: Network, rest: &str, proxy: &str) -> Res<P2p> {
         let rest = rest.trim().trim_end_matches('/');
+        let mut own = None;
+        let mut local = false;
         let peer = if rest.is_empty() {
             None
         } else {
             let (host, port) = rest.rsplit_once(':').ok_or("your node needs a port, like p2p://192.168.1.10:8333")?;
             let port: u16 = port.parse().map_err(|_| "p2p: that port isn't a number")?;
             let host = host.trim_start_matches('[').trim_end_matches(']');
+            local = crate::local_host(host);
             Some(match host.parse::<std::net::IpAddr>() {
                 Ok(ip) => TrustedPeer::from_socket_addr(SocketAddr::new(ip, port)),
+                // a local name (`.local`, `localhost`) is looked up here, as
+                // a proxy can't: at its address the node is dialed directly
+                Err(_) if local => {
+                    use std::net::ToSocketAddrs;
+                    let addrs: Vec<SocketAddr> = (host, port).to_socket_addrs().map(|a| a.collect()).unwrap_or_default();
+                    let addr = addrs.iter().find(|a| a.is_ipv4()).or(addrs.first()).ok_or_else(|| format!("Can't find {host} on your network. Is your node on?"))?;
+                    own = Some(addr.to_string());
+                    TrustedPeer::from_socket_addr(*addr)
+                }
                 Err(_) => TrustedPeer::from_hostname(host, port),
             })
         };
-        let proxy = match proxy.trim() {
+        if own.is_none() && !rest.is_empty() {
+            own = Some(rest.to_string());
+        }
+        let route = Route::of(proxy);
+        let socks = match proxy.trim() {
             "" => None,
             p => {
                 let addr = p.trim_start_matches("socks5h://").trim_start_matches("socks5://");
                 let addr: SocketAddr = addr.parse().map_err(|_| "p2p takes a SOCKS5 proxy by IP, like socks5://127.0.0.1:9050 (Tor)")?;
-                Some(Socks5Proxy::new(addr))
+                Some(addr)
             }
         };
-        Ok(P2p { network, peer, proxy, start: None })
+        let proxy_setting = socks.map(|a| format!("socks5://{a}")).unwrap_or_default();
+        Ok(P2p { network, peer, own, local, proxy: socks.map(Socks5Proxy::new), proxy_setting, start: None, birthday: None, route, direct: None, decoys: crate::node::DECOYS, pace: false })
     }
 
-    fn node_builder(&self) -> NodeBuilder {
-        let mut b = NodeBuilder::new(self.network).response_timeout(Duration::from_secs(10));
+    /// Other peers at these addresses, reached directly, one of them
+    /// enough for filters: for tests on regtest, which has no DNS seeds.
+    pub fn other_peers(mut self, peers: Vec<String>) -> P2p {
+        self.direct = Some(peers);
+        self
+    }
+
+    /// A headers-only node from `from`: on your own node alone when there
+    /// is one (dialed directly at a local address), else on peers the DNS
+    /// seeds give, looked up ahead (kept a while). Peers needn't serve
+    /// filters for headers.
+    fn header_node(&self, from: HashCheckpoint) -> NodeBuilder {
+        let through_proxy = self.proxy.is_some() && !self.local;
+        let timeout = if through_proxy { PROXY_RESPONSE_TIMEOUT } else { RESPONSE_TIMEOUT };
+        let mut b = NodeBuilder::new(self.network).response_timeout(timeout).chain_state(ChainState::Checkpoint(from)).headers_only_sync();
         if let Some(peer) = self.peer.clone() {
             b = b.add_peer(peer).whitelist_only().required_peers(1);
         } else {
-            // more than one, so a peer hiding a filter is caught by the others
-            b = b.required_peers(2);
+            b = b.add_peers(seed_peers(self.network, &self.proxy_setting).into_iter().map(TrustedPeer::from_ip));
         }
-        if let Some(proxy) = self.proxy.clone() {
-            b = b.socks5_proxy(proxy);
+        if let (Some(proxy), true) = (self.proxy.clone(), through_proxy) {
+            b = b.socks5_proxy(proxy).handshake_timeout(PROXY_CONNECT_TIMEOUT);
         }
         b
     }
 
-    /// Set up a sync of `wallet` (cheap: hold the wallet's lock for this,
-    /// not for [`P2p::run`]). A wallet that never synced scans from
-    /// [`anchor`], or, when it's `new` (nothing ever paid to it), skips the
-    /// scan and only follows the chain from now on. After that, from its
-    /// last block. Also returns what the sync covers, for its progress.
-    pub fn prepare(&self, wallet: &Wallet, new: bool) -> Res<(LightClient<Idle, Single>, Span)> {
-        let builder = self.node_builder();
-        let tip = wallet.latest_checkpoint().height();
-        let client = match (tip, new) {
-            (0, true) => builder.build_with_wallet(wallet, SyncConfig::new_wallet_sync().build()),
-            (0, false) => builder.build_with_wallet(wallet, SyncConfig::wallet_recovery_sync(anchor(self.network)).build()),
-            _ => builder.build_with_wallet(wallet, SyncConfig::sync_from_last_checkpoint().build()),
-        };
-        let start = if tip == 0 { anchor(self.network).height } else { tip };
-        let span = Span {
-            start,
-            tip: tip_estimate(self.network).max(start),
-            scans_blocks: !(tip == 0 && new),
-            first: tip == 0 && !new,
-            peers_needed: if self.peer.is_some() { 1 } else { 2 },
-        };
-        Ok((client.map_err(err)?, span))
+    /// What your own node offers, from a version handshake (a few seconds;
+    /// over the proxy unless it's at a local address). None without one.
+    fn own_services(&self) -> Option<Res<ServiceFlags>> {
+        let own = self.own.as_deref()?;
+        let socks = self.proxy_setting.strip_prefix("socks5://");
+        Some(crate::node::peer_services(own, socks, self.network).map_err(|e| format!("Can't reach your node at {own}: {e}")))
     }
 
-    /// Run a prepared sync to the chain's tip, telling `progress` how far
-    /// it is. Setting `stop` ends it early with [`STOPPED`].
-    pub fn run(
-        client: LightClient<Idle, Single>,
-        span: Span,
-        progress: impl Fn(Progress) + Send + Sync + 'static,
-        stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    ) -> Res<Update> {
-        runtime()?.block_on(async move {
-            let (client, logs, mut updates) = client.subscribe();
-            tokio::spawn(log(logs.info_subscriber, logs.warning_subscriber, Some((span, Box::new(progress)))));
-            let client = client.start();
-            let stopped = async {
-                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
-                    tokio::time::sleep(Duration::from_millis(300)).await;
+    /// For Settings: what your own node offers and where a sync gets what.
+    /// None without an own node; an error when it can't be reached.
+    pub fn describe(&self) -> Res<Option<String>> {
+        let Some(services) = self.own_services() else { return Ok(None) };
+        let services = services?;
+        let peers = match self.route {
+            Route::Tor => "other peers over Tor",
+            Route::Proxy => "other peers through your proxy",
+            Route::Direct => "other peers directly (they see your IP address)",
+        };
+        let tip = "blockfilterindex=1 and peerblockfilters=1 in its bitcoin.conf let it share its own.";
+        Ok(Some(match (services.has(ServiceFlags::COMPACT_FILTERS), services.has(ServiceFlags::NETWORK)) {
+            (true, true) => "Your node shares block filters and keeps every block, so Dove syncs from it alone.".into(),
+            (true, false) => format!("Your node is pruned: its filters are used along with {peers}, which send the blocks it no longer has."),
+            (false, true) => format!("Your node doesn't share block filters, so they come from {peers}, which is slower; headers and blocks come from your node. {tip}"),
+            (false, false) => format!("Your node is pruned and doesn't share block filters, so filters, and the blocks it no longer has, come from {peers}. {tip}"),
+        }))
+    }
+
+    /// Where a wallet's first scan starts: its birthday's checkpoint, else
+    /// [`anchor`].
+    pub fn scan_from(&self) -> HashCheckpoint {
+        self.birthday.and_then(|b| birthday_checkpoint(self.network, b)).unwrap_or_else(|| anchor(self.network))
+    }
+
+    /// Sync the wallet in `t`: the headers since its last sync (a wallet that
+    /// never synced: since [`P2p::scan_from`], or, when it's `new_wallet`,
+    /// only the tip), then the scan of their filters
+    /// ([`crate::node::Node::sync`]) from your node where it has them, and
+    /// other peers for the rest.
+    pub fn sync(&self, t: &mut dyn SyncTarget, new_wallet: bool) -> Res<()> {
+        // what your node offers: the scan takes from it what it can
+        let own = match (&self.own, self.own_services()) {
+            (Some(addr), Some(s)) => Some((addr.clone(), s?)),
+            _ => None,
+        };
+        let via = match own.as_ref().map(|(_, s)| *s) {
+            Some(s) if !s.has(ServiceFlags::COMPACT_FILTERS) => "no_filters",
+            Some(s) if !s.has(ServiceFlags::NETWORK) => "pruned_node",
+            _ => "",
+        };
+        let from = self.header_start(t, new_wallet)?;
+        let headers = self.headers(from, via, t)?;
+        let mut n = Node::from_peers(self.network, headers, &self.proxy_setting, own)?;
+        if let Some(peers) = &self.direct {
+            n = n.direct_peers(peers.clone());
+        }
+        n.via = via;
+        (n.decoys, n.pace) = (self.decoys, self.pace);
+        n.steps_before = HEADER_STEPS;
+        n.start = Some(self.scan_from().height);
+        n.new_wallet = new_wallet;
+        n.sync(t)
+    }
+
+    /// Where the headers start: a few blocks before the last sync ended,
+    /// to see a reorg of them. A wallet synced before the scan kept its
+    /// state (by the earlier sync) starts at its tip, as tested with the
+    /// scripts it has handed out.
+    fn header_start(&self, t: &mut dyn SyncTarget, new_wallet: bool) -> Res<HashCheckpoint> {
+        let mut from = None;
+        t.with(&mut |w, s| {
+            let tip = w.latest_checkpoint();
+            if s.is_none() && tip.height() > 0 {
+                let used = [w.derivation_index(bdk_wallet::KeychainKind::External), w.derivation_index(bdk_wallet::KeychainKind::Internal)];
+                *s = Some(NodeScan { height: tip.height(), hash: tip.hash(), scripts: crate::node::wanted(used, [0, 0]) });
+            }
+            from = Some(match s {
+                Some(scan) => {
+                    let below = tip.iter().find(|c| c.height() > 0 && c.height() + 6 <= scan.height);
+                    below.map_or(HashCheckpoint::new(scan.height, scan.hash), |c| HashCheckpoint::new(c.height(), c.hash()))
                 }
-            };
-            let update = tokio::select! {
-                u = tokio::time::timeout(SYNC_TIMEOUT, updates.update()) => Some(u),
-                _ = stopped => None,
-            };
-            let _ = client.requester().shutdown();
-            update.ok_or(STOPPED.to_string())?.map_err(|_| "no answer from the network in time".to_string())?.map_err(err)
+                None if new_wallet => latest(self.network),
+                None => self.scan_from(),
+            });
+            Ok(())
+        })?;
+        from.ok_or_else(|| "no wallet".to_string())
+    }
+
+    /// The block hashes from `from` to the tip, from a headers-only node,
+    /// telling `t` how far it is.
+    fn headers(&self, from: HashCheckpoint, via: &'static str, t: &mut dyn SyncTarget) -> Res<(u32, Vec<BlockHash>)> {
+        let builder = self.header_node(from);
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (tx, rx) = std::sync::mpsc::channel::<Heard>();
+        let tip = tip_estimate(self.network).max(from.height + 1);
+        let route = if self.own.is_some() && self.local { Route::Direct } else { self.route };
+        let progress = |step: &'static str, number: u8, height: u32, peers: u8| {
+            let pct = (height.saturating_sub(from.height) as u64 * 100 / (tip - from.height) as u64).min(99) as u32;
+            Progress {
+                step,
+                percent: (step == "connecting" || height < tip).then_some(pct as u8),
+                height,
+                first: false,
+                number,
+                steps: HEADER_STEPS + 1,
+                overall: (HEADER_SHARE * pct / 100) as u8,
+                peers,
+                peers_needed: 1,
+                via: if self.own.is_some() { "" } else { via },
+                route,
+                fetching: None,
+                peer_filters: false,
+            }
+        };
+        std::thread::scope(|sc| {
+            let st = stop.clone();
+            sc.spawn(move || {
+                let done = runtime().and_then(|rt| rt.block_on(follow(builder, from, tx.clone(), st)));
+                let _ = tx.send(Heard::Done(done));
+            });
+            let mut peers = 0u8;
+            t.progress(progress("connecting", 1, from.height, 0));
+            loop {
+                match rx.recv_timeout(Duration::from_millis(300)) {
+                    Ok(Heard::Peer) => {
+                        peers = peers.saturating_add(1);
+                        t.progress(progress("connecting", 1, from.height, peers.min(1)));
+                    }
+                    Ok(Heard::Height(h)) => t.progress(progress("headers", 2, h, peers.min(1))),
+                    Ok(Heard::Done(r)) => {
+                        return match r {
+                            Err(_) if t.stopped() => Err(STOPPED.into()),
+                            Err(e) if e == NO_PEERS && self.own.is_some() => Err(format!("Your node at {} didn't send block headers. Is it on?", self.own.as_deref().unwrap_or(""))),
+                            Err(e) if e == NO_PEERS => Err(match route {
+                                Route::Tor => "Couldn't find peers over Tor. Try again in a minute.".into(),
+                                Route::Proxy => "Couldn't find peers through your proxy. Is it running?".into(),
+                                Route::Direct => "Couldn't find peers. Check your internet connection.".into(),
+                            }),
+                            r => r,
+                        }
+                    }
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                        if t.stopped() {
+                            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                        }
+                    }
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err("the header sync stopped unexpectedly".into()),
+                }
+            }
         })
     }
 
@@ -165,9 +613,9 @@ impl P2p {
         Fut: std::future::Future<Output = Res<T>>,
     {
         let start = self.start.unwrap_or_else(|| anchor(self.network));
-        let (node, client) = self.node_builder().chain_state(ChainState::Checkpoint(start)).headers_only_sync().build();
+        let (node, client) = self.header_node(start).build();
         let bip157::Client { requester, info_rx, warn_rx, mut event_rx } = client;
-        tokio::spawn(log(info_rx, warn_rx, None));
+        tokio::spawn(log(info_rx, warn_rx));
         let running = tokio::spawn(node.run());
         let synced = tokio::time::timeout(CALL_TIMEOUT, async {
             while let Some(event) = event_rx.recv().await {
@@ -191,7 +639,7 @@ impl P2p {
     /// Send to peers; done once one of them has asked for the transaction.
     pub fn broadcast(&self, tx: &Transaction) -> Res<Txid> {
         let tx = tx.clone();
-        runtime()?.block_on(self.with_node(|r, _, _| async move {
+        block_on(self.with_node(|r, _, _| async move {
             tokio::time::timeout(CALL_TIMEOUT, r.submit_package(tx.clone()))
                 .await
                 .map_err(|_| "no peer took the transaction in time".to_string())?
@@ -207,7 +655,7 @@ impl P2p {
         if self.start.is_none() {
             return Err("no fee estimates before the first sync".into());
         }
-        runtime()?.block_on(self.with_node(|r, _, recent| async move {
+        block_on(self.with_node(|r, _, recent| async move {
             let mut rates = Vec::new();
             for hash in recent.into_iter().take(3) {
                 let rate = r.average_fee_rate(hash).await.map_err(err)?;
@@ -222,6 +670,64 @@ impl P2p {
             Ok(FeeRates { fast: round(fast), normal: round(normal), slow: round(slow) })
         }))
     }
+}
+
+/// Run a headers-only node to the tip, collecting the hash of every block
+/// from `from` on (a reorg replaces those it took off the chain), and tell
+/// `tx` of peers and heights. Setting `stop` ends it with [`STOPPED`].
+async fn follow(builder: NodeBuilder, from: HashCheckpoint, tx: std::sync::mpsc::Sender<Heard>, stop: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Res<(u32, Vec<BlockHash>)> {
+    let (node, client) = builder.build();
+    let bip157::Client { requester, mut info_rx, mut warn_rx, mut event_rx } = client;
+    let running = tokio::spawn(node.run());
+    let mut chain: BTreeMap<u32, BlockHash> = BTreeMap::new();
+    chain.insert(from.height, from.hash);
+    let synced = tokio::time::timeout(SYNC_TIMEOUT, async {
+        loop {
+            tokio::select! {
+                e = event_rx.recv() => match e {
+                    Some(Event::ChainUpdate(BlockHeaderChanges::Connected(h))) => {
+                        chain.insert(h.height, h.header.block_hash());
+                    }
+                    Some(Event::ChainUpdate(BlockHeaderChanges::Reorganized { accepted, reorganized })) => {
+                        for h in reorganized {
+                            chain.remove(&h.height);
+                        }
+                        for h in accepted {
+                            chain.insert(h.height, h.header.block_hash());
+                        }
+                    }
+                    Some(Event::FiltersSynced(s)) => return Ok(s.tip()),
+                    Some(_) => {}
+                    None => return Err(NO_PEERS.to_string()),
+                },
+                Some(i) = info_rx.recv() => match i {
+                    bip157::Info::SuccessfulHandshake => drop(tx.send(Heard::Peer)),
+                    bip157::Info::NewChainHeight(h) => {
+                        if h % 10_000 == 0 {
+                            eprintln!("p2p: headers at {h}");
+                        }
+                        let _ = tx.send(Heard::Height(h));
+                    }
+                    i => eprintln!("p2p: {i}"),
+                },
+                Some(w) = warn_rx.recv() => eprintln!("p2p warning: {w}"),
+                _ = tokio::time::sleep(Duration::from_millis(300)) => {
+                    if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                        return Err(STOPPED.to_string());
+                    }
+                }
+            }
+        }
+    })
+    .await;
+    let _ = requester.shutdown();
+    let _ = running.await;
+    let tip = synced.map_err(|_| "no answer from the network in time".to_string())??;
+    let hashes: Vec<BlockHash> = (from.height..=tip.height).map_while(|h| chain.get(&h).copied()).collect();
+    if hashes.len() != (tip.height - from.height + 1) as usize || hashes.last() != Some(&tip.hash) {
+        return Err("the block headers came with a gap".into());
+    }
+    Ok((from.height, hashes))
 }
 
 /// Where the node's header chain starts: the wallet's last synced block, so
@@ -259,11 +765,14 @@ fn send(network: Network, start: HashCheckpoint, proxy: Option<SocketAddr>, tx: 
             .chain_state(ChainState::Checkpoint(start))
             .headers_only_sync();
         if let Some(proxy) = proxy {
-            b = b.socks5_proxy(Socks5Proxy::new(proxy));
+            b = b
+                .socks5_proxy(Socks5Proxy::new(proxy))
+                .handshake_timeout(PROXY_CONNECT_TIMEOUT)
+                .add_peers(seed_peers(network, &format!("socks5://{proxy}")).into_iter().map(TrustedPeer::from_ip));
         }
         let (node, client) = b.build();
         let bip157::Client { requester: r, info_rx, warn_rx, event_rx: _events } = client;
-        tokio::spawn(log(info_rx, warn_rx, None));
+        tokio::spawn(log(info_rx, warn_rx));
         let running = tokio::spawn(node.run());
         let result = async {
             let watch = GossipMonitorRequestBuilder::from_expected_inputs(tx.input.iter().map(|i| i.previous_output)).build();
@@ -313,18 +822,14 @@ fn runtime() -> Res<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().map_err(err)
 }
 
-/// What a sync covers: from `start` to about `tip` (an estimate until the
-/// headers arrive), and whether it checks blocks' filters for the wallet's
-/// payments (not for a new wallet's first sync).
-#[derive(Clone, Copy, Debug)]
-pub struct Span {
-    pub start: u32,
-    pub tip: u32,
-    pub scans_blocks: bool,
-    /// the wallet's first sync, checking past blocks (later ones check only
-    /// the blocks since the last)
-    pub first: bool,
-    pub peers_needed: u8,
+/// Runs `fut` to its end on a runtime of its own, on a thread of its own.
+/// Tauri runs commands on a tokio runtime, and starting another runtime on
+/// one of its threads panics: the command then never answered, and a sync
+/// sat at "Finding peers: 0 of 2" for good.
+fn block_on<T: Send>(fut: impl std::future::Future<Output = Res<T>> + Send) -> Res<T> {
+    std::thread::scope(|s| {
+        s.spawn(|| runtime()?.block_on(fut)).join().map_err(|_| "the network task stopped unexpectedly".to_string())?
+    })
 }
 
 /// Roughly the chain's height now, at one block per ten minutes from a
@@ -341,11 +846,13 @@ fn tip_estimate(network: Network) -> u32 {
 }
 
 /// How far a sync is. Its steps in order: `connecting` to peers, `headers`
-/// (block headers), `filters` (the filters' own header chain), `checking`
-/// (each block's filter for the wallet's payments; skipped for a new
-/// wallet). `percent` is the step's, none when the chain turned out longer
-/// than [`tip_estimate`] guessed (then `height` says how far it is);
-/// `overall` the whole sync's, weighted by how long each step roughly takes,
+/// (block headers, from the peer-to-peer network), then the scan: `checking`
+/// (each block's filter for the wallet's payments, then the blocks that
+/// match: `fetching` says how many of those have come from other peers),
+/// with `connecting` again when filters come from other peers, and
+/// `mempool` (`bitcoind://`). `percent` is the
+/// step's, none when the chain turned out longer than [`tip_estimate`]
+/// guessed (then `height` says how far it is); `overall` the whole sync's,
 /// for an estimate of the time left. `first`: the wallet's first sync.
 #[derive(serde::Serialize, Clone, Copy, Debug, PartialEq)]
 pub struct Progress {
@@ -353,86 +860,33 @@ pub struct Progress {
     pub percent: Option<u8>,
     pub height: u32,
     pub first: bool,
-    /// how many steps this sync has: 3 when it checks no blocks
+    /// which step this is, from 1, of how many
+    pub number: u8,
     pub steps: u8,
     pub overall: u8,
     pub peers: u8,
     pub peers_needed: u8,
+    /// why other peers stand in for your own node: "" (they don't, or
+    /// there's none), "no_filters" (a `p2p://` node that doesn't share
+    /// filters), "pruned_node" (a pruned `p2p://` node that does),
+    /// "no_index" (a `bitcoind://` node with no filter index),
+    /// "no_index_pruned" (the same, pruned), or "pruned":
+    /// they send the blocks a `bitcoind://` node has pruned
+    pub via: &'static str,
+    /// how those peers are reached
+    pub route: Route,
+    /// while `checking`: blocks that match, fetched from other peers so far,
+    /// of how many (their filters are checked; the blocks are read next)
+    pub fetching: Option<[u32; 2]>,
+    /// while `checking`: the filters come from other peers, downloaded as
+    /// it goes, which is most of its time
+    pub peer_filters: bool,
 }
 
-type OnProgress = Box<dyn Fn(Progress) + Send + Sync>;
-
-/// Each step's share of a sync, in percent: checking blocks' filters, when
-/// there is that step, takes far the longest.
-fn weights(scans_blocks: bool) -> [u32; 3] {
-    if scans_blocks {
-        [10, 10, 80]
-    } else {
-        [50, 50, 0]
-    }
-}
-
-async fn log(mut info: bip157::Receiver<bip157::Info>, mut warn: bip157::Receiver<bip157::Warning>, progress: Option<(Span, OnProgress)>) {
-    let span = progress.as_ref().map(|(s, _)| *s);
-    let (start, mut tip) = span.map_or((0, 0), |s| (s.start, s.tip));
-    let weights = weights(span.is_some_and(|s| s.scans_blocks));
-    // `top`: the highest header so far
-    let (mut peers, mut step, mut top, mut last) = (0u8, 0usize, 0u32, None);
-    let mut tell = |step: usize, h: u32, peers: u8, tip: u32| {
-        let Some((span, f)) = &progress else { return };
-        let pct = if step == 0 { 0 } else { (h.saturating_sub(start) as u64 * 100 / tip.saturating_sub(start).max(1) as u64).min(99) as u32 };
-        let before: u32 = weights[..step.saturating_sub(1)].iter().sum();
-        let overall = if step == 0 { 0 } else { before + weights[step - 1] * pct / 100 };
-        // headers past the guessed tip: how far is unknown until they end
-        let known = !(step == 1 && h >= tip);
-        let p = Progress {
-            step: ["connecting", "headers", "filters", "checking"][step],
-            percent: known.then_some(pct as u8),
-            height: h,
-            first: span.first,
-            steps: if span.scans_blocks { 4 } else { 3 },
-            overall: overall.min(99) as u8,
-            peers: peers.min(span.peers_needed),
-            peers_needed: span.peers_needed,
-        };
-        if last != Some(p) {
-            last = Some(p);
-            f(p);
-        }
-    };
-    tell(0, 0, 0, tip);
+async fn log(mut info: bip157::Receiver<bip157::Info>, mut warn: bip157::Receiver<bip157::Warning>) {
     loop {
         tokio::select! {
             i = info.recv() => match i {
-                Some(bip157::Info::SuccessfulHandshake) if step == 0 => {
-                    peers = peers.saturating_add(1);
-                    tell(0, 0, peers, tip);
-                }
-                Some(bip157::Info::NewChainHeight(h)) => {
-                    if h % 10_000 == 0 { eprintln!("p2p: headers at {h}"); }
-                    top = top.max(h);
-                    // new blocks also come in during the later steps
-                    if step <= 1 {
-                        (step, tip) = (1, tip.max(h));
-                        tell(1, h, peers, tip);
-                    } else {
-                        tip = tip.max(h);
-                    }
-                }
-                Some(bip157::Info::CFHeadersAdded(h)) if step <= 2 => {
-                    if step < 2 {
-                        // the headers are in: now the real tip, not the estimate
-                        (step, tip) = (2, top.max(start));
-                    }
-                    tell(2, h, peers, tip);
-                }
-                Some(bip157::Info::FilterAdded(h)) => {
-                    if h % 10_000 == 0 { eprintln!("p2p: filters at {h}"); }
-                    if step < 3 {
-                        (step, tip) = (3, top.max(start));
-                    }
-                    tell(3, h, peers, tip);
-                }
                 Some(i) => eprintln!("p2p: {i}"),
                 None => break,
             },
@@ -448,34 +902,71 @@ async fn log(mut info: bip157::Receiver<bip157::Info>, mut warn: bip157::Receive
 mod tests {
     use super::*;
 
+    /// With Tor on, a node named by a local name is looked up on this
+    /// computer (Tor can't), so it's dialed at its local address, directly;
+    /// another name is left for the proxy to look up.
+    #[test]
+    fn a_local_node_name_is_looked_up_here() {
+        let p = P2p::new(Network::Regtest, "localhost:18444", "socks5://127.0.0.1:9050").unwrap();
+        let peer = format!("{:?}", p.peer.unwrap());
+        assert!(peer.contains("Addr(") && (peer.contains("127.0.0.1") || peer.contains("Ipv6")), "{peer}");
+        let p = P2p::new(Network::Regtest, "node.example.com:18444", "socks5://127.0.0.1:9050").unwrap();
+        assert!(format!("{:?}", p.peer.unwrap()).contains("Hostname(\"node.example.com\")"));
+        let gone = P2p::new(Network::Regtest, "no-such-node-here.local:18444", "socks5://127.0.0.1:9050");
+        assert!(gone.is_err_and(|e| e.contains("Can't find no-such-node-here.local")));
+    }
+
+    /// A wallet and its scan state, for a sync in a test.
+    struct T {
+        w: Wallet,
+        scan: Option<NodeScan>,
+        steps: Vec<Progress>,
+        stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl SyncTarget for T {
+        fn with(&mut self, f: &mut dyn FnMut(&mut Wallet, &mut Option<NodeScan>) -> Res<()>) -> Res<()> {
+            f(&mut self.w, &mut self.scan)
+        }
+        fn save(&mut self) -> Res<()> {
+            Ok(())
+        }
+        fn progress(&mut self, p: Progress) {
+            self.steps.push(p);
+        }
+        fn stop(&self) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+            self.stop.clone()
+        }
+    }
+
+    fn target(network: Network) -> T {
+        let desc = "wpkh([9122d9e0/84'/1'/0']tpubDCYVtmaSaDzTxcgvoP5AHZNbZKZzrvoNH9KARep88vESc6MxRqAp4LmePc2eeGX6XUxBcdhAmkthWTDqygPz2wLAyHWisD299Lkdrj5egY6/<0;1>/*)";
+        let w = Wallet::create_from_two_path_descriptor(desc.to_string()).network(network).create_wallet_no_persist().unwrap();
+        T { w, scan: None, steps: vec![], stop: Default::default() }
+    }
+
     /// Against signet's real peers: `cargo test p2p -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn p2p_syncs_signet() {
-        let desc = "wpkh([9122d9e0/84'/1'/0']tpubDCYVtmaSaDzTxcgvoP5AHZNbZKZzrvoNH9KARep88vESc6MxRqAp4LmePc2eeGX6XUxBcdhAmkthWTDqygPz2wLAyHWisD299Lkdrj5egY6/<0;1>/*)";
-        let mut w = Wallet::create_from_two_path_descriptor(desc.to_string()).network(Network::Signet).create_wallet_no_persist().unwrap();
         let mut p = P2p::new(Network::Signet, "", "").unwrap();
-        let t = std::time::Instant::now();
-        let update = { let (c, span) = p.prepare(&w, false).unwrap(); P2p::run(c, span, |_| {}, Default::default()).unwrap() };
-        w.apply_update(update).unwrap();
+        let mut t = target(Network::Signet);
+        let started = std::time::Instant::now();
+        p.sync(&mut t, false).unwrap();
         eprintln!(
             "synced in {:?}: tip {}, {} txs, balance {}",
-            t.elapsed(),
-            w.latest_checkpoint().height(),
-            w.transactions().count(),
-            w.balance().total()
+            started.elapsed(),
+            t.w.latest_checkpoint().height(),
+            t.w.transactions().count(),
+            t.w.balance().total()
         );
-        // reopened from what settings.json would keep: syncs only new blocks
-        let json = serde_json::to_vec(&w.take_staged().unwrap()).unwrap();
-        eprintln!("saved state: {} KB", json.len() / 1024);
-        let mut w = Wallet::load().load_wallet_no_persist(serde_json::from_slice(&json).unwrap()).unwrap().unwrap();
-        let txs = w.transactions().count();
-        let t = std::time::Instant::now();
-        let update = { let (c, span) = p.prepare(&w, false).unwrap(); P2p::run(c, span, |_| {}, Default::default()).unwrap() };
-        w.apply_update(update).unwrap();
-        eprintln!("reopened and synced in {:?}", t.elapsed());
-        assert!(w.transactions().count() >= txs);
-        p.start = start_for(&w);
+        // again, from where it ended: only new blocks
+        let txs = t.w.transactions().count();
+        let started = std::time::Instant::now();
+        p.sync(&mut t, false).unwrap();
+        eprintln!("synced again in {:?}", started.elapsed());
+        assert!(t.w.transactions().count() >= txs);
+        p.start = start_for(&t.w);
         eprintln!("fee node starts at {:?}", p.start);
         eprintln!("fees {:?}", p.fee_rates().unwrap());
     }
@@ -512,36 +1003,84 @@ mod tests {
     #[test]
     #[ignore]
     fn p2p_new_wallet_signet() {
-        let desc = "wpkh([9122d9e0/84'/1'/0']tpubDCYVtmaSaDzTxcgvoP5AHZNbZKZzrvoNH9KARep88vESc6MxRqAp4LmePc2eeGX6XUxBcdhAmkthWTDqygPz2wLAyHWisD299Lkdrj5egY6/<0;1>/*)";
-        let mut w = Wallet::create_from_two_path_descriptor(desc.to_string()).network(Network::Signet).create_wallet_no_persist().unwrap();
         let p = P2p::new(Network::Signet, "", "").unwrap();
-        let t = std::time::Instant::now();
+        let mut t = target(Network::Signet);
+        let started = std::time::Instant::now();
         // a scan of past blocks, stopped ("this wallet is new")
-        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let s = stop.clone();
+        let s = t.stop.clone();
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(5));
             s.store(true, std::sync::atomic::Ordering::Relaxed);
         });
-        let (c, span) = p.prepare(&w, false).unwrap();
-        assert_eq!(P2p::run(c, span, |_| {}, stop).unwrap_err(), STOPPED);
-        eprintln!("stopped after {:?}", t.elapsed());
-        let (c, span) = p.prepare(&w, true).unwrap();
-        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let s2 = seen.clone();
-        w.apply_update(P2p::run(c, span, move |pr| s2.lock().unwrap().push(pr), Default::default()).unwrap()).unwrap();
-        let seen = seen.lock().unwrap();
+        assert_eq!(p.sync(&mut t, false).unwrap_err(), STOPPED);
+        eprintln!("stopped after {:?}", started.elapsed());
+        t.stop.store(false, std::sync::atomic::Ordering::Relaxed);
+        p.sync(&mut t, true).unwrap();
         eprintln!(
             "new wallet ready in {:?}: tip {}, {} txs, {} progress events, checking any: {}",
-            t.elapsed(),
-            w.latest_checkpoint().height(),
-            w.transactions().count(),
-            seen.len(),
-            seen.iter().any(|p| p.step == "checking")
+            started.elapsed(),
+            t.w.latest_checkpoint().height(),
+            t.w.transactions().count(),
+            t.steps.len(),
+            t.steps.iter().any(|p| p.step == "checking")
         );
         // this wallet has history, but a new wallet's past isn't scanned
-        assert_eq!(w.transactions().count(), 0);
-        assert!(w.latest_checkpoint().height() > 300_000);
+        assert_eq!(t.w.transactions().count(), 0);
+        assert!(t.w.latest_checkpoint().height() > 300_000);
+    }
+
+    /// Tauri runs commands on a tokio runtime: a sync and fee rates from
+    /// there must end, not panic on starting a runtime of their own (a
+    /// panicked sync never answered, and Activity sat at "Finding peers").
+    /// A sync stopped at once ends STOPPED; regtest has no peers to find,
+    /// so fee rates end in an error.
+    #[test]
+    fn sync_and_fee_rates_inside_a_runtime() {
+        let mut p = P2p::new(Network::Regtest, "", "").unwrap();
+        p.start = Some(HashCheckpoint::from_genesis(Network::Regtest));
+        let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let mut t = target(Network::Regtest);
+            t.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            assert_eq!(p.sync(&mut t, false).err().as_deref(), Some(STOPPED));
+            assert!(p.fee_rates().is_err());
+        });
+    }
+
+    /// The checkpoints are mainnet blocks every 10,000, in order, with the
+    /// proof of work a mainnet block has (at least 16 leading zero digits).
+    #[test]
+    fn checkpoints_look_like_mainnet_blocks() {
+        for (i, (height, hash, time)) in MAINNET_CHECKPOINTS.iter().enumerate() {
+            assert_eq!(*height, 490_000 + 10_000 * i as u32);
+            assert!(hash.len() == 64 && hash.starts_with("0000000000000000"), "{height}");
+            assert!(i == 0 || *time > MAINNET_CHECKPOINTS[i - 1].2);
+        }
+        assert!(MAINNET_CHECKPOINTS.len() >= 48);
+    }
+
+    /// A birthday starts the scan at the last checkpoint a day or more
+    /// before it; before the first one, or off mainnet, it changes nothing.
+    #[test]
+    fn birthday_picks_the_checkpoint_before() {
+        let (h, _, t) = MAINNET_CHECKPOINTS[10];
+        assert_eq!(birthday_checkpoint(Network::Bitcoin, t + BIRTHDAY_MARGIN_S).unwrap().height, h);
+        assert_eq!(birthday_checkpoint(Network::Bitcoin, t + BIRTHDAY_MARGIN_S - 1).unwrap().height, h - 10_000);
+        assert!(birthday_checkpoint(Network::Bitcoin, 1_500_000_000).is_none());
+        assert!(birthday_checkpoint(Network::Signet, t + BIRTHDAY_MARGIN_S).is_none());
+        let mut p = P2p::new(Network::Bitcoin, "", "").unwrap();
+        assert_eq!(p.scan_from(), anchor(Network::Bitcoin));
+        p.birthday = Some(u64::MAX / 2);
+        assert_eq!(p.scan_from().height, MAINNET_CHECKPOINTS.last().unwrap().0);
+    }
+
+    /// Without the built-in Tor running there's no lookup over it, regtest
+    /// has no seeds, and a proxy that isn't there gives none.
+    #[test]
+    fn no_seed_lookup_without_a_way_to_look() {
+        assert!(seed_peers(Network::Regtest, "").is_empty());
+        assert!(dns_seeds(Network::Bitcoin).len() >= 6);
+        assert!(seed_peers(Network::Bitcoin, "socks5://127.0.0.1:1").is_empty());
     }
 
     /// The tip estimate for progress is past known blocks and not far off.
