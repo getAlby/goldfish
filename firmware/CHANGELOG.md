@@ -15,8 +15,7 @@ small release PR before pushing the tag.
 
 ## v0.4.0 · 3 December 2026
 
-Review refuses one more kind of hidden payment, and
-Verify address no longer mixes up single-key and multisig wallets.
+Sign with a child seed, plus stricter checks in Review and Verify address.
 
 - **Child seed** can sign right away: Use it swaps your seed for the child, so
   there are no words to write down. Export hands it to another wallet as its
