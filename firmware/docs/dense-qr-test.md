@@ -5,6 +5,11 @@ webcam (Logitech C920). Question: post-quantum signatures (stateless SHRINCS,
 5,777 bytes per input) make a signed PSBT kilobytes long. Can the board's 2"
 screen send that as an animated UR QR code with bigger fragments, and how fast?
 
+The tools named below (the `denseqr` test firmware in `src/denseqr`, the
+`dense_qr/` scripts and raw results, and Dove's `examples/scan_time.rs`) were
+removed before merging; they are in the commits of PR #325 (last one with them:
+`7279461`).
+
 **Short answer:** yes. Every fragment size up to the firmware's 256-byte
 maximum (a 69×69 code at 2 px per module) was read on every frame shown, once
 the webcam's focus and exposure were set for the screen. The webcam was never
