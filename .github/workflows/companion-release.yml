@@ -41,6 +41,14 @@ jobs:
           if [ "$cargo" != "$want" ] || [ "$tauri" != "$want" ]; then
             echo "Cargo.toml says '$cargo', tauri.conf.json '$tauri', tag wants '$want'"; exit 1
           fi
+      # What changed and how soon to update, from CHANGELOG.md, before anything is built
+      - name: This release's changelog
+        working-directory: companion
+        run: |
+          v=${GITHUB_REF_NAME#dove-v}
+          mkdir -p "$RUNNER_TEMP/notes"
+          awk -v h="## $v" '$0 == h || index($0, h " ") == 1 {f=1; next} /^## /{f=0} f' CHANGELOG.md > "$RUNNER_TEMP/notes/changes.md"
+          grep -q '^\*\*Update: ' "$RUNNER_TEMP/notes/changes.md" || { echo "companion/CHANGELOG.md needs a '## $v' section with an **Update:** line"; exit 1; }
       # Tauri on Linux needs WebKitGTK; the camera's V4L2 bindings need libclang;
       # the AppImage step runs linuxdeploy, which needs FUSE or file.
       - run: >-
@@ -88,6 +96,10 @@ jobs:
           version=${GITHUB_REF_NAME#dove-v}
           cat > dist/notes.md <<EOF
           Dove $version, the watch-only wallet app for Goldfish. Linux (x86-64) only. Not for real funds.
+
+          $(cat "$RUNNER_TEMP/notes/changes.md")
+
+          ---
 
           \`\`\`
           $(cat dist/SHA256SUMS)
