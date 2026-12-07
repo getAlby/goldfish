@@ -93,26 +93,22 @@ No screen uses it yet.</p>
 <h3>Getting it back by QR</h3>
 
 <p>Goldfish hands the signed transaction back as an animated QR code, which your wallet app reads off the screen through
-a webcam. Today each frame carries 30 bytes. Counting only the signatures, the least that has to go back:</p>
+a webcam. Today each frame carries 30 bytes. Here is how long a simple payment's signature takes to get back to the
+wallet:</p>
 
-<div class="bars" role="img" aria-label="QR frames needed for the signatures alone, at 30 bytes per frame. A payment with 1 input and 2 outputs: 3 frames today, 193 with SHRINCS stateless. A consolidation of 10 inputs into 1 output: 24 frames today, 1,926 with SHRINCS stateless.">
-  <p class="group">A payment: 1 input, 2 outputs</p>
-  <div class="bar"><p><span>Today</span><span>3 frames</span></p>
-    <div class="track"><i class="dim" style="width:0.2%"></i></div></div>
-  <div class="bar"><p><span>SHRINCS stateless</span><span>193 frames</span></p>
-    <div class="track"><i style="width:10%"></i></div></div>
-  <p class="group">A consolidation: 10 inputs, 1 output</p>
-  <div class="bar"><p><span>Today</span><span>24 frames</span></p>
-    <div class="track"><i class="dim" style="width:1.2%"></i></div></div>
-  <div class="bar"><p><span>SHRINCS stateless</span><span>1,926 frames</span></p>
+<div class="bars" role="img" aria-label="Time to get one payment's signature back by QR: about 2 seconds today; about 2 minutes for a SHRINCS stateless signature at today's 30-byte frames; about 9 seconds with the densest frames Goldfish can draw.">
+  <div class="bar"><p><span>Today</span><span>~2 s</span></p>
+    <div class="track"><i class="dim" style="width:1.5%"></i></div></div>
+  <div class="bar"><p><span>SHRINCS stateless, today's frames</span><span>~2 min</span></p>
     <div class="track"><i style="width:100%"></i></div></div>
+  <div class="bar"><p><span>SHRINCS stateless, densest frames</span><span>~9 s</span></p>
+    <div class="track"><i style="width:6.8%"></i></div></div>
 </div>
+<p class="note">Densest frames measured on the board (8 to 10 s); the other two worked out from the frame rate we measured.</p>
 
-<p>At today's frame size, one signature means about two minutes of holding a device up. Packing more into each frame
-fixes most of that: with the densest frames Goldfish can draw, our tests got one stateless signature across in under ten
-seconds. That only works when the wallet app sets its webcam up for a small, bright screen close by, which today's apps
-don't do yet. Memory is the other limit: Goldfish can hold only a couple of these signatures at once, so it will need a
-way to hand them back in parts.</p>
+<p>Packing more into each frame fixes most of it. That only works when the wallet app sets its webcam up for a small,
+bright screen close by, which today's apps don't do yet. And a transaction with ten inputs needs ten of these signatures,
+while Goldfish can hold only a couple at once, so it will need a way to hand them back in parts.</p>
 
 <h3>Fees</h3>
 
