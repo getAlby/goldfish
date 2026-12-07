@@ -257,6 +257,9 @@ main > #v-wallet { min-height: 0; }
 .sync-row b { font-weight: 600; color: var(--text); }
 .sync-row span { color: var(--text-2); font-variant-numeric: tabular-nums; }
 .sync-note span { font: 400 13px/1.3 var(--sans); color: var(--text-3); }
+/* the step and the time left: the time on a line of its own when both don't fit */
+.sync-note { flex-wrap: wrap; row-gap: 2px; }
+.sync-note [data-k="left"] { margin-left: auto; }
 /* notes of a sentence or two: wrapped inside the card, not one long line */
 .sync-wrap { white-space: normal; }
 .sync-wrap > span { min-width: 0; overflow-wrap: anywhere; text-align: left; }
