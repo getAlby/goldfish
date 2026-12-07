@@ -1,0 +1,31 @@
+# Zapstore listing for Dove on Android, published with zsp
+# (https://github.com/zapstore/zsp). Steps: ANDROID.md.
+repository: https://github.com/getAlby/goldfish
+# The repository's v* releases are Goldfish's firmware; Dove's are dove-v*.
+release_filter: '^dove-v[0-9]+\.[0-9]+\.[0-9]+$'
+match: 'arm64.*\.apk$'
+# The repository's GitHub metadata describes Goldfish, not Dove.
+metadata_sources: []
+
+name: Dove
+summary: Watch-only Bitcoin wallet for the Goldfish signer. Early test build.
+description: |
+  Dove is the wallet app for [Goldfish](https://goldfish.getalby.com/),
+  a stateless Bitcoin signer that talks only through QR codes. Dove is
+  watch-only: it never sees a seed, a passphrase or a private key. It gets the
+  wallet's public key (single-sig native segwit) or the multisig descriptor
+  (`wsh(sortedmulti)`) from Goldfish's screen.
+
+  **This is an early test build for Android. Not for real funds.**
+
+  What has been tried on Android so far, with a signet wallet: linking a
+  wallet by scanning Goldfish's QR code with the phone's camera, and syncing
+  over the built-in Tor. Sending and broadcasting work in the Linux desktop
+  app but have not been tested on Android yet.
+
+  Dove has had no paid security audit. Don't trust, verify: the code is open.
+license: MIT
+website: https://goldfish.getalby.com/wallet/
+tags: [bitcoin, wallet, watch-only, multisig, psbt]
+
+icon: ./src-tauri/icons/icon.png

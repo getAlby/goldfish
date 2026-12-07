@@ -4,6 +4,7 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
 const $ = (id) => document.getElementById(id);
+const ANDROID = /Android/.test(navigator.userAgent);
 const VIEWS = ["unlock", "link", "wallet", "receive", "send", "bump", "settings", "update", "show", "sign", "ready", "sent"];
 let waiting = null; // txid of a signed transaction not broadcast yet
 let current = null; // the linked wallet's overview
@@ -68,7 +69,36 @@ function show(view) {
   if (scanning) stopScan();
   error("");
   window.scrollTo(0, 0);
+  backEntry();
 }
+
+// Android's back gesture goes back in the webview's history, or closes the
+// app when there is none. Keep one entry while back has something to do,
+// and do there what the screen's own back button does.
+let backPushed = false;
+let backSkip = false; // the popstate of our own history.back()
+const canBack = () =>
+  !$("sign-menu").hidden ||
+  (currentView === "link" ? !$("wz-back").hidden : !!current && currentView !== "wallet" && currentView !== "unlock");
+function backEntry() {
+  if (!ANDROID) return;
+  if (canBack() && !backPushed) {
+    history.pushState(null, "");
+    backPushed = true;
+  } else if (!canBack() && backPushed) {
+    backPushed = false;
+    backSkip = true;
+    history.back();
+  }
+}
+window.addEventListener("popstate", () => {
+  if (backSkip) return void (backSkip = false);
+  backPushed = false;
+  if (!$("sign-menu").hidden) menu(false);
+  else if (currentView === "link") $("wz-back").click();
+  else show("wallet");
+  backEntry();
+});
 
 // Errors in words a person can act on, with the technical detail under it,
 // shown under the open screen's header.
@@ -149,12 +179,64 @@ function camera(on) {
   // on Link, the camera takes the steps' place (the multisig panel keeps its own)
   if ($("link-ms").hidden && $("link-paste").hidden) $("link-intro").hidden = on;
   $("sign-show").hidden = on;
+  if (ANDROID) phoneCamera(on);
   if (!on) {
     button($("link-scan"), "Scan QR", false);
     button($("ms-scan"), "Scan a key or descriptor", false);
     button($("sign-scan"), $("sign-scan").dataset.label || "Scan signed QR", false);
   }
 }
+// Android: the phone's camera is opened here, and its frames go to the same
+// QR reader in Rust the desktop's webcam uses (camera_android.rs).
+let phoneStream = null;
+let phoneTimer = null;
+let phoneGen = 0; // a newer camera(on/off) cancels an older one still opening
+async function phoneCamera(on) {
+  const gen = ++phoneGen;
+  clearInterval(phoneTimer);
+  phoneTimer = null;
+  if (phoneStream) for (const t of phoneStream.getTracks()) t.stop();
+  phoneStream = null;
+  if (!on) return;
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "environment", width: { ideal: 640 }, height: { ideal: 480 } },
+    });
+  } catch (e) {
+    camMsg(`The camera didn't open (${e.name}).`);
+    return;
+  }
+  if (gen !== phoneGen) return stream.getTracks().forEach((t) => t.stop());
+  phoneStream = stream;
+  const video = document.createElement("video");
+  video.muted = true;
+  video.playsInline = true;
+  video.srcObject = stream;
+  await video.play();
+  const grab = document.createElement("canvas");
+  const ctx = grab.getContext("2d", { willReadFrequently: true });
+  let busy = false;
+  phoneTimer = setInterval(async () => {
+    if (busy || !video.videoWidth) return;
+    busy = true;
+    // at most 640 wide: enough for the QR, cheap to send
+    const s = Math.min(1, 640 / video.videoWidth);
+    const w = Math.round(video.videoWidth * s), h = Math.round(video.videoHeight * s);
+    grab.width = w;
+    grab.height = h;
+    ctx.drawImage(video, 0, 0, w, h);
+    const rgba = ctx.getImageData(0, 0, w, h).data;
+    let grey = "";
+    for (let i = 0; i < rgba.length; i += 4) grey += String.fromCharCode((rgba[i] * 77 + rgba[i + 1] * 150 + rgba[i + 2] * 29) >> 8);
+    try {
+      await invoke("camera_frame", { width: w, height: h, grey: btoa(grey) });
+    } finally {
+      busy = false;
+    }
+  }, 120);
+}
+
 for (const b of document.querySelectorAll(".cam-cancel")) b.onclick = () => stopScan();
 listen("preview", ({ payload: p }) => {
   const canvas = $("v-" + currentView).querySelector(".cam:not([hidden]) canvas");
@@ -347,6 +429,7 @@ function step(name) {
   if (name === "backup") showBackup();
   if (name === "done") showDone();
   window.scrollTo(0, 0);
+  backEntry();
 }
 $("wz-back").onclick = () => {
   if (wzStep === "link" && !$("link-paste").hidden) return linkPanel(null);
@@ -558,6 +641,8 @@ async function sync() {
   syncStarted = Date.now();
   syncState = "syncing";
   renderEmpty();
+  // Android: the screen stays on while it syncs (MainActivity.kt)
+  window.DoveAndroid?.keepAwake(true);
   try {
     const o = await (inflight = call("sync"));
     if (run !== syncRun) return;
@@ -572,7 +657,10 @@ async function sync() {
     if (!current?.txs.length) error("");
     renderEmpty();
   } finally {
-    if (run === syncRun) button($("w-sync"), "Refresh", false);
+    if (run === syncRun) {
+      button($("w-sync"), "Refresh", false);
+      window.DoveAndroid?.keepAwake(false);
+    }
   }
 }
 $("w-sync").onclick = sync;
@@ -935,6 +1023,7 @@ let signTxid = "";
 function menu(open) {
   $("sign-menu").hidden = !open;
   $("sign-more").setAttribute("aria-expanded", open);
+  backEntry();
 }
 $("sign-more").onclick = (e) => {
   e.stopPropagation();

@@ -140,7 +140,7 @@ impl P2p {
         progress: impl Fn(Progress) + Send + Sync + 'static,
         stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     ) -> Res<Update> {
-        runtime()?.block_on(async move {
+        block_on(async move {
             let (client, logs, mut updates) = client.subscribe();
             tokio::spawn(log(logs.info_subscriber, logs.warning_subscriber, Some((span, Box::new(progress)))));
             let client = client.start();
@@ -191,7 +191,7 @@ impl P2p {
     /// Send to peers; done once one of them has asked for the transaction.
     pub fn broadcast(&self, tx: &Transaction) -> Res<Txid> {
         let tx = tx.clone();
-        runtime()?.block_on(self.with_node(|r, _, _| async move {
+        block_on(self.with_node(|r, _, _| async move {
             tokio::time::timeout(CALL_TIMEOUT, r.submit_package(tx.clone()))
                 .await
                 .map_err(|_| "no peer took the transaction in time".to_string())?
@@ -207,7 +207,7 @@ impl P2p {
         if self.start.is_none() {
             return Err("no fee estimates before the first sync".into());
         }
-        runtime()?.block_on(self.with_node(|r, _, recent| async move {
+        block_on(self.with_node(|r, _, recent| async move {
             let mut rates = Vec::new();
             for hash in recent.into_iter().take(3) {
                 let rate = r.average_fee_rate(hash).await.map_err(err)?;
@@ -307,6 +307,13 @@ fn send(network: Network, start: HashCheckpoint, proxy: Option<SocketAddr>, tx: 
         let _ = running.await;
         result
     })
+}
+
+/// Run `f` on a runtime of its own, on a thread of its own: a runtime can't
+/// start inside the caller's (Tauri runs commands on a tokio runtime).
+fn block_on<T: Send>(f: impl std::future::Future<Output = Res<T>> + Send) -> Res<T> {
+    std::thread::scope(|s| s.spawn(|| runtime()?.block_on(f)).join())
+        .map_err(|_| "the node stopped unexpectedly".to_string())?
 }
 
 fn runtime() -> Res<tokio::runtime::Runtime> {

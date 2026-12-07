@@ -11,14 +11,22 @@
 //! a code ZXing couldn't read, so the preview shows it was seen.
 
 use std::collections::HashSet;
+#[cfg(not(target_os = "android"))]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(not(target_os = "android"))]
 use std::sync::{mpsc, Arc};
+#[cfg(not(target_os = "android"))]
 use std::thread::JoinHandle;
 
+#[cfg(not(target_os = "android"))]
 use v4l::buffer::Type;
+#[cfg(not(target_os = "android"))]
 use v4l::io::traits::CaptureStream;
+#[cfg(not(target_os = "android"))]
 use v4l::prelude::*;
+#[cfg(not(target_os = "android"))]
 use v4l::video::Capture;
+#[cfg(not(target_os = "android"))]
 use v4l::FourCC;
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
@@ -28,6 +36,7 @@ use serde::Serialize;
 use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
 use zune_jpeg::JpegDecoder;
 
+#[cfg(not(target_os = "android"))]
 use crate::Res;
 
 /// What the page shows of the camera: a 320x240 grey frame (base64, one byte
@@ -47,6 +56,7 @@ pub struct Outline {
     pub read: bool,
 }
 
+#[cfg(not(target_os = "android"))]
 /// About 10 previews a second: enough to aim the camera by, and cheap.
 const PREVIEW_EVERY: std::time::Duration = std::time::Duration::from_millis(100);
 const PREVIEW_W: usize = 320;
@@ -56,9 +66,12 @@ const PREVIEW_H: usize = 240;
 /// backup sheet came in between, or one was turned away).
 const FORGET_AFTER: std::time::Duration = std::time::Duration::from_secs(1);
 
+#[cfg(not(target_os = "android"))]
 const MJPG: FourCC = FourCC { repr: *b"MJPG" };
+#[cfg(not(target_os = "android"))]
 const YUYV: FourCC = FourCC { repr: *b"YUYV" };
 
+#[cfg(not(target_os = "android"))]
 /// What a person can do about a camera that won't open.
 fn camera_error(device: &str, e: &std::io::Error) -> String {
     match e.raw_os_error() {
@@ -69,6 +82,7 @@ fn camera_error(device: &str, e: &std::io::Error) -> String {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 /// MJPEG at 1280x720 if the camera gives it, else YUYV at 640x480.
 fn open(device: &str) -> std::io::Result<(Device, v4l::Format)> {
     let dev = Device::with_path(device)?;
@@ -88,6 +102,7 @@ fn open(device: &str) -> std::io::Result<(Device, v4l::Format)> {
     Ok((dev, got))
 }
 
+#[cfg(not(target_os = "android"))]
 /// The grey image of a YUYV frame: every other byte.
 fn yuyv_grey(buf: &[u8], stride: usize, w: usize, h: usize, out: &mut [u8]) -> bool {
     if buf.len() < h * stride {
@@ -203,11 +218,13 @@ fn preview(grey: &[u8], w: usize, h: usize, codes: Vec<Outline>) -> Preview {
     Preview { width: PREVIEW_W, height: PREVIEW_H, grey: B64.encode(out), codes }
 }
 
+#[cfg(not(target_os = "android"))]
 pub struct Camera {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
+#[cfg(not(target_os = "android"))]
 impl Camera {
     /// Opens `device` and reads QR codes until stopped. `on_text` gets each
     /// QR not read in the last moments; returning true stops.
@@ -277,6 +294,7 @@ impl Camera {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 impl Drop for Camera {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
@@ -287,6 +305,12 @@ impl Drop for Camera {
         }
     }
 }
+
+#[cfg(target_os = "android")]
+#[path = "camera_android.rs"]
+mod android;
+#[cfg(target_os = "android")]
+pub use android::{frame, Camera};
 
 #[cfg(test)]
 pub(crate) mod tests {

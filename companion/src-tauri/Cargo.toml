@@ -8,6 +8,7 @@ publish = false
 [lib]
 name = "companion"
 path = "src/lib.rs"
+crate-type = ["staticlib", "cdylib", "rlib"]
 
 [[bin]]
 name = "goldfish-companion"
@@ -37,7 +38,6 @@ qrcode = { version = "0.15", default-features = false, features = ["std", "svg"]
 rqrr = { version = "0.11", default-features = false }
 rxing = { version = "0.9.4", default-features = false, features = ["qrcode", "decoders", "multi_barcode_readers", "encoding_rs"] }
 zune-jpeg = "0.5"
-v4l = "0.14"
 base64 = "0.22"
 bdk_electrum = "0.24"
 tauri-plugin-opener = "2.7"
@@ -49,6 +49,10 @@ tokio = { version = "1", features = ["net", "io-util", "rt-multi-thread", "sync"
 tor-rtcompat = { version = "0.48", default-features = false, features = ["tokio", "rustls"] }
 tor-proto = { version = "0.48", default-features = false, features = ["stream-ctrl"] }
 tauri-plugin-dialog = "2.8"
+
+# V4L2 is the desktop camera; on Android the page reads the phone's (camera_android.rs).
+[target.'cfg(not(target_os = "android"))'.dependencies]
+v4l = "0.14"
 
 [dev-dependencies]
 bdk_wallet = { version = "3.2", features = ["keys-bip39"] }
