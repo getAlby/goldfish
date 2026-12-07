@@ -244,24 +244,31 @@ static lv_obj_t *qr_card(lv_obj_t *parent, int y, lv_obj_t **qr_out) {
     return c;
 }
 
-// Draws text (NUL-terminated) into a qr_card's canvas.
-static void qr_set(lv_obj_t *canvas, const char *s) {
+// Draws text (NUL-terminated) into a qr_card's canvas, and into `also` if
+// given (the full-screen view of the same frame). Encoded once: choosing the
+// mask is most of a frame's time (153 ms of 212 for a 256-byte part).
+static void qr_set(lv_obj_t *canvas, const char *s, lv_obj_t *also = nullptr) {
     static uint8_t qr[qrcodegen_BUFFER_LEN_MAX], tmp[qrcodegen_BUFFER_LEN_MAX];
-    lv_draw_buf_t *buf = lv_canvas_get_draw_buf(canvas);
-    uint8_t *px = buf->data + 8;   // past the two-colour palette
-    uint32_t stride = buf->header.stride;
-    int side = buf->header.w;   // square: QR_PX, or QR_FULL when tapped full screen
-    memset(px, 0, stride * side);
-    if (qrcodegen_encodeText(s, tmp, qr, qrcodegen_Ecc_LOW, qrcodegen_VERSION_MIN, qrcodegen_VERSION_MAX,
-                             qrcodegen_Mask_AUTO, false)) {
-        int n = qrcodegen_getSize(qr), scale = side / n, off = (side - n * scale) / 2;
-        for (int y = 0; y < n * scale; y++)
-            for (int x = 0; x < n * scale; x++)
-                if (qrcodegen_getModule(qr, x / scale, y / scale))
-                    px[(off + y) * stride + ((off + x) >> 3)] |= 0x80 >> ((off + x) & 7);
+    bool ok = qrcodegen_encodeText(s, tmp, qr, qrcodegen_Ecc_LOW, qrcodegen_VERSION_MIN, qrcodegen_VERSION_MAX,
+                                   qrcodegen_Mask_AUTO, false);
+    lv_obj_t *canvases[] = {canvas, also};
+    for (lv_obj_t *c : canvases) {
+        if (!c) continue;
+        lv_draw_buf_t *buf = lv_canvas_get_draw_buf(c);
+        uint8_t *px = buf->data + 8;   // past the two-colour palette
+        uint32_t stride = buf->header.stride;
+        int side = buf->header.w;   // square: QR_PX, or QR_FULL when tapped full screen
+        memset(px, 0, stride * side);
+        if (ok) {
+            int n = qrcodegen_getSize(qr), scale = side / n, off = (side - n * scale) / 2;
+            for (int y = 0; y < n * scale; y++)
+                for (int x = 0; x < n * scale; x++)
+                    if (qrcodegen_getModule(qr, x / scale, y / scale))
+                        px[(off + y) * stride + ((off + x) >> 3)] |= 0x80 >> ((off + x) & 7);
+        }
+        lv_image_cache_drop(buf);
+        lv_obj_invalidate(c);
     }
-    lv_image_cache_drop(buf);
-    lv_obj_invalidate(canvas);
 }
 
 // ---------------------------------------------------------------- home
@@ -3812,8 +3819,7 @@ static void anim_tick(lv_timer_t *) {
     static char part[600];   // a 256-byte fragment as bytewords, with its header
     anim_seq++;
     size_t n = ur_encode_part(signed_buf, signed_len, anim_frag, anim_seq, signed_checksum, part, sizeof(part));
-    if (n) qr_set(anim_qr, part);
-    if (n && qr_full_canvas) qr_set(qr_full_canvas, part);
+    if (n) qr_set(anim_qr, part, qr_full_canvas);
     // Frames last 250 and 350 ms in turn, 300 on average: a wallet that samples
     // at a fixed period (Sparrow: every 200 ms) can't lock in step with them
     // and keep catching the change from one frame to the next.
