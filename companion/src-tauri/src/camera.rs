@@ -232,15 +232,32 @@ pub struct FocusRange {
     pub step: i64,
 }
 
-/// Steps the lens through its range until codes read, and stays there while
-/// they do. Fed every frame with whether a code was read in it (new or
-/// not); answers the focus to set when it is time to move.
+/// Steps the lens through its range until codes read, then climbs to where
+/// the most frames read, and stays there while they do. Fed every frame
+/// with whether a code was read in it (new or not); answers the focus to
+/// set when it is time to move. The first focus that reads at all is often
+/// at the edge of the sharp range, where few frames do (seen: 1 in 10 at
+/// one focus, half at the next).
 pub struct FocusSearch {
     range: FocusRange,
     order: Vec<i64>,
     at: usize,
     moved: Duration,
     read: Option<Duration>,
+    climb: Option<Climb>,
+    /// Frames seen and read since the lens settled at this focus.
+    frames: u32,
+    reads: u32,
+}
+
+/// Neighbours of the focus that first read, in half steps: each judged by
+/// the share of frames that read.
+struct Climb {
+    step: i64,
+    dir: i64,
+    tried: Vec<(i64, f32)>,
+    turned: bool,
+    done: bool,
 }
 
 /// The lens moving and the frames already queued: not judged until this has passed.
@@ -248,6 +265,8 @@ const FOCUS_SETTLE: Duration = Duration::from_millis(300);
 /// Then this long without a read at one focus moves on: a couple of the
 /// board's frames.
 const FOCUS_DWELL: Duration = Duration::from_millis(450);
+/// While climbing, each focus is judged over this long.
+const FOCUS_JUDGE: Duration = Duration::from_millis(600);
 /// Where codes read, this long without one starts the search again (the
 /// board moved, or went away).
 const FOCUS_LOST: Duration = Duration::from_millis(1500);
@@ -257,14 +276,36 @@ impl FocusSearch {
     /// focus for the board 6 cm away is 85 of 0 to 250), then alternates
     /// outward from there, in steps of about a sixteenth of the range: at
     /// one distance a C920 reads 2-pixel modules over about 20 of its 250.
-    pub fn new(r: FocusRange, now: Duration) -> FocusSearch {
-        let start = r.min + (r.max - r.min) * 34 / 100;
-        FocusSearch { range: r, order: Self::outward(r, start), at: 0, moved: now, read: None }
+    /// `known`: the best focus of the last scan, where this one starts; if
+    /// codes read there it stays without climbing.
+    pub fn new(r: FocusRange, now: Duration, known: Option<i64>) -> FocusSearch {
+        let start = known.unwrap_or(r.min + (r.max - r.min) * 34 / 100);
+        let climb = known.map(|_| Climb { step: 0, dir: 0, tried: vec![], turned: true, done: true });
+        FocusSearch {
+            range: r,
+            order: Self::outward(r, start),
+            at: 0,
+            moved: now,
+            read: None,
+            climb,
+            frames: 0,
+            reads: 0,
+        }
+    }
+
+    /// Where it holds after a climb, to start the next scan from.
+    pub fn found(&self) -> Option<i64> {
+        self.climb.as_ref().filter(|c| c.done && self.read.is_some()).map(|_| self.focus())
+    }
+
+    fn sweep_step(r: FocusRange) -> i64 {
+        let unit = r.step.max(1);
+        (((r.max - r.min) / 16 + unit / 2) / unit * unit).max(unit)
     }
 
     fn outward(r: FocusRange, centre: i64) -> Vec<i64> {
         let unit = r.step.max(1);
-        let step = (((r.max - r.min) / 16 + unit / 2) / unit * unit).max(unit);
+        let step = Self::sweep_step(r);
         let snap = |v: i64| r.min + (v - r.min + unit / 2) / unit * unit;
         let centre = snap(centre.clamp(r.min, r.max));
         let mut order = vec![centre];
@@ -283,7 +324,7 @@ impl FocusSearch {
         order
     }
 
-    /// The focus to set first.
+    /// The focus set now.
     pub fn focus(&self) -> i64 {
         self.order[self.at]
     }
@@ -294,30 +335,90 @@ impl FocusSearch {
         if now < self.moved + FOCUS_SETTLE {
             return None;
         }
+        self.frames += 1;
         if read {
+            self.reads += 1;
             self.read = Some(now);
+        }
+        if let Some(c) = &self.climb {
+            if c.done {
+                // holding the best (or the last scan's, not read yet): lost,
+                // search again outward from here
+                let since = self.read.unwrap_or(self.moved + FOCUS_SETTLE);
+                if now >= since + FOCUS_LOST {
+                    self.climb = None;
+                    self.read = None;
+                    self.order = Self::outward(self.range, self.focus());
+                    self.at = 0;
+                    return self.go(now, None);
+                }
+                return None;
+            }
+            if now < self.moved + FOCUS_SETTLE + FOCUS_JUDGE {
+                return None;
+            }
+            let share = self.reads as f32 / self.frames as f32;
+            return self.climb_next(now, share);
+        }
+        if self.read.is_some() {
+            // the first read: judge here, then the neighbours
+            let unit = self.range.step.max(1);
+            let step = (Self::sweep_step(self.range) / 2 + unit - 1) / unit * unit;
+            self.climb = Some(Climb { step, dir: 1, tried: vec![], turned: false, done: false });
+            self.frames = 1;
+            self.reads = 1;
+            self.moved = now - FOCUS_SETTLE;
             return None;
         }
-        match self.read {
-            Some(t) if now < t + FOCUS_LOST => None,
-            Some(_) => {
-                // lost where it read: search again, outward from here
-                self.order = Self::outward(self.range, self.focus());
-                self.at = 0;
-                self.read = None;
-                self.step(now)
-            }
-            None if now >= self.moved + FOCUS_SETTLE + FOCUS_DWELL => self.step(now),
-            None => None,
+        if now >= self.moved + FOCUS_SETTLE + FOCUS_DWELL {
+            self.at = (self.at + 1) % self.order.len();
+            return self.go(now, None);
         }
+        None
     }
 
-    fn step(&mut self, now: Duration) -> Option<i64> {
-        self.at = (self.at + 1) % self.order.len();
+    fn climb_next(&mut self, now: Duration, share: f32) -> Option<i64> {
+        let (here, r) = (self.focus(), self.range);
+        let c = self.climb.as_mut()?;
+        c.tried.push((here, share));
+        let best = c.tried.iter().copied().fold(c.tried[0], |b, t| if t.1 > b.1 { t } else { b });
+        let untried = |f: i64, c: &Climb| (r.min..=r.max).contains(&f) && !c.tried.iter().any(|t| t.0 == f);
+        // keep going while it gets better, then try the other side once
+        let ahead = here + c.dir * c.step;
+        let next = if best.0 == here && untried(ahead, c) {
+            Some(ahead)
+        } else if !c.turned {
+            c.turned = true;
+            c.dir = -c.dir;
+            let f = c.tried[0].0 + c.dir * c.step;
+            untried(f, c).then_some(f)
+        } else {
+            None
+        };
+        if next.is_none() {
+            c.done = true;
+        }
+        self.go(now, Some(next.unwrap_or(best.0)))
+    }
+
+    /// Moves to `to` (or the sweep's current entry), restarting the count.
+    fn go(&mut self, now: Duration, to: Option<i64>) -> Option<i64> {
+        if let Some(f) = to {
+            self.order[self.at] = f;
+        }
         self.moved = now;
+        self.frames = 0;
+        self.reads = 0;
+        if self.climb.as_ref().is_some_and(|c| c.done) {
+            self.read = Some(now);
+        }
         Some(self.focus())
     }
 }
+
+/// The focus the last screen scan settled on, for the next one: the board
+/// is usually held at the same distance.
+static KNOWN_FOCUS: std::sync::Mutex<Option<i64>> = std::sync::Mutex::new(None);
 
 /// The camera's settings before `screen_settings` changed them, to put back.
 struct Saved(Vec<Control>);
@@ -420,7 +521,8 @@ impl Camera {
                 let Ok((buf, meta)) = stream.next() else { break };
                 if screen && tuned.is_none() {
                     if let Some((saved, range)) = screen_settings(&dev) {
-                        let search = FocusSearch::new(range, started.elapsed());
+                        let known = *KNOWN_FOCUS.lock().unwrap();
+                        let search = FocusSearch::new(range, started.elapsed(), known);
                         want_focus = Some(search.focus());
                         tuned = Some((saved, search));
                     }
@@ -462,7 +564,10 @@ impl Camera {
                     }
                 }
             }
-            if let Some((saved, _)) = tuned {
+            if let Some((saved, search)) = tuned {
+                if let Some(f) = search.found() {
+                    *KNOWN_FOCUS.lock().unwrap() = Some(f);
+                }
                 restore(&dev, saved);
             }
         });
@@ -552,7 +657,7 @@ pub(crate) mod tests {
 
     #[test]
     fn focus_search_starts_near_and_steps_outward_over_the_range() {
-        let s = FocusSearch::new(C920, MS(0));
+        let s = FocusSearch::new(C920, MS(0), None);
         // 85 is where a C920 read the board 6 cm away; steps of 15
         assert_eq!(s.focus(), 85);
         assert_eq!(&s.order[..5], &[85, 100, 70, 115, 55]);
@@ -563,26 +668,80 @@ pub(crate) mod tests {
         assert!(sorted.windows(2).all(|w| w[1] - w[0] == 15), "{sorted:?}");
         assert_eq!((sorted[0], *sorted.last().unwrap()), (10, 250));
         // a camera with an odd range and a coarse step still gets every step in range
-        let odd = FocusSearch::new(FocusRange { min: 1, max: 9, step: 4 }, MS(0));
+        let odd = FocusSearch::new(FocusRange { min: 1, max: 9, step: 4 }, MS(0), None);
         assert_eq!(odd.order, vec![5, 9, 1]);
     }
 
+    /// Runs a search at 30 frames a second for `secs` against a lens whose
+    /// share of frames that read is `share(focus)`; the focus it ends at.
+    fn settle(share: impl Fn(i64) -> f32, secs: u64, s: &mut FocusSearch, t0: u64) -> i64 {
+        let mut f = s.focus();
+        let mut acc = 0.0;
+        for i in 0..secs * 30 {
+            acc += share(f);
+            let read = acc >= 1.0;
+            if read {
+                acc -= 1.0;
+            }
+            if let Some(n) = s.frame(MS(t0 + i * 1000 / 30), read) {
+                f = n;
+            }
+        }
+        f
+    }
+
     #[test]
-    fn focus_search_moves_on_without_reads_and_stays_where_codes_read() {
-        let mut s = FocusSearch::new(C920, MS(0));
+    fn focus_search_moves_on_without_reads() {
+        let mut s = FocusSearch::new(C920, MS(0), None);
         // nothing judged while the lens settles, then a dwell with no read moves on
         assert_eq!(s.frame(MS(100), false), None);
         assert_eq!(s.frame(MS(700), false), None);
         assert_eq!(s.frame(MS(750), false), Some(100));
         assert_eq!(s.frame(MS(1500), false), Some(70));
-        // reads at 70: it stays, through a missed frame or two
-        assert_eq!(s.frame(MS(1900), true), None);
-        for t in (2000..3300).step_by(40) {
-            assert_eq!(s.frame(MS(t), t % 200 == 0), None, "{t}");
+    }
+
+    #[test]
+    fn focus_search_climbs_to_where_most_frames_read() {
+        // as seen on a C920: 1 frame in 10 reads at 100, half at 115; best at 130
+        let lens = |f: i64| (0.9 - (f - 130).abs() as f32 * 0.035).max(0.0);
+        let mut s = FocusSearch::new(C920, MS(0), None);
+        // within half a climbing step (10) of the best
+        let f = settle(lens, 15, &mut s, 0);
+        assert!((f - 130).abs() <= 5, "{f}");
+        // and stays there
+        assert_eq!(settle(lens, 10, &mut s, 15_000), f);
+        // the other way round: best below where it first read
+        let lens = |f: i64| (0.9 - (f - 60).abs() as f32 * 0.035).max(0.0);
+        let mut s = FocusSearch::new(C920, MS(0), None);
+        let f = settle(lens, 15, &mut s, 0);
+        assert!((f - 60).abs() <= 5, "{f}");
+    }
+
+    #[test]
+    fn focus_search_starts_where_the_last_scan_read() {
+        let lens = |f: i64| (0.9 - (f - 120).abs() as f32 * 0.035).max(0.0);
+        let mut s = FocusSearch::new(C920, MS(0), None);
+        let f = settle(lens, 15, &mut s, 0);
+        assert_eq!(s.found(), Some(f));
+        // the next scan holds there from the start, no climbing
+        let mut next = FocusSearch::new(C920, MS(0), Some(f));
+        assert_eq!(next.focus(), f);
+        for i in 0..300u64 {
+            assert_eq!(next.frame(MS(i * 33), i % 2 == 0), None, "{i}");
         }
-        // the board went away: the search starts again around 70
-        assert_eq!(s.frame(MS(4700), false), Some(85));
-        assert_eq!(s.frame(MS(5450), false), Some(55));
+        // and searches if nothing reads there (the board held elsewhere)
+        let mut next = FocusSearch::new(C920, MS(0), Some(f));
+        assert!((0..60u64).any(|i| next.frame(MS(i * 33), false).is_some()));
+    }
+
+    #[test]
+    fn focus_search_starts_again_when_the_board_goes() {
+        let lens = |f: i64| if (80..=90).contains(&f) { 0.8 } else { 0.0 };
+        let mut s = FocusSearch::new(C920, MS(0), None);
+        assert_eq!(settle(lens, 10, &mut s, 0), 85);
+        // moved closer: the search finds it again
+        let lens = |f: i64| if (110..=120).contains(&f) { 0.8 } else { 0.0 };
+        assert_eq!(settle(lens, 20, &mut s, 10_000), 115);
     }
 
     #[test]
