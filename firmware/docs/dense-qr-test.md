@@ -149,6 +149,7 @@ exposure as it leaves them, board held by hand at whatever distance read):
 | 256 B | 150/200 ms, automatic (4.7 frames/s shown) | ~15 s |
 | 256 B | 150/200 ms, mask 0 (5.7 frames/s) | ~12 s |
 | 256 B | 100/130 ms, mask 0 (8.6 frames/s) | ~15 s |
+| 256 B, a second session, board held in the hand | 150/200 ms, mask 0 | ~20 s |
 
 Sparrow reads 2 px modules even at 480p; frames shorter than its 200 ms
 sampling make it slower again. A fixed mask read as well as the automatic
