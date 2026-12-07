@@ -71,7 +71,7 @@ jobs:
             gh attestation verify "$fw/firmware.uf2" --repo "$GITHUB_REPOSITORY" \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
               --source-ref "refs/tags/$tag" --source-digest "$commit"
-            jq -n --arg version "$tag" --arg commit "$commit" '{$version, $commit}' > "$fw/firmware.json"
+            jq -n --arg version "$tag" --arg commit "$commit" '{$version, $commit, release: true}' > "$fw/firmware.json"
             echo "tag=$tag" >> "$GITHUB_OUTPUT"
           fi
       # Until the first release exists, the commit being deployed.
@@ -94,7 +94,7 @@ jobs:
           cp firmware/.pio/build/rp2350_touch_lcd_2/firmware.uf2 "$RUNNER_TEMP/fw/"
           # The version the firmware shows on its home screen (firmware/version.py).
           version=$(sed -n 's/#define FW_VERSION "\(.*\)"/\1/p' firmware/include/version.h)
-          jq -n --arg version "$version" --arg commit "$GITHUB_SHA" '{$version, $commit}' > "$RUNNER_TEMP/fw/firmware.json"
+          jq -n --arg version "$version" --arg commit "$GITHUB_SHA" '{$version, $commit, release: false}' > "$RUNNER_TEMP/fw/firmware.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: firmware

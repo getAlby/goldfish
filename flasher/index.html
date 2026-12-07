@@ -375,10 +375,10 @@ async function load() {
     const info = await (await fetch('firmware.json', { cache: 'no-store' })).json();
     version = info.version;
     // A release's version links its release, which says what changed. Before the
-    // first release the site offers a build of master, whose version is no tag.
-    if (/^v\d+\.\d+\.\d+$/.test(version)) {
+    // first release the site offers a build of master instead (release: false).
+    if (info.release === true) {
       const rel = document.createElement('a');
-      rel.href = $('release').href = REPO + '/releases/tag/' + version;
+      rel.href = $('release').href = REPO + '/releases/tag/' + encodeURIComponent(version);
       rel.textContent = version;
       $('version').replaceChildren(rel);
     } else {
