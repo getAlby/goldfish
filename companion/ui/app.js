@@ -618,7 +618,9 @@ function renderAddress(r, qr, addr) {
 }
 $("w-send").onclick = () => {
   show("send");
+  sendAll(false);
   loadRates("s-rates", "s-fee");
+  loadCoins();
 };
 $("conn").onclick = () => $("w-settings").click();
 $("w-settings").onclick = () => {
@@ -803,14 +805,70 @@ $("up-btn").onclick = async () => {
 // ---- send
 $("s-form").onsubmit = async (ev) => {
   ev.preventDefault();
+  const all = $("s-all").getAttribute("aria-pressed") === "true";
   showReview(
     await call("create_send", {
       to: $("s-to").value.trim(),
-      amountSat: Number($("s-amount").value),
+      amountSat: all ? null : Number($("s-amount").value),
       satPerVb: Number($("s-fee").value),
+      coins: pickedCoins().map((c) => c.outpoint),
     }),
   );
 };
+
+// "All": everything in the picked coins (or the wallet), less the fee
+function sendAll(on) {
+  $("s-all").setAttribute("aria-pressed", String(on));
+  $("s-amount").disabled = on;
+  $("s-amount").required = !on;
+  $("s-amount").placeholder = on ? "All, less the fee" : "sats";
+  if (on) $("s-amount").value = "";
+}
+$("s-all").onclick = () => sendAll($("s-all").getAttribute("aria-pressed") !== "true");
+
+// Coins: none ticked lets Dove choose; ticked ones are the only ones spent
+let coinList = [];
+async function loadCoins() {
+  $("s-coins").hidden = true;
+  $("s-coins").open = false;
+  try {
+    coinList = await invoke("list_coins");
+  } catch (_) {
+    coinList = [];
+  }
+  $("s-coin-list").replaceChildren(
+    ...coinList.map((c) => {
+      const li = document.createElement("li");
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.onchange = coinsChanged;
+      const what = document.createElement("span");
+      what.className = "what";
+      const amt = document.createElement("span");
+      amt.className = "amt";
+      amt.textContent = btc(c.sat);
+      const sub = document.createElement("small");
+      sub.textContent = [shortId(c.address), c.change ? "change" : "", c.confirmed ? "" : "pending"].filter(Boolean).join(" · ");
+      what.append(amt, sub);
+      const label = document.createElement("label");
+      label.append(box, what);
+      li.append(label);
+      return li;
+    }),
+  );
+  // with one coin there's nothing to pick or merge
+  $("s-coins").hidden = coinList.length < 2;
+  coinsChanged();
+}
+function pickedCoins() {
+  const boxes = [...$("s-coin-list").querySelectorAll("input")];
+  return coinList.filter((_, i) => boxes[i]?.checked);
+}
+function coinsChanged() {
+  const picked = pickedCoins();
+  const sum = picked.reduce((s, c) => s + c.sat, 0);
+  $("s-coins-sum").textContent = picked.length ? `${picked.length} picked · ${btc(sum)}` : "Dove picks";
+}
 
 function showReview(r) {
   const paying = r.recipients.reduce((s, x) => s + x.sat, 0);
