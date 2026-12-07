@@ -1097,13 +1097,19 @@ function camMsg(text) {
   m.textContent = friendly(text)[0];
   m.hidden = false;
 }
+// How much of an animated QR is in: the bar and "7 of 12 parts", from the
+// first part read, so a slow scan is seen to move.
+function showProgress(ev) {
+  const box = $("sign-progress");
+  box.hidden = false;
+  box.querySelector("progress").value = Math.max(ev.percent, 2);
+  box.querySelector("span").textContent =
+    ev.total > 1 ? `${ev.parts} of ${ev.total} parts` : `${ev.percent}%`;
+}
 function onScan(ev) {
   if (ev.error) scanning ? camMsg(ev.error) : error(ev.error);
   else if (ev.percent) camMsg("");
-  if (ev.percent) {
-    $("sign-progress").hidden = false;
-    $("sign-progress").value = ev.percent;
-  }
+  if (ev.total > 1 || ev.percent) showProgress(ev);
   if (ev.sigs && !ev.signed_txid) {
     // a cosigner signed, more are needed: the QR now carries their signature
     scanning = false;

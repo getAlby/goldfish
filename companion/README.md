@@ -340,10 +340,8 @@ the guides still use Sparrow.
 |---|---|
 | core: wallet logic, no UI (BDK, Electrum and Esplora, descriptors, PSBTs, UR codec, QR rendering) | `src-tauri/src/lib.rs` |
 | firmware update: GitHub release download, SHA256SUMS and UF2 checks, the RP2350 drive (tests inside) | `src-tauri/src/firmware.rs` |
-| app: Tauri commands, webcam QR reader (V4L2 + rqrr, in Rust because WebKitGTK's `getUserMedia` is unreliable), the page (plain HTML/JS, no build step) | `src-tauri/src/main.rs`, `src-tauri/src/camera.rs`, `ui/` |
-| your own Bitcoin Core: JSON-RPC, BIP158 filter scan from its index, pruned blocks from peers (SOCKS5 or direct, P2P), mempool | `src-tauri/src/node.rs` |
-| tests for core | `#[cfg(test)]` in `lib.rs` and `node.rs` |
-| `bitcoind://` on regtest: a pruned node with the filter index (a full node as the peer; history older than the prune height, lookahead widening, mempool, a reorg, a restart, Skip) and one without (the peer-to-peer sync on a full node with `-peerblockfilters`, the mempool from the pruned one) | `src-tauri/tests/node_regtest.rs` (skipped without `bitcoind` on PATH; CI fetches Core 31.3, pinned by hash) |
+| app: Tauri commands, webcam QR reader (V4L2, MJPEG at 1280x720 or YUYV at 640x480, read with rxing, a port of ZXing, the reader Sparrow uses; in Rust because WebKitGTK's `getUserMedia` is unreliable), the page (plain HTML/JS, no build step) | `src-tauri/src/main.rs`, `src-tauri/src/camera.rs`, `ui/` |
+| tests for core | `#[cfg(test)]` in `lib.rs` |
 | e2e: round trips with the firmware simulator, over QR codes both ways | `e2e/`, driving `src-tauri/src/bin/cli.rs` |
 
 ## Shared with the firmware
