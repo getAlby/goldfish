@@ -74,6 +74,7 @@ def test_new_seed_to_signed_transaction(dev):
     assert all(amount in overview for amount in ("₿120,000", "₿830", "₿69,170"))
     assert "₿120,000" in pay and "YOUR CHANGE" not in pay and "= " + stranger_address() in pay
     assert "YOUR CHANGE" in change and "₿69,170" in change and "= " + wallet.address(3, change=True) in change
+    assert "CHANGE ADDRESS #3" in change and "ADDRESS #" not in pay   # which list and where, for ours only
     assert "₿120,830" in confirm   # total with the fee
 
     # The wallet app takes the signed transaction back and can broadcast it.
@@ -266,6 +267,20 @@ def test_change_far_down_its_list_asks_first(dev):
     dev.scan_animated(psbt_parts(psbt))
     signed, (overview, pay, change, confirm) = review_and_sign(dev)
     assert "YOUR CHANGE" in change and "Cancel" not in change and "PATH" not in change
+
+
+def test_own_outputs_say_which_list_and_where(dev):
+    """A payment to one of our own receive addresses, with change: each says
+    whether it is a receive or a change address and its number there, as
+    Verify address does, so it can be matched with the wallet app."""
+    wallet = linked_wallet(dev)
+    psbt = wallet.create_psbt([wallet.fund(4, 100_000)], [(wallet.address(5), 60_000)], fee=500, change_index=2)
+    wallet._describe(psbt.outputs[0], 5, False)
+    dev.tap("Scan QR")
+    dev.scan_animated(psbt_parts(psbt))
+    signed, (overview, mine, change, confirm) = review_and_sign(dev)
+    assert "YOUR ADDRESS" in mine and "RECEIVE ADDRESS #5" in mine and "= " + wallet.address(5) in mine
+    assert "YOUR CHANGE" in change and "CHANGE ADDRESS #2" in change and "= " + wallet.address(2, change=True) in change
 
 
 def test_change_in_another_account_is_refused(dev):

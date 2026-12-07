@@ -84,6 +84,7 @@ def test_linked_key_to_broadcastable_transaction(dev):
     assert "2 OF 3" in overview and all(a in overview for a in ("₿600,000", "₿1,200", "₿148,800"))
     assert "= " + STRANGER in pay
     assert "YOUR CHANGE" in change and "= " + wallet.address(0, change=True) in change
+    assert "CHANGE ADDRESS #0" in change
     assert "₿601,200" in confirm
 
     # One signature isn't enough; with a cosigner's the app can broadcast.

@@ -291,6 +291,10 @@ and an output that claims our fingerprint but doesn't verify blocks signing.
 gives for our fingerprint (BIP84 paths for single-sig); a multisig input's
 witness script must also be the descriptor's.
 
+An output of ours says which of the wallet's two lists it is on and where:
+`CHANGE ADDRESS #3` or `RECEIVE ADDRESS #3` above the address, numbered as
+Verify address numbers them. Any other output says just `ADDRESS`.
+
 An address of ours also has to be where a wallet app will look for it. The
 device keeps nothing, so it goes by the transaction: wallet apps scan 20
 addresses past the last one used (BIP 44's gap limit), and an input at index n
@@ -573,6 +577,7 @@ before finalizing the transaction. Coins are made up; nothing is broadcast.
   an animated PSBT joined mid-cycle (fountain parts only) both ways and a base64 frame; the signed QR read in full screen;
   Scan QR's zoom chip, 1x to 2x and back, an address read at 2x, and the next scanner at 1x again;
   another seed's transaction, another wallet's address, and fake change;
+  a payment to our own receive address, with it and the change each named with its list and number;
   change at an index no wallet scans, warned about with its path, cancelled, then accepted and signed, and not
   warned about when a coin from the index before is spent; change in another account refused;
   two coins without their previous transactions refused, saying what to do, and one coin signed;

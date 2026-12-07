@@ -3601,7 +3601,11 @@ static void build_psbt_output() {
     }
     lv_obj_t *c = card(area, CW, 0);
     if (why) lv_obj_align(c, LV_ALIGN_TOP_LEFT, 0, lv_obj_get_height(why) + 8);
-    lv_obj_align(caption(c, "ADDRESS"), LV_ALIGN_TOP_LEFT, 0, 0);
+    // Ours: which of the wallet's two lists and where on it, as Verify address
+    // says it, so it can't be read as the "Address 2 of 2" above.
+    char cap[32] = "ADDRESS";
+    if (ours) snprintf(cap, sizeof(cap), "%s ADDRESS #%u", o.is_change ? "CHANGE" : "RECEIVE", (unsigned)o.index);
+    lv_obj_align(caption(c, cap), LV_ALIGN_TOP_LEFT, 0, 0);
     int h = 20 + address_chunks(c, o.address);
     if (o.far) {
         lv_obj_align(caption(c, "PATH"), LV_ALIGN_TOP_LEFT, 0, h + 10);
