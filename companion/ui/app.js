@@ -565,6 +565,7 @@ async function sync() {
     renderOverview(o);
     // payments just found may move Receive on, or allow more new addresses
     if (currentView === "receive") call("receive_address").then(showReceive, () => {});
+    if (currentView === "send") loadCoins(true); // spent coins go, new ones come
   } catch (e) {
     if (run !== syncRun || String(e) === "stopped") return error(""); // superseded or skipped: another sync follows
     syncState = "failed";
@@ -620,7 +621,7 @@ $("w-send").onclick = () => {
   show("send");
   sendAll(false);
   loadRates("s-rates", "s-fee");
-  loadCoins();
+  loadCoins(false);
 };
 $("conn").onclick = () => $("w-settings").click();
 $("w-settings").onclick = () => {
@@ -828,9 +829,16 @@ $("s-all").onclick = () => sendAll($("s-all").getAttribute("aria-pressed") !== "
 
 // Coins: none ticked lets Dove choose; ticked ones are the only ones spent
 let coinList = [];
-async function loadCoins() {
-  $("s-coins").hidden = true;
-  $("s-coins").open = false;
+// keepTicks: after a sync, ticks stay on the coins that are still there
+async function loadCoins(keepTicks) {
+  const keep = new Set(keepTicks ? pickedCoins().map((c) => c.outpoint) : []);
+  // nothing old can be sent while the list loads
+  coinList = [];
+  $("s-coin-list").replaceChildren();
+  if (!keepTicks) {
+    $("s-coins").hidden = true;
+    $("s-coins").open = false;
+  }
   try {
     coinList = await invoke("list_coins");
   } catch (_) {
@@ -841,6 +849,7 @@ async function loadCoins() {
       const li = document.createElement("li");
       const box = document.createElement("input");
       box.type = "checkbox";
+      box.checked = keep.has(c.outpoint);
       box.onchange = coinsChanged;
       const what = document.createElement("span");
       what.className = "what";

@@ -838,6 +838,33 @@ fn fee_rate(sat_per_vb: f64) -> Res<FeeRate> {
 /// (RBF). Goldfish signs it like any other transaction.
 pub fn build_bump(wallet: &mut Wallet, txid: &str, sat_per_vb: f64) -> Res<Psbt> {
     let txid: Txid = txid.parse().map_err(err)?;
+    let rate = fee_rate(sat_per_vb)?;
+    // A send with one output (All, or coins merged into one) has no change
+    // to pay the higher fee from.
+    let lone = wallet
+        .get_tx(txid)
+        .filter(|t| t.tx_node.tx.output.len() == 1)
+        .map(|t| t.tx_node.tx.output[0].script_pubkey.clone());
+    use bdk_wallet::error::CreateTxError::CoinSelection;
+    let psbt = match fee_bump(wallet, txid, rate, None)? {
+        Ok(psbt) => psbt,
+        // no other coins to add: the fee comes out of that output instead
+        Err(CoinSelection(_)) if lone.is_some() => fee_bump(wallet, txid, rate, lone)?.map_err(|e| match e {
+            CoinSelection(_) => "This one can't be sped up: what it sends can't cover a higher fee.".to_string(),
+            e => spend_error(e),
+        })?,
+        Err(e) => return Err(spend_error(e)),
+    };
+    Ok(for_goldfish(wallet, psbt))
+}
+
+/// `txid` again at `rate`; with `drain_to`, everything goes to that one script.
+fn fee_bump(
+    wallet: &mut Wallet,
+    txid: Txid,
+    rate: FeeRate,
+    drain_to: Option<ScriptBuf>,
+) -> Res<Result<Psbt, bdk_wallet::error::CreateTxError>> {
     use bdk_wallet::error::BuildFeeBumpError::*;
     let mut builder = wallet.build_fee_bump(txid).map_err(|e| match e {
         TransactionConfirmed(_) => "It's already confirmed, so there's nothing to speed up.".to_string(),
@@ -845,9 +872,11 @@ pub fn build_bump(wallet: &mut Wallet, txid: &str, sat_per_vb: f64) -> Res<Psbt>
         TransactionNotFound(_) => "That transaction isn't in this wallet any more. Refresh and try again.".to_string(),
         e => e.to_string(),
     })?;
-    builder.fee_rate(fee_rate(sat_per_vb)?).only_witness_utxo();
-    let psbt = builder.finish().map_err(spend_error)?;
-    Ok(for_goldfish(wallet, psbt))
+    builder.fee_rate(rate).only_witness_utxo();
+    if let Some(script) = drain_to {
+        builder.set_recipients(vec![]).drain_to(script);
+    }
+    Ok(builder.finish())
 }
 
 /// A coin this wallet can spend.
@@ -928,9 +957,15 @@ pub fn build_spend(wallet: &mut Wallet, to: &str, amount_sat: Option<u64>, sat_p
         // Previous transactions are added by for_goldfish, only when needed.
         .only_witness_utxo();
     let picked_any = !picked.is_empty();
-    let psbt = builder.finish().map_err(|e| {
-        let e = spend_error(e);
-        if picked_any { e.replace("the wallet has", "the coins you picked have") } else { e }
+    let psbt = builder.finish().map_err(|e| match e {
+        // sending everything: what's short is only what's left after the fee
+        bdk_wallet::error::CreateTxError::CoinSelection(_) if amount_sat.is_none() => {
+            "That's too small to send once the fee is paid.".to_string()
+        }
+        e => {
+            let e = spend_error(e);
+            if picked_any { e.replace("the wallet has", "the coins you picked have") } else { e }
+        }
     })?;
     Ok(for_goldfish(wallet, psbt))
 }
@@ -2016,6 +2051,34 @@ mod tests {
         let some = build_spend(&mut w, &own, None, 1.0, &two).unwrap();
         assert_eq!((some.unsigned_tx.input.len(), some.unsigned_tx.output.len()), (2, 1));
         assert_eq!(some.unsigned_tx.output[0].value.to_sat() + some.fee().unwrap().to_sat(), 70_000);
+    }
+
+    #[test]
+    fn a_send_of_everything_can_be_sped_up() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        fund_for_demo(&mut w, 50_000);
+        let own = receive_address(&mut w).address.to_string();
+        let mut psbt = build_spend(&mut w, &own, None, 1.0, &[]).unwrap();
+        let sent = psbt.unsigned_tx.output[0].value.to_sat();
+        #[allow(deprecated)]
+        let signed = w.sign(&mut psbt, SignOptions { trust_witness_utxo: true, ..Default::default() }).unwrap();
+        assert!(signed);
+        let tx = psbt.extract_tx().unwrap();
+        let txid = tx.compute_txid();
+        w.apply_unconfirmed_txs([(tx, 1)]);
+        let bump = build_bump(&mut w, &txid.to_string(), 5.0).unwrap();
+        assert_eq!((bump.unsigned_tx.input.len(), bump.unsigned_tx.output.len()), (2, 1));
+        assert!(bump.unsigned_tx.output[0].value.to_sat() < sent, "the higher fee comes out of it");
+        assert!(build_bump(&mut w, &txid.to_string(), 5000.0).unwrap_err().contains("can't be sped up"));
+    }
+
+    #[test]
+    fn all_of_too_little_says_so() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 500);
+        let to = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl";
+        assert_eq!(build_spend(&mut w, to, None, 5.0, &[]).unwrap_err(), "That's too small to send once the fee is paid.");
     }
 
     #[test]
