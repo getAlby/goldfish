@@ -108,10 +108,11 @@ a webcam. Today each frame carries 30 bytes. Counting only the signatures, the l
     <div class="track"><i style="width:100%"></i></div></div>
 </div>
 
-<p>At today's frame size that means minutes of holding a device up. Packing more into each frame helps: in our first
-tests, one stateless signature got across in about half a minute. But a small screen limits how dense a code a webcam can
-still read, so frames can't grow forever. Memory is the other limit: Goldfish can hold only a couple of these signatures
-at once, so it will need a way to hand them back in parts.</p>
+<p>At today's frame size, one signature means about two minutes of holding a device up. Packing more into each frame
+fixes most of that: with the densest frames Goldfish can draw, our tests got one stateless signature across in under ten
+seconds. That only works when the wallet app sets its webcam up for a small, bright screen close by, which today's apps
+don't do yet. Memory is the other limit: Goldfish can hold only a couple of these signatures at once, so it will need a
+way to hand them back in parts.</p>
 
 <h3>Fees</h3>
 
