@@ -1419,16 +1419,16 @@ mod tests {
         let psbt = build_psbt(&mut w, &to, 30_000, 2.0).unwrap();
         let mut enc = ur::Encoder::new(&cbor_bytes(&psbt.serialize()), 30, "crypto-psbt").unwrap();
         let mut scan = PsbtScanner::default();
-        let (mut last, mut parts, mut got) = (String::new(), 0, None);
+        let (mut seen, mut parts, mut got) = (std::collections::HashSet::new(), 0, None);
         for n in 0..300 {
             let part = enc.next_part().unwrap().to_uppercase();
             if n % 3 == 2 {
                 continue;
             }
             let frame = crate::camera::tests::shot(&[(&part, 260.0)], 2.5, 3.0);
-            let Some(text) = crate::camera::read_frame(&frame, 640, 480, &last, false).0 else { continue };
+            let Some(text) = crate::camera::read_frame(&frame, 640, 480, &seen, false).0 else { continue };
             assert_eq!(text, part);
-            last = text.clone();
+            seen.insert(text.clone());
             if let Some(p) = scan.receive(&text).unwrap() {
                 got = Some(p);
                 break;

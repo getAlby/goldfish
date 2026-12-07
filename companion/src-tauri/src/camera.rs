@@ -10,6 +10,7 @@
 //! about 3 and a sharp picture, sees but can't read. rqrr is kept to outline
 //! a code ZXing couldn't read, so the preview shows it was seen.
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
@@ -97,21 +98,34 @@ fn yuyv_grey(buf: &[u8], stride: usize, w: usize, h: usize, out: &mut [u8]) -> b
     true
 }
 
-/// The grey image of an MJPEG frame (zune-jpeg fills in the Huffman tables
-/// that webcams leave out). False for a damaged frame or one of another size.
-pub fn jpeg_grey(data: &[u8], w: usize, h: usize, out: &mut [u8]) -> bool {
+/// An APP0 segment marking a frame as AVI1 MJPEG: zune-jpeg then fills in
+/// the standard Huffman tables that webcams leave out, but only with it, and
+/// not every webcam sends one. Tables a frame does carry are kept.
+const AVI1: [u8; 9] = [0xFF, 0xE0, 0x00, 0x07, b'A', b'V', b'I', b'1', 0];
+
+/// The grey image of an MJPEG frame, `jpeg` the buffer it is copied into
+/// with the AVI1 marker after its start. False for a damaged frame or one of
+/// another size.
+pub fn jpeg_grey(data: &[u8], w: usize, h: usize, jpeg: &mut Vec<u8>, out: &mut [u8]) -> bool {
+    if data.len() < 2 || data[..2] != [0xFF, 0xD8] {
+        return false;
+    }
+    jpeg.clear();
+    jpeg.extend_from_slice(&data[..2]);
+    jpeg.extend_from_slice(&AVI1);
+    jpeg.extend_from_slice(&data[2..]);
     let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::Luma);
-    let mut d = JpegDecoder::new_with_options(ZCursor::new(data), options);
+    let mut d = JpegDecoder::new_with_options(ZCursor::new(&jpeg[..]), options);
     if d.decode_headers().is_err() || d.dimensions() != Some((w, h)) {
         return false;
     }
     d.output_buffer_size() == Some(w * h) && d.decode_into(out).is_ok()
 }
 
-/// The QR codes read in one grey frame: the text of one that isn't `last`,
-/// if any, and outlines for the preview (`outline`: also where rqrr sees a
+/// The QR codes read in one grey frame: the text of one not yet `seen`, if
+/// any (with several in view, each in turn over successive frames), and outlines for the preview (`outline`: also where rqrr sees a
 /// code that didn't read).
-pub fn read_frame(grey: &[u8], w: usize, h: usize, last: &str, outline: bool) -> (Option<String>, Vec<Outline>) {
+pub fn read_frame(grey: &[u8], w: usize, h: usize, seen: &HashSet<String>, outline: bool) -> (Option<String>, Vec<Outline>) {
     let mut codes = vec![];
     let mut found = None;
     if let Ok(source) = Luma8Source::new_with_slice(grey, w as u32, h as u32) {
@@ -123,12 +137,12 @@ pub fn read_frame(grey: &[u8], w: usize, h: usize, last: &str, outline: bool) ->
         };
         if let Ok(r) = rxing::qrcode::QRCodeReader.decode_with_hints(&mut bitmap, &hints) {
             codes.push(zxing_outline(r.getPoints()));
-            if r.getText() != last {
+            if !seen.contains(r.getText()) {
                 found = Some(r.getText().to_string());
             } else if let Ok(all) = rxing::multi::qrcode::QRCodeMultiReader::new().decode_multiple_with_hints(&mut bitmap, &hints) {
-                // The same code as before: with several in view (the
-                // backup sheet's descriptor in parts), the others.
-                for r in all.iter().filter(|r| r.getText() != last) {
+                // A code read before: with several in view (the backup
+                // sheet's descriptor in parts), the others.
+                for r in all.iter().filter(|r| !seen.contains(r.getText())) {
                     codes.push(zxing_outline(r.getPoints()));
                     found.get_or_insert_with(|| r.getText().to_string());
                 }
@@ -141,7 +155,7 @@ pub fn read_frame(grey: &[u8], w: usize, h: usize, last: &str, outline: bool) ->
             let decoded = grid.decode().ok().map(|(_, text)| text);
             codes.push(Outline { corners: grid.bounds.map(|p| (p.x, p.y)), read: decoded.is_some() });
             if let Some(text) = decoded {
-                if text != last && found.is_none() {
+                if !seen.contains(&text) && found.is_none() {
                     found = Some(text);
                 }
             }
@@ -192,7 +206,7 @@ pub struct Camera {
 
 impl Camera {
     /// Opens `device` and reads QR codes until stopped. `on_text` gets each
-    /// QR whose content differs from the last one; returning true stops.
+    /// QR not read before in this run; returning true stops.
     /// `on_preview` gets a picture of what the camera sees, ~10 times a second.
     pub fn start(
         device: &str,
@@ -221,13 +235,14 @@ impl Camera {
             let _ = ready_tx.send(Ok(()));
             let (w, h, stride) = (fmt.width as usize, fmt.height as usize, fmt.stride as usize);
             let mut grey = vec![0u8; w * h];
-            let mut last = String::new();
+            let mut seen = HashSet::new();
+            let mut jpeg = Vec::new();
             let mut last_preview = std::time::Instant::now() - PREVIEW_EVERY;
             while !stop_flag.load(Ordering::Relaxed) {
                 let Ok((buf, meta)) = stream.next() else { break };
                 let ok = if fmt.fourcc == MJPG {
                     let used = (meta.bytesused as usize).min(buf.len());
-                    jpeg_grey(&buf[..used], w, h, &mut grey)
+                    jpeg_grey(&buf[..used], w, h, &mut jpeg, &mut grey)
                 } else {
                     yuyv_grey(buf, stride, w, h, &mut grey)
                 };
@@ -235,13 +250,13 @@ impl Camera {
                     continue;
                 }
                 let show = last_preview.elapsed() >= PREVIEW_EVERY;
-                let (found, codes) = read_frame(&grey, w, h, &last, show);
+                let (found, codes) = read_frame(&grey, w, h, &seen, show);
                 if show {
                     last_preview = std::time::Instant::now();
                     on_preview(preview(&grey, w, h, codes));
                 }
                 if let Some(text) = found {
-                    last = text.clone();
+                    seen.insert(text.clone());
                     if on_text(text) {
                         return;
                     }
@@ -311,27 +326,57 @@ pub(crate) mod tests {
         // Goldfish's Connect wallet key is 41 modules: at 1.75 pixels a
         // module it's 72 pixels wide, about 16 cm from a 640x480 webcam
         let frame = shot(&[(KEY, 280.0)], 1.75, 4.0);
-        let (text, codes) = read_frame(&frame, 640, 480, "", true);
+        let (text, codes) = read_frame(&frame, 640, 480, &HashSet::new(), true);
         assert_eq!(text.as_deref(), Some(KEY));
         assert!(codes.iter().any(|c| c.read));
     }
 
     #[test]
     fn reads_every_code_in_view_in_turn() {
-        // the backup sheet's descriptor in parts, two in view at once
-        let frame = shot(&[("UR:BYTES/1-2/FIRST", 100.0), ("UR:BYTES/2-2/SECOND", 400.0)], 4.0, 0.0);
-        let (first, _) = read_frame(&frame, 640, 480, "", false);
-        let first = first.unwrap();
-        let (second, _) = read_frame(&frame, 640, 480, &first, false);
-        let second = second.unwrap();
-        assert_ne!(first, second);
-        assert!([&first, &second].iter().all(|t| t.starts_with("UR:BYTES/")));
+        // the backup sheet's descriptor in parts, three in view at once and
+        // the picture not changing: each is read once, none is left out
+        let parts = ["UR:BYTES/1-3/FIRST", "UR:BYTES/2-3/SECOND", "UR:BYTES/3-3/THIRD"];
+        let frame = shot(&[(parts[0], 40.0), (parts[1], 260.0), (parts[2], 480.0)], 4.0, 0.0);
+        let mut seen = HashSet::new();
+        while let (Some(text), _) = read_frame(&frame, 640, 480, &seen, false) {
+            assert!(seen.insert(text), "read twice");
+        }
+        assert_eq!(seen, parts.iter().map(|p| p.to_string()).collect());
     }
 
     #[test]
     fn same_code_again_is_not_news() {
         let frame = shot(&[(KEY, 200.0)], 3.0, 0.0);
-        assert_eq!(read_frame(&frame, 640, 480, KEY, false).0, None);
+        let seen = HashSet::from([KEY.to_string()]);
+        assert_eq!(read_frame(&frame, 640, 480, &seen, false).0, None);
+    }
+
+    /// A 32x16 MJPEG frame as a webcam sends it: 4:2:2, no JFIF or AVI1
+    /// marker and no Huffman tables (the standard ones were used and left
+    /// out). A checkerboard of 8-pixel squares, light at the top left.
+    const BARE_MJPEG: &[u8] = &[
+        0xff, 0xd8, 0xff, 0xdb, 0x00, 0x43, 0x00, 0x03, 0x02, 0x02, 0x03, 0x02, 0x02, 0x03, 0x03, 0x03,
+        0x03, 0x04, 0x03, 0x03, 0x04, 0x05, 0x08, 0x05, 0x05, 0x04, 0x04, 0x05, 0x0a, 0x07, 0x07, 0x06,
+        0x08, 0x0c, 0x0a, 0x0c, 0x0c, 0x0b, 0x0a, 0x0b, 0x0b, 0x0d, 0x0e, 0x12, 0x10, 0x0d, 0x0e, 0x11,
+        0x0e, 0x0b, 0x0b, 0x10, 0x16, 0x10, 0x11, 0x13, 0x14, 0x15, 0x15, 0x15, 0x0c, 0x0f, 0x17, 0x18,
+        0x16, 0x14, 0x18, 0x12, 0x14, 0x15, 0x14, 0xff, 0xdb, 0x00, 0x43, 0x01, 0x03, 0x04, 0x04, 0x05,
+        0x04, 0x05, 0x09, 0x05, 0x05, 0x09, 0x14, 0x0d, 0x0b, 0x0d, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14,
+        0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14,
+        0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14,
+        0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0xff, 0xc0, 0x00, 0x11,
+        0x08, 0x00, 0x10, 0x00, 0x20, 0x03, 0x01, 0x21, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01, 0xff,
+        0xda, 0x00, 0x0c, 0x03, 0x01, 0x00, 0x02, 0x11, 0x03, 0x11, 0x00, 0x3f, 0x00, 0xfb, 0xd6, 0xbf,
+        0x07, 0xe8, 0x03, 0xf7, 0x82, 0xbf, 0x07, 0xe8, 0x00, 0xaf, 0xde, 0x0a, 0x00, 0xfc, 0x1f, 0xaf,
+        0xde, 0x0a, 0x00, 0xff, 0xd9,
+    ];
+
+    #[test]
+    fn reads_mjpeg_without_huffman_tables_or_avi1() {
+        let mut grey = vec![0u8; 32 * 16];
+        assert!(jpeg_grey(BARE_MJPEG, 32, 16, &mut Vec::new(), &mut grey));
+        assert!(grey[3 * 32 + 3] > 180 && grey[3 * 32 + 11] < 80 && grey[11 * 32 + 3] < 80, "{grey:?}");
+        // and a frame of another size is turned away
+        assert!(!jpeg_grey(BARE_MJPEG, 640, 480, &mut Vec::new(), &mut vec![0; 640 * 480]));
     }
 
     #[test]
