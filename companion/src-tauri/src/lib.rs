@@ -507,14 +507,14 @@ impl BackupSheet {
 /// the peer-to-peer network through the built-in Tor, so no server learns
 /// the wallet's addresses. A public server is used only when picked by hand
 /// ([`PUBLIC`]), never as a fallback.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct ServerConfig {
     pub url: String,
     pub proxy: String,
     /// Blocks fetched from other peers (`bitcoind://` pruned, `p2p://`) come
     /// with [`node::DECOYS`] random ones each, so a peer can't tell which
-    /// are the wallet's. On unless turned off.
-    #[serde(default = "yes")]
+    /// are the wallet's, at three times the download. Off unless turned on.
+    #[serde(default)]
     pub decoys: bool,
     /// And one at a time, with random waits, so peers watching together
     /// can't link them by when they come. Only through Tor or a proxy:
@@ -523,15 +523,6 @@ pub struct ServerConfig {
     pub waits: bool,
 }
 
-fn yes() -> bool {
-    true
-}
-
-impl Default for ServerConfig {
-    fn default() -> Self {
-        ServerConfig { url: String::new(), proxy: String::new(), decoys: true, waits: false }
-    }
-}
 
 pub enum Backend {
     Esplora(esplora_client::BlockingClient),
@@ -2131,9 +2122,9 @@ mod tests {
         let s = ServerConfig { url: "bitcoind://u:p@127.0.0.1:1".into(), proxy: "http://127.0.0.1:9080".into(), ..Default::default() };
         assert!(s.connect(Network::Signet).err().unwrap().contains("SOCKS5"));
         assert!(ServerConfig { url: "".into(), proxy: "".into(), ..Default::default() }.tor());
-        // saved before Advanced existed: decoys on, no waits
+        // saved before Advanced existed: no decoys, no waits
         let old: ServerConfig = serde_json::from_str(r#"{"url":"p2p://","proxy":"tor"}"#).unwrap();
-        assert!(old.decoys && !old.waits);
+        assert!(!old.decoys && !old.waits);
         assert!(!ServerConfig { url: "p2p://".into(), proxy: "".into(), ..Default::default() }.tor());
     }
 

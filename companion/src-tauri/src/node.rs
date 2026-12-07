@@ -139,13 +139,18 @@ const DIRECT_GATHER_S: u64 = 3;
 const LIMITED_BLOCKS: u32 = 280;
 
 /// What has been tested so far: `scripts` (per keychain, external then
-/// internal, from index 0) against every block up to `height`, whose hash
-/// was `hash` then. Saved with the wallet.
+/// internal, from index 0) against every block from `from` up to `height`,
+/// whose hash was `hash` then. Saved with the wallet.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NodeScan {
     pub height: u32,
     pub hash: BlockHash,
     pub scripts: [u32; 2],
+    /// the lowest block tested; none (saved before it was kept): where the
+    /// sync would start now, so a new creation date says it
+    /// ([`crate::node::earliest_for`])
+    #[serde(default)]
+    pub from: Option<u32>,
 }
 
 /// What a sync needs from the app around it.
@@ -394,6 +399,16 @@ pub struct ChainInfo {
 
 /// The first block a native segwit output can be in: nothing earlier is
 /// ever tested.
+/// The lowest block a scan of `network` looks at: where segwit began, as
+/// [`earliest`] says from a node's chain name.
+pub fn earliest_for(network: Network) -> u32 {
+    match network {
+        Network::Bitcoin => earliest("main"),
+        Network::Testnet => earliest("test"),
+        _ => 0,
+    }
+}
+
 fn earliest(chain: &str) -> u32 {
     match chain {
         "main" => 481_824,
@@ -773,6 +788,12 @@ fn set_checkpoint(wallet: &mut Wallet, block: BlockId) -> Res<()> {
 /// each sync only fetches the new ones.
 static MEMPOOL_SEEN: Mutex<Option<(String, HashSet<Txid>)>> = Mutex::new(None);
 
+/// Look at every mempool transaction again on the next sync: for a wallet
+/// that starts over.
+pub fn forget_mempool() {
+    *MEMPOOL_SEEN.lock().unwrap() = None;
+}
+
 /// What a block that matched tells: the wallet's scripts it pays (and
 /// from what height on, in `seen`), and the block itself, into the wallet.
 fn apply_block(
@@ -801,10 +822,10 @@ fn apply_block(
 
 /// Everything up to `last` tested against `covered` scripts: saved, so the
 /// next sync goes on from there.
-fn save_scan(t: &mut dyn SyncTarget, last: BlockId, covered: [u32; 2]) -> Res<()> {
+fn save_scan(t: &mut dyn SyncTarget, last: BlockId, covered: [u32; 2], from: u32) -> Res<()> {
     t.with(&mut |w, s| {
         set_checkpoint(w, last)?;
-        *s = Some(NodeScan { height: last.height, hash: last.hash, scripts: covered });
+        *s = Some(NodeScan { height: last.height, hash: last.hash, scripts: covered, from: Some(from) });
         Ok(())
     })?;
     t.save()
@@ -969,16 +990,22 @@ impl Node {
         }
 
         let (mut covered, mut next) = match &scan {
-            Some(s) => (s.scripts, s.height + 1),
+            // a creation date moved past where an unfinished scan got to: on from it
+            Some(s) => (s.scripts, (s.height + 1).max(start)),
             None => ([0, 0], start),
         };
+        // Where the wallet's creation date says to look from, and from where
+        // all is tested already: further up when the date moved earlier.
+        let scan_start = earliest(&info.chain).max(self.start.unwrap_or(0));
+        let mut tested_from = scan.as_ref().and_then(|s| s.from).unwrap_or(scan_start).max(scan_start);
         if self.new_wallet && next <= top {
             // "this wallet is new": nothing to find in the past blocks
             covered = wanted(used, covered);
             let tip = BlockId { height: top, hash: self.hashes(top..=top)?[0] };
+            tested_from = top + 1;
             t.with(&mut |w, s| {
                 set_checkpoint(w, tip)?;
-                *s = Some(NodeScan { height: tip.height, hash: tip.hash, scripts: covered });
+                *s = Some(NodeScan { height: tip.height, hash: tip.hash, scripts: covered, from: Some(top + 1) });
                 Ok(())
             })?;
             t.save()?;
@@ -986,6 +1013,20 @@ impl Node {
         }
         let mut known_scripts: HashMap<ScriptBuf, (KeychainKind, u32)> =
             derive(&descs, [0, 0], covered)?.into_iter().map(|(s, k, i)| (s, (k, i))).collect();
+
+        // A creation date moved earlier: only the blocks from it up to what
+        // was tested already, with every script so far.
+        if let (Some(s), false) = (&scan, self.new_wallet) {
+            let to = tested_from.min(next).min(top + 1);
+            if to > scan_start {
+                let to = to - 1;
+                eprintln!("companion: blocks {scan_start}..={to}: before what was tested, for an earlier creation date");
+                let scripts: Vec<ScriptBuf> = known_scripts.keys().cloned().collect();
+                self.scan(scan_start, to, scan_start..=to, &scripts, &known_scripts, local_from, &mut filters, &mut used, &mut seen, t)?;
+                save_scan(t, BlockId { height: s.height, hash: s.hash }, covered, scan_start)?;
+            }
+            tested_from = scan_start;
+        }
 
         // where this sync's forward scan starts, for progress over all of it
         let forward_from = next;
@@ -1010,7 +1051,7 @@ impl Node {
                         let last = p.m.last;
                         let at = self.checking(&whole, (last.height - forward_from + 1) as u64, last.height, peer_filters);
                         self.finish_blocks(p, at, local_from, &known_scripts, &mut used, &mut seen, t)?;
-                        save_scan(t, last, covered)?;
+                        save_scan(t, last, covered, tested_from)?;
                         continue;
                     }
                 }
@@ -1027,7 +1068,7 @@ impl Node {
                     covered = want;
                     if next > start {
                         let last = BlockId { height: next - 1, hash: self.hashes(next - 1..=next - 1)?[0] };
-                        save_scan(t, last, covered)?;
+                        save_scan(t, last, covered, tested_from)?;
                     }
                     continue;
                 }
@@ -1065,7 +1106,7 @@ impl Node {
                     let last = p.m.last;
                     let at = self.checking(&whole, (end - forward_from + 1) as u64, end, peer_filters);
                     self.finish_blocks(p, at, local_from, &known_scripts, &mut used, &mut seen, t)?;
-                    save_scan(t, last, covered)?;
+                    save_scan(t, last, covered, tested_from)?;
                 }
                 pending = Some(self.start_blocks(sc, m, local_from));
                 next = end + 1;
@@ -2006,6 +2047,11 @@ static DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new()
 
 pub fn set_dir(dir: std::path::PathBuf) {
     let _ = DIR.set(dir);
+}
+
+/// Dove's data folder, once set at startup (none in tests).
+pub fn data_dir() -> Option<&'static std::path::Path> {
+    DIR.get().map(|d| d.as_path())
 }
 
 /// The book's peers: address, bytes a second, when it last served (Unix

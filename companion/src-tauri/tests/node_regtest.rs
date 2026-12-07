@@ -317,6 +317,53 @@ fn a_pruned_node_finds_old_history() {
 /// other peers (here one that serves them, `-peerblockfilters`, standing in
 /// for the network), blocks from the node, or from those peers where it
 /// has pruned them; the mempool from the node.
+/// A creation date moved earlier has the next sync check only the blocks
+/// from it up to where the scan began; a later one checks nothing again,
+/// and what was found stays.
+#[test]
+fn an_earlier_creation_date_checks_only_the_blocks_before() {
+    if !have_bitcoind() {
+        eprintln!("skipped: no bitcoind on PATH");
+        return;
+    }
+    let [p0, p1] = ports_n::<2>();
+    let tmp = std::env::temp_dir().join(format!("companion-regtest-dates-{}", std::process::id()));
+    let full = Bitcoind::start(tmp.join("full"), p0, p1, &["-blockfilterindex=1"]);
+    let account = test_account();
+    let wallet = account.wallet().unwrap();
+    full.cli(&["createwallet", "funder"]);
+    mine(&full, 110);
+    full.cli(&["sendtoaddress", &to(&wallet, KeychainKind::External, 0), "0.1"]);
+    mine(&full, 20);
+    let began: u32 = full.cli(&["getblockcount"]).parse::<u32>().unwrap() + 1;
+    full.cli(&["sendtoaddress", &to(&wallet, KeychainKind::External, 1), "0.2"]);
+    mine(&full, 5);
+    let tip = full.cli(&["getblockcount"]);
+    wait_for_index(&full, &tip);
+
+    let mut node = Node::connect(&full.url(), "", Network::Signet).unwrap();
+    node.start = Some(began);
+    let mut t = Target::new(wallet);
+    node.sync(&mut t).unwrap();
+    assert_eq!(t.wallet.balance().confirmed.to_sat(), 20_000_000);
+    assert_eq!(t.node_scan.as_ref().unwrap().from, Some(began));
+
+    // earlier: the older payment, from the blocks before only
+    node.start = Some(100);
+    t.steps.clear();
+    node.sync(&mut t).unwrap();
+    assert_eq!(t.wallet.balance().confirmed.to_sat(), 30_000_000);
+    assert_eq!(t.node_scan.as_ref().unwrap().from, Some(100));
+    assert!(t.top("checking").is_some_and(|h| h < began), "{:?}", t.top("checking"));
+
+    // later: nothing checked again, both payments still there
+    node.start = Some(began + 2);
+    t.steps.clear();
+    node.sync(&mut t).unwrap();
+    assert_eq!(t.wallet.balance().confirmed.to_sat(), 30_000_000);
+    assert_eq!(t.top("checking"), None);
+}
+
 #[test]
 fn a_node_without_filters_syncs_from_peers() {
     if !have_bitcoind() {

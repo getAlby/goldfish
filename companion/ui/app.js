@@ -293,7 +293,7 @@ function viaNote(p) {
   if (p.via === "no_index_pruned")
     return `Your node is pruned and has no block filter index, so other peers send the filters ${how}, and any old blocks it no longer has. Recent blocks, unconfirmed payments and fees come from your node, and payments are sent through it.`;
   if (p.via === "pruned")
-    return `Your node has pruned these blocks, so other peers send them ${how}${server.decoys === false ? "" : ", each mixed with random other blocks"}.`;
+    return `Your node has pruned these blocks, so other peers send them ${how}${server.decoys ? ", each mixed with random other blocks" : ""}.`;
   return "";
 }
 const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -712,9 +712,9 @@ $("w-settings").onclick = () => {
   $("set-url").value = modeOf(server) === "own" ? server.url : "";
   $("set-proxy").value = modeOf(server) === "own" && server.proxy !== "tor" ? server.proxy : "";
   $("set-tor").checked = torOf(server);
-  $("set-decoys").checked = server.decoys !== false;
+  $("set-decoys").checked = !!server.decoys;
   $("set-waits").checked = !!server.waits;
-  $("set-advanced").open = server.decoys === false || !!server.waits;
+  $("set-advanced").open = !!server.decoys || !!server.waits;
   pickSetServer(modeOf(server));
   $("set-ok").hidden = true;
   $("set-backup").hidden = !current?.multisig;
@@ -722,12 +722,18 @@ $("w-settings").onclick = () => {
   $("bd-date").value = birthday;
   $("bd-ok").hidden = true;
   $("bd-clear").hidden = !birthday;
+  $("set-rescan").hidden = !scanned;
   bdReset();
 };
-// A new date throws away what syncs have found and checks again from it:
-// once the wallet has synced, saving one takes a second tap.
+// An earlier date has the next sync check the blocks from it up to the old
+// one: once the wallet has synced, saving one takes a second tap. A later
+// one checks nothing again, and what was found stays.
 let scanned = false;
+const earlier = (date) => date < birthday; // "" is 2017, before any date
 function bdReset() {
+  $("set-rescan").dataset.sure = "";
+  $("set-rescan").classList.remove("danger");
+  $("set-rescan").textContent = "Sync from scratch";
   $("bd-clear").dataset.sure = "";
   $("bd-clear").classList.remove("danger");
   $("bd-clear").textContent = "Clear date";
@@ -739,7 +745,7 @@ $("bd-clear").onclick = () => {
   if (scanned && $("bd-clear").dataset.sure !== "1") {
     $("bd-clear").dataset.sure = "1";
     $("bd-clear").classList.add("danger");
-    $("bd-clear").textContent = "Tap again to clear: every block since 2017 is checked again, which can take a long time";
+    $("bd-clear").textContent = "Tap again to clear: the blocks from 2017 up to the old date are checked, which can take a long time";
     return;
   }
   bdReset();
@@ -757,33 +763,69 @@ function openBirthday() {
 $("bd-form").onsubmit = async (ev) => {
   ev.preventDefault();
   const date = $("bd-date").value.trim();
-  if (scanned && date !== birthday && $("bd-save").dataset.sure !== "1") {
+  if (scanned && earlier(date) && $("bd-save").dataset.sure !== "1") {
     $("bd-save").dataset.sure = "1";
-    $("bd-save").querySelector("span").textContent = `Tap again: ${date ? "blocks from this date on are" : "every block since 2017 is"} checked again`;
+    $("bd-save").querySelector("span").textContent = `Tap again: the blocks from ${date ? "this date" : "2017"} up to the old one are checked`;
     return;
   }
+  const was = birthday;
   $("bd-save").dataset.sure = "";
   button($("bd-save"), "Saving…", true);
   try {
     const r = await call("set_birthday", { date });
     birthday = date;
     $("bd-clear").hidden = !birthday;
-    $("bd-ok").textContent = !date
-      ? "Saved. The first sync looks at every block since 2017."
-      : r.height
-        ? `Saved. The first sync looks from block ${r.height.toLocaleString("en-US")} on.`
-        : "Saved. Test networks are short, so Dove still looks from their first block.";
+    const from = !date ? "2017" : r.height ? `block ${r.height.toLocaleString("en-US")}` : "";
+    $("bd-ok").textContent = !scanned
+      ? !date
+        ? "Saved. The first sync looks at every block since 2017."
+        : r.height
+          ? `Saved. The first sync looks from block ${r.height.toLocaleString("en-US")} on.`
+          : "Saved. Test networks are short, so Dove still looks from their first block."
+      : date === was
+        ? "Saved."
+        : date < was
+          ? from
+            ? `Saved. The next sync checks the blocks from ${from} up to where it looked before.`
+            : "Saved. Test networks are short, so Dove already looked from their first block."
+          : "Saved. Nothing to check again: the payments found stay.";
     $("bd-ok").hidden = false;
     current = await call("startup").then((s) => {
       scanned = s.scanned;
       return s.wallet || current;
     });
+    $("set-rescan").hidden = !scanned;
     if (current) renderOverview(current);
     sync();
   } catch (_) {
     // shown in the error line
   } finally {
     button($("bd-save"), "Save date", false);
+  }
+};
+// Everything again: what syncs found is forgotten (and the kept block
+// headers), then a sync from the creation date. Two taps.
+$("set-rescan").onclick = async () => {
+  if ($("set-rescan").dataset.sure !== "1") {
+    $("set-rescan").dataset.sure = "1";
+    $("set-rescan").classList.add("danger");
+    $("set-rescan").textContent = "Tap again: Dove forgets what syncs found and looks for your payments all over again, which can take a long time";
+    return;
+  }
+  bdReset();
+  try {
+    await call("rescan_all");
+    $("bd-ok").textContent = "Starting over: the next sync looks for your payments all over again.";
+    $("bd-ok").hidden = false;
+    current = await call("startup").then((s) => {
+      scanned = s.scanned;
+      return s.wallet || current;
+    });
+    $("set-rescan").hidden = !scanned;
+    if (current) renderOverview(current);
+    sync();
+  } catch (_) {
+    // shown in the error line
   }
 };
 window.__TAURI__.app.getVersion().then((v) => { $("set-version").textContent = `Dove ${v}`; }, () => {});

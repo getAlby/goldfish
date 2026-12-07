@@ -293,11 +293,12 @@
       </form>
       <form id="bd-form" class="bd-zone">
         <p class="label">Wallet created</p>
-        <p class="hint">Syncing on the Bitcoin network or with your node's filters looks for your payments in blocks from this date on, so the first sync is quicker. Empty: every block since 2017. Not sure? Pick a date a bit earlier: a payment before it isn't found.</p>
+        <p class="hint">Syncing on the Bitcoin network or with your node's filters looks for your payments in blocks from this date on, so the first sync is quicker. Empty: every block since 2017. Not sure? Pick a date a bit earlier: a payment before it isn't found. Moving it earlier later on checks only the blocks before the old date.</p>
         <label class="field"><span>Date</span><input id="bd-date" type="date" min="2017-08-01" placeholder="YYYY-MM-DD" spellcheck="false" autocomplete="off"></label>
         <button id="bd-save" class="secondary wide"><span>Save date</span></button>
         <button type="button" id="bd-clear" class="link" hidden>Clear date</button>
         <p class="ok" id="bd-ok" hidden></p>
+        <button type="button" id="set-rescan" class="link" hidden>Sync from scratch</button>
       </form>
       <form id="pw-form" class="pw-zone">
         <p class="label">Password</p>

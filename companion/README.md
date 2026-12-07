@@ -127,9 +127,13 @@ the guides still use Sparrow.
   at the last of Dove's built-in mainnet blocks (one per 10,000 since
   490,000, taken from one Electrum server and checked against two others)
   a day or more before the date, instead of at segwit's activation; a
-  payment before it isn't found. Changing the date makes a synced wallet
-  forget what it found and check again from there. Test networks still
-  check from their first block. With a date set, the first sync's card
+  payment before it isn't found. Moving the date of a synced wallet
+  earlier has the next sync check only the blocks from it up to where its
+  scan began (a second tap first, as that can take a while); moving it
+  later checks nothing again, and what was found stays. "Sync from
+  scratch", under the date, forgets what syncs found (and the kept block
+  headers) and looks again from the date, after a second tap. Test
+  networks still check from their first block. With a date set, the first sync's card
   shows it ("Wallet created 1 May 2023", with a pencil that opens the date)
   instead of Skip and "Set when it was created". While it syncs,
   Activity shows the step (finding peers, block headers, block filters,
@@ -176,7 +180,7 @@ the guides still use Sparrow.
   a peer of its own, six at a time (one not in after 10 seconds, 30
   through Tor, is asked of a second peer too, and the first to send it
   wins; a peer that hangs up when asked for one isn't asked again that
-  sync), checked against its header and merkle root, with decoys as below (Settings, Advanced). Connecting directly
+  sync), checked against its header and merkle root, with decoys if turned on, as below (Settings, Advanced). Connecting directly
   (Tor off, no proxy), Dove remembers the fastest filter peers, by
   address, in `filter-peers-<chain>.txt` in its data folder, and tries
   them first next time; through Tor or a proxy it keeps none, as the same
@@ -184,7 +188,13 @@ the guides still use Sparrow.
   work and blocks must match their headers, so no peer can make up a
   payment. Progress is saved every 10,000 blocks, so a long first scan
   picks up where it stopped, and later syncs fetch headers and test
-  filters only from a few blocks before where the last one ended.
+  filters only from a few blocks before where the last one ended. In
+  Private, the block hashes from the headers are kept in
+  `headers-<chain>.bin` in Dove's data folder (about 16 MB since 2017;
+  headers are the same for everyone, so they tell nothing about the
+  wallet), and a rescan fetches only those after them, from six before
+  their end; with a node of yours its headers are quick to get, so none
+  are kept.
   `p2p://host:8333` is your own node as a peer. Before each sync (and on
   saving it in Settings, which then says what it found) Dove asks the node
   what it offers, from its version message. It always gives the headers.
@@ -264,12 +274,13 @@ the guides still use Sparrow.
     Tor, then clearnet; IPv6 ones only if this computer has IPv6), one new
     connection (and over Tor one circuit: the built-in Tor gives each
     connection its own, another Tor gets a new random SOCKS login) per
-    block, eight tried at once (24 directly). Two random pruned
-    blocks are fetched for each one the wallet needs, mixed in and fetched
-    along with them, six at a time; filter false positives come on top.
-    Settings' Advanced section (under Use Tor, for `bitcoind://` and
-    `p2p://` alike) turns the decoys off (a third of the download), or
-    spreads the fetches out: one at a time, each after a random wait of
+    block, eight tried at once (24 directly), six at a time; filter false
+    positives come on top. Settings' Advanced section (under Use Tor, for
+    `bitcoind://` and `p2p://` alike) turns on decoys (off by default):
+    two random pruned blocks fetched for each one the wallet needs, mixed
+    in and fetched along with them, so the peer that sends it can't tell
+    which is the wallet's (three times the download); or spreads the
+    fetches out: one at a time, each after a random wait of
     0.5 to 4 seconds, so peers watching together can't link them by when
     they come (much slower; only over Tor or a proxy, as directly the IP
     address links them anyway). Each block

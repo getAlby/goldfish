@@ -421,9 +421,10 @@ struct ScanStart {
 
 /// The wallet's birthday ("YYYY-MM-DD", or empty for none): its first p2p
 /// sync scans from the last checkpoint before it. A wallet that has synced
-/// already forgets what it found and scans again from there (so an earlier
-/// birthday finds older payments); a sync running now stops, and the page
-/// syncs again. Returns where the scan starts.
+/// keeps what it found: an earlier birthday has the next sync test only the
+/// blocks from it up to where the last scan began, a later one changes
+/// nothing found. A sync running now stops, and the page syncs again.
+/// Returns where the scan starts.
 #[tauri::command]
 fn set_birthday(date: String, handle: AppHandle, state: State<Shared>) -> Res<ScanStart> {
     let date = date.trim().to_string();
@@ -437,12 +438,14 @@ fn set_birthday(date: String, handle: AppHandle, state: State<Shared>) -> Res<Sc
         let account = app.account.clone().ok_or("no wallet yet")?;
         stop_sync(&app);
         if app.settings.birthday.as_deref() != (!date.is_empty()).then_some(date.as_str()) {
-            let mut wallet = account.wallet()?;
-            if let Some(i) = app.settings.receive_index {
-                let _ = wallet.reveal_addresses_to(KeychainKind::External, i);
+            // a scan saved before it said where it began began where the
+            // old date says: kept, so the next sync knows what's new
+            let old = app.settings.birthday.as_deref().and_then(|d| parse_date(d).ok());
+            if let Some(scan) = app.settings.node_scan.as_mut().filter(|s| s.from.is_none()) {
+                let mut p = p2p::P2p::new(account.network, "", "")?;
+                p.birthday = old;
+                scan.from = Some(p.scan_from().height.max(node::earliest_for(account.network)));
             }
-            app.wallet = Some(wallet);
-            (app.settings.chain, app.settings.node_scan) = (None, None);
             app.settings.new_wallet = false;
         }
         app.settings.birthday = (!date.is_empty()).then_some(date);
@@ -452,6 +455,29 @@ fn set_birthday(date: String, handle: AppHandle, state: State<Shared>) -> Res<Sc
     };
     save_settings(&handle)?;
     Ok(start)
+}
+
+/// Check every block again from the wallet's creation date, as if it were
+/// new here: what syncs found is forgotten, and so are the kept block
+/// headers. A sync running now stops; the page syncs again.
+#[tauri::command]
+fn rescan_all(handle: AppHandle, state: State<Shared>) -> Res<()> {
+    {
+        let mut app = state.lock().unwrap();
+        unlocked(&app)?;
+        let account = app.account.clone().ok_or("no wallet yet")?;
+        stop_sync(&app);
+        let mut wallet = account.wallet()?;
+        if let Some(i) = app.settings.receive_index {
+            let _ = wallet.reveal_addresses_to(KeychainKind::External, i);
+        }
+        app.wallet = Some(wallet);
+        (app.settings.chain, app.settings.node_scan) = (None, None);
+        app.settings.new_wallet = false;
+        p2p::forget_headers(account.network);
+        node::forget_mempool();
+    }
+    save_settings(&handle)
 }
 
 /// "This wallet is new", during a first p2p sync: stop scanning past blocks
@@ -1011,6 +1037,7 @@ fn main() {
             start_over,
             set_password,
             forget_wallet,
+            rescan_all,
             link_multisig,
             wallet_descriptor,
             next_wallet_frame,

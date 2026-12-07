@@ -127,6 +127,85 @@ fn latest(network: Network) -> HashCheckpoint {
     }
 }
 
+/// Block hashes kept from the last header syncs in Private, per network
+/// (`headers-<chain>.bin` in Dove's data folder): "GFH1", the height of the
+/// first (u32, little-endian), then each hash. Headers are the same for
+/// everyone, so they tell nothing about the wallet; a rescan (a creation
+/// date moved earlier) then fetches only the newest.
+const HEADERS_FILE: &str = "headers";
+/// The kept hashes' last few are fetched again with the newer ones, in case
+/// a reorg replaced them since.
+const REFETCH: u32 = 6;
+
+use bdk_wallet::bitcoin::hashes::Hash as _;
+
+fn headers_path(network: Network) -> Option<std::path::PathBuf> {
+    Some(crate::node::data_dir()?.join(format!("{HEADERS_FILE}-{network}.bin")))
+}
+
+/// The kept block hashes: the first one's height, and all of them.
+fn read_headers(network: Network) -> Option<(u32, Vec<BlockHash>)> {
+    read_headers_at(&headers_path(network)?)
+}
+
+fn read_headers_at(path: &std::path::Path) -> Option<(u32, Vec<BlockHash>)> {
+    let bytes = std::fs::read(path).ok()?;
+    let rest = bytes.strip_prefix(b"GFH1")?;
+    let (h0, rest) = rest.split_at_checked(4)?;
+    let h0 = u32::from_le_bytes(h0.try_into().ok()?);
+    if rest.is_empty() || rest.len() % 32 != 0 {
+        return None;
+    }
+    let hashes = rest.chunks(32).map(|c| BlockHash::from_byte_array(c.try_into().unwrap())).collect();
+    Some((h0, hashes))
+}
+
+/// Keep `hashes` (from height `from` on), joined to the `kept` ones below
+/// them when they meet; only the new end is written when the rest is the same.
+fn write_headers(network: Network, kept: Option<(u32, Vec<BlockHash>)>, from: u32, hashes: &[BlockHash]) {
+    if let Some(path) = headers_path(network) {
+        write_headers_at(&path, kept, from, hashes);
+    }
+}
+
+fn write_headers_at(path: &std::path::Path, kept: Option<(u32, Vec<BlockHash>)>, from: u32, hashes: &[BlockHash]) {
+    use std::io::Write;
+    // the kept ones below `from`, when they reach it and agree there
+    let below = kept.as_ref().and_then(|(h0, hs)| {
+        let at = from.checked_sub(*h0)? as usize;
+        (at <= hs.len() && hs.get(at).is_none_or(|h| Some(h) == hashes.first())).then(|| (*h0, &hs[..at]))
+    });
+    let (h0, all): (u32, Vec<BlockHash>) = match below {
+        Some((h0, b)) => (h0, b.iter().chain(hashes).copied().collect()),
+        None => (from, hashes.to_vec()),
+    };
+    // the same start and all the kept ones still there: add the new end
+    if let Some((k0, hs)) = &kept {
+        if *k0 == h0 && all.len() >= hs.len() && all[..hs.len()] == hs[..] {
+            let tail: Vec<u8> = all[hs.len()..].iter().flat_map(|h| h.to_byte_array()).collect();
+            let added = std::fs::OpenOptions::new().append(true).open(path).and_then(|mut f| f.write_all(&tail));
+            if added.is_ok() {
+                return;
+            }
+        }
+    }
+    let mut bytes = Vec::with_capacity(8 + all.len() * 32);
+    bytes.extend(b"GFH1");
+    bytes.extend(h0.to_le_bytes());
+    bytes.extend(all.iter().flat_map(|h| h.to_byte_array()));
+    let tmp = path.with_extension("tmp");
+    if std::fs::write(&tmp, &bytes).and_then(|_| std::fs::rename(&tmp, path)).is_err() {
+        eprintln!("companion: couldn't keep the block headers");
+    }
+}
+
+/// Forget the kept block hashes of `network`: the next sync fetches them all.
+pub fn forget_headers(network: Network) {
+    if let Some(path) = headers_path(network) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 /// What a sync stopped on purpose returns.
 pub const STOPPED: &str = "stopped";
 /// The header node gave up: no peer to sync from.
@@ -505,7 +584,7 @@ impl P2p {
             _ => "",
         };
         let from = self.header_start(t, new_wallet)?;
-        let headers = self.headers(from, via, t)?;
+        let headers = self.headers_kept(from, via, t)?;
         let mut n = Node::from_peers(self.network, headers, &self.proxy_setting, own)?;
         if let Some(peers) = &self.direct {
             n = n.direct_peers(peers.clone());
@@ -528,9 +607,12 @@ impl P2p {
             let tip = w.latest_checkpoint();
             if s.is_none() && tip.height() > 0 {
                 let used = [w.derivation_index(bdk_wallet::KeychainKind::External), w.derivation_index(bdk_wallet::KeychainKind::Internal)];
-                *s = Some(NodeScan { height: tip.height(), hash: tip.hash(), scripts: crate::node::wanted(used, [0, 0]) });
+                *s = Some(NodeScan { height: tip.height(), hash: tip.hash(), scripts: crate::node::wanted(used, [0, 0]), from: None });
             }
             from = Some(match s {
+                // a creation date moved earlier than what was tested: the
+                // headers from it, for the blocks before
+                Some(scan) if !new_wallet && scan.from.is_some_and(|f| f > self.scan_from().height) => self.scan_from(),
                 Some(scan) => {
                     let below = tip.iter().find(|c| c.height() > 0 && c.height() + 6 <= scan.height);
                     below.map_or(HashCheckpoint::new(scan.height, scan.hash), |c| HashCheckpoint::new(c.height(), c.hash()))
@@ -541,6 +623,36 @@ impl P2p {
             Ok(())
         })?;
         from.ok_or_else(|| "no wallet".to_string())
+    }
+
+    /// Whether block hashes are kept between syncs ([`HEADERS_FILE`]): in
+    /// Private, the peer-to-peer network with no node of yours (whose own
+    /// headers are quick to get).
+    fn keeps_headers(&self) -> bool {
+        self.peer.is_none() && self.direct.is_none() && crate::node::data_dir().is_some()
+    }
+
+    /// [`P2p::headers`], starting near the end of the kept ones when they
+    /// reach back to `from`, and keeping the result for next time.
+    fn headers_kept(&self, from: HashCheckpoint, via: &'static str, t: &mut dyn SyncTarget) -> Res<(u32, Vec<BlockHash>)> {
+        if !self.keeps_headers() {
+            return self.headers(from, via, t);
+        }
+        let kept = read_headers(self.network);
+        // the kept ones from `from` on, without their last few (a reorg may
+        // have replaced them since): fetched again with the newer ones
+        let (start, mut hashes) = match &kept {
+            Some((h0, hs)) if from.height >= *h0 && hs.get((from.height - h0) as usize) == Some(&from.hash) => {
+                let end = h0 + hs.len() as u32 - 1;
+                let k = end.saturating_sub(REFETCH).max(from.height);
+                (HashCheckpoint::new(k, hs[(k - h0) as usize]), hs[(from.height - h0) as usize..(k - h0) as usize].to_vec())
+            }
+            _ => (from, vec![]),
+        };
+        let (_, newer) = self.headers(start, via, t)?;
+        hashes.extend(newer);
+        write_headers(self.network, kept, from.height, &hashes);
+        Ok((from.height, hashes))
     }
 
     /// The block hashes from `from` to the tip, from a headers-only node,
@@ -909,6 +1021,40 @@ async fn log(mut info: bip157::Receiver<bip157::Info>, mut warn: bip157::Receive
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Kept block hashes: read back as written, a later sync's added at the
+    /// end, one that starts lower replacing them, and one that disagrees
+    /// (a reorg) replacing its part.
+    #[test]
+    fn block_hashes_are_kept_and_joined() {
+        let dir = std::env::temp_dir().join(format!("companion-headers-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("headers-test.bin");
+        let h = |i: u32| BlockHash::hash(&i.to_le_bytes());
+        let range = |a: u32, b: u32| (a..=b).map(h).collect::<Vec<_>>();
+        write_headers_at(&path, None, 100, &range(100, 199));
+        assert_eq!(read_headers_at(&path), Some((100, range(100, 199))));
+        // a later sync, from a few below the end: only the new end is added
+        let kept = read_headers_at(&path);
+        write_headers_at(&path, kept, 194, &range(194, 250));
+        assert_eq!(read_headers_at(&path), Some((100, range(100, 250))));
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), 8 + 151 * 32);
+        // from lower down: those replace them
+        let kept = read_headers_at(&path);
+        write_headers_at(&path, kept, 50, &range(50, 260));
+        assert_eq!(read_headers_at(&path), Some((50, range(50, 260))));
+        // a reorg: fetched from 240, where they agree; from 255 on, other blocks
+        let kept = read_headers_at(&path);
+        let other: Vec<BlockHash> = (255..=270).map(|i| BlockHash::hash(&(i + 1_000_000u32).to_le_bytes())).collect();
+        write_headers_at(&path, kept, 240, &[range(240, 254), other.clone()].concat());
+        let (h0, all) = read_headers_at(&path).unwrap();
+        assert_eq!((h0, all.len()), (50, 221));
+        assert_eq!((all[204], all[205]), (h(254), other[0]));
+        // a file that isn't ours
+        std::fs::write(&path, b"nonsense").unwrap();
+        assert_eq!(read_headers_at(&path), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// With Tor on, a node named by a local name is looked up on this
     /// computer (Tor can't), so it's dialed at its local address, directly;
