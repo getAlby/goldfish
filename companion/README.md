@@ -243,7 +243,12 @@ gh attestation verify dove-0.2.0-x86_64.AppImage --repo getAlby/goldfish \
   --signer-workflow getAlby/goldfish/.github/workflows/companion-release.yml --source-ref refs/tags/dove-v0.2.0
 ```
 
+### Android
+
+An early arm64 test build, released through Zapstore (`zapstore.yaml`):
+build, signing and publishing steps are in `ANDROID.md`.
+
 ## Not done yet
 
-Android/iOS builds, CPFP, coin control and labels, multisig descriptors as
+A tested Android build, iOS, CPFP, coin control and labels, multisig descriptors as
 `crypto-output` UR (only text is read), swaps and buying.

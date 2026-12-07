@@ -685,6 +685,15 @@ fn scan_start(mode: String, handle: AppHandle, state: State<Shared>) -> Res<()> 
     Ok(())
 }
 
+/// Android: a frame from the page's camera (grey, base64), for the scan in progress.
+#[tauri::command(async)]
+fn camera_frame(width: usize, height: usize, grey: String) {
+    #[cfg(target_os = "android")]
+    companion::camera::frame(width, height, &grey);
+    #[cfg(not(target_os = "android"))]
+    let _ = (width, height, grey);
+}
+
 #[tauri::command(async)]
 fn scan_stop(state: State<Shared>) {
     // Take it out first: the camera thread locks the state, so it can't be
@@ -758,7 +767,7 @@ fn firmware_install(state: State<Shared>) -> Res<()> {
     firmware::write(&drive, &uf2)
 }
 
-fn main() {
+pub fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -780,6 +789,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             startup,
+            camera_frame,
             unlock,
             start_over,
             set_password,

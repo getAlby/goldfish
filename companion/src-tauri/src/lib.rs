@@ -2,6 +2,18 @@
 //! from Goldfish's Connect wallet QR, PSBTs as animated UR QR codes out, the
 //! signed PSBT back in, finalize and broadcast. The seed never comes here.
 
+// Android: the desktop app's main.rs, run from the library, which is what
+// Tauri loads on mobile. `companion::` paths in it resolve to this crate.
+extern crate self as companion;
+#[cfg(mobile)]
+#[path = "main.rs"]
+mod app_main;
+#[cfg(mobile)]
+#[tauri::mobile_entry_point]
+pub fn mobile_main() {
+    app_main::main()
+}
+
 pub mod camera;
 pub mod firmware;
 pub mod p2p;

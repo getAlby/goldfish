@@ -1,0 +1,2 @@
+# zsp reads SIGN_WITH (a Nostr key or bunker URL) from here: ANDROID.md
+.env
