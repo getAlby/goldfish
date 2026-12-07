@@ -62,11 +62,12 @@ jobs:
           if [ "$shown" != "$GITHUB_REF_NAME" ]; then
             echo "Firmware shows '$shown', expected '$GITHUB_REF_NAME'"; exit 1
           fi
-      # What changed and how soon to update, from CHANGELOG.md, before anything is built
+      # What changed and how soon to update, from CHANGELOG.md, before anything is built.
+      # Wrapped lines are joined: GitHub shows each line break in release notes.
       - name: This release's changelog
         run: |
           mkdir -p dist
-          awk -v h="## $GITHUB_REF_NAME" '$0 == h || index($0, h " ") == 1 {f=1; next} /^## /{f=0} f' CHANGELOG.md > dist/changes.md
+          awk -v h="## $GITHUB_REF_NAME" '$0 == h || index($0, h " ") == 1 {f=1; next} /^## /{f=0} f' CHANGELOG.md | awk 'function out() { if (b != "") print b; b = "" } /^$/ { out(); print; next } /^- / { out(); b = $0; next } { sub(/^ +/, ""); b = b == "" ? $0 : b " " $0 } END { out() }' > dist/changes.md
           grep -q '^\*\*Update: ' dist/changes.md || { echo "CHANGELOG.md needs a '## $GITHUB_REF_NAME' section with an **Update:** line"; exit 1; }
       - name: Collect files
         run: |
