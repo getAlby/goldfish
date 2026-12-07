@@ -12,15 +12,10 @@ refuses a `dove-v*` tag that has no `## <version>` section (`## 0.3.0` for
 - **recommended**: fixes worth having soon.
 - **when you like**: new features and polish; your current version is fine.
 
-Write changes as you merge them under `## Unreleased`; at release, rename it to
-the version and date and start a new empty `## Unreleased`.
-
-## Unreleased
-
-- **Finding your payments** is private by default: Dove asks Bitcoin's own
-  network over its built-in Tor, so no server learns your addresses. The first
-  sync shows its progress and the time left.
-- **Multisig backup sheet**: a signer's row says Note instead of Held by.
+Written once per release, not per PR: draft the section from
+`git log <last tag>..HEAD -- companion/` and the site changelog (`changelog/index.html`),
+keep only what a user would notice, set the Update level, and merge it in a
+small release PR before pushing the tag.
 
 ## 0.2.0 · 1 December 2026
 

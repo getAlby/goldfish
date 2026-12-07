@@ -12,17 +12,10 @@ no `## <tag>` section or no **Update:** line in it.
 - **recommended**: stricter checks or fixes worth having soon.
 - **when you like**: new features and polish; your current version is fine.
 
-Write changes as you merge them under `## Unreleased`; at release, rename it to
-the tag and date and start a new empty `## Unreleased`.
-
-## Unreleased
-
-- **Scan seed** takes a Compact SeedQR only from a QR in byte mode, as
-  SeedSigner does, so a short QR in number or capital-letter mode is no longer
-  mistaken for a seed.
-- **Camera**: the one in Waveshare's kit shows its picture the right way up. If
-  another camera shows it upside down, tap the rotate button on the scan screen.
-- **Signed QR** has no caption under it.
+Written once per release, not per PR: draft the section from
+`git log <last tag>..HEAD -- firmware/` and the site changelog (`changelog/index.html`),
+keep only what a user would notice, set the Update level, and merge it in a
+small release PR before pushing the tag.
 
 ## v0.4.0 · 3 December 2026
 
