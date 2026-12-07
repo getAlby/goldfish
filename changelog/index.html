@@ -49,6 +49,16 @@
   .intro { position: relative; display: grid; grid-template-columns: 1fr auto; gap: 32px; align-items: center; padding: 24px 0 8px; }
   .intro::before { content: ""; position: absolute; z-index: -1; right: -80px; top: -60px; width: 520px; height: 420px;
                    background: radial-gradient(closest-side, #FFE6D6, rgba(255, 230, 214, 0)); }
+  /* where to read each product's releases: a chip per product, its colour as in the columns below */
+  .updating { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 28px; }
+  .updating p { flex-basis: 100%; font-size: 15px; color: var(--faint); }
+  .chip { display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: 99px;
+          background: var(--bg); border: 1px solid var(--rule); color: var(--text); font-size: 15px; font-weight: 600;
+          text-decoration: none; transition: border-color .15s; }
+  .chip::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--fish); }
+  .chip.d::before { background: var(--dove); }
+  .chip span { color: var(--faint); transition: translate .15s; }
+  .chip:hover { border-color: var(--faint); } .chip:hover span { translate: 2px 0; }
   .eyebrow { font-size: 14px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); margin: 0 0 12px; }
   /* as the screensaver (ui.cpp, saver_tick): a thought now and then in a plain box over the fish,
      rings rising from its mouth */
@@ -161,7 +171,11 @@
       <p class="eyebrow">Changelog</p>
       <h1>What's new</h1>
       <p class="lede">Goldfish is <span id="age">a few weeks</span> old and learning fast. Here's what it picked up, newest first.</p>
-      <p class="lede">Updating? Each release says what changed and how soon to update: <a href="https://github.com/getAlby/goldfish/releases/latest">Goldfish</a>, <a href="https://github.com/getAlby/goldfish/releases?q=dove&amp;expanded=true">Dove</a>.</p>
+      <div class="updating">
+        <p>Updating? Each release says what changed and how soon to update.</p>
+        <a class="chip" href="https://github.com/getAlby/goldfish/releases/latest">Goldfish releases <span aria-hidden="true">→</span></a>
+        <a class="chip d" href="https://github.com/getAlby/goldfish/releases?q=dove&amp;expanded=true">Dove releases <span aria-hidden="true">→</span></a>
+      </div>
     </div>
     <div class="tank" aria-hidden="true">
       <div class="swimmer">
