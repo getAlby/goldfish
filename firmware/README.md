@@ -426,8 +426,7 @@ The toolchain archives (from URLs in the pinned platform) and LVGL come by URL,
 and PlatformIO checks no hash for those; the release workflow checks them against
 [`toolchain.sha256`](toolchain.sha256) before building.
 Each release tag (`v0.1.0`) gets a GitHub release, built by
-`.github/workflows/release.yml` on a clean runner: what changed and how soon
-to update, from that tag's section in [`CHANGELOG.md`](CHANGELOG.md) (no section,
+`.github/workflows/release.yml` on a clean runner: what changed, from that tag's section in [`CHANGELOG.md`](CHANGELOG.md) (no section,
 no release), then `firmware.uf2`, its `SHA256SUMS`, and a build provenance attestation that ties the file to that
 workflow and tag. Check a downloaded file either way:
 

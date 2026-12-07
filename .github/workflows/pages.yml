@@ -28,7 +28,7 @@ on:
     branches: [master]
     paths: ['landing/**', 'flasher/**', 'cards/**', 'metal/**', 'changelog/**', 'blog/**', 'compare/**', 'wallet/**', 'marketing/companion/*.svg', 'marketing/mascot/*.svg', 'parts/**', 'assemble/**', 'start/**', 'case/exports/**', 'firmware/src/**', 'firmware/web/**', 'firmware/platformio.ini', 'firmware/include/**', 'firmware/lib/**', 'firmware/sim/samples/**', 'firmware/docs/screens/**', 'marketing/renders/out/**', 'layout/**', '.github/workflows/pages.yml']
   workflow_run:
-    workflows: [Release]
+    workflows: [Release, Companion release]   # the changelog's chips show each product's latest version
     types: [completed]
   workflow_dispatch:
 
@@ -215,7 +215,7 @@ jobs:
           # The changelog's chips link each product's latest release and show its
           # version; until a product has one, they keep their generic links.
           dove=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
-            --limit 50 --json tagName -q '[.[] | select(.tagName | startswith("dove-v"))][0].tagName // empty')
+            --limit 1000 --json tagName -q '[.[] | select(.tagName | startswith("dove-v"))][0].tagName // empty')
           for pair in "goldfish $FW_TAG ${FW_TAG}" "dove $dove ${dove#dove-}"; do
             set -- $pair
             [ -n "${2:-}" ] || continue

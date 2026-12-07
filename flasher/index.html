@@ -374,11 +374,16 @@ async function load() {
   try {
     const info = await (await fetch('firmware.json', { cache: 'no-store' })).json();
     version = info.version;
-    // The release says what changed and how soon to update.
-    const rel = document.createElement('a');
-    rel.href = $('release').href = REPO + '/releases/tag/' + encodeURIComponent(version);
-    rel.textContent = version;
-    $('version').replaceChildren(rel);
+    // A release's version links its release, which says what changed. Before the
+    // first release the site offers a build of master, whose version is no tag.
+    if (/^v\d+\.\d+\.\d+$/.test(version)) {
+      const rel = document.createElement('a');
+      rel.href = $('release').href = REPO + '/releases/tag/' + version;
+      rel.textContent = version;
+      $('version').replaceChildren(rel);
+    } else {
+      $('version').textContent = version;
+    }
     const a = document.createElement('a');
     a.href = REPO + '/commit/' + info.commit;
     a.textContent = info.commit.slice(0, 7);

@@ -1,25 +1,21 @@
 # Goldfish changelog
 
-What changed in each firmware release, and how soon to update. A release's
-section here becomes the top of its GitHub release, and Dove's firmware update
-links to that page. `.github/workflows/release.yml` refuses a `v*` tag that has
-no `## <tag>` section or no **Update:** line in it.
+What changed in each firmware release. A release's section here becomes the
+top of its GitHub release, and Dove's firmware update links to that page.
+`.github/workflows/release.yml` refuses a `v*` tag without a `## <tag>` section.
 
-**Update:** says how soon to flash it:
-
-- **now**: fixes a problem that could cost you coins or give away your seed.
-  Don't sign with an older version.
-- **recommended**: stricter checks or fixes worth having soon.
-- **when you like**: new features and polish; your current version is fine.
+Each section opens with one sentence on what the release brings. Only when a
+release fixes something that could cost coins or give away the seed, it opens
+with **Please update before you sign again.** and says why.
 
 Written once per release, not per PR: draft the section from
-`git log <last tag>..HEAD -- firmware/` and the site changelog (`changelog/index.html`),
-keep only what a user would notice, set the Update level, and merge it in a
+`git log <last tag>..HEAD -- firmware/` and the site changelog
+(`changelog/index.html`), keep only what a user would notice, and merge it in a
 small release PR before pushing the tag.
 
 ## v0.4.0 · 3 December 2026
 
-**Update: recommended.** Review refuses one more kind of hidden payment, and
+Review refuses one more kind of hidden payment, and
 Verify address no longer mixes up single-key and multisig wallets.
 
 - **Child seed** can sign right away: Use it swaps your seed for the child, so
@@ -36,7 +32,7 @@ Verify address no longer mixes up single-key and multisig wallets.
 
 ## v0.3.0 · 1 December 2026
 
-**Update: recommended.** Review is stricter when you spend more than one coin
+Review is stricter when you spend more than one coin
 or pay change to an odd place, and the seed is wiped more thoroughly on Forget.
 
 - **Review**: spending more than one coin needs each coin's previous
@@ -55,7 +51,7 @@ or pay change to an odd place, and the seed is wiped more thoroughly on Forget.
 
 ## v0.2.0 · 30 November 2026
 
-**Update: recommended.** Handles some malformed QR codes safely (found by
+Handles some malformed QR codes safely (found by
 fuzzing), and reads handwritten backups far better.
 
 - **Load a seed** reads your handwritten backup first: hold the page up to the
@@ -75,7 +71,7 @@ fuzzing), and reads handwritten backups far better.
 
 ## v0.1.0 · 23 November 2026
 
-**Update: when you like.** The first release.
+The first release.
 
 - Sign single-sig and 2-of-3 multisig transactions from QR codes; the seed
   lives in memory only.

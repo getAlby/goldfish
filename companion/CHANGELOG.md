@@ -1,25 +1,21 @@
 # Dove changelog
 
-What changed in each Dove release, and how soon to update. A release's section
-here becomes the top of its GitHub release. `.github/workflows/companion-release.yml`
-refuses a `dove-v*` tag that has no `## <version>` section (`## 0.3.0` for
-`dove-v0.3.0`) or no **Update:** line in it.
+What changed in each Dove release. A release's section here becomes the top
+of its GitHub release. `.github/workflows/companion-release.yml` refuses a
+`dove-v*` tag without a `## <version>` section (`## 0.3.0` for `dove-v0.3.0`).
 
-**Update:** says how soon to install it:
-
-- **now**: fixes a problem that could cost you coins or give away which
-  addresses are yours.
-- **recommended**: fixes worth having soon.
-- **when you like**: new features and polish; your current version is fine.
+Each section opens with one sentence on what the release brings. Only when a
+release fixes something that could cost coins or show which addresses are
+yours, it opens with **Please update soon.** and says why.
 
 Written once per release, not per PR: draft the section from
-`git log <last tag>..HEAD -- companion/` and the site changelog (`changelog/index.html`),
-keep only what a user would notice, set the Update level, and merge it in a
+`git log <last tag>..HEAD -- companion/` and the site changelog
+(`changelog/index.html`), keep only what a user would notice, and merge it in a
 small release PR before pushing the tag.
 
 ## 0.2.0 · 1 December 2026
 
-**Update: when you like.** The first release.
+The first release.
 
 - A watch-only wallet for Goldfish, single-sig or multisig, with a first-use
   wizard. Linux only, not for real funds yet.
