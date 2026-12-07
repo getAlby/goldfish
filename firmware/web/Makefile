@@ -21,15 +21,16 @@ CC      := emcc
 CXX     := em++
 OPT     := -O2
 DEFS    := -DLV_CONF_INCLUDE_SIMPLE -DWALLY_ABI_NO_ELEMENTS
-INCS    := -I$(FW)/include -I$(LVGL) -I$(WALLY)/include -I$(FW)/lib/quirc/src
+INCS    := -I$(FW)/include -I$(LVGL) -I$(WALLY)/include -I$(FW)/lib/quirc/src -I$(FW)/lib/slhdsa/src
 CFLAGS  := $(OPT) $(DEFS) $(INCS) -MMD -MP   # -MMD: a header change rebuilds what includes it
 
 APP_SRC   := $(wildcard $(FW)/src/app/*.cpp $(FW)/src/app/fonts/*.c $(FW)/src/app/images/*.c) $(FW)/src/web/main.cpp
 LVGL_SRC  := $(shell find $(LVGL)/src -name '*.c')
 QUIRC_SRC := $(wildcard $(FW)/lib/quirc/src/*.c)
+SLHDSA_SRC := $(wildcard $(FW)/lib/slhdsa/src/*.c)
 WALLY_SRC := $(FW)/lib/wally/wally_amalgamation.c
 
-OBJS := $(patsubst $(FW)/%,$(OBJ)/%.o,$(APP_SRC) $(QUIRC_SRC) $(WALLY_SRC)) \
+OBJS := $(patsubst $(FW)/%,$(OBJ)/%.o,$(APP_SRC) $(QUIRC_SRC) $(SLHDSA_SRC) $(WALLY_SRC)) \
         $(patsubst $(DEPS)/%,$(OBJ)/deps/%.o,$(LVGL_SRC))
 
 LDFLAGS := $(OPT) -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=16MB -sSTACK_SIZE=1MB \

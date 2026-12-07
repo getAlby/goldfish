@@ -25,7 +25,7 @@ Copy rule until mainnet activation: say "SHRINCS support (signet)", never
   `a3bd21d`, checked on the host). Mapping: `sk = sk_seed‖sk_prf‖pk_seed‖sl_root`,
   message `0x00‖len(ctx)‖ctx‖sf_root‖msg`, `opt_rand = pk_seed`, signature
   `0xFF‖SLH-DSA sig`.
-- **Board (RP2350, 150 MHz):**
+- **Board (RP2350, 150 MHz), bare bench:**
 
   | | Software SHA-256 | SHA-256 accelerator |
   |---|---|---|
@@ -49,16 +49,32 @@ Copy rule until mainnet activation: say "SHRINCS support (signet)", never
 
 ### Firmware: signer core (now, independent of Jan 31)
 
-- [ ] `src/app/shrincs` logic module: slhdsa-c (MIT/ISC/Apache) plus the SHRINCS
-      stateless parameter set; no LVGL; added to the `test` env list
-- [ ] Platform hook for SHA-256 blocks: accelerator in `src/board`, software in
-      `src/sim`, `src/web` and tests
-- [ ] `test_shrincs` suite with the spec vectors (keygen `sl_root`, stateless signature)
+- [x] `src/app/shrincs` logic module over `lib/slhdsa` (slhdsa-c at dbfe42e,
+      SHA2 files only; local changes marked: the SHRINCS parameter sets at the
+      end of `slh_sha2.c`, `slh_var.h` sized for n=16, k=10). In the `test` env
+      and the web build; no screen uses it yet
+- [x] `platform_sha256_blocks` hook: the accelerator in `src/board/main.cpp`,
+      used only after a self-check on SHA-256("abc"); a weak software default
+      elsewhere
+- [x] `test_shrincs` suite with the spec vectors (6 keygen `sl_root`, the
+      stateless signature byte for byte, tampering, context, oversized input)
+- [x] Every signature is verified in software before it's handed out (a fault
+      in the accelerator can't leak a broken signature)
+- [x] On the board, through the accelerator: all spec vectors match (8/8);
+      `sl_root` 2.2 s, sign 13.2 s including the check, verify 35 ms
+- [x] Stack: as vendored, signing needed ~4.4 KB and verifying ~4.8 KB, more than
+      core 0's 4 KB stack (core 1's stack is right below it). Now measured on
+      the board: sign 2.1 KB, verify 1.9 KB, `sl_root` 1.3 KB
+- [ ] Where signing runs: 2.1 KB inside an LVGL callback leaves little of
+      core 0's 4 KB. Run it on core 1 as a job (its stack is shallow, and the UI
+      stays live for a progress screen), or from the main loop, not from an
+      event callback. Measure the margin in the real UI
 - [ ] `sf_root`: WOTS+C keygen (SHRINCS/libshrincs, MIT, formally verified);
       measure the depth-0 stateful tree that only ever signs stateless
-- [ ] Measure stack use and heap during signing; fit `APP_HEAP_BYTES`
-- [ ] Try: second core in software beside the accelerator, DMA feed, higher clock
-- [ ] Progress screen for a ~11 s signature per input (one plain sentence)
+- [ ] Hook overhead: 13.2 s against 11.3 s in the bare bench (per-call cost
+      around the accelerator); then the second core in software beside it, DMA,
+      a higher clock
+- [ ] Progress screen for a ~13 s signature per input (one plain sentence)
 
 ### Firmware and Dove: Taproot (the long pole)
 
@@ -73,7 +89,10 @@ Copy rule until mainnet activation: say "SHRINCS support (signet)", never
 ### Transport: QR
 
 - [ ] Return only signatures to Dove instead of the whole signed PSBT
-- [ ] Raise `UR_MAX_MESSAGE` (16 KB today; 3 inputs ≈ 18 KB) within the heap budget
+- [ ] The signed PSBT shares the UR decoder's buffer (`signed_buf` is
+      `ur_dec.message`, 16.6 KB): about 2 inputs at ~6 KB each. Either return
+      signatures one input at a time (no big buffer), or spend ~16 KB more of
+      the ~92 KB app heap. Same limit for `UR_MAX_MESSAGE` on the way in
 - [ ] Denser or faster animated frames; test with the webcam on the 240×320 screen
 - [ ] Dove: fee estimates for ~1,444 vB per input (about 20× today); coin
       selection that prefers fewer inputs

@@ -1,0 +1,9 @@
+{
+  "name": "slhdsa",
+  "version": "0.0.0+dbfe42e",
+  "description": "SLH-DSA, FIPS 205 (vendored from https://github.com/pq-code-package/slhdsa-c at dbfe42e6b0268ba31d568166550ee5bffa3be67d: the SHA2 files only, plus the SHRINCS parameter sets at the end of src/slh_sha2.c, and src/slh_var.h sized for those alone)",
+  "license": "MIT",
+  "build": {
+    "flags": ["-O2"]
+  }
+}
