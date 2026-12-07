@@ -83,6 +83,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           hash=$(cut -d' ' -f1 dist/SHA256SUMS)
+          # Every commit since the previous Goldfish release, one click away (not yet
+          # created, so the newest v* release is the previous one)
+          prev=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 1000 --json tagName \
+            -q '[.[] | select(.tagName | startswith("v"))][0].tagName // empty')
+          if [ -n "$prev" ]; then
+            printf '\n**Full changelog**: https://github.com/%s/compare/%s...%s\n' "$GITHUB_REPOSITORY" "$prev" "$GITHUB_REF_NAME" >> dist/changes.md
+          fi
           { cat dist/changes.md; echo; echo '---'; echo; } > dist/notes.md
           cat >> dist/notes.md <<EOF
           SHA-256 of \`firmware.uf2\`: \`$hash\`

@@ -4,7 +4,9 @@ What changed in each Dove release. A release's section here becomes the top
 of its GitHub release. `.github/workflows/companion-release.yml` refuses a
 `dove-v*` tag without a `## <version>` section (`## 0.3.0` for `dove-v0.3.0`).
 
-Each section opens with one sentence on what the release brings.
+Each section is one sentence on what the release brings, then a list. The
+release adds a link to every commit since the previous one, so the list stays
+short.
 
 Written once per release, not per PR: draft the section from
 `git log <last tag>..HEAD -- companion/` and the site changelog
