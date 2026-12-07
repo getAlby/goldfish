@@ -35,6 +35,8 @@ bdk_esplora = { version = "0.22", default-features = false, features = ["std", "
 ur = "0.5"
 qrcode = { version = "0.15", default-features = false, features = ["std", "svg"] }
 rqrr = { version = "0.11", default-features = false }
+rxing = { version = "0.9.4", default-features = false, features = ["qrcode", "decoders", "multi_barcode_readers", "encoding_rs"] }
+zune-jpeg = "0.5"
 v4l = "0.14"
 base64 = "0.22"
 bdk_electrum = "0.24"
@@ -58,4 +60,11 @@ bdk_wallet = { version = "3.2", features = ["keys-bip39"] }
 # decodes about 25 KB of filter a block, runs many times slower. Dove's own
 # code stays a debug build.
 [profile.dev.package."*"]
+opt-level = 3
+# The webcam's QR reading, likewise: unoptimized it falls behind the frames.
+[profile.dev.package.rxing]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+[profile.dev.package.rqrr]
 opt-level = 3

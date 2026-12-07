@@ -731,6 +731,10 @@ fn next_frame(state: State<Shared>) -> Res<Frame> {
 #[derive(Serialize, Clone, Default)]
 struct ScanEvent {
     percent: u8,
+    /// of an animated QR: parts of the message known, of `total` (0 of 0
+    /// until the first part is read)
+    parts: usize,
+    total: usize,
     error: Option<String>,
     signed_txid: Option<String>,
     /// set when a signed PSBT came in: who has signed so far
@@ -779,7 +783,8 @@ fn take_signed(app: &mut App, signed: Psbt) -> ScanEvent {
 }
 
 fn app_progress(app: &App) -> ScanEvent {
-    ScanEvent { percent: app.scanner.progress().percent, ..Default::default() }
+    let p = app.scanner.progress();
+    ScanEvent { percent: p.percent, parts: p.parts, total: p.total, ..Default::default() }
 }
 
 /// Pasted text, for when there is no camera (or for tests).
