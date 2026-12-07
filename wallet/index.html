@@ -59,10 +59,10 @@
   .alt { margin-top: 12px; font-size: 15px; color: var(--muted); }
   .alt a { color: inherit; }
   .alt a:hover { color: var(--text); }
-  .hero .alt + .status { margin-top: 16px; }
-  .status { display: inline-flex; align-items: center; gap: 8px; margin-top: 24px; padding: 6px 14px; border-radius: 99px;
-            background: var(--raised); color: var(--muted); font-size: 14px; font-weight: 500; text-align: left; }
-  .status i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--blue); }
+  .status { display: inline-flex; gap: 10px; align-items: baseline; text-align: left; margin-top: 24px; padding: 10px 16px;
+            border: 1px solid var(--line); border-radius: 12px; color: var(--muted); font-size: 15px; max-width: 56ch; }
+  .status b { background: var(--raised); color: var(--text); font-size: 12px; font-weight: 600; letter-spacing: .08em;
+              text-transform: uppercase; padding: 2px 8px; border-radius: 6px; white-space: nowrap; }
 
   /* screenshots of the app, in a plain window frame */
   .win { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--raised);
@@ -124,7 +124,7 @@
     <a class="cta" href="https://github.com/getAlby/goldfish/releases?q=dove&amp;expanded=true">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download for Linux</a>
     <p class="alt">.deb or AppImage, x86-64 · or <a href="#try">build it from source</a></p>
-    <div class="status"><i></i>Early preview for Linux. Not for real money yet.</div>
+    <div><p class="status"><b>Open source</b><span>Don't trust, verify.</span></p></div>
     <div class="win"><img src="img/wallet.webp" width="2000" height="840" alt="Dove's main window: the balance, Receive and Send, and recent activity, on signet"></div>
   </div>
 
