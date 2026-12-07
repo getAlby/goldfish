@@ -18,6 +18,8 @@ from mathutils import Vector
 
 ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
 ONLY = os.environ.get("ONLY", "")
+# Standard clips the bright room lights where AgX rolled them off: a stop down
+scene.view_settings.exposure = float(os.environ.get("EXPOSURE", -1.0))
 
 
 def want(n):

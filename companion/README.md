@@ -229,7 +229,8 @@ from the main checkout rather than a worktree).
 
 A `dove-v*` tag (`dove-v0.2.0`) runs `.github/workflows/companion-release.yml`:
 it checks the tag against the version in `Cargo.toml` and `tauri.conf.json`
-(bump both, and `Cargo.lock`, first), runs the tests, builds the `.deb` and
+(bump both, and `Cargo.lock`, first) and takes the release notes from that
+version's section in [`CHANGELOG.md`](CHANGELOG.md), refusing a tag without one, runs the tests, builds the `.deb` and
 the AppImage with `cargo tauri build` (the tools Tauri downloads for the
 AppImage are fetched first and checked against `appimage-tools.sha256`), and
 publishes them with `SHA256SUMS` and a build provenance attestation per file. The release is never marked

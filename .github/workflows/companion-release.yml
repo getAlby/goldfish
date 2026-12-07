@@ -41,6 +41,15 @@ jobs:
           if [ "$cargo" != "$want" ] || [ "$tauri" != "$want" ]; then
             echo "Cargo.toml says '$cargo', tauri.conf.json '$tauri', tag wants '$want'"; exit 1
           fi
+      # What changed, from CHANGELOG.md, before anything is built.
+      # Wrapped lines are joined: GitHub shows each line break in release notes.
+      - name: This release's changelog
+        working-directory: companion
+        run: |
+          v=${GITHUB_REF_NAME#dove-v}
+          mkdir -p "$RUNNER_TEMP/notes"
+          awk -v h="## $v" '$0 == h || index($0, h " ") == 1 {f=1; next} /^## /{f=0} f' CHANGELOG.md | awk 'function out() { if (b != "") print b; b = "" } /^$/ { out(); print; next } /^- / { out(); b = $0; next } { sub(/^ +/, ""); b = b == "" ? $0 : b " " $0 } END { out() }' > "$RUNNER_TEMP/notes/changes.md"
+          grep -q . "$RUNNER_TEMP/notes/changes.md" || { echo "companion/CHANGELOG.md needs a '## $v' section"; exit 1; }
       # Tauri on Linux needs WebKitGTK; the camera's V4L2 bindings need libclang;
       # the AppImage step runs linuxdeploy, which needs FUSE or file.
       - run: >-
@@ -86,8 +95,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=${GITHUB_REF_NAME#dove-v}
+          # Every commit since the previous Dove release, one click away
+          prev=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName \
+            -q '[.[] | select(.tagName | startswith("dove-v"))][0].tagName // empty')
+          if [ -n "$prev" ]; then
+            printf '\n**Full changelog**: https://github.com/%s/compare/%s...%s\n' "$GITHUB_REPOSITORY" "$prev" "$GITHUB_REF_NAME" >> "$RUNNER_TEMP/notes/changes.md"
+          fi
           cat > dist/notes.md <<EOF
           Dove $version, the watch-only wallet app for Goldfish. Linux (x86-64) only. Not for real funds.
+
+          $(cat "$RUNNER_TEMP/notes/changes.md")
+
+          ---
 
           \`\`\`
           $(cat dist/SHA256SUMS)
