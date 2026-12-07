@@ -96,7 +96,7 @@ jobs:
         run: |
           version=${GITHUB_REF_NAME#dove-v}
           # Every commit since the previous Dove release, one click away
-          prev=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 1000 --json tagName \
+          prev=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName \
             -q '[.[] | select(.tagName | startswith("dove-v"))][0].tagName // empty')
           if [ -n "$prev" ]; then
             printf '\n**Full changelog**: https://github.com/%s/compare/%s...%s\n' "$GITHUB_REPOSITORY" "$prev" "$GITHUB_REF_NAME" >> "$RUNNER_TEMP/notes/changes.md"

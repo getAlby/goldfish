@@ -214,9 +214,9 @@ jobs:
           python3 layout/sync.py site
           # The changelog's chips link each product's latest release and show its
           # version; until a product has one, they keep their generic links.
-          dove=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+          companion=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
             --limit 1000 --json tagName -q '[.[] | select(.tagName | startswith("dove-v"))][0].tagName // empty')
-          for pair in "goldfish $FW_TAG ${FW_TAG}" "dove $dove ${dove#dove-}"; do
+          for pair in "goldfish $FW_TAG ${FW_TAG}" "companion $companion ${companion#dove-v}"; do
             set -- $pair
             [ -n "${2:-}" ] || continue
             sed -i -E "/data-latest=\"$1\"/ { s#href=\"[^\"]*\"#href=\"https://github.com/$GITHUB_REPOSITORY/releases/tag/$2\"#; s#<span class=\"v\">latest</span>#<span class=\"v\">$3</span># }" site/changelog/index.html
