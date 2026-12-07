@@ -475,11 +475,20 @@ fn new_receive_address(handle: AppHandle, state: State<Shared>) -> Res<Receive> 
     show_receive(handle, state, companion::new_receive_address)
 }
 
+/// The coins Send can pick from.
 #[tauri::command]
-fn create_send(to: String, amount_sat: u64, sat_per_vb: f64, state: State<Shared>) -> Res<Review> {
+fn list_coins(state: State<Shared>) -> Res<Vec<Coin>> {
     let mut app = state.lock().unwrap();
     let (_, w) = loaded(&mut app)?;
-    let psbt = build_psbt(w, &to, amount_sat, sat_per_vb)?;
+    Ok(coins(w))
+}
+
+/// `amount_sat` none sends everything (of `coins`, or of the wallet).
+#[tauri::command]
+fn create_send(to: String, amount_sat: Option<u64>, sat_per_vb: f64, coins: Vec<String>, state: State<Shared>) -> Res<Review> {
+    let mut app = state.lock().unwrap();
+    let (_, w) = loaded(&mut app)?;
+    let psbt = build_spend(w, &to, amount_sat, sat_per_vb, &coins)?;
     to_sign(&mut app, psbt)
 }
 
@@ -797,6 +806,7 @@ fn main() {
             sync,
             receive_address,
             new_receive_address,
+            list_coins,
             create_send,
             next_frame,
             scan_text,

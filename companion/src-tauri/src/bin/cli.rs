@@ -2,8 +2,9 @@
 //! Goldfish simulator (see ../../e2e). The wallet is funded with a made-up
 //! confirmed coin, so no network is needed.
 //!
-//!   companion-cli demo-psbt <key export> <to address> <amount sat>
-//!       PSBT <base64>, then FRAME <ur part> lines: three cycles of the animation
+//!   companion-cli demo-psbt <key export> <to address> <amount sat | all>
+//!       PSBT <base64>, then FRAME <ur part> lines: three cycles of the animation;
+//!       "all" sends the whole coin less the fee, as Send's All does
 //!   companion-cli finalize <key export> <base64>  < frames on stdin
 //!       merges the signed PSBT read from the frames into <base64> (unsigned,
 //!       or already signed by other cosigners): SIGNED <have>/<needed>, then
@@ -29,7 +30,8 @@ fn run(args: &[String]) -> Res<()> {
     match args {
         [cmd, export, to, amount] if cmd == "demo-psbt" => {
             let mut w = demo_wallet(export)?;
-            let psbt = build_psbt(&mut w, to, amount.parse().map_err(|e| format!("{e}"))?, 2.0)?;
+            let amount = if amount == "all" { None } else { Some(amount.parse().map_err(|e| format!("{e}"))?) };
+            let psbt = build_spend(&mut w, to, amount, 2.0, &[])?;
             println!("PSBT {}", psbt_base64(&psbt));
             let mut enc = psbt_encoder(&psbt)?;
             let first = enc.next_part().map_err(|e| e.to_string())?;
@@ -69,7 +71,7 @@ fn run(args: &[String]) -> Res<()> {
             println!("ADDRESS {}", a.wallet()?.peek_address(bdk_wallet::KeychainKind::External, 0).address);
             Ok(())
         }
-        _ => Err("usage: companion-cli demo-psbt <key> <to> <sat> | finalize <key> <unsigned b64>".into()),
+        _ => Err("usage: companion-cli demo-psbt <key> <to> <sat|all> | finalize <key> <unsigned b64>".into()),
     }
 }
 
