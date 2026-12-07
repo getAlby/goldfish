@@ -4,9 +4,7 @@ What changed in each firmware release. A release's section here becomes the
 top of its GitHub release, and Dove's firmware update links to that page.
 `.github/workflows/release.yml` refuses a `v*` tag without a `## <tag>` section.
 
-Each section opens with one sentence on what the release brings. Only when a
-release fixes something that could cost coins or give away the seed, it opens
-with **Please update before you sign again.** and says why.
+Each section opens with one sentence on what the release brings.
 
 Written once per release, not per PR: draft the section from
 `git log <last tag>..HEAD -- firmware/` and the site changelog
