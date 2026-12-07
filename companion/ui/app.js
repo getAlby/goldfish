@@ -806,6 +806,7 @@ $("up-btn").onclick = async () => {
 // ---- send
 $("s-form").onsubmit = async (ev) => {
   ev.preventDefault();
+  if (coinsLoading) return; // the ticks aren't known yet: none would mean every coin
   const all = $("s-all").getAttribute("aria-pressed") === "true";
   showReview(
     await call("create_send", {
@@ -829,21 +830,34 @@ $("s-all").onclick = () => sendAll($("s-all").getAttribute("aria-pressed") !== "
 
 // Coins: none ticked lets Dove choose; ticked ones are the only ones spent
 let coinList = [];
+let coinsLoading = false;
+let coinsAsked = 0; // the newest request; an older answer is stale
 // keepTicks: after a sync, ticks stay on the coins that are still there
 async function loadCoins(keepTicks) {
+  const ask = ++coinsAsked;
   const keep = new Set(keepTicks ? pickedCoins().map((c) => c.outpoint) : []);
-  // nothing old can be sent while the list loads
-  coinList = [];
-  $("s-coin-list").replaceChildren();
+  // Review waits for the list: submitted meanwhile, old or missing ticks
+  // could spend the wrong coins
+  coinsLoading = true;
+  $("s-form").querySelector("button.primary").disabled = true;
   if (!keepTicks) {
+    // a fresh Send starts with nothing ticked
+    coinList = [];
+    $("s-coin-list").replaceChildren();
     $("s-coins").hidden = true;
     $("s-coins").open = false;
   }
+  let fresh;
   try {
-    coinList = await invoke("list_coins");
+    fresh = await invoke("list_coins");
   } catch (_) {
-    coinList = [];
+    fresh = keepTicks ? null : []; // a failed refresh keeps the list it had
   }
+  if (ask !== coinsAsked) return;
+  coinsLoading = false;
+  $("s-form").querySelector("button.primary").disabled = false;
+  if (!fresh) return;
+  coinList = fresh;
   $("s-coin-list").replaceChildren(
     ...coinList.map((c) => {
       const li = document.createElement("li");

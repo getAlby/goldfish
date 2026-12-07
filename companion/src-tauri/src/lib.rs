@@ -839,12 +839,14 @@ fn fee_rate(sat_per_vb: f64) -> Res<FeeRate> {
 pub fn build_bump(wallet: &mut Wallet, txid: &str, sat_per_vb: f64) -> Res<Psbt> {
     let txid: Txid = txid.parse().map_err(err)?;
     let rate = fee_rate(sat_per_vb)?;
-    // A send with one output (All, or coins merged into one) has no change
-    // to pay the higher fee from.
+    // Coins merged into one of your own addresses have no change to pay the
+    // higher fee from, and nobody else to shortchange: the fee can come out
+    // of that output. A payment to someone else keeps its amount.
     let lone = wallet
         .get_tx(txid)
         .filter(|t| t.tx_node.tx.output.len() == 1)
-        .map(|t| t.tx_node.tx.output[0].script_pubkey.clone());
+        .map(|t| t.tx_node.tx.output[0].script_pubkey.clone())
+        .filter(|s| wallet.is_mine(s.clone()));
     use bdk_wallet::error::CreateTxError::CoinSelection;
     let psbt = match fee_bump(wallet, txid, rate, None)? {
         Ok(psbt) => psbt,
@@ -2071,6 +2073,22 @@ mod tests {
         assert_eq!((bump.unsigned_tx.input.len(), bump.unsigned_tx.output.len()), (2, 1));
         assert!(bump.unsigned_tx.output[0].value.to_sat() < sent, "the higher fee comes out of it");
         assert!(build_bump(&mut w, &txid.to_string(), 5000.0).unwrap_err().contains("can't be sped up"));
+    }
+
+    #[test]
+    fn a_payment_without_change_keeps_its_amount_when_sped_up() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        let to = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx"; // BIP173's: not this wallet's
+        // all of it: one output, no change, like a payment whose change was dust
+        let mut psbt = build_spend(&mut w, to, None, 1.0, &[]).unwrap();
+        #[allow(deprecated)]
+        let signed = w.sign(&mut psbt, SignOptions { trust_witness_utxo: true, ..Default::default() }).unwrap();
+        assert!(signed);
+        let tx = psbt.extract_tx().unwrap();
+        let txid = tx.compute_txid();
+        w.apply_unconfirmed_txs([(tx, 1)]);
+        assert!(build_bump(&mut w, &txid.to_string(), 5.0).unwrap_err().starts_with("Not enough bitcoin"));
     }
 
     #[test]
