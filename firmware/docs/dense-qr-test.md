@@ -134,6 +134,42 @@ Not yet measured: whether a webcam reads fixed-mask frames as reliably (the
 automatic choice avoids patterns that look like finder patterns and big
 blocks of one colour).
 
+## Sparrow and Dove (2026-12-07)
+
+Same board (`denseqr`), C920, 5.8 KB, one trial each for Sparrow.
+
+**Sparrow** (signet test instance, its 480p feed, autofocus and auto
+exposure as it leaves them, board held by hand at whatever distance read):
+
+| Fragment | Timing, mask | Time |
+|---|---|---|
+| 91 B (49×49, 4 px) | 250/350 ms, automatic | ~50 s |
+| 150 B (57×57, 3 px) | 250/350 ms, automatic | ~30 s |
+| 256 B (69×69, 2 px) | 250/350 ms, automatic | ~20 s |
+| 256 B | 150/200 ms, automatic (4.7 frames/s shown) | ~15 s |
+| 256 B | 150/200 ms, mask 0 (5.7 frames/s) | ~12 s |
+| 256 B | 100/130 ms, mask 0 (8.6 frames/s) | ~15 s |
+
+Sparrow reads 2 px modules even at 480p; frames shorter than its 200 ms
+sampling make it slower again. A fixed mask read as well as the automatic
+one.
+
+**Dove** (`companion/src-tauri/examples/scan_time.rs`: Dove's camera code and
+the `ur` crate's decoder, board propped in front of the webcam, 256 B, mask 0,
+150/200 ms):
+
+| Dove | Time |
+|---|---|
+| before (camera as it was: autofocus, auto exposure) | nothing read in 90 s (2 trials) |
+| focus search stopping at the first focus that reads | 6.8–17.3 s (9 trials) |
+| climbing to the focus where most frames read, first scan | 12.9 s |
+| later scans, starting at the remembered focus | 6.9–10.2 s, median 7.9 s (5 trials) |
+
+The first focus that reads is often at the edge of the sharp range: at focus
+100 one camera frame in 10 read, at 120 seven in 10. rxing decodes a 720p
+frame in about 12 ms; the `ur` crate's decoder needs a median of 40 parts
+for the 23 fragments (p90 49), as the reference does.
+
 ## Fountain coding
 
 A scanner that joins an animation already past its first `count` parts (the

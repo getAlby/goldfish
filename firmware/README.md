@@ -73,6 +73,13 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
    a dim room; tap again to go back. After the
    plain fragments come fountain-coded mixes of them, as Sparrow and SeedSigner
    send, so a wallet that missed a frame doesn't wait a whole loop for it.
+   A signed PSBT past 64 of those parts (about 1.9 KB, say several inputs with
+   their previous transactions) goes in 256-byte parts instead: a 69-module
+   QR, 2 px a module full screen, with one fixed mask and a new frame every 150
+   or 200 ms. A webcam held still close to the screen reads them (Sparrow at
+   480p too): 5.8 KB in about 12 s in Sparrow and 8 s in the companion, which
+   sets the webcam's focus and exposure for the screen
+   (`docs/dense-qr-test.md`).
    In Sparrow, set the QR density to Low (in versions up to 2.2, the
    "Decrease Density" button; Sparrow remembers it): Medium and High codes are too dense
    for the camera's 240x180 picture, and their fragments (over 256 bytes)
