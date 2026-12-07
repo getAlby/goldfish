@@ -164,6 +164,7 @@ the `ur` crate's decoder, board propped in front of the webcam, 256 B, mask 0,
 | focus search stopping at the first focus that reads | 6.8–17.3 s (9 trials) |
 | climbing to the focus where most frames read, first scan | 12.9 s |
 | later scans, starting at the remembered focus | 6.9–10.2 s, median 7.9 s (5 trials) |
+| the Dove app, board held in the hand, first scan | ~15 s (one trial, timed by hand) |
 
 The first focus that reads is often at the edge of the sharp range: at focus
 100 one camera frame in 10 read, at 120 seven in 10. rxing decodes a 720p
