@@ -191,6 +191,9 @@ jobs:
           name: screens
           path: ${{ runner.temp }}/screens
       - name: Assemble site
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FW_TAG: ${{ needs.firmware.outputs.tag }}
         run: |
           mkdir -p site/flasher site/cards
           # landing/img/{screens,renders} are symlinks into the repo: copy what they point to
@@ -209,6 +212,15 @@ jobs:
           cp -r "$RUNNER_TEMP/sim" site/sim && rm -rf site/sim/obj
           # the shared nav, footer and their CSS go into every page here (layout/sync.py)
           python3 layout/sync.py site
+          # The changelog's chips link each product's latest release and show its
+          # version; until a product has one, they keep their generic links.
+          dove=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+            --limit 50 --json tagName -q '[.[] | select(.tagName | startswith("dove-v"))][0].tagName // empty')
+          for pair in "goldfish $FW_TAG ${FW_TAG}" "dove $dove ${dove#dove-}"; do
+            set -- $pair
+            [ -n "${2:-}" ] || continue
+            sed -i -E "/data-latest=\"$1\"/ { s#href=\"[^\"]*\"#href=\"https://github.com/$GITHUB_REPOSITORY/releases/tag/$2\"#; s#<span class=\"v\">latest</span>#<span class=\"v\">$3</span># }" site/changelog/index.html
+          done
           # Renders are ~2 MB lossless PNGs; serve them as WebP (~15-45 KB each).
           # The repo's pages keep pointing at the PNGs so they still open locally.
           "$RUNNER_TEMP/pillow/bin/python" -I - site/img/renders <<'EOF'
