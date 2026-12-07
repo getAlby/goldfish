@@ -123,7 +123,7 @@
     <!-- Dove's releases are the dove-v* tags, published with --latest=false: /releases/latest is Goldfish's firmware. GitHub's search finds nothing for "dove-v", so the query is "dove" -->
     <a class="cta" href="https://github.com/getAlby/goldfish/releases?q=dove&amp;expanded=true">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download for Linux</a>
-    <p class="alt">.deb or AppImage, x86-64 · or <a href="#try">build it from source</a></p>
+    <p class="alt">.deb or AppImage, x86-64 · or <a href="https://github.com/getAlby/goldfish/tree/master/companion#run">build it from source</a></p>
     <div class="status"><i></i>Early preview for Linux. Not for real money yet.</div>
     <div class="win"><img src="img/wallet.webp" width="2000" height="840" alt="Dove's main window: the balance, Receive and Send, and recent activity, on signet"></div>
   </div>
@@ -177,17 +177,6 @@
         </ul></div>
       </div>
       <p class="aside">Dove is optional. Goldfish works with Sparrow too, and that's what the guides use for now.</p>
-    </div>
-  </section>
-
-  <section id="try">
-    <div class="wrap">
-      <h2>Build it yourself</h2>
-      <p class="lede">On Linux, with Rust, the Tauri libraries (<code>libwebkit2gtk-4.1-dev</code> and friends) and libclang:</p>
-<pre><code>git clone https://github.com/getAlby/goldfish
-cd goldfish/companion/src-tauri
-cargo run   <span class="c"># GOLDFISH_CAMERA=/dev/video2 for another camera</span></code></pre>
-      <p class="aside">Start on signet. More in the <a href="https://github.com/getAlby/goldfish/tree/master/companion#run">companion README</a>.</p>
     </div>
   </section>
 
