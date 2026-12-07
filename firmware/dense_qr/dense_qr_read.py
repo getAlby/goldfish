@@ -85,6 +85,13 @@ class CamSettings:
         v4l(d, "-c", f"zoom_absolute={self.zoom}")
         return self
 
+    def verify(self):
+        time.sleep(0.3)
+        got = {c: cam_get(self.dev, c) for c in ("focus_absolute", "exposure_time_absolute")}
+        print(f"camera: {got}", file=sys.stderr)
+        if self.focus is not None and int(got["focus_absolute"]) != self.focus:
+            raise RuntimeError(f"focus did not stick: {got}")
+
     def set_exposure(self, e):
         self.exposure = e
         v4l(self.dev, "-c", f"exposure_time_absolute={e}")
@@ -163,9 +170,19 @@ class Camera:
         self.cap.release()
 
 
+SHARPEN = False
+
+
 def decode(gray):
     import zxingcpp
-    return zxingcpp.read_barcodes(gray, formats=zxingcpp.BarcodeFormat.QRCode)
+    res = zxingcpp.read_barcodes(gray, formats=zxingcpp.BarcodeFormat.QRCode)
+    if res or not SHARPEN:
+        return res
+    # nothing read: again, upscaled 2x with an unsharp mask, for modules the lens blurs
+    import cv2
+    big = cv2.resize(gray, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+    big = cv2.addWeighted(big, 2.0, cv2.GaussianBlur(big, (0, 0), 3), -1.0, 0)
+    return zxingcpp.read_barcodes(big, formats=zxingcpp.BarcodeFormat.QRCode)
 
 
 def snap(cv2, gray, res, path):
@@ -244,8 +261,13 @@ def trial(board, cam, args, count, delay, snap_path=None):
 
 def cmd_run(args):
     board = Board(args.port)
-    with CamSettings(args.dev, args.focus, args.exposure, args.zoom):
-        cam = Camera(args.dev, args.width, args.height)
+    # The settings go on once the stream runs: set before it opens, they
+    # didn't stick (the camera came up at its old focus and exposure).
+    cam = Camera(args.dev, args.width, args.height)
+    for _ in range(5):
+        cam.gray()
+    with CamSettings(args.dev, args.focus, args.exposure, args.zoom) as cs:
+        cs.verify()
         try:
             for _ in range(10):     # let exposure settle
                 cam.gray()
@@ -270,8 +292,13 @@ def cmd_run(args):
 
 def cmd_live(args):
     """Prints decodes per second, to place the board in front of the camera."""
-    with CamSettings(args.dev, args.focus, args.exposure, args.zoom):
-        cam = Camera(args.dev, args.width, args.height)
+    # The settings go on once the stream runs: set before it opens, they
+    # didn't stick (the camera came up at its old focus and exposure).
+    cam = Camera(args.dev, args.width, args.height)
+    for _ in range(5):
+        cam.gray()
+    with CamSettings(args.dev, args.focus, args.exposure, args.zoom) as cs:
+        cs.verify()
         try:
             t, n, k = time.monotonic(), 0, 0
             end = t + args.timeout
@@ -319,6 +346,32 @@ def cmd_sim(args):
                       "seconds_p90": round(shown[int(0.9 * len(shown))] * period, 1)}))
 
 
+def cmd_sweep(args):
+    """Decodes per focus value (and exposure), in one open stream: finds the sharp focus for where the board is."""
+    cam = Camera(args.dev, args.width, args.height)
+    for _ in range(5):
+        cam.gray()
+    with CamSettings(args.dev, 250, args.exposure, args.zoom):
+        try:
+            for e in args.exposures:
+                v4l(args.dev, "-c", f"exposure_time_absolute={e}")
+                for f in range(args.fmin, args.fmax + 1, args.fstep):
+                    v4l(args.dev, "-c", f"focus_absolute={f}")
+                    t = time.monotonic()
+                    while time.monotonic() - t < 0.4:   # the lens settles
+                        cam.gray()
+                    n = k = 0
+                    while time.monotonic() - t < 0.4 + args.dwell:
+                        g = cam.gray()
+                        if g is None:
+                            continue
+                        k += 1
+                        n += len(decode(g))
+                    print(f"exp {e} focus {f}: {n}/{k}", flush=True)
+        finally:
+            cam.close()
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -343,14 +396,30 @@ def main():
     r.add_argument("--seed", type=int, default=0)
     r.add_argument("--snap")
     r.add_argument("--label", default="")
+    w = sub.add_parser("sweep")
+    for a, d in (("--dev", "/dev/video0"),):
+        w.add_argument(a, default=d)
+    w.add_argument("--width", type=int, default=1920)
+    w.add_argument("--height", type=int, default=1080)
+    w.add_argument("--zoom", type=int, default=100)
+    w.add_argument("--exposure", type=int, default=25)
+    w.add_argument("--exposures", type=int, nargs="+", default=[25])
+    w.add_argument("--fmin", type=int, default=0)
+    w.add_argument("--fmax", type=int, default=250)
+    w.add_argument("--fstep", type=int, default=10)
+    w.add_argument("--dwell", type=float, default=1.0)
     s = sub.add_parser("sim")
     s.add_argument("--len", type=int, default=5800)
     s.add_argument("--frag", type=int, default=91)
     s.add_argument("--p", type=float, required=True)
     s.add_argument("--ms", type=int, nargs=2, default=[250, 350])
     s.add_argument("--runs", type=int, default=200)
+    for p in sub.choices.values():
+        p.add_argument("--sharpen", action="store_true")
     args = ap.parse_args()
-    {"run": cmd_run, "live": cmd_live, "sim": cmd_sim}[args.cmd](args)
+    global SHARPEN
+    SHARPEN = args.sharpen
+    {"run": cmd_run, "live": cmd_live, "sim": cmd_sim, "sweep": cmd_sweep}[args.cmd](args)
 
 
 if __name__ == "__main__":
