@@ -208,6 +208,27 @@ pub fn forget_headers(network: Network) {
 
 /// What a sync stopped on purpose returns.
 pub const STOPPED: &str = "stopped";
+/// The headers from `start`, a block of the kept ones; when that fails (a
+/// reorg deeper than [`REFETCH`] replaced it, and the header node won't
+/// take headers that don't connect to it), from `from`, the wallet's own,
+/// without the kept ones in `hashes`: else the same failure every sync. A
+/// stopped sync isn't tried again.
+fn from_kept_or_not(
+    start: HashCheckpoint,
+    from: HashCheckpoint,
+    hashes: &mut Vec<BlockHash>,
+    mut fetch: impl FnMut(HashCheckpoint) -> Res<Vec<BlockHash>>,
+) -> Res<Vec<BlockHash>> {
+    match fetch(start) {
+        Err(e) if start != from && e != STOPPED => {
+            eprintln!("companion: headers from the kept ones at {} failed ({e}): from {} instead", start.height, from.height);
+            hashes.clear();
+            fetch(from)
+        }
+        r => r,
+    }
+}
+
 /// The header node gave up: no peer to sync from.
 const NO_PEERS: &str = "the node stopped: no peers";
 
@@ -666,7 +687,7 @@ impl P2p {
             }
             _ => (from, vec![]),
         };
-        let (_, newer) = self.headers(start, via, t)?;
+        let newer = from_kept_or_not(start, from, &mut hashes, |at| self.headers(at, via, t).map(|(_, h)| h))?;
         hashes.extend(newer);
         write_headers(self.network, kept, from.height, &hashes);
         Ok((from.height, hashes))
@@ -1071,6 +1092,36 @@ mod tests {
         std::fs::write(&path, b"nonsense").unwrap();
         assert_eq!(read_headers_at(&path), None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Headers that fail from the kept ones (a deeper reorg) come again from
+    /// the wallet's checkpoint, without the kept ones; a stopped sync, or
+    /// one that started there anyway, isn't tried again.
+    #[test]
+    fn headers_from_kept_ones_that_fail_come_from_the_wallets_checkpoint() {
+        let h = |i: u32| BlockHash::hash(&i.to_le_bytes());
+        let (from, start) = (HashCheckpoint::new(100, h(100)), HashCheckpoint::new(150, h(150)));
+        let mut asked = vec![];
+        let mut hashes = vec![h(100), h(101)];
+        let got = from_kept_or_not(start, from, &mut hashes, |at| {
+            asked.push(at.height);
+            if at.height == 150 { Err("doesn't connect".into()) } else { Ok(vec![h(100), h(101), h(102)]) }
+        });
+        assert_eq!((got.unwrap().len(), hashes.len(), asked), (3, 0, vec![150, 100]));
+
+        let mut hashes = vec![h(100)];
+        let mut asked = 0;
+        let got = from_kept_or_not(start, from, &mut hashes, |_| {
+            asked += 1;
+            Err(STOPPED.into())
+        });
+        assert_eq!((got.unwrap_err(), hashes.len(), asked), (STOPPED.to_string(), 1, 1));
+        let mut asked = 0;
+        let got = from_kept_or_not(from, from, &mut vec![], |_| {
+            asked += 1;
+            Err("no peers".into())
+        });
+        assert!(got.is_err() && asked == 1);
     }
 
     /// With Tor on, a node named by a local name is looked up on this
