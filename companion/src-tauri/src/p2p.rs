@@ -305,6 +305,8 @@ impl Route {
         let addr = proxy.trim().trim_start_matches("socks5h://").trim_start_matches("socks5://");
         match addr.parse::<SocketAddr>() {
             _ if addr.is_empty() => Route::Direct,
+            // the built-in Tor, not started yet ([`crate::node::Peers::Tor`])
+            _ if addr == "tor" => Route::Tor,
             Ok(a) if crate::tor::is_builtin(a) => Route::Tor,
             _ => Route::Proxy,
         }
@@ -364,6 +366,10 @@ pub fn seed_peers(network: Network, proxy: &str) -> Vec<IpAddr> {
         if *n == network && *p == socks && at.elapsed() < SEEDS_KEPT {
             return ips.iter().copied().collect::<HashSet<_>>().into_iter().collect();
         }
+    }
+    // the built-in Tor, started for this: no lookup at all if it won't
+    if proxy.trim() == "tor" && crate::tor::proxy().is_err() {
+        return vec![];
     }
     let prefixes: &[&str] = if network == Network::Bitcoin { &["x49."] } else { &["x49.", ""] };
     // a lookup here gives all of a seed's addresses at once

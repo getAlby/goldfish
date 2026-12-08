@@ -607,10 +607,18 @@ impl ServerConfig {
 
     pub fn connect(&self, network: Network) -> Res<Backend> {
         let (url, proxy) = self.resolve(network);
+        let decoys = if self.decoys { node::DECOYS } else { 0 };
+        // bitcoind:// always reaches the node directly; other peers (for
+        // pruned blocks, or filters without an index) through the proxy, or
+        // the built-in Tor, started only once one is needed
+        if url.starts_with("bitcoind://") {
+            let mut n = node::Node::connect(url, proxy, network)?;
+            (n.decoys, n.pace) = (decoys, self.waits);
+            return Ok(Backend::Node(n));
+        }
         // your own Electrum or Esplora at a local address: a Tor exit can't
         // reach it. (A p2p:// node at one is dialed directly by the p2p
-        // client, which still reaches other peers over Tor; bitcoind://
-        // always reaches the node directly.)
+        // client, which still reaches other peers over Tor.)
         let local = ["ssl://", "tcp://", "https://", "http://"]
             .iter()
             .find_map(|p| url.strip_prefix(p))
@@ -629,12 +637,6 @@ impl ServerConfig {
             }
             p => p,
         };
-        let decoys = if self.decoys { node::DECOYS } else { 0 };
-        if url.starts_with("bitcoind://") {
-            let mut n = node::Node::connect(url, proxy, network)?;
-            (n.decoys, n.pace) = (decoys, self.waits);
-            return Ok(Backend::Node(n));
-        }
         if url == "p2p" || url.starts_with("p2p://") {
             let mut p = p2p::P2p::new(network, url.trim_start_matches("p2p").trim_start_matches("://"), proxy)?;
             (p.decoys, p.pace) = (decoys, self.waits);
@@ -1556,6 +1558,10 @@ mod tests {
         assert!(bad("ssl://127.0.0.1:1", "http://127.0.0.1:8080").contains("SOCKS5"));
         // checked before the built-in Tor starts
         assert!(bad("https://esplora.example.com/api", "tor").contains("Electrum"));
+        // your Bitcoin Core with Tor on: connected without starting Tor (here
+        // it couldn't start: no folder for it), which only other peers need
+        let core = ServerConfig { url: "bitcoind://u:p@127.0.0.1:1".into(), proxy: "tor".into(), ..Default::default() };
+        assert!(matches!(core.connect(Network::Signet), Ok(Backend::Node(n)) if n.route() == p2p::Route::Tor));
         // building an Esplora client doesn't touch the network
         let esplora = ServerConfig { url: "https://mempool.space/signet/api".into(), proxy: String::new(), ..Default::default() };
         assert!(matches!(esplora.connect(Network::Signet), Ok(Backend::Esplora(_))));

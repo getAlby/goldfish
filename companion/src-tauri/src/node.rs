@@ -180,6 +180,10 @@ pub enum Peers {
     /// random peers from the node's address book, each through this SOCKS5
     /// proxy (`host:port`): the built-in Tor, or yours
     Proxy(String),
+    /// the same through the built-in Tor, started only when a peer is first
+    /// dialed (a node with its filter index may need none): a Tor that
+    /// won't start fails that request, never one made directly instead
+    Tor,
     /// random peers from the node's address book, connected to directly:
     /// they see this computer's IP address
     Clear,
@@ -434,6 +438,9 @@ fn peers_of(proxy: &str) -> Res<Peers> {
     if proxy.is_empty() {
         return Ok(Peers::Clear);
     }
+    if proxy == "tor" {
+        return Ok(Peers::Tor);
+    }
     proxy
         .strip_prefix("socks5h://")
         .or_else(|| proxy.strip_prefix("socks5://"))
@@ -673,6 +680,7 @@ impl Node {
                 let host = own.addr.rsplit_once(':').map_or(own.addr.as_str(), |(h, _)| h);
                 let peers = match &self.peers {
                     Peers::Proxy(p) if !crate::local_host(host) => Peers::Proxy(p.clone()),
+                    Peers::Tor if !crate::local_host(host) => Peers::Tor,
                     _ => Peers::Clear,
                 };
                 *conn = Some(connect(&peers, &own.addr, self.magic()?, ServiceFlags::NONE).map_err(|e| format!("Can't reach your node at {}: {e}", own.addr))?);
@@ -1610,7 +1618,7 @@ fn ipv6_route() -> bool {
 /// Connection attempts at once: more directly than over a proxy.
 fn parallel(peers: &Peers) -> usize {
     match peers {
-        Peers::Proxy(_) => PARALLEL,
+        Peers::Proxy(_) | Peers::Tor => PARALLEL,
         _ => DIRECT_PARALLEL,
     }
 }
@@ -1668,6 +1676,7 @@ fn dial(peers: &Peers, peer: &str) -> Res<TcpStream> {
             s
         }
         Peers::Proxy(proxy) => socks5_connect(proxy, peer, short)?,
+        Peers::Tor => socks5_connect(&crate::tor::proxy()?.to_string(), peer, short)?,
     })
 }
 
@@ -1814,7 +1823,7 @@ impl Node {
                 let seeds = self.seeds.get_or_init(|| self.routable(crate::p2p::seed_addrs(self.network.get().copied().unwrap_or(Network::Bitcoin), &self.proxy)));
                 return if seeds.is_empty() { Err(self.no_peers()) } else { Ok(seeds.clone()) };
             }
-            (Peers::Proxy(_), _) => &["onion", "ipv4", "ipv6"],
+            (Peers::Proxy(_) | Peers::Tor, _) => &["onion", "ipv4", "ipv6"],
             (Peers::Clear, _) if ipv6_route() => &["ipv4", "ipv6"],
             (Peers::Clear, _) => &["ipv4"],
         };
@@ -3016,6 +3025,18 @@ mod tests {
         add_filter_peer(&mut conns, &wanted, ("5.6.7.8:8333".into(), conn()));
         assert_eq!(conns.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>(), vec![a.as_str(), "5.6.7.8:8333"]);
         assert_eq!(wanted.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    /// A peer through the built-in Tor when it won't start: that request
+    /// fails, rather than going to the peer directly.
+    #[test]
+    fn a_tor_that_wont_start_fails_the_peer_request() {
+        assert!(matches!(peers_of("tor"), Ok(Peers::Tor)));
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let e = dial(&Peers::Tor, &listener.local_addr().unwrap().to_string()).err().unwrap();
+        assert!(e.starts_with("Tor"), "{e}");
+        listener.set_nonblocking(true).unwrap();
+        assert!(listener.accept().is_err(), "nothing reached the peer");
     }
 
     /// Decoys are other heights in the range, as many as asked when there's
