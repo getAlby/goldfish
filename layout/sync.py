@@ -9,7 +9,7 @@ The repo's pages hold only markers, each replaced by its part:
 
 `python3 layout/sync.py <site>` fills them in a copy of the site laid out as deployed
 (landing at the root, the other pages in their folders); pages.yml runs it on `site/`.
-Each served page stays one static file (cards/ must make no requests).
+Each served page stays one static file.
 `--check` only checks that every page in the repo has each marker once (CI runs it).
 """
 import pathlib
@@ -30,7 +30,7 @@ PAGES = {
     "parts":     dict(here=None, note=NOTE),
     "flasher":   dict(here=None, note="The firmware is copied from this page to the board. Nothing is uploaded."),
     "assemble":  dict(here=None, note=NOTE),
-    "cards":     dict(here=None, note="This page sends nothing anywhere. Save it and print offline."),
+    "cards":     dict(here=None, note="Save this page and print it offline."),
     "start":     dict(here=None, note=NOTE),
     "metal":     dict(here=None, note=NOTE),
     "compare":   dict(here=None, note=NOTE),
@@ -69,6 +69,7 @@ def render(cfg):
     header = (LAYOUT / "header.html").read_text().strip().replace("{{mark}}", mark)
     links, rows = nav_links(root, cfg["here"])
     header = header.replace("{{brand_href}}", root or "#").replace("{{links}}", links).replace("{{menu}}", rows)
+    header += "\n" + re.sub(r"<!--.*?-->\s*", "", (LAYOUT / "analytics.html").read_text(), flags=re.S).strip()
     footer = (LAYOUT / "footer.html").read_text().strip()
     footer = footer.replace("{{root}}", root).replace("{{note}}", cfg["note"])
     css = (LAYOUT / "layout.css").read_text().strip()
