@@ -313,7 +313,7 @@ def test_several_coins_without_previous_transactions_are_refused(dev):
     dev.tap("Scan QR")
     dev.scan_animated(psbt_parts(two))
     assert dev.screen == "PSBT_ERROR", dev.text()
-    assert "Can't sign this" in dev.text() and "one coin at a time" in dev.text()
+    assert "Can't sign this" in dev.text() and "must include previous transactions" in dev.text()
     dev.tap("Back to wallet")
 
     one = bare(wallet.create_psbt([wallet.fund(0, 90_000)], [(stranger_address(), 10_000)], fee=500))
