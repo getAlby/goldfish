@@ -29,7 +29,7 @@ export const STEPS = [
   { at: 14.8, title: 'Check that it scans', text: 'Plug the board in and scan a QR code before the case goes on.', short: 'Close the flip.' },
   { at: 16.5, title: 'Lower it into the case', text: 'Screen up, USB-C at the end with the opening.', short: 'Press it into the case.' },
   { at: 20.1, title: 'Check the lens', text: 'Before pressing, look at the back: the lens should sit in its hole.', short: 'Check the camera is in its hole.' },
-  { at: 23.0, title: 'Press', text: 'Until the glass lies flush with the case.', short: 'Press it in.' },
+  { at: 23.0, title: 'Press', text: 'Near the corners, never the middle of the screen, until the glass lies flush.', short: 'Press it in.' },
   { at: 24.6, title: 'Plug it in', text: 'USB-C power, and the home screen comes up.', short: 'Plug it in. Done.' },
 ];
 
