@@ -1462,6 +1462,21 @@ impl Node {
         t: &mut dyn SyncTarget,
     ) -> Res<usize> {
         let rpc = self.rpc()?;
+        // The wallet's unconfirmed ones, before the mempool is asked: one
+        // not in it is gone, as of just before it was asked. A send made
+        // after that (seen later) outranks that, so it isn't taken for gone.
+        let asked = std::time::UNIX_EPOCH.elapsed().map(|d| d.as_secs()).unwrap_or(0).saturating_sub(1);
+        let mut wallet_txids: HashSet<Txid> = HashSet::new();
+        let mut pending: Vec<Txid> = vec![];
+        t.with(&mut |w, _| {
+            for tx in w.transactions() {
+                wallet_txids.insert(tx.tx_node.txid);
+                if !tx.chain_position.is_confirmed() {
+                    pending.push(tx.tx_node.txid);
+                }
+            }
+            Ok(())
+        })?;
         let ids: Vec<Txid> = rpc
             .call("getrawmempool", json!([]))?
             .as_array()
@@ -1480,18 +1495,6 @@ impl Node {
         };
         seen.retain(|id| in_pool.contains(id));
         let fresh: Vec<Txid> = ids.into_iter().filter(|id| !seen.contains(id)).collect();
-
-        let mut wallet_txids: HashSet<Txid> = HashSet::new();
-        let mut pending: Vec<Txid> = vec![];
-        t.with(&mut |w, _| {
-            for tx in w.transactions() {
-                wallet_txids.insert(tx.tx_node.txid);
-                if !tx.chain_position.is_confirmed() {
-                    pending.push(tx.tx_node.txid);
-                }
-            }
-            Ok(())
-        })?;
 
         let mut txs: Vec<Transaction> = vec![];
         let total = fresh.len() as u64;
@@ -1539,7 +1542,7 @@ impl Node {
         let mut used = [None, None];
         mark_used(keep.iter(), known, &mut used);
         let now = std::time::UNIX_EPOCH.elapsed().map(|d| d.as_secs()).unwrap_or(0);
-        let gone: Vec<(Txid, u64)> = pending.into_iter().filter(|id| !in_pool.contains(id)).map(|id| (id, now)).collect();
+        let gone: Vec<(Txid, u64)> = pending.into_iter().filter(|id| !in_pool.contains(id)).map(|id| (id, asked)).collect();
         t.with(&mut |w, _| {
             reveal(w, used);
             w.apply_unconfirmed_txs(keep.iter().map(|tx| (tx.clone(), now)));

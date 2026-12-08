@@ -642,3 +642,45 @@ fn a_chain_that_went_back_unconfirms_its_payments() {
     node.sync(&mut t).unwrap();
     assert_eq!(t.wallet.balance().confirmed.to_sat(), 10_000_000);
 }
+
+/// A send the wallet saw after the mempool was asked (broadcast during the
+/// sync) isn't taken for gone from it; one it saw before, missing from the
+/// node's mempool, is.
+#[test]
+fn a_send_seen_during_the_sync_isnt_taken_for_gone() {
+    use bdk_wallet::bitcoin::hashes::Hash;
+    use bdk_wallet::bitcoin::{absolute, transaction, Amount, OutPoint, Transaction, TxIn, TxOut, Txid};
+    if !have_bitcoind() {
+        eprintln!("skipped: no bitcoind on PATH");
+        return;
+    }
+    let [p0, p1] = ports_n::<2>();
+    let tmp = std::env::temp_dir().join(format!("companion-regtest-evict-{}", std::process::id()));
+    let full = Bitcoind::start(tmp.join("full"), p0, p1, &["-blockfilterindex=1"]);
+    let account = test_account();
+    let mut wallet = account.wallet().unwrap();
+    full.cli(&["createwallet", "funder"]);
+    mine(&full, 105);
+    let tip = full.cli(&["getblockcount"]);
+    wait_for_index(&full, &tip);
+
+    // one the node never had, as if just broadcast
+    let tx = Transaction {
+        version: transaction::Version::TWO,
+        lock_time: absolute::LockTime::ZERO,
+        input: vec![TxIn { previous_output: OutPoint::new(Txid::from_byte_array([7; 32]), 0), ..Default::default() }],
+        output: vec![TxOut { value: Amount::from_sat(5_000), script_pubkey: wallet.peek_address(KeychainKind::External, 0).script_pubkey() }],
+    };
+    let txid = tx.compute_txid();
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+    wallet.apply_unconfirmed_txs([(tx, now)]);
+    let mut node = Node::connect(&full.url(), "", Network::Signet).unwrap();
+    let mut t = Target::new(wallet);
+    node.sync(&mut t).unwrap();
+    assert!(t.wallet.transactions().any(|c| c.tx_node.txid == txid), "kept: seen after the mempool was asked");
+
+    // a sync later: missing from the node's mempool, gone
+    std::thread::sleep(Duration::from_secs(2));
+    node.sync(&mut t).unwrap();
+    assert!(!t.wallet.transactions().any(|c| c.tx_node.txid == txid), "taken for gone");
+}
