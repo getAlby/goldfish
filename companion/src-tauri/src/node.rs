@@ -1533,9 +1533,12 @@ impl Pool {
     fn new(all: Vec<String>) -> Pool {
         Pool::preferring(vec![], all)
     }
-    /// `first` tried before the rest, over and over.
+    /// `first` tried before the rest, over and over; each address once in
+    /// all (Core's peers and the DNS seeds can name the same one).
     fn preferring(first: Vec<String>, rest: Vec<String>) -> Pool {
-        let rest = rest.into_iter().filter(|a| !first.contains(a)).collect();
+        let mut seen = HashSet::new();
+        let first: Vec<String> = first.into_iter().filter(|a| seen.insert(endpoint(a))).collect();
+        let rest = rest.into_iter().filter(|a| seen.insert(endpoint(a))).collect();
         Pool { best: vec![], first, rest, queue: vec![], refill: true }
     }
     /// `first` tried before the rest, each address once.
@@ -1556,8 +1559,10 @@ impl Pool {
     }
     /// `best` tried before all the others, in their order.
     fn with_best(mut self, best: Vec<String>) -> Pool {
-        self.first.retain(|a| !best.contains(a));
-        self.rest.retain(|a| !best.contains(a));
+        let mut seen = HashSet::new();
+        let best: Vec<String> = best.into_iter().filter(|a| seen.insert(endpoint(a))).collect();
+        self.first.retain(|a| !seen.contains(&endpoint(a)));
+        self.rest.retain(|a| !seen.contains(&endpoint(a)));
         self.best = best;
         self.fill();
         self
@@ -1568,6 +1573,31 @@ impl Pool {
         }
         self.queue.pop()
     }
+}
+
+/// A peer's address as one spelling, to tell when two name the same peer:
+/// an IPv4 address mapped into IPv6 as IPv4, a name in lower case.
+fn endpoint(addr: &str) -> String {
+    match addr.parse::<std::net::SocketAddr>() {
+        Ok(std::net::SocketAddr::V6(a)) if a.ip().to_ipv4_mapped().is_some() => {
+            std::net::SocketAddr::new(a.ip().to_ipv4_mapped().unwrap().into(), a.port()).to_string()
+        }
+        Ok(a) => a.to_string(),
+        Err(_) => addr.to_ascii_lowercase(),
+    }
+}
+
+/// A filter connection the scout handed over, unless there's one to the same
+/// peer already: in comparing filter hashes, the same peer twice would count
+/// as two that agree. Then it's closed, and the scout looks for another.
+fn add_filter_peer(conns: &mut Vec<(String, TcpStream)>, wanted: &std::sync::atomic::AtomicUsize, (peer, conn): (String, TcpStream)) {
+    let key = endpoint(&peer);
+    if conns.iter().any(|(p, _)| endpoint(p) == key) {
+        drop(conn);
+        wanted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        return;
+    }
+    conns.push((peer, conn));
 }
 
 /// Whether this computer can reach IPv6 addresses at all: if not, an
@@ -2195,7 +2225,9 @@ impl Node {
             fetching: None,
             peer_filters: false,
         };
-        fp.conns.extend(sc.got.try_iter());
+        for c in sc.got.try_iter() {
+            add_filter_peer(&mut fp.conns, &sc.state.wanted, c);
+        }
         let started = std::time::Instant::now();
         let mut since_enough: Option<std::time::Instant> = None;
         loop {
@@ -2219,7 +2251,7 @@ impl Node {
             // while without enough is as far as waiting goes
             let gone = match sc.got.recv_timeout(Duration::from_secs(1)) {
                 Ok(c) => {
-                    fp.conns.push(c);
+                    add_filter_peer(&mut fp.conns, &sc.state.wanted, c);
                     false
                 }
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => !first && started.elapsed() > Duration::from_secs(PEERLESS_S),
@@ -2956,6 +2988,35 @@ fn handshake(stream: &mut TcpStream, magic: Magic, need: ServiceFlags) -> Res<Se
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two spellings of the same peer are one: a pool tries it once, and a
+    /// second connection to it isn't counted as another filter peer (the
+    /// scout is told to find one more instead).
+    #[test]
+    fn the_same_peer_counts_once() {
+        assert_eq!(endpoint("[::ffff:1.2.3.4]:8333"), "1.2.3.4:8333");
+        assert_eq!(endpoint("[2001:DB8::1]:8333"), "[2001:db8::1]:8333");
+        assert_eq!(endpoint("Peer.Example.onion:8333"), "peer.example.onion:8333");
+        let a = "1.2.3.4:8333".to_string();
+        let mut p = Pool::once(vec![a.clone(), a.clone()], vec!["[::ffff:1.2.3.4]:8333".into(), "5.6.7.8:8333".into(), "5.6.7.8:8333".into()])
+            .with_best(vec!["5.6.7.8:8333".into()]);
+        let mut tried = vec![];
+        while let Some(x) = p.next() {
+            tried.push(x);
+        }
+        assert_eq!(tried, vec!["5.6.7.8:8333".to_string(), a.clone()]);
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = listener.local_addr().unwrap();
+        let conn = || TcpStream::connect(at).unwrap();
+        let wanted = std::sync::atomic::AtomicUsize::new(0);
+        let mut conns = vec![];
+        add_filter_peer(&mut conns, &wanted, (a.clone(), conn()));
+        add_filter_peer(&mut conns, &wanted, ("[::ffff:1.2.3.4]:8333".into(), conn()));
+        add_filter_peer(&mut conns, &wanted, ("5.6.7.8:8333".into(), conn()));
+        assert_eq!(conns.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>(), vec![a.as_str(), "5.6.7.8:8333"]);
+        assert_eq!(wanted.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
 
     /// Decoys are other heights in the range, as many as asked when there's
     /// room; in a range with fewer others, all of them, and none in an
