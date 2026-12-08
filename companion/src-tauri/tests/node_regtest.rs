@@ -570,3 +570,33 @@ fn skipped_history_stays_skipped() {
     node.sync(&mut t).unwrap();
     assert_eq!(t.wallet.balance().confirmed.to_sat(), 10_000_000);
 }
+
+/// Addresses aren't always paid in the order they were handed out: with
+/// filters from your node, a later address paid in an earlier block than
+/// the one that widened the scan is still found.
+#[test]
+fn a_later_address_paid_earlier_is_found() {
+    if !have_bitcoind() {
+        eprintln!("skipped: no bitcoind on PATH");
+        return;
+    }
+    let [p0, p1] = ports_n::<2>();
+    let tmp = std::env::temp_dir().join(format!("companion-regtest-order-{}", std::process::id()));
+    let full = Bitcoind::start(tmp.join("full"), p0, p1, &["-blockfilterindex=1"]);
+    let account = test_account();
+    let wallet = account.wallet().unwrap();
+    full.cli(&["createwallet", "funder"]);
+    mine(&full, 110);
+    full.cli(&["sendtoaddress", &to(&wallet, KeychainKind::External, 105), "0.5"]);
+    mine(&full, 10);
+    // the one that widens the scan, paid later
+    full.cli(&["sendtoaddress", &to(&wallet, KeychainKind::External, 85), "0.1"]);
+    mine(&full, 5);
+    let tip = full.cli(&["getblockcount"]);
+    wait_for_index(&full, &tip);
+
+    let mut node = Node::connect(&full.url(), "", Network::Signet).unwrap();
+    let mut t = Target::new(wallet);
+    node.sync(&mut t).unwrap();
+    assert_eq!(t.wallet.balance().confirmed.to_sat(), 60_000_000);
+}

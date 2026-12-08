@@ -750,12 +750,15 @@ type Seen = [std::collections::BTreeMap<u32, u32>; 2];
 
 /// Where scripts `covered..want` (more addresses, as the wallet turned out to
 /// use those near the end of `covered`) must be tested from: the lowest
-/// block this sync found one of those near the end paid in. Addresses are
-/// handed out in order, so the ones after them are all but never paid
-/// earlier; a wallet that handed out many before any was paid could have
-/// such a payment, and it would be missed. None (test from the start) when
-/// it was the wallet itself that said they're used (addresses handed out
-/// since the last sync, or found by an earlier one): when isn't known.
+/// block this sync found one of those near the end paid in. A guess:
+/// addresses are handed out in order, but not always paid in order (an
+/// address given out early, paid late), and a payment to a later one in an
+/// earlier block would be missed. So it's only taken when the filters come
+/// from other peers, where testing from the start means downloading them
+/// all again; filters from your node are tested from the start. None (test
+/// from the start) when it was the wallet itself that said they're used
+/// (addresses handed out since the last sync, or found by an earlier one):
+/// when isn't known.
 fn rescan_from(seen: &Seen, from_wallet: [Option<u32>; 2], covered: [u32; 2], want: [u32; 2]) -> Option<u32> {
     let mut from: Option<u32> = None;
     for k in 0..2 {
@@ -1072,7 +1075,7 @@ impl Node {
                         continue;
                     }
                 }
-                if want != covered && tested_from < known && rescan_from(&seen, from_wallet, covered, want).is_none_or(|h| h < known) {
+                if want != covered && tested_from < known && rescan_from(&seen, from_wallet, covered, want).filter(|_| peer_filters).is_none_or(|h| h < known) {
                     // New scripts to test against blocks below this sync's
                     // headers (it resumed near the last one's end): stop
                     // here, everything so far saved with the scripts it was
@@ -1089,7 +1092,7 @@ impl Node {
                     known_scripts.extend(new.iter().map(|(s, k, i)| (s.clone(), (*k, *i))));
                     if next > start {
                         let scripts: Vec<ScriptBuf> = new.into_iter().map(|(s, ..)| s).collect();
-                        let from = rescan_from(&seen, from_wallet, covered, want).map_or(start, |h| h.clamp(start, next - 1));
+                        let from = rescan_from(&seen, from_wallet, covered, want).filter(|_| peer_filters).map_or(start, |h| h.clamp(start, next - 1));
                         self.scan(from, next - 1, from..=next - 1, &scripts, &known_scripts, local_from, &mut filters, &mut used, &mut seen, t)?;
                     }
                     covered = want;
