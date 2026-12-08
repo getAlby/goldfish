@@ -173,7 +173,7 @@
     </figure>
     <div>
       <p>One file, either way. No supports, no screws, no other printed parts.</p>
-      <div class="actions"><a class="action" href="files/case.stl" download>Download STL</a></div>
+      <div class="actions"><a class="action" href="files/case-v1.stl" download>Download STL</a></div>
     </div>
   </div>
 
@@ -223,7 +223,7 @@
   }
 }</script>
 <script type="module">
-  // The 3D view of case.stl. three.js (from jsDelivr) and the STL load only on "View in 3D":
+  // The 3D view of case-v1.stl. three.js (from jsDelivr) and the STL load only on "View in 3D":
   // until then the page requests neither.
   const fig = document.getElementById('case3d'), btn = document.getElementById('view3d');
   btn.addEventListener('click', async () => {
@@ -237,7 +237,7 @@
       const THREE = await import('three');
       const { STLLoader } = await import('three/addons/loaders/STLLoader.js');
       const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
-      const geo = await new STLLoader().loadAsync('files/case.stl');
+      const geo = await new STLLoader().loadAsync('files/case-v1.stl');
       geo.center(); geo.computeBoundingSphere();
       const r = geo.boundingSphere.radius;
 
