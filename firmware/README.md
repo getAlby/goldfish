@@ -323,8 +323,8 @@ showed. A lone input may come without: given falsely, its amount makes its
 only signature invalid. Sparrow's QR leaves previous transactions out for segwit wallets
 (2.5.2 always; its development source sends them to Krux and Jade keystores
 when there is more than one input), so with Sparrow a payment that spends
-one coin signs, and one that spends several is refused, saying to spend one
-coin at a time: select the coin in Sparrow's UTXOs tab. Dove (`companion/`)
+one coin signs (select the coin in Sparrow's UTXOs tab), and one that spends
+several is refused, saying the wallet app must include previous transactions. Dove (`companion/`)
 sends previous transactions whenever several coins are spent. A transaction without outputs,
 an input that is already finalized, a full previous transaction that isn't the
 one spent or disagrees with the witness UTXO, and a redeem script (or a witness
@@ -587,7 +587,7 @@ before finalizing the transaction. Coins are made up; nothing is broadcast.
   a payment to our own receive address, with it and the change each named with its list and number;
   change at an index no wallet scans, warned about with its path, cancelled, then accepted and signed, and not
   warned about when a coin from the index before is spent; change in another account refused;
-  two coins without their previous transactions refused, saying what to do, and one coin signed;
+  two coins without their previous transactions refused, saying what the wallet app left out, and one coin signed;
   a transaction whose key has fingerprint `00000000` or no key path; 9 outputs;
   SIGHASH_NONE; a payment to bare multisig;
   a passphrase typed on the keyboard giving the key and signatures embit
