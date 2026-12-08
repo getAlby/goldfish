@@ -42,7 +42,7 @@ const char *psbt_error_text(PsbtError e) {
         case PSBT_NEEDS_DESCRIPTOR: return "A multisig transaction needs its wallet's descriptor QR.";
         case PSBT_WRONG_WALLET: return "This transaction doesn't spend from the multisig wallet you loaded.";
         case PSBT_MIXED_NETWORK: return "It mixes mainnet and testnet coins. Make it from one wallet.";
-        case PSBT_NO_PREVIOUS_TX: return "The fee can't be checked when several coins are spent at once. Spend one coin at a time.";
+        case PSBT_NO_PREVIOUS_TX: return "Fee can't be verified. Wallet app must include previous transactions when spending several coins.";
         case PSBT_OTHER_ACCOUNT: return "It sends coins to a part of your wallet no wallet app looks at.";
         case PSBT_NO_ADDRESS: return "It pays somewhere with no address, so where the coins go can't be shown.";
     }
