@@ -90,8 +90,8 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
    outputs. At Sparrow's Low density (80-byte fragments) that makes about 10 KB:
    some 45 single-sig inputs, or 20 of a 2-of-3 multisig, with small previous
    transactions attached, which several inputs need (see PSBT review below;
-   Sparrow's QR leaves them out, so from Sparrow only one coin at a time
-   signs). On a board, scanning takes about 0.75 s per 80-byte fragment: some 25 s
+   Sparrow sends them when Goldfish's key was added as Krux). On a board,
+   scanning takes about 0.75 s per 80-byte fragment: some 25 s
    for 10 coins, 100 s for 40. With
    larger fragments the heap signs up to about 65 single-sig inputs, or 30
    multisig ones. A bigger one is refused, as soon as its first part is read
@@ -320,11 +320,12 @@ only its own input's amount, so otherwise a wallet app could ask twice for one
 payment, each time giving a different input's amount falsely, and combine the
 valid signature of each round into a transaction with a fee neither review
 showed. A lone input may come without: given falsely, its amount makes its
-only signature invalid. Sparrow's QR leaves previous transactions out for segwit wallets
-(2.5.2 always; its development source sends them to Krux and Jade keystores
-when there is more than one input), so with Sparrow a payment that spends
-one coin signs, and one that spends several is refused, saying to spend one
-coin at a time: select the coin in Sparrow's UTXOs tab. Dove (`companion/`)
+only signature invalid. Sparrow's QR leaves previous transactions out for segwit wallets,
+except to Krux and Jade keystores when there is more than one input (2.5.7 does;
+2.5.2 never sent them). It doesn't list Goldfish, so add Goldfish's key in Sparrow as an
+airgapped hardware wallet, Krux, whose import reads Goldfish's key QR (Jade's doesn't).
+With a watch-only key instead, a payment that spends one coin signs, and one that
+spends several is refused, saying to spend one coin at a time. Dove (`companion/`)
 sends previous transactions whenever several coins are spent. A transaction without outputs,
 an input that is already finalized, a full previous transaction that isn't the
 one spent or disagrees with the witness UTXO, and a redeem script (or a witness
