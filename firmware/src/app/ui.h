@@ -95,6 +95,7 @@ void platform_backlight(int percent);
 void ui_goto(UiScreen s);
 // Brightness panel (drag down from the top edge on any screen): open or close it.
 void ui_brightness_panel(bool open);
+void ui_amount_unit(bool sats);   // the panel's "Amounts in": sats, or ₿ (BIP177)
 UiScreen ui_current();
 // Screensaver (a minute untouched on Home or Wallet): the goldfish swims about, now and then a thought. Any tap closes it.
 void ui_screensaver(bool open);

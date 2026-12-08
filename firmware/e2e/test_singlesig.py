@@ -84,6 +84,28 @@ def test_new_seed_to_signed_transaction(dev):
     assert dev.screen == "WALLET"
 
 
+def test_amounts_in_sats(dev):
+    """The brightness panel switches amounts to sats; the screen under it
+    changes at once, and every screen after it follows."""
+    wallet = linked_wallet(dev)
+    coins = [wallet.fund(7, 150_000)]
+    psbt = wallet.create_psbt(coins, [(stranger_address(), 120_000)], fee=830, change_index=3)
+    dev.tap("Scan QR")
+    dev.scan_animated(psbt_parts(psbt))
+    assert dev.screen == "PSBT_OVERVIEW", dev.text()
+    assert "₿120,000" in dev.text()
+    dev.cmd("drag 120 4 120 100")
+    assert "AMOUNTS IN" in dev.texts()
+    dev.tap("sats")
+    overview = dev.text()
+    assert all(a in overview for a in ("120,000 sats", "830 sats", "29,170 sats")) and "₿120" not in overview
+    dev.cmd("tap 120 280")   # below the panel: closes it
+    assert "AMOUNTS IN" not in dev.texts() and dev.screen == "PSBT_OVERVIEW"
+    signed, (_, pay, change, confirm) = review_and_sign(dev)
+    assert "120,000 sats" in pay and "29,170 sats" in change and "120,830 sats" in confirm
+    assert "1.2 BTC" not in confirm and "0.0012 BTC" in pay   # the BTC line under it stays
+
+
 @pytest.mark.parametrize("compact", [False, True], ids=["standard", "compact"])
 def test_seedqr_loads_the_same_wallet(dev, compact):
     """A SeedQR, Standard or Compact, gives the wallet the typed words give."""

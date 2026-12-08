@@ -97,8 +97,8 @@ struct KvRow {
 // A CW-wide card of kv rows, sized to fit. All values share one font so the
 // digits line up, and either all sit beside their keys or all go under them.
 lv_obj_t *kv_card(lv_obj_t *parent, const KvRow *rows, int n, const lv_font_t *vf = &inter_15);
-// BIP177: amounts are whole bitcoins (the base unit), shown as "₿24,857".
-// Headline amount with the legacy BTC value under it, for checking against
+// BIP177: amounts are whole bitcoins (the base unit), shown as "₿24,857", or
+// as "24,857 sats" when that unit is set (amount.h). Headline amount with the legacy BTC value under it, for checking against
 // wallets that still show BTC. Shrinks to fit; never truncates.
 lv_obj_t *amount(lv_obj_t *parent, uint64_t v, lv_color_t c = TEXT);
 // List row for menus: icon (or nullptr), title, optional subtitle (nullptr). Whole row is the button.

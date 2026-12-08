@@ -3504,8 +3504,8 @@ static void fee_warning(char *out, size_t cap, uint64_t send) {
         snprintf(out, cap, "%s %llu%% of the amount", pre, (unsigned long long)(review.fee * 100 / send));
     else {
         char rate[24];
-        fmt_btc(review.fee_rate, rate, sizeof(rate));
-        snprintf(out, cap, "%s %s/vB", review.fee_level == FEE_VERY_HIGH ? ICON_WARNING "  Fee rate is" : "High fee rate:", rate);
+        fmt_fee_rate(review.fee_rate, rate, sizeof(rate));
+        snprintf(out, cap, "%s %s", review.fee_level == FEE_VERY_HIGH ? ICON_WARNING "  Fee rate is" : "High fee rate:", rate);
     }
 }
 
@@ -3531,8 +3531,8 @@ static void build_psbt_overview() {
     int nrec = recipient_count();
     char rec[8], fee[40], chg[40];
     snprintf(rec, sizeof(rec), "%d", nrec);
-    fmt_btc(review.fee, fee, sizeof(fee));
-    fmt_btc(review.change, chg, sizeof(chg));
+    fmt_amount(review.fee, fee, sizeof(fee));
+    fmt_amount(review.change, chg, sizeof(chg));
     // Amber if some of it is far down its list: its address screen says why.
     bool far_change = false;
     for (int i = 0; i < review.n_outputs; i++) far_change = far_change || (review.outputs[i].is_change && review.outputs[i].far);
@@ -3704,9 +3704,9 @@ static void build_psbt_sign() {
 
     uint64_t send = review.spend ? review.spend : review.self;
     char vals[3][40];
-    fmt_btc(send, vals[0], sizeof(vals[0]));
-    fmt_btc(review.fee, vals[1], sizeof(vals[1]));
-    fmt_btc(send + review.fee, vals[2], sizeof(vals[2]));
+    fmt_amount(send, vals[0], sizeof(vals[0]));
+    fmt_amount(review.fee, vals[1], sizeof(vals[1]));
+    fmt_amount(send + review.fee, vals[2], sizeof(vals[2]));
     const KvRow rows[] = {
         {review.spend ? "Send" : "Move", vals[0], TEXT, false},
         {"Fee", vals[1], fee_color(TEXT_2), false},
@@ -3895,7 +3895,7 @@ static int address_card(lv_obj_t *parent, int y) {
     int h = 20 + address_chunks(c, check.address);
     if (req) {
         char b[40] = "Not valid";
-        if (!check.amount_bad) fmt_btc(check.amount, b, sizeof(b));
+        if (!check.amount_bad) fmt_amount(check.amount, b, sizeof(b));
         divider(c, h + 8);
         h += 16 + kv(c, h + 16, "Requests", b, check.amount_bad ? AMBER : TEXT);
     }
@@ -4025,12 +4025,13 @@ static bool backup_screen(UiScreen s) {
 
 // ---------------------------------------------------------------- brightness
 // Drag down from the top edge, on any screen: a panel with a brightness slider
-// slides over it. Tap below it or drag it back up to close. RAM only, like
-// everything else: full brightness again after unplugging.
+// and the unit amounts are shown in (₿ or sats) slides over it. Tap below it
+// or drag it back up to close. RAM only, like everything else: full
+// brightness and ₿ again after unplugging.
 constexpr int BRIGHT_MIN = 1;      // low enough that a webcam doesn't overexpose a QR in a dim room
 constexpr int BRIGHT_EDGE = 24;    // a drag must start this close to the top
 constexpr int BRIGHT_PULL = 32;    // and come down this far
-constexpr int BRIGHT_H = 92;
+constexpr int BRIGHT_H = 156;
 static int brightness = 100;
 // The slider has no padding to keep its knob inside the track: padding would
 // also start the fill 14px in, a notch at the track's left end. Instead its
@@ -4038,6 +4039,7 @@ static int brightness = 100;
 constexpr int BRIGHT_SL_H = 28, BRIGHT_SPAN = 1000;
 constexpr int BRIGHT_LO = BRIGHT_SPAN * (BRIGHT_SL_H / 2) / CW, BRIGHT_HI = BRIGHT_SPAN - BRIGHT_LO;
 static lv_obj_t *bright_scrim, *bright_panel;
+static lv_obj_t *unit_btn[2];   // the panel's ₿ and sats
 static lv_obj_t *saver;   // the screensaver, see below
 static bool bright_closing;
 static lv_point_t pull_from;
@@ -4071,10 +4073,28 @@ static void bright_slider_cb(lv_event_t *e) {
     apply_backlight();
 }
 
+static void unit_style() {
+    for (int i = 0; i < 2; i++) {
+        bool on = amount_unit() == (i ? UNIT_SATS : UNIT_BITCOIN);
+        lv_obj_set_style_bg_color(unit_btn[i], on ? ACCENT_DIM : SURFACE_2, 0);
+        lv_obj_set_style_text_color(lv_obj_get_child(unit_btn[i], 0), on ? ACCENT : TEXT_2, 0);
+    }
+}
+
+// The screens with amounts on them are built again in the new unit, under the panel.
+void ui_amount_unit(bool sats) {
+    AmountUnit u = sats ? UNIT_SATS : UNIT_BITCOIN;
+    if (u == amount_unit()) return;
+    amount_set_unit(u);
+    if (bright_panel) unit_style();
+    UiScreen s = ui_current();
+    if (s == UI_PSBT_OVERVIEW || s == UI_PSBT_OUTPUT || s == UI_PSBT_SIGN || s == UI_VERIFY_RESULT) ui_goto(s);
+}
+
 static void bright_slide(void *o, int32_t v) { lv_obj_set_y((lv_obj_t *)o, v); }
 static void bright_closed(lv_anim_t *) {
     lv_obj_delete(bright_scrim);
-    bright_scrim = bright_panel = nullptr;
+    bright_scrim = bright_panel = unit_btn[0] = unit_btn[1] = nullptr;
     bright_closing = false;
     apply_backlight();
 }
@@ -4147,6 +4167,23 @@ void ui_brightness_panel(bool open) {
     lv_obj_set_ext_click_area(sl, 12);
     lv_obj_add_event_cb(sl, bright_slider_cb, LV_EVENT_VALUE_CHANGED, nullptr);
     lv_obj_align(sl, LV_ALIGN_TOP_MID, 0, 36);
+
+    lv_obj_align(caption(bright_panel, "AMOUNTS IN"), LV_ALIGN_TOP_MID, 0, 76);
+    static const char *const units[2] = {"\xE2\x82\xBF", "sats"};
+    for (int i = 0; i < 2; i++) {
+        lv_obj_t *b = lv_button_create(bright_panel);
+        lv_obj_remove_style_all(b);
+        lv_obj_set_size(b, (CW - 8) / 2, 32);
+        lv_obj_set_style_radius(b, 16, 0);
+        lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+        lv_obj_add_event_cb(b, [](lv_event_t *e) { ui_amount_unit(lv_event_get_user_data(e) != nullptr); },
+                            LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_t *l = text(b, units[i], &inter_15, TEXT_2);
+        lv_obj_center(l);
+        lv_obj_align(b, i ? LV_ALIGN_TOP_RIGHT : LV_ALIGN_TOP_LEFT, i ? -(W - CW) / 2 : (W - CW) / 2, 98);
+        unit_btn[i] = b;
+    }
+    unit_style();
     lv_obj_t *grip = lv_obj_create(bright_panel);                // says: drag back up
     lv_obj_remove_style_all(grip);
     lv_obj_remove_flag(grip, LV_OBJ_FLAG_CLICKABLE);
