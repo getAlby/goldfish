@@ -19,7 +19,7 @@ const FPC_Y = -10.9, FPC_W = 16.5, FPC_D = 4.6;   // camera connector (the flip 
 const SLOT_Z = -8.2, RIBBON_END = 3.4;            // the black strip at the ribbon's end                              // where the ribbon lies in the connector
 const CASE_ZB = -(DEP + 9.2 + 1.6), CASE_TOP = -GLASS, WALL = 1.6, CASE_H = 58.8;
 
-const DURATION = 28;
+const DURATION = 30;
 export const STEPS = [
   { at: 0,    title: 'Three parts', text: 'The board, the camera and the printed case. No tools.', short: 'Three parts: a board, a camera, a printed case.' },
   { at: 2.5,  title: 'Turn the board over', text: 'The camera plugs into the long connector on the back.', short: 'Three parts: a board, a camera, a printed case.' },
@@ -28,9 +28,9 @@ export const STEPS = [
   { at: 12.5, title: 'Push the flip down', text: 'That locks the ribbon.', short: 'Close the flip.' },
   { at: 14.8, title: 'Check that it scans', text: 'Plug the board in and scan a QR code before the case goes on.', short: 'Close the flip.' },
   { at: 16.5, title: 'Lower it into the case', text: 'Screen up, USB-C at the end with the opening.', short: 'Press it into the case.' },
-  { at: 20.1, title: 'Check the lens', text: 'Before pressing, look at the back: the lens should sit in its hole.', short: 'Check the camera is in its hole.' },
-  { at: 23.0, title: 'Press', text: 'Until the glass lies flush with the case.', short: 'Press it in.' },
-  { at: 24.6, title: 'Plug it in', text: 'USB-C power, and the home screen comes up.', short: 'Plug it in. Done.' },
+  { at: 20.1, title: 'Check the lens', text: 'Before pushing it all the way in, look at the back: the lens should sit in its hole.', short: 'Check the camera is in its hole.' },
+  { at: 23.0, title: 'Press softly on the corners', text: 'Never on the screen. Keep all four corners going in evenly, until the glass lies flush with the case.', short: 'Press softly on the corners, never on the screen.' },
+  { at: 26.6, title: 'Plug it in', text: 'USB-C power, and the home screen comes up.', short: 'Plug it in. Done.' },
 ];
 
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
@@ -221,7 +221,19 @@ function buildBoard(screenUrl) {
   const flip = box(FPC_W - 1.6, flipD, 1.5, flipMat); flip.position.set(0, -flipD / 2, 0.75);
   hinge.add(flip); g.add(hinge);
 
-  return { group: g, screenMat, hinge, flipMat };
+  // where to press the board into the case: a mark on each corner of the glass, shown only for that step
+  const markMat = new THREE.MeshBasicMaterial({ color: '#ff7a2f', transparent: true, opacity: 0, depthWrite: false });
+  const waveMat = markMat.clone();
+  const marks = new THREE.Group(), waves = [];
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+    const dot = new THREE.Mesh(new THREE.CircleGeometry(2.3, 32), markMat);
+    const wave = new THREE.Mesh(new THREE.RingGeometry(2.5, 3.1, 40), waveMat);
+    for (const m of [dot, wave]) m.position.set(sx * (GW / 2 - 4), sy * (GH / 2 - 4), 0.08);
+    wave.position.z = 0.1; waves.push(wave); marks.add(dot, wave);
+  }
+  marks.visible = false; g.add(marks);
+
+  return { group: g, screenMat, hinge, flipMat, marks, markMat, waveMat, waves };
 }
 
 function buildCamera() {
@@ -338,7 +350,7 @@ export function mount(host, opts = {}) {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.domElement.setAttribute('role', 'img');
-  renderer.domElement.setAttribute('aria-label', '3D animation: the camera is plugged into the back of the board, then the board is pressed into the printed case');
+  renderer.domElement.setAttribute('aria-label', '3D animation: the camera is plugged into the back of the board, then the board is pressed into the printed case by the corners of its glass');
 
   // ---- the timeline: everything on screen is a function of t (seconds)
   // Laid out left to right as the caption names them: board, camera, case. The board turns over where it lies.
@@ -365,10 +377,10 @@ export function mount(host, opts = {}) {
     [20.1, [58, -118, 84],  [0, 0, 12]],
     [21.1, [12, -142, 126], [0, 0, 42]],      // turned over in the hand: the lens in its hole
     [22.2, [12, -142, 126], [0, 0, 42]],
-    [23.2, [58, -118, 84],  [0, 0, 10]],
-    [24.4, [58, -118, 84],  [0, 0, 10]],
-    [25.2, [50, -128, 104], [0, -10, 5]],
-    [28,   [50, -128, 104], [0, -10, 5]],
+    [23.2, [34, -92, 140],  [0, 9, 10]],      // from higher up: all four corners of the glass
+    [26.4, [34, -92, 140],  [0, 9, 10]],
+    [27.2, [50, -128, 104], [0, -10, 5]],
+    [30,   [50, -128, 104], [0, -10, 5]],
   ].map(([t, p, q]) => { const at = new THREE.Vector3(...q); return [t, new THREE.Vector3(...p).sub(at).multiplyScalar(1.07).add(at), at]; });
   const orbit = { yaw: 0, pitch: 0, held: false };
   const vp = new THREE.Vector3(), vt = new THREE.Vector3(), off = new THREE.Vector3(), tmpV = new THREE.Vector3(), tmpQ = new THREE.Quaternion();
@@ -377,7 +389,7 @@ export function mount(host, opts = {}) {
   function pose(t) {
     // the board: lying screen up, turned over where it lies, later turned back and lowered into the case.
     // While its back is up it also turns round once, so the slot the ribbon goes into faces us.
-    const turn = ease(2.6, 4.8, t), rise = ease(16.7, 17.7, t), back = ease(17.0, 18.4, t), lower = ease(18.5, 20.0, t), press = ease(23.2, 24.0, t);
+    const turn = ease(2.6, 4.8, t), rise = ease(16.7, 17.7, t), back = ease(17.0, 18.4, t), lower = ease(18.5, 20.0, t), press = ease(24.4, 25.9, t);
     const g = board.group;
     g.position.set(0, 0, lerp(B0.z, 0, turn) + 30 * Math.sin(Math.PI * turn));
     if (t > 16.7) g.position.z = lerp(0, -CASE_ZB + 30, rise) - lerp(0, 27.5, lower) - lerp(0, 2.5, press);
@@ -398,6 +410,16 @@ export function mount(host, opts = {}) {
       }
     }
 
+    // the corners of the glass glow while they are where to press, a ring closing in on each
+    const glow = ease(23.2, 23.6, t) - ease(26.0, 26.4, t);
+    board.marks.visible = glow > 0;
+    if (glow > 0) {
+      const beat = (t * 1.1) % 1;
+      board.markMat.opacity = glow * 0.9;
+      board.waveMat.opacity = glow * Math.sin(Math.PI * beat);
+      for (const w of board.waves) w.scale.setScalar(lerp(1.9, 1, beat));
+    }
+
     // the flip opens, and closes once the ribbon is in; it glows while it is the thing to touch
     const openK = ease(5.5, 6.5, t) - ease(13.7, 14.5, t);
     board.hinge.rotation.x = openK * Math.PI / 2;
@@ -416,9 +438,9 @@ export function mount(host, opts = {}) {
     cam.setBend(down, off.y);
 
     // last: the cable goes in and the screen, off until now, comes on
-    cable.visible = t > 24.4;
-    cable.position.copy(PLUG); cable.position.y -= lerp(90, 0, ease(24.7, 26.0, t));
-    board.screenMat.color.setScalar(ease(26.4, 27.1, t));
+    cable.visible = t > 26.4;
+    cable.position.copy(PLUG); cable.position.y -= lerp(90, 0, ease(26.7, 28.0, t));
+    board.screenMat.color.setScalar(ease(28.4, 29.1, t));
 
     // the view
     let i = 0; while (i < SHOTS.length - 2 && t >= SHOTS[i + 1][0]) i++;
