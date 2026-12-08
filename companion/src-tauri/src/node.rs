@@ -90,7 +90,7 @@ const BOOK_KEEP: usize = 64;
 const BOOK_FIRST: usize = 24;
 /// Days a remembered peer is tried for after it last served.
 const BOOK_DAYS: u64 = 30;
-/// Seconds a scan waits, mid-way, for enough filter peers again.
+/// Seconds a scan waits for enough filter peers: at first, or mid-way again.
 const PEERLESS_S: u64 = 180;
 /// Seconds before the filter peer scout goes over its addresses again.
 const REROUND_S: u64 = 5;
@@ -235,6 +235,8 @@ pub struct Node {
     pub needs_headers: std::sync::atomic::AtomicBool,
     /// how long a block may take from one peer before another is asked too
     hedge: Duration,
+    /// how long to wait for enough filter peers ([`PEERLESS_S`])
+    peerless: Duration,
     /// filters asked of one connection at a time
     range: usize,
     /// peers that hung up when asked for a block (most likely past their
@@ -468,6 +470,7 @@ impl Node {
             stop: Default::default(),
             abort: Default::default(),
             needs_headers: Default::default(),
+            peerless: Duration::from_secs(PEERLESS_S),
             hedge: Duration::from_secs(if Route::of(proxy) == Route::Direct { BLOCK_HEDGE_S } else { BLOCK_HEDGE_TOR_S }),
             range: if Route::of(proxy) == Route::Direct { DIRECT_RANGE } else { RANGE },
             no_blocks: Default::default(),
@@ -2304,16 +2307,18 @@ impl Node {
             if first {
                 report(tell(fp.conns.len()));
             }
-            // the scout goes on once it has reached a peer: mid-scan, a
-            // while without enough is as far as waiting goes
+            // the scout goes on once it has reached a peer: a while without
+            // enough is as far as waiting goes, at first or mid-scan, even
+            // with it handing over peers already connected (too few others
+            // to reach)
             let gone = match sc.got.recv_timeout(Duration::from_secs(1)) {
                 Ok(c) => {
                     add_filter_peer(&mut fp.conns, &sc.state.wanted, c);
                     false
                 }
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => !first && started.elapsed() > Duration::from_secs(PEERLESS_S),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => false,
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => true,
-            };
+            } || (fp.conns.len() < need && started.elapsed() > self.peerless);
             if gone {
                 if enough {
                     return Ok(());
@@ -3184,6 +3189,23 @@ mod tests {
         let r = n.fill_filter_peers(&mut FilterPeers::default(), &mut |_| {});
         assert_eq!(r.err().as_deref(), Some(crate::p2p::STOPPED));
         assert!(t.elapsed() < Duration::from_secs(DIRECT_HANDSHAKE_S / 2), "{:?}", t.elapsed());
+    }
+
+    /// Too few peers to reach (two, with three needed): the first wait for
+    /// them ends, though the scout keeps reaching the same two again.
+    #[test]
+    fn too_few_filter_peers_end_the_first_wait() {
+        let magic = Magic::from(Network::Regtest);
+        let peers = vec![fake_handshaking_peer(magic), fake_handshaking_peer(magic)];
+        let genesis = bdk_wallet::bitcoin::constants::genesis_block(Network::Regtest).block_hash();
+        let mut n = Node::from_peers(Network::Regtest, (0, vec![genesis]), "", None).unwrap().direct_peers(peers);
+        (n.filter_peers, n.peerless) = (3, Duration::from_secs(2));
+        let t = std::time::Instant::now();
+        let mut fp = FilterPeers::default();
+        let e = n.fill_filter_peers(&mut fp, &mut |_| {}).unwrap_err();
+        assert!(e.starts_with("Couldn't reach 3 peers"), "{e}");
+        assert_eq!(fp.conns.len(), 2);
+        assert!(t.elapsed() < Duration::from_secs(20), "{:?}", t.elapsed());
     }
 
     /// A filter peer on this computer that sends an empty filter for every
