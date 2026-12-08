@@ -49,9 +49,13 @@ tokio = { version = "1", features = ["net", "io-util", "rt-multi-thread", "sync"
 tor-rtcompat = { version = "0.48", default-features = false, features = ["tokio", "rustls"] }
 tor-proto = { version = "0.48", default-features = false, features = ["stream-ctrl"] }
 tauri-plugin-dialog = "2.8"
+# The vault search's SHA-256 compression function (SHA-NI when the CPU has it).
+sha2 = { version = "0.10.9", features = ["compress"] }
 
 [dev-dependencies]
 bdk_wallet = { version = "3.2", features = ["keys-bip39"] }
+# Bitcoin Core's script interpreter, to check vault spends in the tests.
+bitcoinconsensus = "0.105.0"
 
 # Unoptimized, the password's scrypt makes a dev build slow to unlock.
 [profile.dev.package.scrypt]

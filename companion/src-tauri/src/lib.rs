@@ -5,6 +5,7 @@
 pub mod camera;
 pub mod firmware;
 pub mod p2p;
+pub mod pqsb;
 pub mod tor;
 
 use std::sync::Arc;
