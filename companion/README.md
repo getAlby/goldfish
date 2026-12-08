@@ -46,6 +46,11 @@ the guides still use Sparrow.
   the app's data folder (`~/.local/share/dev.goldfish.companion/` on Linux),
   so the wallet reopens on start with its history. Settings → Forget this
   wallet removes the key and the history.
+- Amounts show as Goldfish shows them: `₿120,000` (BIP177) by default, or
+  `120,000 sats` from Settings → Amounts (Goldfish's own switch is in its
+  brightness panel). The choice is kept in the app window's local storage,
+  not in `settings.json`, so it stays when a wallet is forgotten; error
+  messages from the wallet logic still say ₿.
 - Optional password (offered in the first-use wizard after the server, or
   Settings → Password): the settings then go to
   `settings.age` instead, encrypted in the [age](https://age-encryption.org)

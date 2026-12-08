@@ -212,7 +212,7 @@
       <header class="bar"><button class="back" aria-label="Back"><svg><use href="#i-back"/></svg></button><h2>Send</h2></header>
       <form id="s-form" class="fill">
         <label class="field"><span>To</span><input id="s-to" required spellcheck="false" autocomplete="off" placeholder="bc1q… or tb1q…"></label>
-        <label class="field"><span>Amount</span><div class="unit"><b>₿</b><input id="s-amount" type="number" min="1" required placeholder="sats"><button type="button" id="s-all" class="unit-btn" aria-pressed="false">All</button></div></label>
+        <label class="field"><span>Amount</span><div class="unit"><b id="s-unit-pre">₿</b><input id="s-amount" type="number" min="1" required placeholder="sats"><i id="s-unit-post" hidden>sats</i><button type="button" id="s-all" class="unit-btn" aria-pressed="false">All</button></div></label>
         <label class="field"><span>Fee rate</span><div class="unit"><input id="s-fee" type="number" min="0.1" step="0.1" value="2" required><i>sat/vB</i></div></label>
         <div class="chips" id="s-rates" hidden>
           <button type="button" data-rate="fast"><b>Fast</b><span></span></button>
@@ -277,6 +277,13 @@
         <button id="set-save" class="primary wide"><span>Save</span></button>
         <p class="ok" id="set-ok" hidden></p>
       </form>
+      <div class="unit-zone">
+        <p class="label">Amounts</p>
+        <div class="card radios">
+          <label class="radio"><input type="radio" name="set-unit" value="btc"><span><b>₿120,000</b><small>Bitcoin's new symbol (BIP177), the same number as sats.</small></span></label>
+          <label class="radio"><input type="radio" name="set-unit" value="sats"><span><b>120,000 sats</b><small>To pick the same on Goldfish, drag down from the top of its screen.</small></span></label>
+        </div>
+      </div>
       <form id="pw-form" class="pw-zone">
         <p class="label">Password</p>
         <p class="hint" id="pw-hint"></p>
