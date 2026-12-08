@@ -93,6 +93,8 @@ struct Target {
     chain: ChangeSet,
     node_scan: Option<NodeScan>,
     steps: Vec<Progress>,
+    /// seen again (sent) once the sync reads the mempool
+    resend: Option<bdk_wallet::bitcoin::Transaction>,
 }
 
 impl SyncTarget for Target {
@@ -104,6 +106,12 @@ impl SyncTarget for Target {
         Ok(())
     }
     fn progress(&mut self, p: Progress) {
+        if p.step == "mempool" {
+            if let Some(tx) = self.resend.take() {
+                let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+                self.wallet.apply_unconfirmed_txs([(tx, now)]);
+            }
+        }
         self.steps.push(p);
     }
     fn stop(&self) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
@@ -113,7 +121,7 @@ impl SyncTarget for Target {
 
 impl Target {
     fn new(wallet: Wallet) -> Target {
-        Target { wallet, chain: ChangeSet::default(), node_scan: None, steps: vec![] }
+        Target { wallet, chain: ChangeSet::default(), node_scan: None, steps: vec![], resend: None }
     }
     fn keep(&mut self) {
         if let Some(c) = self.wallet.take_staged() {
@@ -295,7 +303,7 @@ fn a_pruned_node_finds_old_history() {
     let saved = serde_json::to_vec(&(&t.chain, &t.node_scan)).unwrap();
     let (chain, node_scan): (ChangeSet, Option<NodeScan>) = serde_json::from_slice(&saved).unwrap();
     let wallet = account.wallet_from(Some(chain.clone())).unwrap();
-    let mut t = Target { wallet, chain, node_scan, steps: vec![] };
+    let mut t = Target { wallet, chain, node_scan, steps: vec![], resend: None };
     assert_eq!(t.wallet.balance().confirmed.to_sat(), 280_000_000);
     node.sync(&mut t).unwrap();
     let checked: Vec<_> = t.steps.iter().filter(|p| p.step == "checking").collect();
@@ -643,9 +651,9 @@ fn a_chain_that_went_back_unconfirms_its_payments() {
     assert_eq!(t.wallet.balance().confirmed.to_sat(), 10_000_000);
 }
 
-/// A send the wallet saw after the mempool was asked (broadcast during the
-/// sync) isn't taken for gone from it; one it saw before, missing from the
-/// node's mempool, is.
+/// A send the wallet sees again while the sync reads the mempool (sent
+/// again from here) isn't taken for gone from it; one not seen since,
+/// missing from the node's mempool, is.
 #[test]
 fn a_send_seen_during_the_sync_isnt_taken_for_gone() {
     use bdk_wallet::bitcoin::hashes::Hash;
@@ -663,8 +671,11 @@ fn a_send_seen_during_the_sync_isnt_taken_for_gone() {
     mine(&full, 105);
     let tip = full.cli(&["getblockcount"]);
     wait_for_index(&full, &tip);
+    // something in the node's mempool, so the sync reads it
+    let other = full.cli(&["getnewaddress"]);
+    full.cli(&["sendtoaddress", &other, "1"]);
 
-    // one the node never had, as if just broadcast
+    // one the node doesn't have, seen a while ago
     let tx = Transaction {
         version: transaction::Version::TWO,
         lock_time: absolute::LockTime::ZERO,
@@ -672,14 +683,16 @@ fn a_send_seen_during_the_sync_isnt_taken_for_gone() {
         output: vec![TxOut { value: Amount::from_sat(5_000), script_pubkey: wallet.peek_address(KeychainKind::External, 0).script_pubkey() }],
     };
     let txid = tx.compute_txid();
-    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
-    wallet.apply_unconfirmed_txs([(tx, now)]);
+    let before = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs() - 100;
+    wallet.apply_unconfirmed_txs([(tx.clone(), before)]);
     let mut node = Node::connect(&full.url(), "", Network::Signet).unwrap();
     let mut t = Target::new(wallet);
+    t.resend = Some(tx);
     node.sync(&mut t).unwrap();
-    assert!(t.wallet.transactions().any(|c| c.tx_node.txid == txid), "kept: seen after the mempool was asked");
+    assert!(t.steps.iter().any(|p| p.step == "mempool"), "{:?}", t.steps);
+    assert!(t.wallet.transactions().any(|c| c.tx_node.txid == txid), "kept: seen again during the sync");
 
-    // a sync later: missing from the node's mempool, gone
+    // a sync later, not seen since: gone
     std::thread::sleep(Duration::from_secs(2));
     node.sync(&mut t).unwrap();
     assert!(!t.wallet.transactions().any(|c| c.tx_node.txid == txid), "taken for gone");

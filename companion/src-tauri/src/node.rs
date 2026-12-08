@@ -1462,17 +1462,16 @@ impl Node {
         t: &mut dyn SyncTarget,
     ) -> Res<usize> {
         let rpc = self.rpc()?;
-        // The wallet's unconfirmed ones, before the mempool is asked: one
-        // not in it is gone, as of just before it was asked. A send made
-        // after that (seen later) outranks that, so it isn't taken for gone.
-        let asked = std::time::UNIX_EPOCH.elapsed().map(|d| d.as_secs()).unwrap_or(0).saturating_sub(1);
+        // The wallet's unconfirmed ones, and when each was last seen, before
+        // the mempool is asked: one not in it is gone, unless the wallet saw
+        // it again since (a send made while this sync ran).
         let mut wallet_txids: HashSet<Txid> = HashSet::new();
-        let mut pending: Vec<Txid> = vec![];
+        let mut pending: Vec<(Txid, Option<u64>)> = vec![];
         t.with(&mut |w, _| {
             for tx in w.transactions() {
                 wallet_txids.insert(tx.tx_node.txid);
                 if !tx.chain_position.is_confirmed() {
-                    pending.push(tx.tx_node.txid);
+                    pending.push((tx.tx_node.txid, tx.tx_node.last_seen));
                 }
             }
             Ok(())
@@ -1542,11 +1541,15 @@ impl Node {
         let mut used = [None, None];
         mark_used(keep.iter(), known, &mut used);
         let now = std::time::UNIX_EPOCH.elapsed().map(|d| d.as_secs()).unwrap_or(0);
-        let gone: Vec<(Txid, u64)> = pending.into_iter().filter(|id| !in_pool.contains(id)).map(|id| (id, asked)).collect();
         t.with(&mut |w, _| {
+            let gone: Vec<(Txid, u64)> = pending
+                .iter()
+                .filter(|(id, seen)| !in_pool.contains(id) && w.tx_graph().get_tx_node(*id).map(|n| n.last_seen) == Some(*seen))
+                .map(|(id, _)| (*id, now))
+                .collect();
             reveal(w, used);
             w.apply_unconfirmed_txs(keep.iter().map(|tx| (tx.clone(), now)));
-            w.apply_evicted_txs(gone.iter().copied());
+            w.apply_evicted_txs(gone);
             Ok(())
         })?;
         Ok(read)
@@ -2386,10 +2389,16 @@ impl Node {
             self.fill_filter_peers(fp, report)?;
             // from all of them at once: a round trip each, not one after another
             let n = self.filter_peers;
-            let answers: Vec<Res<Vec<FilterHash>>> = std::thread::scope(|sc| {
-                let asked: Vec<_> = fp.conns[..n].iter_mut().map(|(_, s)| sc.spawn(move || filter_hashes(s, magic, from, hashes))).collect();
-                asked.into_iter().map(|a| a.join().unwrap_or_else(|_| Err("stopped unexpectedly".into()))).collect()
+            let socks: Vec<TcpStream> = fp.conns[..n].iter().filter_map(|(_, s)| s.try_clone().ok()).collect();
+            let conns = &mut fp.conns[..n];
+            let answers: Vec<Res<Vec<FilterHash>>> = close_on_stop(&|| self.halt().is_err(), &socks, || {
+                std::thread::scope(|sc| {
+                    let asked: Vec<_> = conns.iter_mut().map(|(_, s)| sc.spawn(move || filter_hashes(s, magic, from, hashes))).collect();
+                    asked.into_iter().map(|a| a.join().unwrap_or_else(|_| Err("stopped unexpectedly".into()))).collect()
+                })
             });
+            // stopped: the closed ones' errors aren't theirs
+            self.halt()?;
             let bad: Vec<(usize, String, bool)> = answers.iter().enumerate().filter_map(|(i, a)| a.as_ref().err().map(|e| (i, e.clone(), true))).collect();
             if !bad.is_empty() {
                 drop_peers(fp, bad, &mut fails, &mut last);
@@ -2514,6 +2523,30 @@ impl Got {
     }
 }
 
+/// `work`, with the connections `socks` (second handles on them) closed as
+/// soon as `stopped` says so: a read waiting on a quiet peer ends then, not
+/// at its timeout.
+fn close_on_stop<T>(stopped: &(dyn Fn() -> bool + Sync), socks: &[TcpStream], work: impl FnOnce() -> T) -> T {
+    use std::sync::atomic::Ordering::SeqCst;
+    let done = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|sc| {
+        sc.spawn(|| {
+            while !done.load(SeqCst) {
+                if stopped() {
+                    for s in socks {
+                        let _ = s.shutdown(std::net::Shutdown::Both);
+                    }
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        });
+        let r = work();
+        done.store(true, SeqCst);
+        r
+    })
+}
+
 /// Fetch the ranges of `got` not in yet (of `hashes`, from height `from`
 /// on), each connection on its own thread taking the next range until none
 /// is left (while more are left than connections, asking for the one after
@@ -2527,7 +2560,8 @@ impl Got {
 /// [`SLOW_FACTOR`] times slower than most (`speeds`, over this sync), after
 /// a range it finished. A connection that fails gives its range back and
 /// stops: returned, with why, as failed. `done` hears how many filters came
-/// so far. Once `stop` is set, no range more is asked for.
+/// so far. Once `stop` is set, no range more is asked for, and the
+/// connections still reading are closed.
 #[allow(clippy::too_many_arguments)]
 fn download(
     conns: &mut [(String, TcpStream)],
@@ -2740,6 +2774,17 @@ fn download(
         // often: the batch ends when the last connection does, not at the next look
         while running.load(SeqCst) > 0 {
             std::thread::sleep(Duration::from_millis(20));
+            // stopped: whoever is still reading is closed, not waited for (a
+            // quiet peer would hold the sync until its read timed out)
+            if stop.load(SeqCst) {
+                for (c, h) in handles.iter().enumerate() {
+                    if let (false, Some(h)) = (closed[c], h) {
+                        let _ = h.shutdown(std::net::Shutdown::Both);
+                    }
+                    closed[c] = true;
+                }
+                continue;
+            }
             let mut j = jobs.lock().unwrap();
             if j.count != shown {
                 shown = j.count;
@@ -3249,6 +3294,40 @@ mod tests {
         assert_eq!(bad.len(), 1, "{bad:?}");
         assert_eq!((bad[0].0, bad[0].2), (1, false), "the silent one, as slow: {bad:?}");
         assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+    }
+
+    /// A stopped sync closes the filter connections still reading, rather
+    /// than waiting for quiet peers (here with no read timeout at all) to
+    /// answer; the same for asking them for filter hashes.
+    #[test]
+    fn a_stop_closes_filter_reads() {
+        use bdk_wallet::bitcoin::hashes::Hash;
+        use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+        let magic = Magic::from(Network::Regtest);
+        let hashes: Vec<BlockHash> = (0..2 * RANGE as u32).map(|i| BlockHash::hash(&i.to_le_bytes())).collect();
+        let claims = vec![vec![FilterHash::hash(&[0u8])]; hashes.len()];
+        let silent = || TcpStream::connect(fake_filter_peer(magic, hashes.clone(), true)).unwrap();
+        let mut conns = vec![("a".to_string(), silent()), ("b".to_string(), silent())];
+        let mut got = Got::new(hashes.len(), RANGE);
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let later = |stop: std::sync::Arc<AtomicBool>| {
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                stop.store(true, SeqCst);
+            })
+        };
+        later(stop.clone());
+        let t = std::time::Instant::now();
+        download(&mut conns, magic, 0, &hashes, &claims, &[ScriptBuf::from_bytes(vec![0x51])], &mut got, None, &mut HashMap::new(), &stop, &mut |_| {});
+        assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+
+        let mut conn = silent();
+        let socks = [conn.try_clone().unwrap()];
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        later(stop.clone());
+        let t = std::time::Instant::now();
+        let said = close_on_stop(&|| stop.load(SeqCst), &socks, || filter_hashes(&mut conn, magic, 0, &hashes));
+        assert!(said.is_err() && t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
     }
 
     /// A peer far slower than most is let go after a range it finished,
