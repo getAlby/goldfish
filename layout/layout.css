@@ -21,8 +21,20 @@
   nav a.link.try { background: #14222B; color: #FFFFFF; font-weight: 600; margin-left: 8px; }
   nav a.link.try:hover { opacity: .88; }
   nav a.link svg { width: 20px; height: 20px; display: block; }
-  @media (max-width: 820px) { nav a.link.wide { display: none; } }
-  @media (max-width: 520px) { .thought { display: none; } .brand { margin-right: auto; } }
+  /* Phones: the links go into a menu under a hamburger button */
+  .burger { display: none; width: 44px; height: 44px; margin: 0 -10px 0 auto; padding: 10px; border: 0; border-radius: 8px;
+            background: none; color: #14222B; cursor: pointer; }
+  .burger:hover { background: #EDF2F4; }
+  .burger svg { width: 24px; height: 24px; display: block; }
+  .menu { inset: 64px 16px auto; width: auto; margin: 0; padding: 8px; border: 1px solid #D9E2E6; border-radius: 14px;
+          background: #FFFFFF; box-shadow: 0 12px 32px rgba(20, 34, 43, .14); }
+  .menu a { display: block; padding: 12px 14px; border-radius: 8px; color: #14222B; font-size: 17px; font-weight: 500;
+            text-decoration: none; }
+  .menu a:hover, .menu a.here { background: #EDF2F4; }
+  .menu a.new { display: none; }
+  @media (max-width: 820px) { nav a.link { display: none; } .burger { display: block; } }
+  @media (min-width: 821px) { .menu { display: none; } }
+  @media (max-width: 520px) { .thought { display: none; } .brand { margin-right: auto; } .menu a.new { display: block; } }
   footer { border-top: 1px solid #D9E2E6; padding: 32px 0 48px; color: #75858E; font-size: 14px; }
   footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
   footer a { color: inherit; }

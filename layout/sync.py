@@ -40,22 +40,26 @@ PAGES = {
 MARKERS = ["<!-- layout:header -->", "<!-- layout:footer -->", "/* layout:css */"]
 
 
+GITHUB = "https://github.com/getAlby/goldfish"
+
+
 def nav_links(root, here):
-    lines = []
+    """The nav's links, then the same ones as the rows of the phone's menu (layout.css shows one or the other)."""
+    pages = [("How it works", f"{root}#how", None), ("Build one", f"{root}#build", None),
+             ("Wallet", "./" if here == "wallet" else f"{root}wallet/", "wallet"),
+             ("Blog", f"{root}blog/", "blog")]
+    lines, rows = [], []
     if here != "changelog":   # the changelog page is "What's new"
         lines.append(f'    <a class="thought" href="{root}changelog/"><i></i><i></i><span>What\'s new?</span></a>')
-    lines.append(f'    <a class="link wide" href="{root}#how">How it works</a>')
-    lines.append(f'    <a class="link wide" href="{root}#build">Build one</a>')
-    if here == "wallet":
-        lines.append('    <a class="link wide here" href="./" aria-current="page">Wallet</a>')
-    else:
-        lines.append(f'    <a class="link wide" href="{root}wallet/">Wallet</a>')
-    if here == "blog":
-        lines.append(f'    <a class="link wide here" href="{root}blog/" aria-current="page">Blog</a>')
-    else:
-        lines.append(f'    <a class="link wide" href="{root}blog/">Blog</a>')
+    for label, href, key in pages:
+        cur = ' aria-current="page"' if key and key == here else ""
+        lines.append(f'    <a class="link wide{" here" if cur else ""}" href="{href}"{cur}>{label}</a>')
+        rows.append(f'      <a{" class=" + chr(34) + "here" + chr(34) if cur else ""} href="{href}"{cur}>{label}</a>')
+    if here != "changelog":
+        rows.append(f'      <a class="new" href="{root}changelog/">What\'s new</a>')
+    rows.append(f'      <a href="{GITHUB}">GitHub</a>')
     lines.append(f'    <a class="link try" href="{root}#plug">Try it</a>')
-    return "\n".join(lines)
+    return "\n".join(lines), "\n".join(rows)
 
 
 def render(cfg):
@@ -63,7 +67,8 @@ def render(cfg):
     mark = re.sub(r"<!--.*?-->\s*", "", MARK.read_text(), flags=re.S).strip()
     mark = mark.replace(' width="282" height="162">', ' aria-hidden="true">')
     header = (LAYOUT / "header.html").read_text().strip().replace("{{mark}}", mark)
-    header = header.replace("{{brand_href}}", root or "#").replace("{{links}}", nav_links(root, cfg["here"]))
+    links, rows = nav_links(root, cfg["here"])
+    header = header.replace("{{brand_href}}", root or "#").replace("{{links}}", links).replace("{{menu}}", rows)
     footer = (LAYOUT / "footer.html").read_text().strip()
     footer = footer.replace("{{root}}", root).replace("{{note}}", cfg["note"])
     css = (LAYOUT / "layout.css").read_text().strip()
