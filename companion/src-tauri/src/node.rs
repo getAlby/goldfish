@@ -1491,6 +1491,22 @@ impl Node {
     }
 }
 
+/// `want` distinct heights in `range` other than the `real` ones, at random;
+/// fewer when the range hasn't that many others (never waiting on one that
+/// isn't there).
+fn pick_decoys(rng: &mut impl Rng, range: std::ops::Range<u32>, real: &HashSet<u32>, want: usize) -> Vec<u32> {
+    let free = range.len().saturating_sub(real.iter().filter(|h| range.contains(*h)).count());
+    let want = want.min(free);
+    let mut decoys: Vec<u32> = vec![];
+    while decoys.len() < want {
+        let h = rng.gen_range(range.clone());
+        if !real.contains(&h) && !decoys.contains(&h) {
+            decoys.push(h);
+        }
+    }
+    decoys
+}
+
 // ------------------------------------------------------------ peers
 
 /// Addresses to try, in random order, `first` before the rest; with
@@ -1690,15 +1706,7 @@ impl Node {
         let magic = self.magic()?;
         let mut rng = rand::thread_rng();
         let real: HashSet<u32> = blocks.iter().map(|b| b.height).collect();
-        let span = prune_height.saturating_sub(low);
-        let decoy_count = if span as usize > real.len() { blocks.len() * self.decoys } else { 0 };
-        let mut decoys: Vec<u32> = vec![];
-        while decoys.len() < decoy_count {
-            let h = low + rng.gen_range(0..span);
-            if !real.contains(&h) && !decoys.contains(&h) {
-                decoys.push(h);
-            }
-        }
+        let decoys = pick_decoys(&mut rng, low..prune_height, &real, blocks.len() * self.decoys);
         let mut decoy_ids = Vec::with_capacity(decoys.len());
         for h in decoys {
             decoy_ids.push(BlockId { height: h, hash: self.hashes(h..=h)?[0] });
@@ -2939,6 +2947,23 @@ fn handshake(stream: &mut TcpStream, magic: Magic, need: ServiceFlags) -> Res<Se
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Decoys are other heights in the range, as many as asked when there's
+    /// room; in a range with fewer others, all of them, and none in an
+    /// empty one (rather than looking forever).
+    #[test]
+    fn decoys_never_outnumber_the_heights_there_are() {
+        let mut rng = rand::thread_rng();
+        let real: HashSet<u32> = [10].into();
+        let d = pick_decoys(&mut rng, 0..100, &real, 2);
+        assert!(d.len() == 2 && d[0] != d[1] && d.iter().all(|h| *h < 100 && *h != 10), "{d:?}");
+        assert_eq!(pick_decoys(&mut rng, 10..12, &real, 2), vec![11]);
+        let mut d = pick_decoys(&mut rng, 0..3, &real, 5);
+        d.sort();
+        assert_eq!(d, vec![0, 1, 2]);
+        assert!(pick_decoys(&mut rng, 10..11, &real, 2).is_empty());
+        assert!(pick_decoys(&mut rng, 5..5, &real, 2).is_empty());
+    }
 
     /// How long finding filter peers takes on mainnet, from the DNS seeds,
     /// directly: `cargo test finds_filter_peers -- --ignored --nocapture`.
