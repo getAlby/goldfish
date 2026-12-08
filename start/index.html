@@ -210,8 +210,11 @@
         <li>In Sparrow, <b>create a new wallet</b>.</li>
         <li>Set the policy type to <b>multi signature</b> and the script type to <b>native segwit</b>,
             then choose how many signers the wallet has and how many of them must sign, for example 2 of 3.</li>
-        <li>For Goldfish's key, choose <b>watch-only wallet</b>. Press the <b>camera button</b> and hold
-            the Goldfish screen up to your webcam.</li>
+        <li>For Goldfish's key, choose <b>airgapped hardware wallet</b>, then <b>Krux</b>. Sparrow
+            doesn't list Goldfish, and with the Krux entry it sends what Goldfish needs to sign
+            a payment that spends several coins. Want Goldfish in that list?
+            <a href="https://github.com/getAlby/goldfish/issues/331">Upvote the issue</a>.
+            Click <b>Scan</b> and hold the Goldfish screen up to your webcam.</li>
         <li>Check that the fingerprint in Sparrow is the one on the Goldfish screen.</li>
         <li>Add the other signers' keys, each in its own way, and apply.</li>
       </ol>
@@ -262,8 +265,11 @@
          There are others, some of them for phones.</p>
       <ol>
         <li>In Sparrow, <b>create a new wallet</b>.</li>
-        <li>Choose <b>watch-only wallet</b>.</li>
-        <li>Press the <b>camera button</b> and hold the Goldfish screen up to your webcam.</li>
+        <li>Choose <b>airgapped hardware wallet</b>, then <b>Krux</b>. Sparrow doesn't list
+            Goldfish, and with the Krux entry it sends what Goldfish needs to sign a payment
+            that spends several coins. Want Goldfish in that list?
+            <a href="https://github.com/getAlby/goldfish/issues/331">Upvote the issue</a>.</li>
+        <li>Click <b>Scan</b> and hold the Goldfish screen up to your webcam.</li>
         <li>Check that the fingerprint in Sparrow is the one on the Goldfish screen.</li>
       </ol>
     </li>
@@ -294,12 +300,7 @@
          signed one comes back.</p>
       <h3>From Sparrow to Goldfish</h3>
       <ol>
-        <li>In Sparrow, paste the address you want to send to and prepare the transaction.
-            Goldfish signs a payment from Sparrow only if it spends a single coin: Sparrow's QR
-            code leaves out what Goldfish needs to check the fee of several. So pick one coin in
-            Sparrow's <b>UTXOs</b> tab and send from that. For now that means you can't pay more
-            than your biggest coin from Sparrow. <a href="../wallet/">Dove</a>, the wallet app
-            for Goldfish, sends what it needs and can spend several coins.</li>
+        <li>In Sparrow, paste the address you want to send to and prepare the transaction.</li>
         <li>Press <b>Show QR</b><span class="multi">, not Sign: the key is on Goldfish, not in Sparrow.
             Then</span><span class="single"> and</span> choose <b>low density</b>. That makes an animated QR code
             that Goldfish can scan more easily.</li>
