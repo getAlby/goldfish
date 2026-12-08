@@ -478,3 +478,51 @@ fn a_p2p_node_is_asked_what_it_offers() {
     let err = own(gone).describe().unwrap_err();
     assert!(err.starts_with("Can't reach your node at "), "{err}");
 }
+
+/// A `p2p://` sync resumes with the headers from near where the last one
+/// ended. When the wallet then needs more scripts (addresses handed out
+/// since), those are tested from where the wallet was, with the headers
+/// fetched again from there: a payment to one of them in an older block is
+/// found, not skipped.
+#[test]
+fn more_scripts_after_a_resumed_p2p_sync_are_tested_from_the_start() {
+    if !have_bitcoind() {
+        eprintln!("skipped: no bitcoind on PATH");
+        return;
+    }
+    let [p0, p1] = ports_n::<2>();
+    let tmp = std::env::temp_dir().join(format!("companion-regtest-widen-{}", std::process::id()));
+    let full = Bitcoind::start(tmp.join("full"), p0, p1, &["-listen=1", "-blockfilterindex=1", "-peerblockfilters=1"]);
+    let mut account = test_account();
+    account.network = Network::Regtest;
+    let wallet = account.wallet().unwrap();
+    full.cli(&["createwallet", "funder"]);
+    mine(&full, 110);
+    // past the lookahead, in a block before the wallet's first payment
+    full.cli(&["sendtoaddress", &to(&wallet, KeychainKind::External, 200), "0.5"]);
+    mine(&full, 20);
+    full.cli(&["sendtoaddress", &to(&wallet, KeychainKind::External, 0), "0.1"]);
+    mine(&full, 10);
+    let tip = full.cli(&["getblockcount"]);
+    wait_for_index(&full, &tip);
+
+    let other = format!("127.0.0.1:{p0}");
+    let p = companion::p2p::P2p::new(Network::Regtest, &format!("localhost:{p0}"), "").unwrap().other_peers(vec![other]);
+    let mut t = Target::new(wallet);
+    p.sync(&mut t, false).unwrap();
+    assert_eq!(t.wallet.balance().confirmed.to_sat(), 10_000_000);
+    let first = t.node_scan.clone().unwrap();
+
+    // addresses handed out past the end of what's covered
+    t.keep();
+    mine(&full, 10);
+    let tip = full.cli(&["getblockcount"]);
+    wait_for_index(&full, &tip);
+    t.wallet.reveal_addresses_to(KeychainKind::External, 120).for_each(drop);
+    t.steps.clear();
+    p.sync(&mut t, false).unwrap();
+    assert_eq!(t.wallet.balance().confirmed.to_sat(), 60_000_000, "{:?}", t.steps);
+    let scan = t.node_scan.as_ref().unwrap();
+    assert_eq!((scan.height.to_string(), scan.from), (tip, first.from));
+    assert!(scan.scripts[0] > 200, "{scan:?}");
+}

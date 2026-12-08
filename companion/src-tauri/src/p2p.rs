@@ -571,8 +571,21 @@ impl P2p {
     /// never synced: since [`P2p::scan_from`], or, when it's `new_wallet`,
     /// only the tip), then the scan of their filters
     /// ([`crate::node::Node::sync`]) from your node where it has them, and
-    /// other peers for the rest.
+    /// other peers for the rest. When the wallet turns out to need more
+    /// scripts, tested against blocks below those headers
+    /// ([`crate::node::Node::needs_headers`]), again with the headers from
+    /// [`P2p::scan_from`].
     pub fn sync(&self, t: &mut dyn SyncTarget, new_wallet: bool) -> Res<()> {
+        if self.sync_from(t, new_wallet, None)? {
+            self.sync_from(t, false, Some(self.scan_from()))?;
+        }
+        Ok(())
+    }
+
+    /// [`P2p::sync`] with the headers from `from`, else from
+    /// [`P2p::header_start`]. True when the wallet needs headers from
+    /// further back.
+    fn sync_from(&self, t: &mut dyn SyncTarget, new_wallet: bool, from: Option<HashCheckpoint>) -> Res<bool> {
         // what your node offers: the scan takes from it what it can
         let own = match (&self.own, self.own_services()) {
             (Some(addr), Some(s)) => Some((addr.clone(), s?)),
@@ -583,7 +596,10 @@ impl P2p {
             Some(s) if !s.has(ServiceFlags::NETWORK) => "pruned_node",
             _ => "",
         };
-        let from = self.header_start(t, new_wallet)?;
+        let from = match from {
+            Some(f) => f,
+            None => self.header_start(t, new_wallet)?,
+        };
         let headers = self.headers_kept(from, via, t)?;
         let mut n = Node::from_peers(self.network, headers, &self.proxy_setting, own)?;
         if let Some(peers) = &self.direct {
@@ -594,7 +610,8 @@ impl P2p {
         n.steps_before = HEADER_STEPS;
         n.start = Some(self.scan_from().height);
         n.new_wallet = new_wallet;
-        n.sync(t)
+        n.sync(t)?;
+        Ok(n.needs_headers.load(std::sync::atomic::Ordering::Relaxed))
     }
 
     /// Where the headers start: a few blocks before the last sync ended,

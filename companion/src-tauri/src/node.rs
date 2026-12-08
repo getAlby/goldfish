@@ -219,6 +219,11 @@ pub struct Node {
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// set when a step failed: what runs next to it stops too
     abort: std::sync::atomic::AtomicBool,
+    /// set when the sync stopped because the wallet needs more scripts
+    /// tested against blocks below its header chain (a peer-to-peer sync
+    /// that resumed near its tip): sync again with the headers from where
+    /// the wallet was tested ([`crate::p2p::P2p::sync`])
+    pub needs_headers: std::sync::atomic::AtomicBool,
     /// how long a block may take from one peer before another is asked too
     hedge: Duration,
     /// filters asked of one connection at a time
@@ -450,6 +455,7 @@ impl Node {
             new_wallet: false,
             stop: Default::default(),
             abort: Default::default(),
+            needs_headers: Default::default(),
             hedge: Duration::from_secs(if Route::of(proxy) == Route::Direct { BLOCK_HEDGE_S } else { BLOCK_HEDGE_TOR_S }),
             range: if Route::of(proxy) == Route::Direct { DIRECT_RANGE } else { RANGE },
             no_blocks: Default::default(),
@@ -909,6 +915,7 @@ impl Node {
     pub fn sync(&mut self, t: &mut dyn SyncTarget) -> Res<()> {
         self.stop = t.stop();
         self.abort.store(false, std::sync::atomic::Ordering::Relaxed);
+        self.needs_headers.store(false, std::sync::atomic::Ordering::Relaxed);
         let info = self.info()?;
         if info.syncing {
             return Err(format!("Your node is still catching up with the chain (at block {}). Try again when it's done.", info.height));
@@ -997,7 +1004,11 @@ impl Node {
         // Where the wallet's creation date says to look from, and from where
         // all is tested already: further up when the date moved earlier.
         let scan_start = earliest(&info.chain).max(self.start.unwrap_or(0));
-        let mut tested_from = scan.as_ref().and_then(|s| s.from).unwrap_or(scan_start).max(scan_start);
+        // (no scan yet: from where this one starts)
+        let mut tested_from = match &scan {
+            Some(s) => s.from.unwrap_or(scan_start).max(scan_start),
+            None => start,
+        };
         if self.new_wallet && next <= top {
             // "this wallet is new": nothing to find in the past blocks
             covered = wanted(used, covered);
@@ -1055,9 +1066,19 @@ impl Node {
                         continue;
                     }
                 }
+                if want != covered && tested_from < known && rescan_from(&seen, from_wallet, covered, want).is_none_or(|h| h < known) {
+                    // New scripts to test against blocks below this sync's
+                    // headers (it resumed near the last one's end): stop
+                    // here, everything so far saved with the scripts it was
+                    // tested with, for a sync with the headers from where
+                    // the wallet was tested
+                    eprintln!("companion: more scripts, to test from block {tested_from}: the headers start at {known}");
+                    self.needs_headers.store(true, std::sync::atomic::Ordering::Relaxed);
+                    armed.1 = false;
+                    return Ok(());
+                }
                 if want != covered {
-                    // New scripts: test them against everything already tested
-                    // (that this sync has headers for).
+                    // New scripts: test them against everything already tested.
                     let new = derive(&descs, covered, want)?;
                     known_scripts.extend(new.iter().map(|(s, k, i)| (s.clone(), (*k, *i))));
                     if next > start {
@@ -1115,6 +1136,9 @@ impl Node {
             Ok(())
         })?;
         eprintln!("companion: scan done in {:.1?}", scanning.elapsed());
+        if self.needs_headers.load(std::sync::atomic::Ordering::Relaxed) {
+            return Ok(());
+        }
 
         if self.rpc.is_some() {
             let began = std::time::Instant::now();
