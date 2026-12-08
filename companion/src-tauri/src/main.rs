@@ -446,6 +446,11 @@ fn set_birthday(date: String, handle: AppHandle, state: State<Shared>) -> Res<Sc
                 p.birthday = old;
                 scan.from = Some(p.scan_from().height.max(node::earliest_for(account.network)));
             }
+            // a date set after "this wallet is new": the blocks from it are
+            // checked after all
+            if let Some(scan) = app.settings.node_scan.as_mut() {
+                scan.skipped = false;
+            }
             app.settings.new_wallet = false;
         }
         app.settings.birthday = (!date.is_empty()).then_some(date);

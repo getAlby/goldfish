@@ -151,6 +151,11 @@ pub struct NodeScan {
     /// ([`crate::node::earliest_for`])
     #[serde(default)]
     pub from: Option<u32>,
+    /// "this wallet is new": the blocks before `from` were skipped, not
+    /// missed, so a refresh doesn't check them (a creation date set since,
+    /// or Sync from scratch, does)
+    #[serde(default)]
+    pub skipped: bool,
 }
 
 /// What a sync needs from the app around it.
@@ -831,7 +836,8 @@ fn apply_block(
 fn save_scan(t: &mut dyn SyncTarget, last: BlockId, covered: [u32; 2], from: u32) -> Res<()> {
     t.with(&mut |w, s| {
         set_checkpoint(w, last)?;
-        *s = Some(NodeScan { height: last.height, hash: last.hash, scripts: covered, from: Some(from) });
+        let skipped = s.as_ref().is_some_and(|o| o.skipped);
+        *s = Some(NodeScan { height: last.height, hash: last.hash, scripts: covered, from: Some(from), skipped });
         Ok(())
     })?;
     t.save()
@@ -1016,7 +1022,7 @@ impl Node {
             tested_from = top + 1;
             t.with(&mut |w, s| {
                 set_checkpoint(w, tip)?;
-                *s = Some(NodeScan { height: tip.height, hash: tip.hash, scripts: covered, from: Some(top + 1) });
+                *s = Some(NodeScan { height: tip.height, hash: tip.hash, scripts: covered, from: Some(top + 1), skipped: true });
                 Ok(())
             })?;
             t.save()?;
@@ -1027,7 +1033,7 @@ impl Node {
 
         // A creation date moved earlier: only the blocks from it up to what
         // was tested already, with every script so far.
-        if let (Some(s), false) = (&scan, self.new_wallet) {
+        if let (Some(s), false) = (scan.as_ref().filter(|s| !s.skipped), self.new_wallet) {
             let to = tested_from.min(next).min(top + 1);
             if to > scan_start {
                 let to = to - 1;

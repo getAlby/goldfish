@@ -526,3 +526,47 @@ fn more_scripts_after_a_resumed_p2p_sync_are_tested_from_the_start() {
     assert_eq!((scan.height.to_string(), scan.from), (tip, first.from));
     assert!(scan.scripts[0] > 200, "{scan:?}");
 }
+
+/// "This wallet is new" skips the past blocks for good: the next refresh
+/// checks only new ones. A creation date set since checks them after all.
+#[test]
+fn skipped_history_stays_skipped() {
+    if !have_bitcoind() {
+        eprintln!("skipped: no bitcoind on PATH");
+        return;
+    }
+    let [p0, p1] = ports_n::<2>();
+    let tmp = std::env::temp_dir().join(format!("companion-regtest-skip-{}", std::process::id()));
+    let full = Bitcoind::start(tmp.join("full"), p0, p1, &["-blockfilterindex=1"]);
+    let account = test_account();
+    let wallet = account.wallet().unwrap();
+    full.cli(&["createwallet", "funder"]);
+    mine(&full, 110);
+    full.cli(&["sendtoaddress", &to(&wallet, KeychainKind::External, 0), "0.1"]);
+    mine(&full, 5);
+    let tip = full.cli(&["getblockcount"]);
+    wait_for_index(&full, &tip);
+
+    let mut node = Node::connect(&full.url(), "", Network::Signet).unwrap();
+    node.new_wallet = true;
+    let mut t = Target::new(wallet);
+    node.sync(&mut t).unwrap();
+    assert_eq!(t.wallet.balance().confirmed.to_sat(), 0);
+
+    // a refresh: only the new blocks
+    node.new_wallet = false;
+    mine(&full, 3);
+    let tip: u32 = full.cli(&["getblockcount"]).parse().unwrap();
+    wait_for_index(&full, &tip.to_string());
+    t.steps.clear();
+    node.sync(&mut t).unwrap();
+    assert_eq!(t.wallet.balance().confirmed.to_sat(), 0);
+    assert!(t.steps.iter().filter(|p| p.step == "checking").all(|p| p.height > tip - 3), "{:?}", t.steps);
+    assert!(t.node_scan.as_ref().unwrap().skipped);
+
+    // a creation date set since (Settings clears `skipped`): checked
+    t.node_scan.as_mut().unwrap().skipped = false;
+    node.start = Some(100);
+    node.sync(&mut t).unwrap();
+    assert_eq!(t.wallet.balance().confirmed.to_sat(), 10_000_000);
+}

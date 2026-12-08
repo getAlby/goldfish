@@ -624,12 +624,12 @@ impl P2p {
             let tip = w.latest_checkpoint();
             if s.is_none() && tip.height() > 0 {
                 let used = [w.derivation_index(bdk_wallet::KeychainKind::External), w.derivation_index(bdk_wallet::KeychainKind::Internal)];
-                *s = Some(NodeScan { height: tip.height(), hash: tip.hash(), scripts: crate::node::wanted(used, [0, 0]), from: None });
+                *s = Some(NodeScan { height: tip.height(), hash: tip.hash(), scripts: crate::node::wanted(used, [0, 0]), from: None, skipped: false });
             }
             from = Some(match s {
                 // a creation date moved earlier than what was tested: the
                 // headers from it, for the blocks before
-                Some(scan) if !new_wallet && scan.from.is_some_and(|f| f > self.scan_from().height) => self.scan_from(),
+                Some(scan) if !new_wallet && !scan.skipped && scan.from.is_some_and(|f| f > self.scan_from().height) => self.scan_from(),
                 Some(scan) => {
                     let below = tip.iter().find(|c| c.height() > 0 && c.height() + 6 <= scan.height);
                     below.map_or(HashCheckpoint::new(scan.height, scan.hash), |c| HashCheckpoint::new(c.height(), c.hash()))
