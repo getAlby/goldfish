@@ -600,3 +600,45 @@ fn a_later_address_paid_earlier_is_found() {
     node.sync(&mut t).unwrap();
     assert_eq!(t.wallet.balance().confirmed.to_sat(), 60_000_000);
 }
+
+/// Your node's chain going back (blocks invalidated, none mined on top yet)
+/// takes the payments in them back to unconfirmed, and the scan back below.
+#[test]
+fn a_chain_that_went_back_unconfirms_its_payments() {
+    if !have_bitcoind() {
+        eprintln!("skipped: no bitcoind on PATH");
+        return;
+    }
+    let [p0, p1] = ports_n::<2>();
+    let tmp = std::env::temp_dir().join(format!("companion-regtest-back-{}", std::process::id()));
+    let full = Bitcoind::start(tmp.join("full"), p0, p1, &["-blockfilterindex=1"]);
+    let account = test_account();
+    let wallet = account.wallet().unwrap();
+    full.cli(&["createwallet", "funder"]);
+    mine(&full, 110);
+    full.cli(&["sendtoaddress", &to(&wallet, KeychainKind::External, 0), "0.1"]);
+    mine(&full, 3);
+    let tip = full.cli(&["getblockcount"]);
+    wait_for_index(&full, &tip);
+
+    let mut node = Node::connect(&full.url(), "", Network::Signet).unwrap();
+    let mut t = Target::new(wallet);
+    node.sync(&mut t).unwrap();
+    assert_eq!(t.wallet.balance().confirmed.to_sat(), 10_000_000);
+
+    // the block with the payment, and those on it, invalidated
+    full.cli(&["invalidateblock", &full.cli(&["getblockhash", "111"])]);
+    caught_up(&full, "110");
+    node.sync(&mut t).unwrap();
+    let b = t.wallet.balance();
+    assert_eq!((b.confirmed.to_sat(), (b.trusted_pending + b.untrusted_pending).to_sat()), (0, 10_000_000));
+    assert!(t.wallet.latest_checkpoint().height() <= 110);
+    assert!(t.node_scan.as_ref().unwrap().height <= 110);
+
+    // mined again: confirmed again
+    mine(&full, 1);
+    let tip = full.cli(&["getbestblockhash"]);
+    wait_for("the filter index", || full.try_cli(&["getblockfilter", &tip]).is_ok());
+    node.sync(&mut t).unwrap();
+    assert_eq!(t.wallet.balance().confirmed.to_sat(), 10_000_000);
+}

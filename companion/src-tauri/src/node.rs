@@ -842,6 +842,26 @@ fn apply_block(
     })
 }
 
+/// Drop the wallet's blocks above `height`: ones your node's chain no longer
+/// has, with nothing at their height yet to replace them ([`set_checkpoint`]
+/// drops a block only for another at its height). The wallet is rebuilt
+/// from what it holds without them; payments in them are unconfirmed again.
+fn drop_above(w: &mut Wallet, height: u32) -> Res<()> {
+    let mut local_chain = w.local_chain().initial_changeset();
+    local_chain.blocks.retain(|h, _| *h <= height);
+    let all = bdk_wallet::ChangeSet {
+        descriptor: Some(w.public_descriptor(KeychainKind::External).clone()),
+        change_descriptor: Some(w.public_descriptor(KeychainKind::Internal).clone()),
+        network: Some(w.network()),
+        local_chain,
+        tx_graph: w.tx_graph().initial_changeset(),
+        indexer: bdk_wallet::chain::Indexer::initial_changeset(w.spk_index()),
+        ..Default::default()
+    };
+    *w = Wallet::load().load_wallet_no_persist(all).map_err(err)?.ok_or("the wallet couldn't be rebuilt")?;
+    Ok(())
+}
+
 /// Everything up to `last` tested against `covered` scripts: saved, so the
 /// next sync goes on from there.
 fn save_scan(t: &mut dyn SyncTarget, last: BlockId, covered: [u32; 2], from: u32) -> Res<()> {
@@ -970,6 +990,27 @@ impl Node {
         let mut used = [None, None];
         let mut scan = None;
         let mut cps: Vec<BlockId> = vec![];
+        // Your node's chain went back (a block invalidated, none mined on it
+        // yet; not its filter index being behind): the wallet's blocks above
+        // its tip are dropped, and so is what was tested against them.
+        if self.rpc.is_some() {
+            t.with(&mut |w, s| {
+                if w.latest_checkpoint().height() <= info.height {
+                    return Ok(());
+                }
+                eprintln!("companion: your node's chain is back at block {}, below the wallet's", info.height);
+                drop_above(w, info.height)?;
+                if let Some(old) = s.take() {
+                    let below = w.latest_checkpoint().block_id();
+                    *s = match old {
+                        old if old.height <= info.height => Some(old),
+                        old if below.height >= start => Some(NodeScan { height: below.height, hash: below.hash, ..old }),
+                        _ => None,
+                    };
+                }
+                Ok(())
+            })?;
+        }
         t.with(&mut |w, s| {
             descs = Some([w.public_descriptor(KeychainKind::External).clone(), w.public_descriptor(KeychainKind::Internal).clone()]);
             used = [w.derivation_index(KeychainKind::External), w.derivation_index(KeychainKind::Internal)];
@@ -1101,13 +1142,14 @@ impl Node {
                     if next > start {
                         let scripts: Vec<ScriptBuf> = new.into_iter().map(|(s, ..)| s).collect();
                         let from = rescan_from(&seen, from_wallet, covered, want).filter(|_| peer_filters).map_or(start, |h| h.clamp(start, next - 1));
-                        self.scan(from, next - 1, from..=next - 1, &scripts, &known_scripts, local_from, &mut filters, &mut used, &mut seen, t)?;
-                    }
-                    covered = want;
-                    if next > start {
-                        let last = BlockId { height: next - 1, hash: self.hashes(next - 1..=next - 1)?[0] };
+                        // saved against the block the scan tested last, not
+                        // the one at that height now: if the chain changed
+                        // meanwhile, the next sync sees it and tests again
+                        let last = self.scan(from, next - 1, from..=next - 1, &scripts, &known_scripts, local_from, &mut filters, &mut used, &mut seen, t)?;
+                        covered = want;
                         save_scan(t, last, covered, tested_from)?;
                     }
+                    covered = want;
                     continue;
                 }
                 if next > top {
