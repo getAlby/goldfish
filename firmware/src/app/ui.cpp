@@ -244,24 +244,32 @@ static lv_obj_t *qr_card(lv_obj_t *parent, int y, lv_obj_t **qr_out) {
     return c;
 }
 
-// Draws text (NUL-terminated) into a qr_card's canvas.
-static void qr_set(lv_obj_t *canvas, const char *s) {
+// Draws text (NUL-terminated) into a qr_card's canvas, and into `also` if
+// given (the full-screen view of the same frame). Encoded once: choosing the
+// mask is most of a frame's time (153 ms of 212 for a 256-byte part).
+static void qr_set(lv_obj_t *canvas, const char *s, lv_obj_t *also = nullptr,
+                   qrcodegen_Mask mask = qrcodegen_Mask_AUTO) {
     static uint8_t qr[qrcodegen_BUFFER_LEN_MAX], tmp[qrcodegen_BUFFER_LEN_MAX];
-    lv_draw_buf_t *buf = lv_canvas_get_draw_buf(canvas);
-    uint8_t *px = buf->data + 8;   // past the two-colour palette
-    uint32_t stride = buf->header.stride;
-    int side = buf->header.w;   // square: QR_PX, or QR_FULL when tapped full screen
-    memset(px, 0, stride * side);
-    if (qrcodegen_encodeText(s, tmp, qr, qrcodegen_Ecc_LOW, qrcodegen_VERSION_MIN, qrcodegen_VERSION_MAX,
-                             qrcodegen_Mask_AUTO, false)) {
-        int n = qrcodegen_getSize(qr), scale = side / n, off = (side - n * scale) / 2;
-        for (int y = 0; y < n * scale; y++)
-            for (int x = 0; x < n * scale; x++)
-                if (qrcodegen_getModule(qr, x / scale, y / scale))
-                    px[(off + y) * stride + ((off + x) >> 3)] |= 0x80 >> ((off + x) & 7);
+    bool ok = qrcodegen_encodeText(s, tmp, qr, qrcodegen_Ecc_LOW, qrcodegen_VERSION_MIN, qrcodegen_VERSION_MAX,
+                                   mask, false);
+    lv_obj_t *canvases[] = {canvas, also};
+    for (lv_obj_t *c : canvases) {
+        if (!c) continue;
+        lv_draw_buf_t *buf = lv_canvas_get_draw_buf(c);
+        uint8_t *px = buf->data + 8;   // past the two-colour palette
+        uint32_t stride = buf->header.stride;
+        int side = buf->header.w;   // square: QR_PX, or QR_FULL when tapped full screen
+        memset(px, 0, stride * side);
+        if (ok) {
+            int n = qrcodegen_getSize(qr), scale = side / n, off = (side - n * scale) / 2;
+            for (int y = 0; y < n * scale; y++)
+                for (int x = 0; x < n * scale; x++)
+                    if (qrcodegen_getModule(qr, x / scale, y / scale))
+                        px[(off + y) * stride + ((off + x) >> 3)] |= 0x80 >> ((off + x) & 7);
+        }
+        lv_image_cache_drop(buf);
+        lv_obj_invalidate(c);
     }
-    lv_image_cache_drop(buf);
-    lv_obj_invalidate(canvas);
 }
 
 // ---------------------------------------------------------------- home
@@ -3762,9 +3770,15 @@ static lv_obj_t *anim_qr;
 static uint32_t anim_seq;
 static size_t anim_frag;
 #define FRAGMENT_LEN 30   // SeedSigner's size: a 33-module QR, 5 px on the card, 6 px full screen
-// A webcam reading the screen decodes only some frames (Sparrow about 1.3 a
-// second of the 3.3 shown), so a big PSBT goes faster in fewer, denser frames.
+// A PSBT past 64 parts of 30 bytes (about 1.9 KB: several inputs with their
+// previous transactions) goes in 256-byte parts instead, the most a part
+// takes: a 69-module QR, 2 px full screen. A webcam held still at the
+// screen reads every one (Sparrow at 480p too), so 5.8 KB comes in about
+// 12 s in Sparrow and 8 s in Dove, against some 50 s at 64 frames of 91
+// bytes (firmware/docs/dense-qr-test.md).
 #define SIGNED_MAX_FRAMES 64
+#define DENSE_FRAGMENT_LEN 256
+static bool anim_dense;
 
 // Tap the QR: it fills the screen's width on black (33 modules at 6 px in a 3-module
 // light border); tap again to go back.
@@ -3812,12 +3826,16 @@ static void anim_tick(lv_timer_t *) {
     static char part[600];   // a 256-byte fragment as bytewords, with its header
     anim_seq++;
     size_t n = ur_encode_part(signed_buf, signed_len, anim_frag, anim_seq, signed_checksum, part, sizeof(part));
-    if (n) qr_set(anim_qr, part);
-    if (n && qr_full_canvas) qr_set(qr_full_canvas, part);
+    // Dense parts with one fixed mask: choosing the best of the 8 is most of
+    // a frame's time (153 of 212 ms at 256 bytes, against 19 for one), and
+    // mask 0 read as well.
+    if (n) qr_set(anim_qr, part, qr_full_canvas, anim_dense ? qrcodegen_Mask_0 : qrcodegen_Mask_AUTO);
     // Frames last 250 and 350 ms in turn, 300 on average: a wallet that samples
     // at a fixed period (Sparrow: every 200 ms) can't lock in step with them
-    // and keep catching the change from one frame to the next.
-    if (anim_timer) lv_timer_set_period(anim_timer, anim_seq & 1 ? 250 : 350);
+    // and keep catching the change from one frame to the next. Dense ones 150
+    // and 200 ms: shorter, and Sparrow starts missing them.
+    if (anim_timer)
+        lv_timer_set_period(anim_timer, anim_dense ? (anim_seq & 1 ? 150 : 200) : (anim_seq & 1 ? 250 : 350));
 }
 
 static void signed_done_cb(lv_event_t *) {
@@ -3844,10 +3862,8 @@ static void build_psbt_signed() {
     lv_obj_add_event_cb(qc, qr_full_open_cb, LV_EVENT_CLICKED, nullptr);
     place_bottom(btn_primary(scr, "Done", signed_done_cb));
     show(scr);
-    // Larger fragments (a denser QR) only for a PSBT past what 64 frames of 30 bytes
-    // carry; past 64 of 256 bytes (the most a part takes), more frames instead.
-    anim_frag = FRAGMENT_LEN;
-    while (ur_part_count(signed_len, anim_frag) > SIGNED_MAX_FRAMES && anim_frag < 256) anim_frag++;
+    anim_dense = ur_part_count(signed_len, FRAGMENT_LEN) > SIGNED_MAX_FRAMES;
+    anim_frag = anim_dense ? DENSE_FRAGMENT_LEN : FRAGMENT_LEN;
     signed_checksum = ur_checksum(signed_buf, signed_len);
     anim_seq = 0;
     anim_tick(nullptr);

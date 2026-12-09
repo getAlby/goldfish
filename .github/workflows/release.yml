@@ -29,6 +29,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # What changed, from CHANGELOG.md, before anything is built.
+      # Wrapped lines are joined: GitHub shows each line break in release notes.
+      - name: This release's changelog
+        run: |
+          mkdir -p dist
+          awk -v h="## $GITHUB_REF_NAME" '$0 == h || index($0, h " ") == 1 {f=1; next} /^## /{f=0} f' CHANGELOG.md | awk 'function out() { if (b != "") print b; b = "" } /^$/ { out(); print; next } /^- / { out(); b = $0; next } { sub(/^ +/, ""); b = b == "" ? $0 : b " " $0 } END { out() }' > dist/changes.md
+          grep -q . dist/changes.md || { echo "CHANGELOG.md needs a '## $GITHUB_REF_NAME' section"; exit 1; }
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: 0.13.9   # checked against the checksum this action version ships
@@ -76,7 +83,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           hash=$(cut -d' ' -f1 dist/SHA256SUMS)
-          cat > dist/notes.md <<EOF
+          # Every commit since the previous Goldfish release, one click away (not yet
+          # created, so the newest v* release is the previous one)
+          prev=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName \
+            -q '[.[] | select(.tagName | startswith("v"))][0].tagName // empty')
+          if [ -n "$prev" ]; then
+            printf '\n**Full changelog**: https://github.com/%s/compare/%s...%s\n' "$GITHUB_REPOSITORY" "$prev" "$GITHUB_REF_NAME" >> dist/changes.md
+          fi
+          { cat dist/changes.md; echo; echo '---'; echo; } > dist/notes.md
+          cat >> dist/notes.md <<EOF
           SHA-256 of \`firmware.uf2\`: \`$hash\`
 
           Check it before flashing, either way:
@@ -93,5 +108,5 @@ jobs:
           # Draft first, then publish: an immutable release can't take assets once published.
           gh release create "$GITHUB_REF_NAME" dist/firmware.uf2 dist/SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
-            --title "$GITHUB_REF_NAME" --notes-file dist/notes.md
+            --title "Goldfish $GITHUB_REF_NAME" --notes-file dist/notes.md
           gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false

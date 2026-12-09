@@ -136,17 +136,43 @@ function button(el, label, busy) {
 }
 
 // ---- link
+// Changes with every scan started, stopped or finished: a camera that took
+// a while to open (macOS's permission prompt) while the person moved on, or
+// after a code was already read, is not shown.
+let scanId = 0;
+// True once the camera runs for this scan.
 async function startScan(mode) {
-  await stopScan();
-  await call("scan_start", { mode });
+  const id = ++scanId;
+  // scanning from here on, so leaving this screen while the last camera
+  // stops or this one opens stops it
+  const was = scanning;
   scanning = true;
+  camera(false);
+  if (was) await invoke("scan_stop");
+  if (id !== scanId) return false;
+  try {
+    await call("scan_start", { mode });
+  } catch (e) {
+    if (id === scanId) scanning = false;
+    return false;
+  }
+  if (id !== scanId) return false;
   camera(true);
+  return true;
 }
 async function stopScan() {
   camera(false);
+  scanId++;
   if (!scanning) return;
   scanning = false;
   await invoke("scan_stop");
+}
+// A code read ends the scan the same way.
+function scanDone() {
+  scanning = false;
+  scanId++;
+  camera(false);
+  invoke("scan_stop");
 }
 
 // ---- camera preview
@@ -493,8 +519,7 @@ async function showDone() {
 }
 
 $("link-scan").onclick = async () => {
-  await startScan("key");
-  button($("link-scan"), "Looking for the QR…", true);
+  if (await startScan("key")) button($("link-scan"), "Looking for the QR…", true);
 };
 // One of: the intro (steps), the paste panel, the multisig panel.
 function linkPanel(name) {
@@ -513,9 +538,7 @@ function linkedFirst(o) {
 }
 $("link-import").onclick = async () => linkedFirst(await call("import_key", { text: $("link-text").value }));
 listen("key", (e) => {
-  scanning = false;
-  camera(false);
-  invoke("scan_stop");
+  scanDone();
   button($("link-scan"), "Scan QR", false);
   linkedFirst(e.payload);
 });
@@ -523,13 +546,11 @@ listen("key", (e) => {
 // ---- multisig: link from a descriptor or the cosigners' keys
 $("ms-keys").oninput = () => ($("ms-threshold-field").hidden = $("ms-keys").value.includes("multi("));
 $("ms-scan").onclick = async () => {
-  await startScan("text");
-  button($("ms-scan"), "Looking for the QR…", true);
+  if (await startScan("text")) button($("ms-scan"), "Looking for the QR…", true);
 };
 listen("text", (e) => {
-  scanning = false;
-  camera(false);
-  invoke("scan_stop");
+  if (!scanning) return; // read as its scan was stopped: not for this screen any more
+  scanDone();
   button($("ms-scan"), "Scan a key or descriptor", false);
   const text = e.payload.trim();
   $("ms-keys").value = text.includes("multi(") ? text : ($("ms-keys").value.trim() + "\n" + text).trim();
@@ -650,6 +671,7 @@ async function sync() {
     renderOverview(o);
     // payments just found may move Receive on, or allow more new addresses
     if (currentView === "receive") call("receive_address").then(showReceive, () => {});
+    if (currentView === "send") loadCoins(true); // spent coins go, new ones come
   } catch (e) {
     if (run !== syncRun || String(e) === "stopped") return error(""); // superseded or skipped: another sync follows
     syncState = "failed";
@@ -704,7 +726,9 @@ function renderAddress(r, qr, addr) {
 }
 $("w-send").onclick = () => {
   show("send");
+  sendAll(false);
   loadRates("s-rates", "s-fee");
+  loadCoins(false);
 };
 $("conn").onclick = () => $("w-settings").click();
 $("w-settings").onclick = () => {
@@ -1053,14 +1077,92 @@ $("up-btn").onclick = async () => {
 // ---- send
 $("s-form").onsubmit = async (ev) => {
   ev.preventDefault();
+  if (coinsLoading) return; // the ticks aren't known yet: none would mean every coin
+  const all = $("s-all").getAttribute("aria-pressed") === "true";
   showReview(
     await call("create_send", {
       to: $("s-to").value.trim(),
-      amountSat: Number($("s-amount").value),
+      amountSat: all ? null : Number($("s-amount").value),
       satPerVb: Number($("s-fee").value),
+      coins: pickedCoins().map((c) => c.outpoint),
     }),
   );
 };
+
+// "All": everything in the picked coins (or the wallet), less the fee
+function sendAll(on) {
+  $("s-all").setAttribute("aria-pressed", String(on));
+  $("s-amount").disabled = on;
+  $("s-amount").required = !on;
+  $("s-amount").placeholder = on ? "All, less the fee" : "sats";
+  if (on) $("s-amount").value = "";
+}
+$("s-all").onclick = () => sendAll($("s-all").getAttribute("aria-pressed") !== "true");
+
+// Coins: none ticked lets Dove choose; ticked ones are the only ones spent
+let coinList = [];
+let coinsLoading = false;
+let coinsAsked = 0; // the newest request; an older answer is stale
+// keepTicks: after a sync, ticks stay on the coins that are still there
+async function loadCoins(keepTicks) {
+  const ask = ++coinsAsked;
+  const keep = new Set(keepTicks ? pickedCoins().map((c) => c.outpoint) : []);
+  // Review waits for the list: submitted meanwhile, old or missing ticks
+  // could spend the wrong coins
+  coinsLoading = true;
+  $("s-form").querySelector("button.primary").disabled = true;
+  if (!keepTicks) {
+    // a fresh Send starts with nothing ticked
+    coinList = [];
+    $("s-coin-list").replaceChildren();
+    $("s-coins").hidden = true;
+    $("s-coins").open = false;
+  }
+  let fresh;
+  try {
+    fresh = await invoke("list_coins");
+  } catch (_) {
+    fresh = keepTicks ? null : []; // a failed refresh keeps the list it had
+  }
+  if (ask !== coinsAsked) return;
+  coinsLoading = false;
+  $("s-form").querySelector("button.primary").disabled = false;
+  if (!fresh) return;
+  coinList = fresh;
+  $("s-coin-list").replaceChildren(
+    ...coinList.map((c) => {
+      const li = document.createElement("li");
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = keep.has(c.outpoint);
+      box.onchange = coinsChanged;
+      const what = document.createElement("span");
+      what.className = "what";
+      const amt = document.createElement("span");
+      amt.className = "amt";
+      amt.textContent = btc(c.sat);
+      const sub = document.createElement("small");
+      sub.textContent = [shortId(c.address), c.change ? "change" : "", c.confirmed ? "" : "pending"].filter(Boolean).join(" · ");
+      what.append(amt, sub);
+      const label = document.createElement("label");
+      label.append(box, what);
+      li.append(label);
+      return li;
+    }),
+  );
+  // with one coin there's nothing to pick or merge
+  $("s-coins").hidden = coinList.length < 2;
+  coinsChanged();
+}
+function pickedCoins() {
+  const boxes = [...$("s-coin-list").querySelectorAll("input")];
+  return coinList.filter((_, i) => boxes[i]?.checked);
+}
+function coinsChanged() {
+  const picked = pickedCoins();
+  const sum = picked.reduce((s, c) => s + c.sat, 0);
+  $("s-coins-sum").textContent = picked.length ? `${picked.length} picked · ${btc(sum)}` : "Dove picks";
+}
 
 function showReview(r) {
   const paying = r.recipients.reduce((s, x) => s + x.sat, 0);
@@ -1154,9 +1256,7 @@ function onScan(ev) {
   if (ev.total > 1 || ev.percent) showProgress(ev);
   if (ev.sigs && !ev.signed_txid) {
     // a cosigner signed, more are needed: the QR now carries their signature
-    scanning = false;
-    camera(false);
-    invoke("scan_stop");
+    scanDone();
     renderSigs(ev.sigs);
     $("sign-progress").hidden = true;
     $("sign-who").textContent = "Show to the next signer";
@@ -1170,8 +1270,7 @@ function onScan(ev) {
   }
 }
 $("sign-scan").onclick = async () => {
-  await startScan("psbt");
-  button($("sign-scan"), "Reading the QR…", true);
+  if (await startScan("psbt")) button($("sign-scan"), "Reading the QR…", true);
 };
 $("sign-use").onclick = async () => {
   for (const line of $("sign-text").value.split(/\s+/).filter(Boolean)) onScan(await call("scan_text", { text: line }));
