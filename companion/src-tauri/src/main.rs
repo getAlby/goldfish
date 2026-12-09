@@ -784,10 +784,16 @@ fn broadcast_signed(via_server: bool, handle: AppHandle, state: State<Shared>) -
 }
 
 /// Download the latest release's firmware and check it; kept until installed.
+/// Through the wallet's proxy: Private's is the built-in Tor, so GitHub
+/// doesn't see this computer's IP either.
 #[tauri::command(async)]
 fn firmware_check(state: State<Shared>) -> Res<firmware::Release> {
-    let proxy = state.lock().unwrap().settings.server.proxy.clone();
-    let (release, uf2) = firmware::download_latest(proxy.trim())?;
+    let server = state.lock().unwrap().settings.server.clone();
+    let proxy = match server.resolve(bdk_wallet::bitcoin::Network::Bitcoin).1 {
+        "tor" => format!("http://{}", tor::proxy()?),
+        p => p.to_string(),
+    };
+    let (release, uf2) = firmware::download_latest(&proxy)?;
     state.lock().unwrap().firmware = Some(uf2);
     Ok(release)
 }

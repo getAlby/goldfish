@@ -217,6 +217,17 @@ mod tests {
         assert!(download_latest("socks5://127.0.0.1:9050").unwrap_err().contains("HTTP proxy"));
     }
 
+    /// The same over the built-in Tor's HTTP CONNECT, as Private downloads it:
+    /// `cargo test -- --ignored latest_release_over_tor --nocapture`
+    #[test]
+    #[ignore]
+    fn latest_release_over_tor() {
+        crate::tor::set_dir(std::env::temp_dir().join("dove-tor-test"));
+        let proxy = format!("http://{}", crate::tor::proxy().unwrap());
+        let (r, uf2) = download_latest(&proxy).unwrap();
+        assert!(r.tag.starts_with('v') && uf2.len() == r.size, "{r:?}");
+    }
+
     #[test]
     fn finds_and_writes_the_drive() {
         let root = std::env::temp_dir().join(format!("goldfish-fw-{}", std::process::id()));

@@ -180,7 +180,9 @@ Sparrow.
 - Update Goldfish (Settings → Update Goldfish), a screen of its own in three
   steps. Check for update downloads the latest release's firmware (the one
   `.uf2` its `SHA256SUMS` lists, `firmware.uf2` so far) by
-  tag (nothing goes to GitHub before that) and accepts it only if it matches
+  tag (nothing goes to GitHub before that), through the wallet's proxy
+  (Private's is the built-in Tor, which answers HTTP CONNECT for this, so
+  GitHub doesn't see your IP), and accepts it only if it matches
   the release's `SHA256SUMS` and is a UF2 image for the RP2350; the tag and
   SHA-256 are shown. That proves the file is the one the release lists, not
   who built it (the build attestation isn't checked here; the flasher page's
