@@ -379,7 +379,13 @@ can name any cosigner keys next to ours:
 - The seed must really be one of the keys: the key at the origin path the
   descriptor gives for our fingerprint has to be the xpub written there
 - A screen then shows M of N, every key's fingerprint and the first receive
-  address to check against the wallet app. Only "Use wallet" makes the device
+  address, and asks to check that address in the wallet app and on another
+  cosigner (on N−M others when that's more than one: an app that swapped
+  keys needs M of its own, and each device checks only its own key). A fingerprint is only a label the descriptor sets: a wallet app
+  could put its own key under a cosigner's fingerprint and this screen would
+  look the same, in Goldfish and in that app. The first address can't:
+  another cosigner's device, or a backup sheet made before, shows a
+  different one. Only "Use wallet" makes the device
   use it; leaving the screen drops it. Use wallet goes back to the Multisig
   screen when the scanner came from there, otherwise to the scanner
 - One wallet at a time: while one is in use the scanner doesn't take another

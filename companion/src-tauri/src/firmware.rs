@@ -106,6 +106,7 @@ pub fn check(uf2: &[u8], sums: &str) -> Res<String> {
 }
 
 /// Where Linux desktops mount removable drives.
+#[cfg(target_os = "linux")]
 pub fn mount_roots() -> Vec<PathBuf> {
     let user = std::env::var("USER").unwrap_or_default();
     let mut roots = vec![];
@@ -117,9 +118,37 @@ pub fn mount_roots() -> Vec<PathBuf> {
     roots
 }
 
+/// Where macOS mounts every drive.
+#[cfg(target_os = "macos")]
+pub fn mount_roots() -> Vec<PathBuf> {
+    vec![PathBuf::from("/Volumes")]
+}
+
+/// Windows has no folder of drives: each drive letter is its own root. Only
+/// removable ones, as the board's is: a network drive that's gone can keep
+/// a look at it waiting for seconds.
+#[cfg(target_os = "windows")]
+pub fn mount_roots() -> Vec<PathBuf> {
+    extern "system" {
+        fn GetDriveTypeW(root: *const u16) -> u32;
+    }
+    const DRIVE_REMOVABLE: u32 = 2;
+    ('A'..='Z')
+        .map(|c| format!("{c}:\\"))
+        .filter(|root| {
+            let wide: Vec<u16> = root.encode_utf16().chain([0]).collect();
+            unsafe { GetDriveTypeW(wide.as_ptr()) == DRIVE_REMOVABLE }
+        })
+        .map(PathBuf::from)
+        .collect()
+}
+
 /// A mounted RP2350 boot drive: its INFO_UF2.TXT names the board as RP2350.
+/// Looks at each root and the folders in it (a Windows drive letter is the
+/// drive; on Linux and macOS the drive is a folder in the root).
 pub fn find_drive(roots: &[PathBuf]) -> Option<PathBuf> {
-    roots.iter().filter_map(|r| std::fs::read_dir(r).ok()).flatten().flatten().map(|e| e.path()).find(|p| {
+    let inside = |r: &PathBuf| std::fs::read_dir(r).into_iter().flatten().flatten().map(|e| e.path());
+    roots.iter().flat_map(|r| std::iter::once(r.clone()).chain(inside(r))).find(|p| {
         std::fs::read_to_string(p.join("INFO_UF2.TXT")).is_ok_and(|info| info.contains("RP2350"))
     })
 }
@@ -188,6 +217,17 @@ mod tests {
         assert!(download_latest("socks5://127.0.0.1:9050").unwrap_err().contains("HTTP proxy"));
     }
 
+    /// The same over the built-in Tor's HTTP CONNECT, as Private downloads it:
+    /// `cargo test -- --ignored latest_release_over_tor --nocapture`
+    #[test]
+    #[ignore]
+    fn latest_release_over_tor() {
+        crate::tor::set_dir(std::env::temp_dir().join("dove-tor-test"));
+        let proxy = format!("http://{}", crate::tor::proxy().unwrap());
+        let (r, uf2) = download_latest(&proxy).unwrap();
+        assert!(r.tag.starts_with('v') && uf2.len() == r.size, "{r:?}");
+    }
+
     #[test]
     fn finds_and_writes_the_drive() {
         let root = std::env::temp_dir().join(format!("goldfish-fw-{}", std::process::id()));
@@ -197,6 +237,13 @@ mod tests {
         std::fs::create_dir_all(&boot).unwrap();
         std::fs::write(usb.join("notes.txt"), "hi").unwrap();
         assert_eq!(find_drive(&[root.clone(), PathBuf::from("/nonexistent")]), None);
+        // a Windows drive letter is the drive itself
+        std::fs::write(usb.join("INFO_UF2.TXT"), "Board-ID: RP2040").unwrap();
+        assert_eq!(find_drive(&[usb.clone()]), None);
+        std::fs::write(boot.join("INFO_UF2.TXT"), "Board-ID: RP2350").unwrap();
+        assert_eq!(find_drive(&[boot.clone()]), Some(boot.clone()));
+        std::fs::remove_file(boot.join("INFO_UF2.TXT")).unwrap();
+        std::fs::remove_file(usb.join("INFO_UF2.TXT")).unwrap();
 
         std::fs::write(boot.join("INFO_UF2.TXT"), "UF2 Bootloader v1.0\nModel: Raspberry Pi RP2350\nBoard-ID: RP2350\n").unwrap();
         let drive = find_drive(&[PathBuf::from("/nonexistent"), root.clone()]).unwrap();

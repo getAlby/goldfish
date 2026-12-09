@@ -59,6 +59,7 @@
   .alt { margin-top: 12px; font-size: 15px; color: var(--muted); }
   .alt a { color: inherit; }
   .alt a:hover { color: var(--text); }
+  .dl-for a[data-dove] { margin: 0 4px; white-space: nowrap; }
   .status { display: inline-flex; gap: 10px; align-items: baseline; text-align: left; margin-top: 24px; padding: 10px 16px;
             border: 1px solid var(--line); border-radius: 12px; color: var(--muted); font-size: 15px; max-width: 56ch; }
   .status b { background: var(--raised); color: var(--text); font-size: 12px; font-weight: 600; letter-spacing: .08em;
@@ -120,10 +121,17 @@
     <div class="lockup"><b><img src="dove-mark.svg" alt="">dove</b><small>by goldfish</small></div>
     <h1>Goldfish signs.<br>Dove does the rest.</h1>
     <p class="lede">The wallet app for your Goldfish. Dove shows your balance, prepares each payment and sends it once Goldfish has signed. It never sees your seed.</p>
-    <!-- Dove's releases are the dove-v* tags, published with --latest=false: /releases/latest is Goldfish's firmware. GitHub's search finds nothing for "dove-v", so the query is "dove" -->
-    <a class="cta" href="https://github.com/getAlby/goldfish/releases?q=dove&amp;expanded=true">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download for Linux</a>
-    <p class="alt">.deb or AppImage, x86-64 · or <a href="https://github.com/getAlby/goldfish/tree/master/companion#run">build it from source</a></p>
+    <!-- Dove's releases are the dove-v* tags, published with --latest=false: /releases/latest is Goldfish's firmware. GitHub's search finds nothing for "dove-v", so the query is "dove".
+         On deploy, pages.yml points each data-dove link at its file in the latest Dove release, and hides it if that release has none. The script below puts the visitor's system on the button. -->
+    <a class="cta" id="dove-dl" href="https://github.com/getAlby/goldfish/releases?q=dove&amp;expanded=true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span>Download Dove</span></a>
+    <p class="alt dl-for"><span id="dove-for">For</span>
+      <a data-dove="dmg" href="https://github.com/getAlby/goldfish/releases?q=dove&amp;expanded=true">macOS</a>
+      <a data-dove="exe" href="https://github.com/getAlby/goldfish/releases?q=dove&amp;expanded=true">Windows x64</a>
+      <a data-dove="appimage" href="https://github.com/getAlby/goldfish/releases?q=dove&amp;expanded=true">Linux AppImage</a>
+      <a data-dove="deb" href="https://github.com/getAlby/goldfish/releases?q=dove&amp;expanded=true">Linux .deb</a>
+      · or <a href="https://github.com/getAlby/goldfish/tree/master/companion#run">build it from source</a></p>
+    <p class="alt" id="dove-win" hidden>Windows warns the first time, as Dove isn't signed for it yet: choose More info, then Run anyway.</p>
     <div><p class="status"><b>Open source</b><span>Don't trust, verify.</span></p></div>
     <div class="win"><img src="img/wallet.webp" width="2000" height="840" alt="Dove's main window: the balance, Receive and Send, and recent activity, on signet"></div>
   </div>
@@ -183,5 +191,24 @@
 </main>
 
 <!-- layout:footer -->
+<script>
+  // The visitor's system on the button; the others stay in the line under it.
+  // A phone, a system Dove isn't built for, or one whose file the latest
+  // release doesn't have keeps "Download Dove" and the list.
+  (() => {
+    const ua = navigator.userAgent;
+    const platform = navigator.userAgentData?.platform || navigator.platform || ua;
+    const mobile = navigator.userAgentData?.mobile ?? (/Android|iPhone|iPad|iPod/.test(ua) || (/Mac/.test(platform) && navigator.maxTouchPoints > 1));
+    const os = mobile ? null : /Mac/i.test(platform) ? "dmg" : /Win/i.test(platform) ? "exe" : /Linux|X11/i.test(platform) && !/arm|aarch64/i.test(platform) ? "appimage" : null;
+    const link = os && document.querySelector(`[data-dove="${os}"]:not([hidden])`);
+    if (!link) return;
+    const cta = document.getElementById("dove-dl");
+    cta.href = link.href;
+    cta.querySelector("span").textContent = "Download for " + { dmg: "macOS", exe: "Windows", appimage: "Linux" }[os];
+    link.hidden = true;
+    document.getElementById("dove-for").textContent = "Also for";
+    document.getElementById("dove-win").hidden = os !== "exe";
+  })();
+</script>
 </body>
 </html>
