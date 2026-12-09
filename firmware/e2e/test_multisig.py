@@ -43,8 +43,8 @@ def key_end(key):
 
 
 def fingerprint_caption(fingerprint):
-    """A key's fingerprint as the check screen's caption ends: icon, then upper case."""
-    return "{FINGERPRINT} %s %s" % (fingerprint[:4].upper(), fingerprint[4:].upper())
+    """A key's fingerprint as the check screen's caption ends: its icon, then the fingerprint."""
+    return "{FINGERPRINT} %s %s" % (fingerprint[:4], fingerprint[4:])
 
 
 def scan_descriptor(dev, shown, wallet):
@@ -275,6 +275,23 @@ def test_swapped_cosigner_key_shows(dev):
     assert key_end(fake.desc.keys[2]) in seen["fake"]
     assert key_end(real.desc.keys[1]) in seen["fake"]   # the real cosigner's key stays as it was
     assert real.address(0) != fake.address(0)
+
+
+def test_ur_key_without_parent_shows_no_end(dev):
+    """A crypto-output key without its parent fingerprint is rebuilt with 0
+    there, so its xpub would end unlike the one the wallet app shows: the
+    check screen leaves that key's end out instead of showing a wrong one."""
+    wallet = two_of_three()
+    loaded(dev)
+    dev.tap("Scan QR")
+    dev.scan(ur_single(*wallet.descriptor_ur(no_parent=(1,))))
+    assert dev.screen == "MULTISIG", dev.text()
+    texts = dev.texts()
+    assert key_end(wallet.desc.keys[0]) in texts and key_end(wallet.desc.keys[2]) in texts
+    assert not any(t.startswith("\u2026") and t != key_end(wallet.desc.keys[0]) and t != key_end(wallet.desc.keys[2])
+                   for t in texts), texts
+    assert fingerprint_caption(wallet.fingerprints()[1]) in dev.text()
+    assert address_on_screen(dev) == wallet.address(0)
 
 
 def test_change_to_another_multisig_blocks_signing(dev):

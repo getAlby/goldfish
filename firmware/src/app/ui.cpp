@@ -3971,13 +3971,19 @@ static int ms_details(lv_obj_t *parent, int y) {
         size_t n = multisig_key(i, key, sizeof(key));
         if (n >= 12) snprintf(end, sizeof(end), "\xE2\x80\xA6%.4s %.4s %.4s", key + n - 12, key + n - 8, key + n - 4);
 
-        for (char *c = fp; *c; c++) *c = char(toupper(*c));
+        // The fingerprint in lower case, as Sparrow and the rest of Goldfish
+        // show it. Inter's glyphs differ in width: a wide fingerprint loses
+        // the caption's letter spacing rather than run into the card's edge.
         char cap_text[48];
         snprintf(cap_text, sizeof(cap_text), "%s \xC2\xB7 " ICON_FINGERPRINT " %s", name, fp);
         lv_obj_t *cap = caption(kc, cap_text);
+        if (lv_text_get_width(cap_text, strlen(cap_text), &inter_13, 1) > CARD_IW)
+            lv_obj_set_style_text_letter_space(cap, 0, 0);
         if (ours) lv_obj_set_style_text_color(cap, GREEN, 0);
         lv_obj_align(cap, LV_ALIGN_TOP_LEFT, 0, ky);
-        ky += 22;
+        ky += 20;
+        if (!end[0]) continue;   // a key rebuilt from a UR without its parent fingerprint
+        ky += 2;
         lv_obj_t *ki = text(kc, ICON_KEY, &inter_15, TEXT_3);
         lv_obj_align(ki, LV_ALIGN_TOP_LEFT, 0, ky + 1);
         lv_obj_align(text(kc, end, &mono_16, TEXT), LV_ALIGN_TOP_LEFT, 23, ky);

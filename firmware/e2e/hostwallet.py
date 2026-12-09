@@ -127,23 +127,25 @@ class Wallet:
             text = text.replace("/<0;1>/*", "/{0,1}/*")
         return add_checksum(text) if checksum else text
 
-    def descriptor_ur(self, no_fingerprint=(), no_path=()):
+    def descriptor_ur(self, no_fingerprint=(), no_path=(), no_parent=()):
         """crypto-output (BCR-2020-010) for a sortedmulti wallet, as Sparrow shows it.
         Keys at the indexes in `no_fingerprint` / `no_path` leave that part of
-        their origin out. Returns (UR type, CBOR) for ur_single() or ur_parts()."""
+        their origin out, those in `no_parent` their parent fingerprint. Returns (UR type, CBOR) for ur_single() or ur_parts()."""
         assert self.desc.is_basic_multisig and self.desc.is_sorted
         keys = []
         for n, k in enumerate(self.desc.keys):
             path = [] if n in no_path else [PathComponent(i & 0x7FFFFFFF, i >= 0x80000000) for i in k.origin.derivation]
             fingerprint = None if n in no_fingerprint else k.origin.fingerprint
-            keys.append(HDKey({
+            fields = {
                 "key": k.key.key.sec(),
                 "chain_code": k.key.chain_code,
                 "use_info": CoinInfo(None, 1),   # testnet
                 "origin": Keypath(path, fingerprint, len(path)),
                 "children": Keypath([PathComponent(0, False), PathComponent(None, False)], None, None),
-                "parent_fingerprint": k.key.fingerprint,
-            }))
+            }
+            if n not in no_parent:
+                fields["parent_fingerprint"] = k.key.fingerprint
+            keys.append(HDKey(fields))
         threshold = self.desc.miniscript.args[0].num
         out = Output([SCRIPT_EXPRESSION_TAG_MAP[401], SCRIPT_EXPRESSION_TAG_MAP[407]], MultiKey(threshold, [], keys))
         return "crypto-output", out.to_cbor()
