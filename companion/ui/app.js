@@ -105,8 +105,13 @@ async function call(cmd, args) {
   }
 }
 
-// Amounts as Goldfish shows them: BIP177 ₿ (whole sats), BTC underneath.
-const btc = (sat) => "₿" + Math.abs(sat).toLocaleString("en-US");
+// Amounts as Goldfish shows them: BIP177 ₿ (whole sats), or "sats" when picked
+// in Settings (Goldfish has the same switch); BTC underneath.
+let unit = localStorage.getItem("unit") === "sats" ? "sats" : "btc";
+function amount(sat) {
+  const n = Math.abs(sat).toLocaleString("en-US");
+  return unit === "sats" ? `${n} ${Math.abs(sat) === 1 ? "sat" : "sats"}` : "₿" + n;
+}
 const inBtc = (sat) => (sat / 1e8).toFixed(8) + " BTC";
 const fingerprint = (fp) => fp.slice(0, 4) + " " + fp.slice(4);
 const groups = (a) => a.match(/.{1,4}/g).join(" ");
@@ -218,11 +223,11 @@ function renderOverview(o) {
   $("w-show").hidden = !o.multisig;
   $("net").hidden = o.network === "bitcoin";
   $("net").textContent = o.network.charAt(0).toUpperCase() + o.network.slice(1); // "Signet"
-  $("bal").textContent = btc(o.confirmed_sat);
+  $("bal").textContent = amount(o.confirmed_sat);
   $("bal-btc").textContent = inBtc(o.confirmed_sat);
   $("bal-pending").hidden = !o.pending_sat;
   // unconfirmed, either way: incoming, or the change of our own send
-  $("bal-pending").textContent = `${btc(o.pending_sat)} unconfirmed`;
+  $("bal-pending").textContent = `${amount(o.pending_sat)} unconfirmed`;
   $("w-waiting").hidden = !waiting;
   $("txs").replaceChildren(
     ...o.txs.map((t) => {
@@ -248,7 +253,7 @@ function renderOverview(o) {
         when(t.time),
         !incoming && t.fee_rate ? `${t.fee_rate.toFixed(1)} sat/vB` : "",
       ].filter(Boolean).join(" · ");
-      li.querySelector(".amt").textContent = (incoming ? "+" : "−") + btc(t.net_sat);
+      li.querySelector(".amt").textContent = (incoming ? "+" : "−") + amount(t.net_sat);
       return li;
     }),
   );
@@ -645,6 +650,21 @@ $("w-send").onclick = () => {
   loadCoins(false);
 };
 $("conn").onclick = () => $("w-settings").click();
+// The unit amounts are shown in: kept on this computer, used at once.
+function showUnit() {
+  for (const r of document.querySelectorAll("[name=set-unit]")) r.checked = r.value === unit;
+  $("s-unit-pre").hidden = unit === "sats";
+  $("s-unit-post").hidden = unit !== "sats";
+  if (!$("s-amount").disabled) $("s-amount").placeholder = unit === "sats" ? "" : "sats";
+}
+for (const r of document.querySelectorAll("[name=set-unit]"))
+  r.onchange = () => {
+    unit = r.value;
+    localStorage.setItem("unit", unit);
+    showUnit();
+    if (current) renderOverview(current);
+  };
+showUnit();
 $("w-settings").onclick = () => {
   show("settings");
   $("set-url").value = modeOf(server) === "own" ? server.url : "";
@@ -844,7 +864,7 @@ function sendAll(on) {
   $("s-all").setAttribute("aria-pressed", String(on));
   $("s-amount").disabled = on;
   $("s-amount").required = !on;
-  $("s-amount").placeholder = on ? "All, less the fee" : "sats";
+  $("s-amount").placeholder = on ? "All, less the fee" : unit === "sats" ? "" : "sats";
   if (on) $("s-amount").value = "";
 }
 $("s-all").onclick = () => sendAll($("s-all").getAttribute("aria-pressed") !== "true");
@@ -890,7 +910,7 @@ async function loadCoins(keepTicks) {
       what.className = "what";
       const amt = document.createElement("span");
       amt.className = "amt";
-      amt.textContent = btc(c.sat);
+      amt.textContent = amount(c.sat);
       const sub = document.createElement("small");
       sub.textContent = [shortId(c.address), c.change ? "change" : "", c.confirmed ? "" : "pending"].filter(Boolean).join(" · ");
       what.append(amt, sub);
@@ -911,18 +931,18 @@ function pickedCoins() {
 function coinsChanged() {
   const picked = pickedCoins();
   const sum = picked.reduce((s, c) => s + c.sat, 0);
-  $("s-coins-sum").textContent = picked.length ? `${picked.length} picked · ${btc(sum)}` : "Dove picks";
+  $("s-coins-sum").textContent = picked.length ? `${picked.length} picked · ${amount(sum)}` : "Dove picks";
 }
 
 function showReview(r) {
   const paying = r.recipients.reduce((s, x) => s + x.sat, 0);
   show("sign");
-  $("rv-amount").textContent = btc(paying);
+  $("rv-amount").textContent = amount(paying);
   $("rv-btc").textContent = inBtc(paying);
   const rows = [
-    ...r.recipients.map((x) => [r.recipients.length > 1 ? btc(x.sat) : "To", groups(x.address), x.yours, x.reused]),
-    ["Fee", btc(r.fee_sat)],
-    ["Change", r.change_sat ? btc(r.change_sat) : "None"],
+    ...r.recipients.map((x) => [r.recipients.length > 1 ? amount(x.sat) : "To", groups(x.address), x.yours, x.reused]),
+    ["Fee", amount(r.fee_sat)],
+    ["Change", r.change_sat ? amount(r.change_sat) : "None"],
   ];
   $("review").replaceChildren(
     ...rows.flatMap(([k, v, yours, reused]) => {
