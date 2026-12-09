@@ -88,24 +88,29 @@
 
   /* ---- two ways to get one: the parts yourself, or a kit. The pick shows its details below. */
   .ways { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 28px; }
-  .way { display: flex; flex-direction: column; padding: 28px; border-radius: 16px; overflow: hidden; background: var(--raised); }
-  .way[aria-current="true"] { outline: 2px solid var(--text); outline-offset: 3px; }
+  .way { position: relative; display: flex; flex-direction: column; padding: 28px; border-radius: 16px; overflow: hidden;
+         background: var(--raised); }
+  /* pick one: a radio circle on each card, ticked on the pick */
+  .way::after { content: ""; position: absolute; top: 16px; left: 16px; width: 32px; height: 32px; border-radius: 50%;
+                background: var(--bg); box-shadow: inset 0 0 0 2px var(--rule), 0 1px 3px rgba(20, 34, 43, .15); }
+  .way[aria-current="true"] { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .way[aria-current="true"]::after { box-shadow: none; background: var(--accent) center / 18px no-repeat
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l5 5 9-10'/%3E%3C/svg%3E"); }
   .way img { display: block; width: calc(100% + 56px); max-width: none; margin: -28px -28px 24px; aspect-ratio: 16 / 9; object-fit: cover; }
   /* the bare board, a photo on white: multiplied, the white takes the card's colour */
   .way[data-way="diy"] img { object-fit: contain; padding: 20px 0 0; mix-blend-mode: multiply; }
-  /* the kit is the dark card with the orange button */
-  .way[data-way="kit"] { background: var(--text); color: #B9C4CA; }
+  /* the kit is the warm card with the orange button */
+  .way[data-way="kit"] { background: #FBEDE4; }
   .way[data-way="kit"] img { object-position: 50% 30%; }
-  .way[data-way="kit"] h2, .way[data-way="kit"] b { color: #FFFFFF; }
-  .way[data-way="kit"] > p, .way[data-way="kit"] ul { color: #B9C4CA; }
-  .way[data-way="kit"] li::before { color: #FF7A2F; }
-  .way[data-way="kit"] .btn { background: #FF7A2F; color: var(--text); }
+  .way[data-way="kit"] .btn { background: var(--accent); color: #FFFFFF; }
   .way h2 { margin: 0 0 6px; font-size: 26px; }
   .way > p { margin: 0 0 16px; }
   .way ul { list-style: none; margin: 0 0 14px; padding: 0; color: var(--muted); font-size: 16px; }
   .way li, .why li { position: relative; margin: 8px 0; padding-left: 28px; }
   .way li::before, .why li::before { content: "✓"; position: absolute; left: 0; color: var(--accent); font-weight: 700; }
   .way .btn { margin-top: auto; }
+  /* the whole card picks: the button's click area covers it */
+  .way .btn::before { content: ""; position: absolute; inset: 0; }
   .btn { display: inline-flex; align-items: center; justify-content: center; height: 48px; padding: 0 20px; border-radius: 12px; border: 0;
          background: var(--text); color: var(--bg); font: 600 16px var(--sans); text-decoration: none; cursor: pointer; }
   .btn.ghost { background: var(--raised); color: var(--text); }
@@ -116,7 +121,9 @@
      hidden button covers it; the pick's description and points go below the tiles, in .why. */
   @media (max-width: 760px) {
     .ways { grid-template-columns: 1fr 1fr; gap: 10px; }
-    .way { position: relative; padding: 14px; }
+    .way { padding: 14px; }
+    .way::after { top: 8px; left: 8px; width: 24px; height: 24px; }
+    .way[aria-current="true"]::after { background-size: 14px; }
     .way img { width: calc(100% + 28px); margin: -14px -14px 12px; aspect-ratio: 4 / 3; }
     .way[data-way="diy"] img { padding: 10px 0 0; }
     .way h2 { font-size: 17px; line-height: 1.25; margin: 0 0 4px; }
