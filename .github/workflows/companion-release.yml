@@ -102,7 +102,7 @@ jobs:
             printf '\n**Full changelog**: https://github.com/%s/compare/%s...%s\n' "$GITHUB_REPOSITORY" "$prev" "$GITHUB_REF_NAME" >> "$RUNNER_TEMP/notes/changes.md"
           fi
           cat > dist/notes.md <<EOF
-          Dove $version, the watch-only wallet app for Goldfish. Linux (x86-64) only. Not for real funds.
+          Dove $version, the watch-only wallet app for Goldfish. Linux (x86-64) only.
 
           $(cat "$RUNNER_TEMP/notes/changes.md")
 

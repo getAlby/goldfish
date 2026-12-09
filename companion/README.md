@@ -7,8 +7,9 @@ PSBT back from Goldfish's screen and broadcasts it. Draft brand name **Dove**
 (`marketing/companion/`).
 
 Status: 0.2, in Tauri 2, Linux desktop only: single-sig native segwit
-(`84h`) or `wsh(sortedmulti)` multisig, signet or mainnet. Not for real funds;
-the guides still use Sparrow.
+(`84h`) or `wsh(sortedmulti)` multisig, signet or mainnet.
+The first-use guide (`start/`) gives Dove's steps by default, with Sparrow's
+behind a toggle; its button and screen names must match `ui/`.
 
 ## Rules
 

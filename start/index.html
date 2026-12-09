@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>First use · Goldfish</title>
-<meta name="description" content="Using a Goldfish signer for the first time, on its own or as one signer of a multisig wallet: set up a seed, connect it to Sparrow, verify a receive address, and sign a transaction.">
+<meta name="description" content="Using a Goldfish signer for the first time, on its own or as one signer of a multisig wallet: set up a seed, connect it to Dove or Sparrow, verify a receive address, and sign a transaction.">
 <link rel="canonical" href="https://goldfish.getalby.com/start/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Goldfish">
 <meta property="og:title" content="First use · Goldfish">
-<meta property="og:description" content="Using a Goldfish signer for the first time, on its own or as one signer of a multisig wallet: set up a seed, connect it to Sparrow, verify a receive address, and sign a transaction.">
+<meta property="og:description" content="Using a Goldfish signer for the first time, on its own or as one signer of a multisig wallet: set up a seed, connect it to Dove or Sparrow, verify a receive address, and sign a transaction.">
 <meta property="og:url" content="https://goldfish.getalby.com/start/">
 <meta property="og:image" content="https://goldfish.getalby.com/img/social/start.png">
 <meta property="og:image:width" content="1200">
@@ -73,14 +73,20 @@
   .shots figure { margin: 0; width: 168px; }
   .steps .shots img { border-radius: 14px; border: 4px solid var(--text); background: var(--raised); }
   .shots figcaption { text-align: center; }
+  /* Dove's screens: its first-use card, and its window */
+  .shots.app figure { width: 224px; }
+  .steps .shots.app img { border: 1px solid var(--rule); border-radius: 14px; background: #fff; }
+  .steps figure.win img { border: 1px solid var(--rule); }
   .steps h3 { margin: 20px 0 6px; }
   .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 16px 0; }
   .pair figure { margin: 0; }
   @media (max-width: 520px) { .pair { grid-template-columns: 1fr; } }
 
-  /* ---- single-sig or multisig, and for multisig a new wallet or one that exists: radio buttons
-     that hide the other variant's steps and lines (the step numbers are CSS counters, so they
-     follow). The script at the end only keeps the choice in the address. */
+  /* ---- the wallet app (Dove or Sparrow), single-sig or multisig, and for multisig a new wallet
+     or one that exists: radio buttons that hide the other variant's steps and lines (the step
+     numbers are CSS counters, so they follow). The script at the end only keeps the choice in
+     the address. */
+  .segs { display: flex; flex-wrap: wrap; gap: 0 28px; }
   .seg { border: 0; padding: 0; margin: 28px 0 0; min-width: 0; }
   .seg legend { padding: 0; margin: 0 0 8px; color: var(--faint); font-size: 14px; font-weight: 500; }
   .seg div { display: inline-flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--raised); }
@@ -89,7 +95,10 @@
   .seg label:hover { color: var(--text); }
   .seg input { position: absolute; opacity: 0; pointer-events: none; }
   .seg label:has(:checked) { background: var(--text); color: var(--bg); }
+  .seg label img { width: 20px; height: 20px; margin-right: 8px; }
+  .seg label:has(:checked) .lit, .seg label:not(:has(:checked)) .dark { display: none; }
   .seg label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+  main:has(#a-dove:checked) .sparrow, main:has(#a-sparrow:checked) .dove,
   main:has(#w-single:checked) .multi, main:has(#w-multi:checked) .single,
   main:has(#u-first:checked) .again, main:has(#u-again:checked) .first { display: none; }
   .steps > li.choice { counter-increment: none; }
@@ -141,13 +150,22 @@
      send it out again. Goldfish holds the key and signs. The wallet app shows your balance and
      builds the transactions.</p>
 
-  <fieldset class="seg">
-    <legend>Your wallet</legend>
-    <div>
-      <label><input type="radio" name="wallet" id="w-single" value="single" checked>Single-sig</label>
-      <label><input type="radio" name="wallet" id="w-multi" value="multisig">Multisig</label>
-    </div>
-  </fieldset>
+  <div class="segs">
+    <fieldset class="seg">
+      <legend>Your wallet</legend>
+      <div>
+        <label><input type="radio" name="app" id="a-dove" value="dove" checked><img class="lit" src="dove-mark.svg" alt=""><img class="dark" src="dove-mark-dark.svg" alt="">Dove</label>
+        <label><input type="radio" name="app" id="a-sparrow" value="sparrow"><img src="sparrow.svg" alt="">Sparrow</label>
+      </div>
+    </fieldset>
+    <fieldset class="seg">
+      <legend>Key setup</legend>
+      <div>
+        <label><input type="radio" name="wallet" id="w-single" value="single" checked>Single-sig</label>
+        <label><input type="radio" name="wallet" id="w-multi" value="multisig">Multisig</label>
+      </div>
+    </fieldset>
+  </div>
 
   <ol class="steps">
     <li>
@@ -181,8 +199,8 @@
           <label><input type="radio" name="use" id="u-again" value="again">Subsequent use</label>
         </div>
       </fieldset>
-      <p class="first">You are creating the wallet in Sparrow now, with this seed as one of its keys.</p>
-      <p class="again">The wallet already exists in Sparrow, and this seed is one of its keys.</p>
+      <p class="first">You are creating the wallet in <span class="dove">Dove</span><span class="sparrow">Sparrow</span> now, with this seed as one of its keys.</p>
+      <p class="again">The wallet already exists in <span class="dove">Dove</span><span class="sparrow">Sparrow</span>, and this seed is one of its keys.</p>
     </li>
     <li class="multi first">
       <h2>Show your multisig key</h2>
@@ -202,7 +220,30 @@
         <figure><img src="../img/screens/5e_export_multisig.png" alt="Your key screen showing the QR code of Your multisig key" loading="lazy"><figcaption>Your multisig key</figcaption></figure>
       </div>
     </li>
-    <li class="multi first">
+    <li class="multi first dove">
+      <h2>Create the wallet in Dove</h2>
+      <p>Goldfish works together with a wallet app, sometimes called a coordinator. This guide uses
+         <a href="../wallet/">Dove</a>, the wallet app for Goldfish, on a computer with a webcam.
+         Dove runs on Linux for now: on another system, pick Sparrow above.</p>
+      <ol>
+        <li>Open Dove and click <b>Get started</b>, then choose <b>Multisig</b>.</li>
+        <li>Click <b>Scan a key or descriptor</b> and hold the Goldfish screen up to your webcam.
+            The key appears in the box. It starts with the fingerprint on the Goldfish screen.</li>
+        <li>Add the other signers' keys, each on its own line: scan them the same way, or paste them.</li>
+        <li>Set <b>Signatures needed</b>, for example 2 for a 2 of 3 wallet, and click
+            <b>Link multisig wallet</b>.</li>
+        <li><b>Back up your wallet</b>: the seeds alone can't bring a multisig wallet back. Click
+            <b>Print backup sheet</b> or <b>Save as file</b>, keep a copy with each seed backup,
+            then click <b>I saved it</b>.</li>
+        <li>Under <b>Lock Dove?</b>, set a password or click <b>Skip for now</b>.</li>
+      </ol>
+      <div class="shots app">
+        <figure><img src="img/dove_signers.webp" width="560" height="840" alt="Dove asking How many signers, with the choices One signer and Multisig" loading="lazy"><figcaption>Multisig</figcaption></figure>
+        <figure><img src="img/dove_multisig_keys.webp" width="560" height="840" alt="Dove's Multisig wallet step: three keys in the box, the button Scan a key or descriptor, Signatures needed set to 2, and Link multisig wallet" loading="lazy"><figcaption>Scan each key</figcaption></figure>
+        <figure><img src="img/dove_multisig_backup.webp" width="560" height="921" alt="Dove's Back up your wallet step: the descriptor, and the buttons Print backup sheet, Save as file, Copy descriptor and I saved it" loading="lazy"><figcaption>Back it up</figcaption></figure>
+      </div>
+    </li>
+    <li class="multi first sparrow">
       <h2>Create the wallet in Sparrow</h2>
       <p>Goldfish works together with a wallet app, sometimes called a coordinator. This guide uses
          <a href="https://sparrowwallet.com/">Sparrow Wallet</a> on a computer with a webcam.</p>
@@ -222,20 +263,29 @@
     <li class="multi">
       <h2>Show Goldfish the wallet</h2>
       <p>Goldfish has to know the whole wallet, not only its own key, before it verifies an
-         address or signs. Sparrow has that as the wallet's descriptor. Goldfish forgets it with
+         address or signs. <span class="dove">Dove</span><span class="sparrow">Sparrow</span> has that as the wallet's descriptor. Goldfish forgets it with
          the seed, so you scan it each time, right after loading the seed.</p>
       <ol>
-        <li>In Sparrow, open the wallet's <b>Settings</b> tab. Under <b>Script Policy</b>, next to the
+        <li class="dove first">Dove now says <b>Connect your signers</b> and shows the wallet as a QR code.</li>
+        <li class="dove again">In Dove, click <b>Connect your signers</b>. It shows the wallet as a QR code.</li>
+        <li class="sparrow">In Sparrow, open the wallet's <b>Settings</b> tab. Under <b>Script Policy</b>, next to the
             <b>descriptor</b>, click <b>show as QR code</b> and choose <b>low density</b>.
             If Sparrow offers UR or BBQr, pick UR.</li>
         <li>On Goldfish, tap <b>Wallet options</b>, <b>Multisig</b>, then <b>Load multisig</b>, and hold
-            it up to the code.</li>
+            it up to the code<span class="dove"> until it has all the parts</span>.</li>
         <li>Goldfish shows the wallet, for example <b>2 of 3 multisig</b>, with the fingerprint of
             every key. Yours is the one marked <b>This seed</b>. Check the fingerprints and the
-            first address against Sparrow.</li>
+            first address against <span class="dove">Dove</span><span class="sparrow">Sparrow</span>.</li>
         <li>Tap <b>Use wallet</b>. Multisig in Wallet options now says <b>2 of 3 in use</b>, and the
             Ready to sign screen carries the wallet's tag, such as 2 OF 3.</li>
+        <li class="dove first">In Dove, click <b>Open wallet</b>. Dove looks for the wallet's payments on the
+            Bitcoin network. The first time, that includes checking past blocks, which takes a while: if none of
+            the wallet's addresses has received anything yet, click <b>Skip: this wallet is new</b>.</li>
+        <li class="dove again">In Dove, click <b>Done</b>.</li>
       </ol>
+      <div class="shots app dove first">
+        <figure><img src="img/dove_multisig_connect.webp" width="560" height="1000" alt="Dove's Connect your signers step: the wallet as a QR code, then 2 of 3 multisig, the three cosigner fingerprints and the first address" loading="lazy"><figcaption>The wallet, in Dove</figcaption></figure>
+      </div>
       <div class="shots">
         <figure><img src="../img/screens/5g_multisig.png" alt="Multisig screen with Load multisig and Show my key" loading="lazy"><figcaption>Load multisig</figcaption></figure>
         <figure><img src="../img/screens/44_multisig_wallet.png" alt="2 of 3 multisig screen: Check it against your wallet app, three key fingerprints with This seed in green, the first address, and the buttons Cancel and Use wallet" loading="lazy"><figcaption>Check it, then Use wallet</figcaption></figure>
@@ -258,7 +308,30 @@
         <figure><img src="../img/screens/5_export_xpub.png" alt="Watch-only wallet screen showing a QR code of the public key" loading="lazy"><figcaption>The QR to scan</figcaption></figure>
       </div>
     </li>
-    <li class="single">
+    <li class="single dove">
+      <h2>Scan it with a wallet app</h2>
+      <p>Goldfish works together with a wallet app, sometimes called a coordinator. This guide uses
+         <a href="../wallet/">Dove</a>, the wallet app for Goldfish, on a computer with a webcam.
+         Dove runs on Linux for now: on another system, pick Sparrow above.</p>
+      <ol>
+        <li>Open Dove and click <b>Get started</b>, then choose <b>One signer</b>.</li>
+        <li>Click <b>Scan QR</b> and hold the Goldfish screen up to your webcam.</li>
+        <li>Under <b>Lock Dove?</b>, set a password or click <b>Skip for now</b>.</li>
+        <li>Dove says <b>Make sure it's yours</b> and shows the wallet's first address as a QR code.
+            On Goldfish, tap <b>Scan QR</b> and scan it. <b>Address verified</b> means Dove has the
+            wallet of this seed.</li>
+        <li>Click <b>Open wallet</b>, and check that the fingerprint at the top of Dove is the one on the
+            Goldfish screen. Dove looks for the wallet's payments on the Bitcoin network. The first time,
+            that includes checking past blocks, which takes a while: if this seed has never received
+            anything, click <b>Skip: this wallet is new</b>.</li>
+      </ol>
+      <div class="shots app">
+        <figure><img src="img/dove_signers.webp" width="560" height="840" alt="Dove asking How many signers, with the choices One signer and Multisig" loading="lazy"><figcaption>One signer</figcaption></figure>
+        <figure><img src="img/dove_link.webp" width="560" height="840" alt="Dove's Link your signer step, with the Scan QR button" loading="lazy"><figcaption>Scan QR</figcaption></figure>
+        <figure><img src="img/dove_verify.webp" width="560" height="840" alt="Dove's Make sure it's yours step: the wallet's first address as a QR code for Goldfish to scan, and the button Open wallet" loading="lazy"><figcaption>Make sure it's yours</figcaption></figure>
+      </div>
+    </li>
+    <li class="single sparrow">
       <h2>Scan it with a wallet app</h2>
       <p>Goldfish works together with a wallet app, sometimes called a coordinator. This guide uses
          <a href="https://sparrowwallet.com/">Sparrow Wallet</a> on a computer with a webcam.
@@ -280,14 +353,17 @@
       <p class="multi">The wallet can receive. Before you use an address, let Goldfish confirm that it
          belongs to the wallet.</p>
       <ol>
-        <li>In Sparrow, open a receive address. There is a QR code next to it.</li>
+        <li class="dove">In Dove, click <b>Receive</b>. It shows an address and its QR code.</li>
+        <li class="sparrow">In Sparrow, open a receive address. There is a QR code next to it.</li>
         <li>On Goldfish, tap <b>Scan QR</b> and scan that code. <b>Address verified</b> means
             the address belongs to your wallet.</li>
         <li class="multi">Check the same address on <b>all</b> your signers, each on its own device.
             Use it only if every one of them accepts it.</li>
         <li>From another wallet, send a small test amount to the address, ideally
             <b>1,000 to 10,000 sats</b>.</li>
+        <li class="dove">Dove shows the payment under <b>Activity</b> once it is in a block.</li>
       </ol>
+      <figure class="win dove single"><img src="../wallet/img/receive.webp" width="2000" height="1440" alt="Dove's Receive screen: an address as a QR code, with the line Scan it with Goldfish to verify it's yours" loading="lazy"><figcaption>Receive, in Dove</figcaption></figure>
       <div class="shots">
         <figure class="single"><img src="../img/screens/3_seed_loaded.png" alt="Ready to sign screen with the fingerprint, Wallet options and the Scan QR button at the bottom" loading="lazy"><figcaption>Tap Scan QR</figcaption></figure>
         <figure class="multi"><img src="../img/screens/49_menu_multisig.png" alt="Ready to sign screen with the 2 OF 3 tag, Wallet options and the Scan QR button at the bottom" loading="lazy"><figcaption>Tap Scan QR</figcaption></figure>
@@ -296,10 +372,18 @@
     </li>
     <li>
       <h2>Send some out again</h2>
-      <p>Sending takes two scans: the unsigned transaction goes from Sparrow to Goldfish, and the
+      <p>Sending takes two scans: the unsigned transaction goes from <span class="dove">Dove</span><span class="sparrow">Sparrow</span> to Goldfish, and the
          signed one comes back.</p>
-      <h3>From Sparrow to Goldfish</h3>
-      <ol>
+      <h3 class="dove">From Dove to Goldfish</h3>
+      <ol class="dove">
+        <li>In Dove, click <b>Send</b>. Paste the address you want to send to, enter the amount,
+            pick a fee rate and click <b>Review</b>.</li>
+        <li>Dove shows the transaction as an animated QR code.</li>
+        <li>On Goldfish, tap <b>Scan QR</b> and hold it up to the code until it has all the parts.</li>
+      </ol>
+      <figure class="win dove single"><img src="../wallet/img/sign_dialog.webp" width="1600" height="1036" alt="Dove's Review screen: the amount, fee and change next to a QR code to scan with Goldfish, and the button Scan signed QR" loading="lazy"><figcaption>Review, in Dove</figcaption></figure>
+      <h3 class="sparrow">From Sparrow to Goldfish</h3>
+      <ol class="sparrow">
         <li>In Sparrow, paste the address you want to send to and prepare the transaction.</li>
         <li>Press <b>Show QR</b><span class="multi">, not Sign: the key is on Goldfish, not in Sparrow.
             Then</span><span class="single"> and</span> choose <b>low density</b>. That makes an animated QR code
@@ -317,8 +401,18 @@
         <figure><img src="../img/screens/10_psbt_sign.png" alt="Confirm screen with send, fee, total and Slide to sign" loading="lazy"><figcaption>Slide to sign</figcaption></figure>
         <figure><img src="../img/screens/11_psbt_signed.png" alt="Signed screen with an animated QR code to scan with your wallet" loading="lazy"><figcaption>The signed transaction</figcaption></figure>
       </div>
-      <h3>From Goldfish back to Sparrow</h3>
-      <ol>
+      <h3>From Goldfish back to <span class="dove">Dove</span><span class="sparrow">Sparrow</span></h3>
+      <ol class="dove">
+        <li>Goldfish now shows the signed transaction as an animated QR code.</li>
+        <li>In Dove, click <b>Scan signed QR</b><span class="multi"> (for a 2 of 3 wallet the button
+            says <b>Scan signature 1 of 2</b>)</span> and hold the Goldfish screen up to your webcam.</li>
+        <li class="single">Dove says <b>Signed</b>. Click <b>Broadcast</b> to send the transaction.</li>
+        <li class="multi">Dove now has Goldfish's signature and says how many more are needed. Goldfish
+            adds one signature only, so show Dove's code to your next signer and scan what it signed,
+            until Dove has as many as the wallet asks for. Then it says <b>Signed</b>: click
+            <b>Broadcast</b> to send the transaction.</li>
+      </ol>
+      <ol class="sparrow">
         <li>Goldfish now shows the signed transaction as an animated QR code.</li>
         <li>In Sparrow, click the <b>scan</b> button and hold the Goldfish screen up to your webcam.</li>
         <li class="single">Sparrow now has the signed transaction and can send it.</li>
@@ -335,7 +429,7 @@
 </main>
 
 <script>
-  // Keep the two choices in the address (?wallet=multisig&use=again), so a link or a reload opens the same steps.
+  // Keep the choices in the address (?app=sparrow&wallet=multisig&use=again), so a link or a reload opens the same steps.
   (function () {
     var q = new URLSearchParams(location.search);
     document.querySelectorAll('.seg input').forEach(function (r) {
