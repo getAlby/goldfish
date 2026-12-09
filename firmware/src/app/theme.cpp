@@ -255,7 +255,7 @@ lv_obj_t *amount(lv_obj_t *parent, uint64_t v, lv_color_t c) {
     lv_obj_set_flex_align(col, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(col, 2, 0);
     char b[40];
-    fmt_btc(v, b, sizeof(b));
+    fmt_amount(v, b, sizeof(b));
     const lv_font_t *f = &inter_13;
     for (const lv_font_t *g : {&mono_22, &mono_16, &inter_15})
         if (width(b, g) <= CW) { f = g; break; }

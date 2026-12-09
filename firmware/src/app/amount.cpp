@@ -29,3 +29,29 @@ void fmt_btc_legacy(uint64_t v, char *out, size_t cap) {
     if (n) snprintf(out + o, cap - o, ".%.*s BTC", n, f);
     else snprintf(out + o, cap - o, " BTC");
 }
+
+void fmt_sats(uint64_t v, char *out, size_t cap) {
+    size_t o = group(v, out, cap);
+    snprintf(out + o, cap - o, v == 1 ? " sat" : " sats");
+}
+
+static AmountUnit unit = UNIT_BITCOIN;
+
+void amount_set_unit(AmountUnit u) { unit = u; }
+AmountUnit amount_unit() { return unit; }
+
+void fmt_amount(uint64_t v, char *out, size_t cap) {
+    if (unit == UNIT_SATS) fmt_sats(v, out, cap);
+    else fmt_btc(v, out, cap);
+}
+
+void fmt_fee_rate(uint64_t v, char *out, size_t cap) {
+    if (unit == UNIT_SATS) {
+        size_t o = group(v, out, cap);
+        snprintf(out + o, cap - o, " sat/vB");
+    } else {
+        size_t o = snprintf(out, cap, "\xE2\x82\xBF");
+        o += group(v, out + o, cap - o);
+        snprintf(out + o, cap - o, "/vB");
+    }
+}

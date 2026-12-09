@@ -102,8 +102,9 @@ Brightness: on any screen, drag down from the top edge for a panel with a
 brightness slider (1 to 100%, finer at the dim end); tap below it or drag it
 back up to close it. While it's open the screen stays at 10% or more, so a
 setting too dark to see can always be undone; below 10% it applies on closing. In a dim room a webcam overexposes a QR at full
-brightness: turn it down. Like everything else it's kept in RAM only:
-full brightness again after unplugging.
+brightness: turn it down. Under the slider, Amounts in picks ₿ (the default)
+or sats; a screen with amounts on it changes at once. Like everything else
+both are kept in RAM only: full brightness and ₿ again after unplugging.
 
 Screensaver: a minute untouched on Home or Wallet and the goldfish swims
 about, blowing the odd bubble and now and then thinking out loud ("Where was
@@ -288,7 +289,8 @@ Amounts follow [BIP177](https://github.com/bitcoin/bips/blob/master/bip-0177.med
 and [bitcoin.design](https://bitcoin.design/guide/designing-products/units-and-symbols/):
 whole bitcoins with the ₿ symbol (`₿150,000,000`), with the legacy BTC value
 (`1.5 BTC`) under each headline amount for checking against wallets that still
-show BTC. A long amount shrinks, then moves under its label; it's never
+show BTC. Picked in the brightness panel, the same whole numbers show as sats
+instead (`150,000,000 sats`, fee rates as `12 sat/vB`). A long amount shrinks, then moves under its label; it's never
 truncated or drawn over other text.
 
 Review follows SeedSigner's rules: every input must belong to the loaded seed,
@@ -521,7 +523,8 @@ pio test -e test
   amounts, testnet, foreign addresses, and a different seed loaded afterwards;
   multisig receive and change addresses, with and without the descriptor, and a
   single-key address of the seed flagged while the descriptor is loaded
-- Amounts: BIP177 and legacy BTC formatting from ₿0 to the 21M cap
+- Amounts: BIP177, sats and legacy BTC formatting from ₿0 to the 21M cap, and
+  the unit setting for amounts and fee rates
 - Made-up rolls: fair dice and coin sequences (rolled once, pasted in) pass;
   counting 123456…, no face twice in a row, too-even face counts, one face
   over and over, alternating and repeating coin patterns are flagged
@@ -619,6 +622,8 @@ before finalizing the transaction. Coins are made up; nothing is broadcast.
   starts on the back button, which isn't pressed), not from one further down,
   and closes from a tap below it (which doesn't reach the screen under it) or
   a drag back up
+- Amounts in sats: picked in the panel during a review, the overview under it
+  changes at once, and the addresses and Confirm screens after it follow
 - Made-up rolls: counted dice and patterned coins warned only after the last
   one; Start over clears them, "I really rolled these" gives SeedSigner's
   words for them; fair rolls go straight on

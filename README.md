@@ -75,7 +75,8 @@ the website has [a prompt to hand your own coding agent](https://goldfish.getalb
    device. Then sign that wallet's transactions as one of its cosigners
    (native segwit `wsh(sortedmulti)`).
 
-On any screen, drag down from the top edge to set the screen's brightness.
+On any screen, drag down from the top edge to set the screen's brightness and
+whether amounts show as `₿120,000` or `120,000 sats`.
 
 ## Quick start
 
