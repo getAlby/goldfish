@@ -319,7 +319,13 @@ async function makeCards() {
   const code = $('code').value;
   if (mode === 'own') {
     if (!own.length) own.push({ seed: [], lines: 'own', note: '' });
-    own.forEach((c, k) => { c.id = `${code}-O${String(k + 1).padStart(2, '0')}`; c.name = 'Your card ' + (k + 1); });
+    own.forEach((c, k) => {
+      const id = `${code}-O${String(k + 1).padStart(2, '0')}`;
+      // a new code makes new cards: shots already taken keep theirs, with the old id
+      if (c.id && c.id !== id) own[k] = c = { seed: [...c.seed], lines: 'own', note: c.note };
+      c.id = id;
+      c.name = 'Your card ' + (k + 1);
+    });
     cards = own;
   } else {
     cards = await Promise.all(LINES.map(async (lines, k) => {
@@ -618,6 +624,7 @@ function drawShootCards() {
 }
 
 // ---- own cards: what the card says, typed (optional), and a note
+const shotOf = (c) => [...shots.values()].some((s) => s.card === c);
 function ownFields() {
   const c = cards[current];
   $('own-fields').hidden = !c || c.lines !== 'own';
@@ -629,6 +636,7 @@ function ownFields() {
 function checkWords() {
   const ws = $('own-words').value.toLowerCase().split(/[^a-z]+/).filter(Boolean);
   const bad = ws.filter((w) => !WORDS.includes(w));
+  if (cards[current].seed.join(' ') !== ws.join(' ')) unsaved ||= shotOf(cards[current]);
   cards[current].seed = ws;
   $('own-check').textContent = !ws.length ? '' : bad.length ? 'Not BIP-39 words: ' + bad.join(', ') + ' (keep them if that is what the card says)' : ws.length + ' words';
 }
@@ -870,7 +878,7 @@ async function start() {
     await makeCards();
   };
   $('own-words').oninput = checkWords;
-  $('own-note').oninput = () => { cards[current].note = $('own-note').value; };
+  $('own-note').oninput = () => { cards[current].note = $('own-note').value; unsaved ||= shotOf(cards[current]); };
   $('light').onchange = () => { drawShootCards(); };
   $('connect').onclick = async () => {
     let port;
