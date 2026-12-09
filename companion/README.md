@@ -9,8 +9,9 @@ PSBT back from Goldfish's screen and broadcasts it. Draft brand name **Dove**
 Status: 0.2, in Tauri 2, tried on Linux: single-sig native segwit
 (`84h`) or `wsh(sortedmulti)` multisig, signet or mainnet. Releases also have
 macOS and Windows builds; CI builds them, but nobody has scanned a QR with
-them on a real Mac or PC yet, and they aren't signed by a developer, so both
-systems warn before the first start. Not for real funds; the guides still use
+them on a real Mac or PC yet. The macOS one is signed with Alby's Developer
+ID and notarized by Apple; the Windows one isn't signed yet, so SmartScreen
+warns before the first start. Not for real funds; the guides still use
 Sparrow.
 
 ## Rules

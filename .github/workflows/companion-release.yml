@@ -7,9 +7,10 @@ name: Companion release
 # workflow at this tag:
 #   gh attestation verify dove-0.1.0-x86_64.AppImage --repo getAlby/goldfish \
 #     --signer-workflow getAlby/goldfish/.github/workflows/companion-release.yml --source-ref refs/tags/dove-v0.1.0
-# Unlike the firmware, these builds aren't reproducible. The macOS and Windows
-# builds aren't signed by a developer certificate yet (macOS gets an ad-hoc
-# signature only), so both systems warn before the first start.
+# Unlike the firmware, these builds aren't reproducible. The macOS build is
+# signed with Alby's Developer ID and notarized by Apple (the same certificate
+# and secrets as Alby Hub's); the Windows build isn't signed yet, so
+# SmartScreen warns before the first start.
 #
 # Goldfish's own releases are the v* tags (release.yml). A Dove release is
 # never marked "latest": Dove's firmware update and the website both take the
@@ -86,6 +87,15 @@ jobs:
           librsvg2-dev libclang-dev libfuse2 file
       - if: runner.os == 'macOS'
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      # A .dmg that macOS opens without a warning or none at all.
+      - name: Check the Apple signing secrets are set
+        if: runner.os == 'macOS'
+        env:
+          CERT: ${{ secrets.APPLE_DEVELOPER_CERTIFICATE_P12_BASE64 }}
+          ID: ${{ secrets.APPLE_USERNAME }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          [ -n "$CERT" ] && [ -n "$ID" ] && [ -n "$TEAM" ] || { echo "The APPLE_* secrets (as in getAlby/hub) are needed to sign and notarize"; exit 1; }
       # No cache: nothing an earlier run left goes into a release.
       - run: cargo test --locked
       - run: cargo install tauri-cli --version 2.12.6 --locked
@@ -100,7 +110,16 @@ jobs:
           done < <(grep -v '^#' ../appimage-tools.sha256)
       # On Windows Tauri fetches NSIS itself and checks it against hashes
       # built into tauri-cli.
+      # On macOS Tauri signs with the Developer ID, then has Apple notarize
+      # the app and staples the ticket.
       - run: cargo tauri build --ci --bundles ${{ matrix.bundles }} ${{ matrix.target && format('--target {0}', matrix.target) || '' }} -- --locked
+        env:
+          APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && secrets.APPLE_DEVELOPER_CERTIFICATE_P12_BASE64 || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_DEVELOPER_CERTIFICATE_PASSWORD || '' }}
+          APPLE_SIGNING_IDENTITY: "${{ runner.os == 'macOS' && 'Developer ID Application: Alby Inc.' || '' }}"
+          APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_USERNAME || '' }}
+          APPLE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
       - name: Check Tauri fetched no tool beyond the checked ones
         if: runner.os == 'Linux'
         run: |
@@ -166,7 +185,7 @@ jobs:
           Dove $version, the watch-only wallet app for Goldfish. Not for real funds.
 
           - Linux (x86-64): the .deb or the AppImage
-          - macOS (Intel and Apple silicon): the .dmg. Not signed by a developer yet: macOS refuses the first start; open System Settings, Privacy & Security, and choose Open Anyway.
+          - macOS (Intel and Apple silicon): the .dmg, signed by Alby and notarized by Apple
           - Windows (x64): the setup .exe. Not signed yet: on the SmartScreen warning choose More info, then Run anyway.
 
           $(cat "$RUNNER_TEMP/notes/changes.md")

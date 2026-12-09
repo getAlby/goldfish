@@ -28,7 +28,6 @@
     "category": "Finance",
     "shortDescription": "Watch-only wallet for Goldfish",
     "macOS": {
-      "signingIdentity": "-",
       "entitlements": "Entitlements.plist"
     }
   }
