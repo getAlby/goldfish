@@ -29,6 +29,7 @@ PAGES = {
     "wallet":    dict(here="wallet", note="Dove is an early preview, not for real funds yet."),
     "parts":     dict(here=None, note=NOTE),
     "flasher":   dict(here=None, note="The firmware is copied from this page to the board. Nothing is uploaded."),
+    "contribute": dict(here=None, note="Pictures stay in this page until you download them. Nothing is uploaded."),
     "assemble":  dict(here=None, note=NOTE),
     "cards":     dict(here=None, note="Save this page and print it offline."),
     "start":     dict(here=None, note=NOTE),
