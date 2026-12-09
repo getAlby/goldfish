@@ -29,8 +29,6 @@ struct MsInfo {
     bool testnet;                     // from the keys: tpub
     int ours;                         // index of the loaded seed's key
     uint8_t fingerprint[MS_MAX_KEYS][4];
-    uint16_t rebuilt;                 // bit i: key i came from a UR without its parent
-                                      // fingerprint, so its xpub isn't the one the app shows
 };
 
 // Parse a descriptor and check that the loaded seed's key at the path it
@@ -50,12 +48,6 @@ void multisig_clear();
 // The loaded seed's key in this wallet, at the path the descriptor gives for
 // it, as "[fingerprint/path]Zpub..." (Vpub on testnet). Returns its length, 0 if none.
 size_t multisig_export_key(char *out, size_t cap);
-// Key i of the wallet as the descriptor writes it: "xpub..." ("tpub..." on
-// testnet), as Sparrow shows a keystore's key unless switched to Zpub.
-// Its fingerprint is only a label; the key is what makes the wallet.
-// Returns its length, 0 if none, or if the key came from a crypto-output
-// without its parent fingerprint (the xpub ends differently from the app's).
-size_t multisig_key(int i, char *out, size_t cap);
 
 // True if `path` is our key's origin path followed by chain (0 receive,
 // 1 change) and an unhardened index.

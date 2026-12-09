@@ -1486,8 +1486,8 @@ static void build_multisig_key() {
               KEY_TAP_HINT);
 }
 
-// Every key's fingerprint and end, "This seed" marked, and the
-// first receive address: the check screen's details, below `y` in `parent`. Returns the height used.
+// Fingerprints with "This seed" marked, and the first receive address: the
+// check screen's details, below `y` in `parent`. Returns the height used.
 static int ms_details(lv_obj_t *parent, int y);
 
 static void build_multisig_options() {
@@ -3971,50 +3971,19 @@ static void ms_cancel_cb(lv_event_t *) { ui_goto(UI_SCAN); }   // leaving unconf
 
 static int ms_details(lv_obj_t *parent, int y) {
     const MsInfo *ms = multisig_info();
-    // Every key alike: its name and fingerprint, then how the key ends, each
-    // value with the icon that says what it is. Ours is the green one. A
-    // fingerprint is only a label anyone can copy, and so is a key's start;
-    // its end comes from the key, so that is what to compare with Sparrow.
-    lv_obj_t *kc = card(parent, CW, 0);
-    lv_obj_align(kc, LV_ALIGN_TOP_MID, 0, y);
-    const int lh = lv_font_get_line_height(&mono_16);
-    int ky = 0;
+    static char keys[MS_MAX_KEYS][20], fps[MS_MAX_KEYS][12];
+    KvRow rows[MS_MAX_KEYS];
     for (int i = 0; i < ms->n; i++) {
-        if (i) {
-            divider(kc, ky + 10);
-            ky += 20;
-        }
-        const bool ours = i == ms->ours;
-        char name[16], fp[12], key[120], end[24] = "";
-        if (ours) snprintf(name, sizeof(name), "THIS SEED");
-        else snprintf(name, sizeof(name), "KEY %d", i + 1);
         const uint8_t *f = ms->fingerprint[i];
-        snprintf(fp, sizeof(fp), "%02x%02x %02x%02x", f[0], f[1], f[2], f[3]);
-        // The last 12 characters, in fours counted from the end, as they
-        // end the xpub (tpub) Sparrow shows for this key.
-        size_t n = multisig_key(i, key, sizeof(key));
-        if (n >= 12) snprintf(end, sizeof(end), "\xE2\x80\xA6%.4s %.4s %.4s", key + n - 12, key + n - 8, key + n - 4);
-
-        // The fingerprint in lower case, as Sparrow and the rest of Goldfish
-        // show it. Inter's glyphs differ in width: a wide fingerprint loses
-        // the caption's letter spacing rather than run into the card's edge.
-        char cap_text[48];
-        snprintf(cap_text, sizeof(cap_text), "%s \xC2\xB7 " ICON_FINGERPRINT " %s", name, fp);
-        lv_obj_t *cap = caption(kc, cap_text);
-        if (lv_text_get_width(cap_text, strlen(cap_text), &inter_13, 1) > CARD_IW)
-            lv_obj_set_style_text_letter_space(cap, 0, 0);
-        if (ours) lv_obj_set_style_text_color(cap, GREEN, 0);
-        lv_obj_align(cap, LV_ALIGN_TOP_LEFT, 0, ky);
-        ky += 20;
-        if (!end[0]) continue;   // a key rebuilt from a UR without its parent fingerprint
-        ky += 2;
-        lv_obj_t *ki = text(kc, ICON_KEY, &inter_15, TEXT_3);
-        lv_obj_align(ki, LV_ALIGN_TOP_LEFT, 0, ky + 1);
-        lv_obj_align(text(kc, end, &mono_16, TEXT), LV_ALIGN_TOP_LEFT, 23, ky);
-        ky += lh;
+        if (i == ms->ours) snprintf(keys[i], sizeof(keys[i]), ICON_FINGERPRINT "  This seed");
+        else snprintf(keys[i], sizeof(keys[i]), ICON_FINGERPRINT "  Key %d", i + 1);
+        snprintf(fps[i], sizeof(fps[i]), "%02x%02x %02x%02x", f[0], f[1], f[2], f[3]);
+        rows[i] = {keys[i], fps[i], i == ms->ours ? GREEN : TEXT, i > 0};
     }
-    lv_obj_set_height(kc, ky + 2 * CARD_PY);
-    y += ky + 2 * CARD_PY + 8;
+    lv_obj_t *kc = kv_card(parent, rows, ms->n, &mono_16);
+    lv_obj_align(kc, LV_ALIGN_TOP_MID, 0, y);
+    lv_obj_update_layout(kc);
+    y += lv_obj_get_height(kc) + 8;
 
     char first[96] = "";
     multisig_address(0, 0, first, sizeof(first));
@@ -4034,13 +4003,14 @@ static void build_multisig() {
     char title[24];
     snprintf(title, sizeof(title), "%d of %d multisig", ms->m, ms->n);
     topbar(scr, title, ms_cancel_cb);
-    lv_obj_align(text(scr, "Check it against your wallet app", &inter_13, TEXT_3), LV_ALIGN_TOP_MID, 0, BAR + 2);
-    lv_obj_t *area = scroll_area(scr, BAR + 28);
-    int y = ms_details(area, 0);
-    // A swapped key looks right here and in the app that swapped it; another
-    // cosigner's device shows a different first address.
-    lv_obj_align(para(area, "Check this address on another cosigner too.", &inter_13, TEXT_3), LV_ALIGN_TOP_MID, 0,
-                 y + 10);
+    // The fingerprints are only labels the descriptor sets: a wallet app can
+    // put its own key under a cosigner's and this screen looks the same. The
+    // address it gives can't match on a real cosigner or a backup made earlier.
+    lv_obj_t *hint = para(scr, "Check the first address in your app and on another cosigner.", &inter_13,
+                          TEXT_3);
+    lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(hint, LV_ALIGN_TOP_MID, 0, BAR + 2);
+    ms_details(scroll_area(scr, BAR + 44), 0);
     bottom_pair(btn_ghost(scr, "Cancel", ms_cancel_cb, nullptr, TEXT), btn_primary(scr, "Use wallet", ms_use_cb));
     show(scr);
 }

@@ -308,26 +308,6 @@ void test_export_key() {
     TEST_ASSERT_EQUAL(0, multisig_export_key(out, 40));            // doesn't fit: nothing
 }
 
-// Every key of the wallet as the descriptor writes it.
-void test_keys() {
-    char key[120];
-    TEST_ASSERT_EQUAL(0, multisig_key(0, key, sizeof(key)));       // no wallet
-    TEST_ASSERT_EQUAL(MS_OK, load(MS_DESCRIPTOR));
-    struct wally_descriptor *d = nullptr;
-    TEST_ASSERT_EQUAL(WALLY_OK, wally_descriptor_parse(MS_DESCRIPTOR, nullptr, WALLY_NETWORK_NONE, 0, &d));
-    for (int i = 0; i < 3; i++) {
-        char *want = nullptr;
-        TEST_ASSERT_EQUAL(WALLY_OK, wally_descriptor_get_key(d, uint32_t(i), &want));
-        TEST_ASSERT_EQUAL(111, multisig_key(i, key, sizeof(key)));
-        TEST_ASSERT_EQUAL_STRING(want, key);
-        TEST_ASSERT_EQUAL_STRING_LEN("tpub", key, 4);
-        wally_free_string(want);
-    }
-    wally_descriptor_free(d);
-    TEST_ASSERT_EQUAL(0, multisig_key(3, key, sizeof(key)));       // no such key
-    TEST_ASSERT_EQUAL(0, multisig_key(1, key, 111));                // doesn't fit: nothing
-}
-
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_load);
@@ -349,6 +329,5 @@ int main() {
     RUN_TEST(test_ur_crypto_output_sparrow);
     RUN_TEST(test_no_replace);
     RUN_TEST(test_export_key);
-    RUN_TEST(test_keys);
     return UNITY_END();
 }

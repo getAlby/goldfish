@@ -20,7 +20,6 @@
 
 static struct wally_descriptor *desc;
 static MsInfo info;
-static uint16_t rebuilt_next;          // MsInfo::rebuilt for the descriptor multisig_load takes next
 static uint8_t seed_fp[4];             // the seed it was loaded with
 static uint32_t our_path[MAX_PATH_LEN];
 static size_t our_path_len;
@@ -42,16 +41,6 @@ bool multisig_loaded() {
 bool multisig_other_key() { return desc && wallet_has_seed() && !multisig_loaded(); }
 
 const MsInfo *multisig_info() { return multisig_loaded() ? &info : nullptr; }
-
-size_t multisig_key(int i, char *out, size_t cap) {
-    if (!multisig_loaded() || i < 0 || i >= info.n || cap == 0 || (info.rebuilt >> i & 1)) return 0;
-    char *key = nullptr;
-    if (wally_descriptor_get_key(desc, uint32_t(i), &key) != WALLY_OK) return 0;
-    size_t n = strlen(key);
-    if (n < cap) memcpy(out, key, n + 1);
-    wally_free_string(key);
-    return n < cap ? n : 0;
-}
 
 size_t multisig_export_key(char *out, size_t cap) {
     if (!multisig_loaded() || cap == 0) return 0;
@@ -247,7 +236,6 @@ MsResult multisig_load(const char *text, size_t len, bool replace) {
     multisig_clear();
     desc = d;
     info = found;
-    info.rebuilt = rebuilt_next;
     memcpy(our_path, path, sizeof(our_path));
     our_path_len = path_len;
     wallet_fingerprint(seed_fp);
@@ -303,7 +291,7 @@ static bool cbor_component(Cbor *c, uint32_t *out) {
 
 struct UrKey {
     const uint8_t *key, *chain_code;
-    bool testnet, has_fp, has_parent_fp;
+    bool testnet, has_fp;
     uint32_t fp, parent_fp;
     uint32_t path[MAX_PATH_LEN];
     size_t path_len;
@@ -375,7 +363,6 @@ static bool ur_hdkey(Cbor *c, UrKey *k) {
         } else if (key == 8) {
             if (!cbor_expect(c, 0, &v) || v > 0xFFFFFFFFu) return false;
             k->parent_fp = uint32_t(v);
-            k->has_parent_fp = true;
         } else if (!cbor_skip(c)) {
             return false;
         }
@@ -397,11 +384,9 @@ MsResult multisig_load_ur_output(const uint8_t *cbor, size_t len, bool replace) 
 
     static char text[MAX_TEXT];
     size_t o = size_t(snprintf(text, sizeof(text), "wsh(sortedmulti(%u", unsigned(m)));
-    uint16_t rebuilt = 0;   // keys without their parent fingerprint: rebuilt with 0 there
     for (uint64_t i = 0; i < n; i++) {
         UrKey k;
         if (!ur_hdkey(&c, &k)) return MS_BAD;
-        if (!k.has_parent_fp) rebuilt |= uint16_t(1u << i);
         if (!k.has_fp) return MS_NO_ORIGIN;
         if (!k.path_len) return MS_UNSUPPORTED;      // a fingerprint, but no path to find our key at
         bool testnet = k.testnet || (k.path_len >= 2 && k.path[1] == (BIP32_INITIAL_HARDENED_CHILD | 1));
@@ -427,10 +412,7 @@ MsResult multisig_load_ur_output(const uint8_t *cbor, size_t len, bool replace) 
     }
     if (c.p != c.end || o + 3 > sizeof(text)) return MS_BAD;
     memcpy(text + o, "))", 3);
-    rebuilt_next = rebuilt;
-    MsResult r = multisig_load(text, o + 2, replace);
-    rebuilt_next = 0;
-    return r;
+    return multisig_load(text, o + 2, replace);
 }
 
 // ------------------------------------------------------------ scripts
