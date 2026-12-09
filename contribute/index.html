@@ -313,6 +313,7 @@ const enc = new TextEncoder();
 const LINES = ['numbered', 'lined', 'plain'];   // make_sheets.py's fill cards, one of each
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const shots = new Map();   // "<light>/<card id>" -> shot
+let unsaved = false;       // shots changed since the last zip, so leaving after it doesn't warn
 let cards = [];            // [{id: '<code>-F01', name: 'Card 1', seed, lines}]
 let current = 0;
 
@@ -435,10 +436,17 @@ const link = {
     while (performance.now() - this.last < 300) await new Promise((r) => setTimeout(r, 100));
     this.rx = new Uint8Array(0);
   },
-  async send(text) {
-    if (!this.port) return;
-    const w = this.port.writable.getWriter();
-    try { await w.write(enc.encode(text + '\n')); } finally { w.releaseLock(); }
+  // One write at a time: a second getWriter() while one is held throws "locked".
+  queue: Promise.resolve(),
+  send(text) {
+    const run = async () => {
+      if (!this.port) return;
+      const w = this.port.writable.getWriter();
+      try { await w.write(enc.encode(text + '\n')); } finally { w.releaseLock(); }
+    };
+    const p = this.queue.then(run);
+    this.queue = p.catch(() => {});
+    return p;
   },
 };
 
@@ -572,6 +580,7 @@ function got(shot) {
   for (const v of shot.still.data) mean += v;
   shot.mean = Math.round(mean / shot.still.data.length);
   shots.set(shot.light + '/' + card.id, shot);
+  unsaved = true;
   paint($('preview'), shot.still);
   $('shot-title').textContent = card.name;
   $('shot-meta').textContent = `Exposure ${shot.exp} lines, gain ${(shot.gain / 16).toFixed(1)}x, brightness ${shot.mean}`;
@@ -639,7 +648,7 @@ function drawReview() {
     const cap = el('figcaption', '', `${s.card.name} · ${s.light} `);
     if (s.error || s.moved > 15) cap.append(el('span', 'bad', s.error ? 'sharper picture failed ' : 'moved '));
     const rm = el('button', '', 'Remove');
-    rm.onclick = () => { shots.delete(key); drawReview(); drawShootCards(); };
+    rm.onclick = () => { shots.delete(key); unsaved = true; drawReview(); drawShootCards(); };
     cap.append(rm);
     f.append(c, cap);
     return f;
@@ -720,7 +729,8 @@ async function download() {
   for (const s of shots.values()) {
     const name = s.card.id + '_1.png';
     for (const kind of ['still', 'zoom']) {
-      if (!s[kind]) continue;
+      // a failed sharper picture is all zeros: leave it out rather than label it as a real one
+      if (!s[kind] || (kind === 'zoom' && s.error)) continue;
       const dir = kind + '/' + s.light;
       files.push([dir + '/' + name, await png(s[kind])]);
       (labels[dir] ||= []).push({
@@ -740,6 +750,7 @@ async function download() {
   a.href = URL.createObjectURL(await zip(files));
   a.download = `goldfish-handwriting-${$('code').value}.zip`;
   a.click();
+  unsaved = false;
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   $('download').disabled = false;
 }
@@ -873,7 +884,7 @@ async function start() {
     if (known.length === 1) connect(known[0]);
   }
 
-  window.addEventListener('beforeunload', (e) => { if (shots.size) e.preventDefault(); });
+  window.addEventListener('beforeunload', (e) => { if (unsaved) e.preventDefault(); });
 
   camdump = await loadFirmware('camdump.uf2', $('flash-camdump'), $('camdump-meta'), 'camdump (test firmware)');
   $('flash-camdump').onclick = () => flash(camdump, $('flash-camdump'), 'camdump-progress', 'camdump-status',
