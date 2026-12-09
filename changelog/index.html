@@ -49,6 +49,17 @@
   .intro { position: relative; display: grid; grid-template-columns: 1fr auto; gap: 32px; align-items: center; padding: 24px 0 8px; }
   .intro::before { content: ""; position: absolute; z-index: -1; right: -80px; top: -60px; width: 520px; height: 420px;
                    background: radial-gradient(closest-side, #FFE6D6, rgba(255, 230, 214, 0)); }
+  /* each product's latest release: its mark and wordmark (lowercase, as in a lockup), then the version */
+  .updating { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 28px; }
+  .updating p { flex-basis: 100%; font-size: 15px; color: var(--faint); }
+  .chip { display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px 8px 14px; border-radius: 99px;
+          background: var(--bg); border: 1px solid var(--rule); color: var(--text); font-size: 15px; font-weight: 600;
+          text-decoration: none; transition: border-color .15s; }
+  .chip img { display: block; height: 20px; width: auto; }
+  .chip b { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+  .chip .v { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+  .chip .arr { color: var(--faint); transition: translate .15s; }
+  .chip:hover { border-color: var(--faint); } .chip:hover .arr { translate: 2px 0; }
   .eyebrow { font-size: 14px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); margin: 0 0 12px; }
   /* as the screensaver (ui.cpp, saver_tick): a thought now and then in a plain box over the fish,
      rings rising from its mouth */
@@ -161,6 +172,12 @@
       <p class="eyebrow">Changelog</p>
       <h1>What's new</h1>
       <p class="lede">Goldfish is <span id="age">a few weeks</span> old and learning fast. Here's what it picked up, newest first.</p>
+      <div class="updating">
+        <p>Updating? See what's new in the latest version.</p>
+        <!-- pages.yml puts each product's latest version and its release page in the data-latest links -->
+        <a class="chip" data-latest="goldfish" href="https://github.com/getAlby/goldfish/releases/latest"><img src="../wallet/goldfish-mark.svg" alt="" width="33" height="19"><b>goldfish</b><span class="v">latest</span><span class="arr" aria-hidden="true">→</span></a>
+        <a class="chip" data-latest="companion" href="https://github.com/getAlby/goldfish/releases?q=dove&amp;expanded=true"><img src="../wallet/dove-mark.svg" alt="" width="22" height="22"><b>dove</b><span class="v">latest</span><span class="arr" aria-hidden="true">→</span></a>
+      </div>
     </div>
     <div class="tank" aria-hidden="true">
       <div class="swimmer">
@@ -195,6 +212,16 @@
     </div>
   </header>
 
+  <section class="week" id="dec-7" data-week="2026-12-07">
+    <div class="when"><h2><span class="ago"></span><span class="dates">7 December</span></h2></div>
+
+    <div class="also">
+      <div class="grp d"><h4>Dove</h4><ul>
+        <li><b>Sending</b> lets you pick which coins to spend: tick them in the list under the fee. All sends everything in them, less the fee, so sending All to your own address merges them into one.</li>
+      </ul></div>
+    </div>
+  </section>
+
   <section class="week" id="nov-30" data-week="2026-11-30">
     <div class="when"><h2><span class="ago"></span><span class="dates">30 November – 3 December</span></h2></div>
 
@@ -211,6 +238,7 @@
       <div class="grp "><h4>Goldfish</h4><ul>
         <li><b>Multisig</b> has its own screen in Wallet options: load a wallet, show your key, or leave it.</li>
         <li><b>Scan QR</b> zooms in when you tap the picture, so a descriptor printed on paper reads too.</li>
+        <li><b>The camera</b> in Waveshare's kit now shows its picture the right way up. If another camera shows it upside down, tap the rotate button on the scan screen.</li>
         <li><b>Child seed</b> can sign right away: Use it swaps your seed for the child, so there are no words to write down. Export hands it to another wallet as its words or a QR.</li>
         <li><b>Typing words and passphrases</b> is easier to get right: keys act when you lift your finger, Back keeps the word you entered, and a new passphrase is shown in full before it's used.</li>
         <li><b>Scan seed</b> takes a Compact SeedQR only from a QR in byte mode, as SeedSigner does, so a short QR made in number or capital-letter mode is no longer mistaken for a seed.</li>
@@ -220,11 +248,14 @@
       <div class="grp d"><h4>Dove</h4><ul>
         <li><b>Finding your payments</b> is private by default: Dove asks Bitcoin's own network over its built-in Tor, so no server learns your addresses. The first sync shows its progress and the time left.</li>
         <li><b>The multisig backup sheet</b> is easier to restore from: the descriptor gets its own page as a few small QR codes, with reminders about passphrases and fingerprints.</li>
+        <li><b>Scanning Goldfish's QR codes</b> with your webcam works from further away and a little out of focus: Dove reads them with a port of ZXing, the reader Sparrow uses, at a higher camera resolution. While it reads a signed transaction, it shows how many parts of the animation it has, from the first one.</li>
       </ul></div>
       <div class="grp s"><h4>Site and case</h4><ul>
         <li><b>Assembly</b> has a 3D demo, step by step, on the front page and in <a href="../assemble/">the assembly guide</a>.</li>
         <li><b><a href="../#verify">Has it been audited?</a></b> now has a prompt to copy into your own coding agent, so it can check Goldfish's security claims against the code. Don't trust, verify.</li>
         <li><b>A <a href="../blog/">Blog</a></b> starts with <a href="../blog/why-we-built-goldfish/">why we built Goldfish</a>: the year that made people ask whether their bitcoin is safe, and the question Goldfish started from.</li>
+        <li><b>A <a href="../compare/">Compare</a> page</b> puts Goldfish next to other signers, starting with <a href="../compare/seedsigner/">SeedSigner</a>: what you buy, how long it takes to build, and where each does better.</li>
+        <li><b>A <a href="https://community.goldfish.getalby.com">Telegram community</a></b> is open: ask a question, show the case you printed, say what should come next. The front page links to it.</li>
       </ul></div>
     </div>
   </section>

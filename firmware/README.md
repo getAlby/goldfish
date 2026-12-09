@@ -73,6 +73,13 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
    a dim room; tap again to go back. After the
    plain fragments come fountain-coded mixes of them, as Sparrow and SeedSigner
    send, so a wallet that missed a frame doesn't wait a whole loop for it.
+   A signed PSBT past 64 of those parts (about 1.9 KB, say several inputs with
+   their previous transactions) goes in 256-byte parts instead: a 69-module
+   QR, 2 px a module full screen, with one fixed mask and a new frame every 150
+   or 200 ms. A webcam held still close to the screen reads them (Sparrow at
+   480p too): 5.8 KB in about 12 s in Sparrow and 8 s in the companion, which
+   sets the webcam's focus and exposure for the screen
+   (`docs/dense-qr-test.md`).
    In Sparrow, set the QR density to Low (in versions up to 2.2, the
    "Decrease Density" button; Sparrow remembers it): Medium and High codes are too dense
    for the camera's 240x180 picture, and their fragments (over 256 bytes)
@@ -83,8 +90,8 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
    outputs. At Sparrow's Low density (80-byte fragments) that makes about 10 KB:
    some 45 single-sig inputs, or 20 of a 2-of-3 multisig, with small previous
    transactions attached, which several inputs need (see PSBT review below;
-   Sparrow's QR leaves them out, so from Sparrow only one coin at a time
-   signs). On a board, scanning takes about 0.75 s per 80-byte fragment: some 25 s
+   Sparrow sends them when Goldfish's key was added as Krux). On a board,
+   scanning takes about 0.75 s per 80-byte fragment: some 25 s
    for 10 coins, 100 s for 40. With
    larger fragments the heap signs up to about 65 single-sig inputs, or 30
    multisig ones. A bigger one is refused, as soon as its first part is read
@@ -291,6 +298,10 @@ and an output that claims our fingerprint but doesn't verify blocks signing.
 gives for our fingerprint (BIP84 paths for single-sig); a multisig input's
 witness script must also be the descriptor's.
 
+An output of ours says which of the wallet's two lists it is on and where:
+`CHANGE ADDRESS #3` or `RECEIVE ADDRESS #3` above the address, numbered as
+Verify address numbers them. Any other output says just `ADDRESS`.
+
 An address of ours also has to be where a wallet app will look for it. The
 device keeps nothing, so it goes by the transaction: wallet apps scan 20
 addresses past the last one used (BIP 44's gap limit), and an input at index n
@@ -309,11 +320,12 @@ only its own input's amount, so otherwise a wallet app could ask twice for one
 payment, each time giving a different input's amount falsely, and combine the
 valid signature of each round into a transaction with a fee neither review
 showed. A lone input may come without: given falsely, its amount makes its
-only signature invalid. Sparrow's QR leaves previous transactions out for segwit wallets
-(2.5.2 always; its development source sends them to Krux and Jade keystores
-when there is more than one input), so with Sparrow a payment that spends
-one coin signs, and one that spends several is refused, saying to spend one
-coin at a time: select the coin in Sparrow's UTXOs tab. Dove (`companion/`)
+only signature invalid. Sparrow's QR leaves previous transactions out for segwit wallets,
+except to Krux and Jade keystores when there is more than one input (2.5.7 does;
+2.5.2 never sent them). It doesn't list Goldfish, so add Goldfish's key in Sparrow as an
+airgapped hardware wallet, Krux, whose import reads Goldfish's key QR (Jade's doesn't).
+With a watch-only key instead, a payment that spends one coin signs, and one that
+spends several is refused, saying the wallet app must include previous transactions. Dove (`companion/`)
 sends previous transactions whenever several coins are spent. A transaction without outputs,
 an input that is already finalized, a full previous transaction that isn't the
 one spent or disagrees with the witness UTXO, and a redeem script (or a witness
@@ -434,8 +446,8 @@ The toolchain archives (from URLs in the pinned platform) and LVGL come by URL,
 and PlatformIO checks no hash for those; the release workflow checks them against
 [`toolchain.sha256`](toolchain.sha256) before building.
 Each release tag (`v0.1.0`) gets a GitHub release, built by
-`.github/workflows/release.yml` on a clean runner: `firmware.uf2`, its
-`SHA256SUMS`, and a build provenance attestation that ties the file to that
+`.github/workflows/release.yml` on a clean runner: what changed, from that tag's section in [`CHANGELOG.md`](CHANGELOG.md) (no section,
+no release), then `firmware.uf2`, its `SHA256SUMS`, and a build provenance attestation that ties the file to that
 workflow and tag. Check a downloaded file either way:
 
 ```bash
@@ -581,9 +593,10 @@ before finalizing the transaction. Coins are made up; nothing is broadcast.
   an animated PSBT joined mid-cycle (fountain parts only) both ways and a base64 frame; the signed QR read in full screen;
   Scan QR's zoom chip, 1x to 2x and back, an address read at 2x, and the next scanner at 1x again;
   another seed's transaction, another wallet's address, and fake change;
+  a payment to our own receive address, with it and the change each named with its list and number;
   change at an index no wallet scans, warned about with its path, cancelled, then accepted and signed, and not
   warned about when a coin from the index before is spent; change in another account refused;
-  two coins without their previous transactions refused, saying what to do, and one coin signed;
+  two coins without their previous transactions refused, saying what the wallet app left out, and one coin signed;
   a transaction whose key has fingerprint `00000000` or no key path; 9 outputs;
   SIGHASH_NONE; a payment to bare multisig;
   a passphrase typed on the keyboard giving the key and signatures embit
@@ -757,6 +770,11 @@ computer, when a seed is loaded.
   it says why: `Chip id 0x…, not 0x5640` (camera not found or not an OV5640)
   or `No image within 1s` (no pixel clock or sync). If the image is
   blurry on an autofocus module, tune `CAM_FOCUS` in `src/board/camera.cpp`.
+- The picture is the right way up for the camera in Waveshare's -C kit
+  (`DC-5M21-5640-803-V1` on its ribbon). Some other OV5640 modules sit the
+  other way round in their holder (`FD5640 500W-V11`, from Amazon): the
+  rotate button in the top right of every scan screen turns the picture around,
+  until the device is unplugged (nothing is saved).
 
 ## Pin map
 
@@ -766,7 +784,7 @@ example (`C/02-CAM`, OV5640 over PIO) the camera driver is ported from.
 
 ## Next steps
 
-- Camera: test on hardware, tune focus and orientation
+- Camera: test on hardware, tune focus
 - Test against Sparrow end to end (testnet)
 - BBQr input
 - Secure boot with picotool

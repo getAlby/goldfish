@@ -838,6 +838,35 @@ fn fee_rate(sat_per_vb: f64) -> Res<FeeRate> {
 /// (RBF). Goldfish signs it like any other transaction.
 pub fn build_bump(wallet: &mut Wallet, txid: &str, sat_per_vb: f64) -> Res<Psbt> {
     let txid: Txid = txid.parse().map_err(err)?;
+    let rate = fee_rate(sat_per_vb)?;
+    // Coins merged into one of your own addresses have no change to pay the
+    // higher fee from, and nobody else to shortchange: the fee can come out
+    // of that output. A payment to someone else keeps its amount.
+    let lone = wallet
+        .get_tx(txid)
+        .filter(|t| t.tx_node.tx.output.len() == 1)
+        .map(|t| t.tx_node.tx.output[0].script_pubkey.clone())
+        .filter(|s| wallet.is_mine(s.clone()));
+    use bdk_wallet::error::CreateTxError::CoinSelection;
+    let psbt = match fee_bump(wallet, txid, rate, None)? {
+        Ok(psbt) => psbt,
+        // no other coins to add: the fee comes out of that output instead
+        Err(CoinSelection(_)) if lone.is_some() => fee_bump(wallet, txid, rate, lone)?.map_err(|e| match e {
+            CoinSelection(_) => "This one can't be sped up: what it sends can't cover a higher fee.".to_string(),
+            e => spend_error(e),
+        })?,
+        Err(e) => return Err(spend_error(e)),
+    };
+    Ok(for_goldfish(wallet, psbt))
+}
+
+/// `txid` again at `rate`; with `drain_to`, everything goes to that one script.
+fn fee_bump(
+    wallet: &mut Wallet,
+    txid: Txid,
+    rate: FeeRate,
+    drain_to: Option<ScriptBuf>,
+) -> Res<Result<Psbt, bdk_wallet::error::CreateTxError>> {
     use bdk_wallet::error::BuildFeeBumpError::*;
     let mut builder = wallet.build_fee_bump(txid).map_err(|e| match e {
         TransactionConfirmed(_) => "It's already confirmed, so there's nothing to speed up.".to_string(),
@@ -845,12 +874,52 @@ pub fn build_bump(wallet: &mut Wallet, txid: &str, sat_per_vb: f64) -> Res<Psbt>
         TransactionNotFound(_) => "That transaction isn't in this wallet any more. Refresh and try again.".to_string(),
         e => e.to_string(),
     })?;
-    builder.fee_rate(fee_rate(sat_per_vb)?).only_witness_utxo();
-    let psbt = builder.finish().map_err(spend_error)?;
-    Ok(for_goldfish(wallet, psbt))
+    builder.fee_rate(rate).only_witness_utxo();
+    if let Some(script) = drain_to {
+        builder.set_recipients(vec![]).drain_to(script);
+    }
+    Ok(builder.finish())
+}
+
+/// A coin this wallet can spend.
+#[derive(Serialize, Clone)]
+pub struct Coin {
+    /// txid:vout, what build_spend takes to pick it
+    pub outpoint: String,
+    pub sat: u64,
+    pub address: String,
+    pub confirmed: bool,
+    /// came back as change from a send of ours
+    pub change: bool,
+}
+
+/// Unspent coins, confirmed first, biggest first.
+pub fn coins(wallet: &Wallet) -> Vec<Coin> {
+    let mut coins: Vec<Coin> = wallet
+        .list_unspent()
+        .map(|u| Coin {
+            outpoint: u.outpoint.to_string(),
+            sat: u.txout.value.to_sat(),
+            address: Address::from_script(&u.txout.script_pubkey, wallet.network())
+                .map(|a| a.to_string())
+                .unwrap_or_else(|_| u.txout.script_pubkey.to_hex_string()),
+            confirmed: u.chain_position.is_confirmed(),
+            change: u.keychain == KeychainKind::Internal,
+        })
+        .collect();
+    coins.sort_by_key(|c| (!c.confirmed, std::cmp::Reverse(c.sat)));
+    coins
 }
 
 pub fn build_psbt(wallet: &mut Wallet, to: &str, amount_sat: u64, sat_per_vb: f64) -> Res<Psbt> {
+    build_spend(wallet, to, Some(amount_sat), sat_per_vb, &[])
+}
+
+/// A payment of `amount_sat` to `to`, or with `None` everything less the fee.
+/// `coins` (txid:vout) are the only ones it spends; empty lets the wallet
+/// choose. Everything from a few coins to one of your own addresses is how
+/// they're consolidated.
+pub fn build_spend(wallet: &mut Wallet, to: &str, amount_sat: Option<u64>, sat_per_vb: f64, coins: &[String]) -> Res<Psbt> {
     let address = to
         .trim()
         .parse::<Address<_>>()
@@ -859,17 +928,47 @@ pub fn build_psbt(wallet: &mut Wallet, to: &str, amount_sat: u64, sat_per_vb: f6
         .map_err(err)?;
     // Nodes don't relay outputs below the dust limit: say so before building.
     let min = address.script_pubkey().minimal_non_dust().to_sat();
-    if amount_sat < min {
+    if amount_sat.is_some_and(|a| a < min) {
         return Err(format!("That's too small to send. The minimum to this address is ₿{min}."));
     }
     let fee_rate = fee_rate(sat_per_vb)?;
+    let picked = coins
+        .iter()
+        .map(|c| c.parse::<OutPoint>().map_err(|_| format!("not a coin: {c}")))
+        .collect::<Res<Vec<_>>>()?;
     let mut builder = wallet.build_tx();
+    match amount_sat {
+        Some(a) => {
+            builder.add_recipient(address.script_pubkey(), Amount::from_sat(a));
+        }
+        None => {
+            builder.drain_to(address.script_pubkey());
+            if picked.is_empty() {
+                builder.drain_wallet();
+            }
+        }
+    }
+    if !picked.is_empty() {
+        builder
+            .add_utxos(&picked)
+            .map_err(|_| "A coin you picked is spent or gone. Refresh and pick again.".to_string())?
+            .manually_selected_only();
+    }
     builder
-        .add_recipient(address.script_pubkey(), Amount::from_sat(amount_sat))
         .fee_rate(fee_rate)
         // Previous transactions are added by for_goldfish, only when needed.
         .only_witness_utxo();
-    let psbt = builder.finish().map_err(spend_error)?;
+    let picked_any = !picked.is_empty();
+    let psbt = builder.finish().map_err(|e| match e {
+        // sending everything: what's short is only what's left after the fee
+        bdk_wallet::error::CreateTxError::CoinSelection(_) if amount_sat.is_none() => {
+            "That's too small to send once the fee is paid.".to_string()
+        }
+        e => {
+            let e = spend_error(e);
+            if picked_any { e.replace("the wallet has", "the coins you picked have") } else { e }
+        }
+    })?;
     Ok(for_goldfish(wallet, psbt))
 }
 
@@ -1160,6 +1259,10 @@ pub struct PsbtScanner {
 pub struct ScanProgress {
     pub percent: u8,
     pub done: bool,
+    /// of an animated QR: the parts of the message known so far, of `total`
+    /// (0 of 0 before the first part, or for a QR read in one go)
+    pub parts: usize,
+    pub total: usize,
 }
 
 impl PsbtScanner {
@@ -1201,9 +1304,9 @@ impl PsbtScanner {
     }
 
     pub fn progress(&self) -> ScanProgress {
-        let got = self.decoder.resolved_fragment_count().unwrap_or(0);
+        let got = self.decoder.resolved_fragment_count().unwrap_or(0).min(self.total);
         let percent = if self.total == 0 { 0 } else { (100 * got / self.total).min(99) as u8 };
-        ScanProgress { percent, done: false }
+        ScanProgress { percent, done: false, parts: got, total: self.total }
     }
 }
 
@@ -1402,6 +1505,41 @@ mod tests {
         }
         assert_eq!(got.unwrap(), psbt);
     }
+    #[test]
+    fn animated_psbt_reads_through_the_webcam_with_progress() {
+        // Goldfish's signed QR: 30-byte fragments, a part every 300 ms. Each
+        // part as a webcam sees it (2.5 pixels a module, a little turned and
+        // blurred), every third one missed as if the decoder were still busy:
+        // the fountain parts make up for it, and the part count only grows.
+        let a = parse_key_export(&abandon_export()).unwrap();
+        let mut w = a.wallet().unwrap();
+        fund_for_demo(&mut w, 100_000);
+        let to = w.peek_address(KeychainKind::External, 5).address.to_string();
+        let psbt = build_psbt(&mut w, &to, 30_000, 2.0).unwrap();
+        let mut enc = ur::Encoder::new(&cbor_bytes(&psbt.serialize()), 30, "crypto-psbt").unwrap();
+        let mut scan = PsbtScanner::default();
+        let (mut seen, mut parts, mut got) = (std::collections::HashSet::new(), 0, None);
+        for n in 0..300 {
+            let part = enc.next_part().unwrap().to_uppercase();
+            if n % 3 == 2 {
+                continue;
+            }
+            let frame = crate::camera::tests::shot(&[(&part, 260.0)], 2.5, 3.0);
+            let Some(text) = crate::camera::read_frame(&frame, 640, 480, &seen, false).0 else { continue };
+            assert_eq!(text, part);
+            seen.insert(text.clone());
+            if let Some(p) = scan.receive(&text).unwrap() {
+                got = Some(p);
+                break;
+            }
+            let p = scan.progress();
+            assert!(p.total > 1 && p.parts >= parts && p.parts < p.total, "{} of {}", p.parts, p.total);
+            parts = p.parts;
+        }
+        assert_eq!(got.unwrap(), psbt);
+        assert!(parts > 0);
+    }
+
     #[test]
     fn own_server_broadcasts_itself() {
         let own = |url: &str| ServerConfig { url: url.into(), proxy: String::new() }.own_server();
@@ -1874,6 +2012,91 @@ mod tests {
         let one = build_psbt(&mut w, to, 30_000, 1.0).unwrap();
         assert_eq!(one.inputs.len(), 1);
         assert!(one.inputs[0].non_witness_utxo.is_none());
+    }
+
+    #[test]
+    fn picked_coins_are_the_only_ones_spent() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        fund_for_demo(&mut w, 50_000);
+        let to = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl";
+        let c = coins(&w);
+        assert_eq!(c.iter().map(|c| c.sat).collect::<Vec<_>>(), [100_000, 50_000], "biggest first");
+        // left alone, the wallet would take the big one
+        let small = &c[1].outpoint;
+        let psbt = build_spend(&mut w, to, Some(30_000), 1.0, &[small.clone()]).unwrap();
+        assert_eq!(psbt.unsigned_tx.input.len(), 1);
+        assert_eq!(&psbt.unsigned_tx.input[0].previous_output.to_string(), small);
+        // and no more than them, even when they're not enough
+        let e = build_spend(&mut w, to, Some(80_000), 1.0, &[small.clone()]).unwrap_err();
+        assert!(e.contains("the coins you picked have ₿50000"), "{e}");
+        let gone = format!("{}:0", "00".repeat(32));
+        assert!(build_spend(&mut w, to, Some(10_000), 1.0, &[gone]).unwrap_err().contains("spent or gone"));
+    }
+
+    #[test]
+    fn consolidating_sends_everything_to_yourself() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        fund_for_demo(&mut w, 50_000);
+        fund_for_demo(&mut w, 20_000);
+        let own = receive_address(&mut w).address.to_string();
+        // all of them, nothing back as change
+        let all = build_spend(&mut w, &own, None, 1.0, &[]).unwrap();
+        assert_eq!((all.unsigned_tx.input.len(), all.unsigned_tx.output.len()), (3, 1));
+        let r = review(&w, &all, 1);
+        assert_eq!((r.recipients[0].yours, r.change_sat), (true, 0));
+        assert_eq!(r.recipients[0].sat + r.fee_sat, 170_000);
+        // just the two picked
+        let c = coins(&w);
+        let two = [c[1].outpoint.clone(), c[2].outpoint.clone()];
+        let some = build_spend(&mut w, &own, None, 1.0, &two).unwrap();
+        assert_eq!((some.unsigned_tx.input.len(), some.unsigned_tx.output.len()), (2, 1));
+        assert_eq!(some.unsigned_tx.output[0].value.to_sat() + some.fee().unwrap().to_sat(), 70_000);
+    }
+
+    #[test]
+    fn a_send_of_everything_can_be_sped_up() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        fund_for_demo(&mut w, 50_000);
+        let own = receive_address(&mut w).address.to_string();
+        let mut psbt = build_spend(&mut w, &own, None, 1.0, &[]).unwrap();
+        let sent = psbt.unsigned_tx.output[0].value.to_sat();
+        #[allow(deprecated)]
+        let signed = w.sign(&mut psbt, SignOptions { trust_witness_utxo: true, ..Default::default() }).unwrap();
+        assert!(signed);
+        let tx = psbt.extract_tx().unwrap();
+        let txid = tx.compute_txid();
+        w.apply_unconfirmed_txs([(tx, 1)]);
+        let bump = build_bump(&mut w, &txid.to_string(), 5.0).unwrap();
+        assert_eq!((bump.unsigned_tx.input.len(), bump.unsigned_tx.output.len()), (2, 1));
+        assert!(bump.unsigned_tx.output[0].value.to_sat() < sent, "the higher fee comes out of it");
+        assert!(build_bump(&mut w, &txid.to_string(), 5000.0).unwrap_err().contains("can't be sped up"));
+    }
+
+    #[test]
+    fn a_payment_without_change_keeps_its_amount_when_sped_up() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        let to = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx"; // BIP173's: not this wallet's
+        // all of it: one output, no change, like a payment whose change was dust
+        let mut psbt = build_spend(&mut w, to, None, 1.0, &[]).unwrap();
+        #[allow(deprecated)]
+        let signed = w.sign(&mut psbt, SignOptions { trust_witness_utxo: true, ..Default::default() }).unwrap();
+        assert!(signed);
+        let tx = psbt.extract_tx().unwrap();
+        let txid = tx.compute_txid();
+        w.apply_unconfirmed_txs([(tx, 1)]);
+        assert!(build_bump(&mut w, &txid.to_string(), 5.0).unwrap_err().starts_with("Not enough bitcoin"));
+    }
+
+    #[test]
+    fn all_of_too_little_says_so() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 500);
+        let to = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl";
+        assert_eq!(build_spend(&mut w, to, None, 5.0, &[]).unwrap_err(), "That's too small to send once the fee is paid.");
     }
 
     #[test]

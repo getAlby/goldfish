@@ -37,7 +37,7 @@ the website has [a prompt to hand your own coding agent](https://goldfish.getalb
 | Folder | What's in it |
 |---|---|
 | [`firmware/`](firmware) | PlatformIO firmware (RP2350, LVGL, libwally-core), desktop and browser simulators, tests |
-| [`companion/`](companion) | Dove (draft name), the wallet app for Goldfish (Linux desktop): a watch-only single-sig or multisig wallet that has Goldfish sign over QR codes; not for real funds |
+| [`companion/`](companion) | Dove (draft name), the wallet app for Goldfish (tried on Linux; untested macOS and Windows builds): a watch-only single-sig or multisig wallet that has Goldfish sign over QR codes |
 | [`case/`](case) | Printed case in gcad: glass on top, press-fit, no screws, STL and STEP exports |
 | [`hardware/`](hardware) | Parts list and board notes |
 | [`cards/`](cards) | Blank word and SeedQR cards for 12-word seeds, to print (open `index.html`, works offline) |
@@ -61,9 +61,9 @@ the website has [a prompt to hand your own coding agent](https://goldfish.getalb
 3. Sign transaction: Scan QR on the transaction from your wallet, check the
    amount, fee, change and every address, slide to sign, and scan the signed
    QR back into your wallet to broadcast it. A payment that spends several
-   coins needs each coin's previous transaction, to check the fee. Sparrow's
-   QR leaves them out, so from Sparrow you can spend one coin at a time;
-   Dove (`companion/`) sends them.
+   coins needs each coin's previous transaction, to check the fee. Sparrow
+   sends them when Goldfish's key was added as an airgapped hardware wallet,
+   Krux (it doesn't list Goldfish); Dove (`companion/`) sends them.
 4. Verify address: Scan QR on a receive address to confirm it belongs to your
    seed. Signing and verifying share the one scanner.
 5. Child seed: derive a BIP-85 child seed from your seed and a number, then

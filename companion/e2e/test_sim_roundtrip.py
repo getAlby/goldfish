@@ -20,6 +20,7 @@ from hostwallet import Seed, Wallet  # noqa: E402
 
 MNEMONIC = "crew marble private differ race truly blush basket crater affair prepare unique"
 STRANGER = Wallet.singlesig(Seed("abandon " * 11 + "about").key("84h/1h/0h")).address(0)
+OWN = Wallet.singlesig(Seed(MNEMONIC).key("84h/1h/0h")).address(5)
 CLI = COMPANION / "src-tauri" / "target" / "debug" / "companion-cli"
 
 
@@ -68,6 +69,48 @@ def test_companion_psbt_is_signed_by_goldfish(tmp_path):
         result, _ = cli("finalize", export, fields["PSBT"], stdin="\n".join(signed_frames) + "\n")
         assert len(result["TXID"]) == 64
         assert result["TX"].startswith("02000000000101")   # v2, segwit, one input
+        dev.tap("Done")
+    finally:
+        dev.close()
+
+
+def test_companion_consolidation_is_signed_by_goldfish(tmp_path):
+    """Send's All to one of your own addresses: one output, no change."""
+    subprocess.run(["pio", "run", "-e", "sim", "-s"], cwd=FIRMWARE, check=True)
+    subprocess.run(["cargo", "build", "-q", "--features", "cli", "--bin", "companion-cli"], cwd=COMPANION / "src-tauri", check=True)
+    dev = Device(tmp_path)
+    try:
+        load_by_words(dev, MNEMONIC)
+        dev.tap("Wallet options")
+        set_network(dev, "Testnet")
+        dev.tap("Connect wallet")
+        export = dev.read_qr()
+        dev.back()
+        dev.back()
+
+        fields, lines = cli("demo-psbt", export, OWN, "all")
+        frames = [l.split(" ", 1)[1] for l in lines if l.startswith("FRAME ")]
+        dev.tap("Scan QR")
+        dev.scan_animated(itertools.cycle(frames))
+        assert dev.screen == "PSBT_OVERVIEW", dev.text()
+        overview = dev.text()
+        assert "TO YOURSELF" in overview and "₿99,781" in overview, overview  # 100,000 less the fee
+        assert "None" in overview, overview  # no change
+        dev.tap("Check addresses")
+        while dev.screen == "PSBT_OUTPUT":
+            assert "YOUR ADDRESS" in dev.text(), dev.text()
+            dev.tap("Next address" if "Next address" in dev.texts() else "Continue")
+        assert dev.screen == "PSBT_SIGN", dev.text()
+        dev.slide()
+        assert dev.screen == "PSBT_SIGNED", dev.text()
+
+        signed_frames = []
+        for _ in range(120):
+            signed_frames.append(dev.read_qr())
+            dev.wait(200)
+        result, _ = cli("finalize", export, fields["PSBT"], stdin="\n".join(signed_frames) + "\n")
+        assert len(result["TXID"]) == 64
+        assert result["TX"].startswith("02000000000101")
         dev.tap("Done")
     finally:
         dev.close()

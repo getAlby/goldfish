@@ -6,9 +6,13 @@ transactions as PSBTs, shows them to Goldfish as QR codes, reads the signed
 PSBT back from Goldfish's screen and broadcasts it. Draft brand name **Dove**
 (`marketing/companion/`).
 
-Status: 0.2, in Tauri 2, Linux desktop only: single-sig native segwit
-(`84h`) or `wsh(sortedmulti)` multisig, signet or mainnet. Not for real funds;
-the guides still use Sparrow.
+Status: 0.2, in Tauri 2, tried on Linux: single-sig native segwit
+(`84h`) or `wsh(sortedmulti)` multisig, signet or mainnet. Releases also have
+macOS and Windows builds; CI builds them, but nobody has scanned a QR with
+them on a real Mac or PC yet. The macOS one is signed with Alby's Developer
+ID and notarized by Apple; the Windows one isn't signed yet, so SmartScreen
+warns before the first start. Not for real funds; the guides still use
+Sparrow.
 
 ## Rules
 
@@ -168,6 +172,11 @@ the guides still use Sparrow.
 - Fees: Fast / Normal / Slow suggestions from the server (next block, ~1 hour,
   ~1 day), fractional sat/vB, and Speed up (RBF) on a pending send, which
   Goldfish signs like any other transaction.
+- Coins: with two or more, Send lists them (confirmed first, biggest
+  first). Ticked ones are the only ones spent; none ticked lets the wallet
+  choose. All sends everything in them (or the whole wallet) less the fee,
+  with no change. To merge coins into one, tick them, pick All and send to
+  your own receive address; Goldfish shows it as a send to yourself.
 - Update Goldfish (Settings → Update Goldfish), a screen of its own in three
   steps. Check for update downloads the latest release's firmware (the one
   `.uf2` its `SHA256SUMS` lists, `firmware.uf2` so far) by
@@ -179,7 +188,8 @@ the guides still use Sparrow.
   you compare the tag with the corner of Goldfish's home screen. Then the
   update-mode steps: plug it into this computer, tap the version, Restart;
   Goldfish comes up as the `RP2350` drive, which Dove finds (`INFO_UF2.TXT`
-  under `/run/media/$USER`, `/media/$USER` or `/media`) and copies the file
+  under `/run/media/$USER`, `/media/$USER` or `/media` on Linux, `/Volumes`
+  on macOS, a drive letter on Windows) and copies the file
   onto. The board restarts as soon as the last block is in, so a final flush
   that fails because the drive is gone counts as done. An HTTP proxy in
   Settings is used; a SOCKS one refuses, rather than going around it.
@@ -194,7 +204,7 @@ the guides still use Sparrow.
 |---|---|
 | core: wallet logic, no UI (BDK, Electrum and Esplora, descriptors, PSBTs, UR codec, QR rendering) | `src-tauri/src/lib.rs` |
 | firmware update: GitHub release download, SHA256SUMS and UF2 checks, the RP2350 drive (tests inside) | `src-tauri/src/firmware.rs` |
-| app: Tauri commands, webcam QR reader (V4L2 + rqrr, in Rust because WebKitGTK's `getUserMedia` is unreliable), the page (plain HTML/JS, no build step) | `src-tauri/src/main.rs`, `src-tauri/src/camera.rs`, `ui/` |
+| app: Tauri commands, webcam QR reader (V4L2 on Linux, nokhwa on macOS and Windows; MJPEG at 1280x720 or YUYV at 640x480, read with rxing, a port of ZXing, the reader Sparrow uses; in Rust because WebKitGTK's `getUserMedia` is unreliable; scanning Goldfish's screen on Linux it turns autofocus off, sets a short exposure, steps the focus to where most frames read and starts there next time, and puts the camera's settings back after), the page (plain HTML/JS, no build step) | `src-tauri/src/main.rs`, `src-tauri/src/camera.rs`, `ui/` |
 | tests for core | `#[cfg(test)]` in `lib.rs` |
 | e2e: round trips with the firmware simulator, over QR codes both ways | `e2e/`, driving `src-tauri/src/bin/cli.rs` |
 
@@ -210,12 +220,12 @@ the guides still use Sparrow.
 
 ## Run
 
-Needs Rust, the Tauri Linux libraries (`libwebkit2gtk-4.1-dev` and friends),
-and libclang (the V4L2 bindings are generated at build time).
+Needs Rust; on Linux also the Tauri libraries (`libwebkit2gtk-4.1-dev` and
+friends) and libclang (the V4L2 bindings are generated at build time).
 
 ```bash
 cd src-tauri
-cargo run                 # the app; GOLDFISH_CAMERA=/dev/video2 for another camera
+cargo run                 # the app; GOLDFISH_CAMERA=/dev/video2 for another camera (a number on macOS and Windows)
 cargo test                # logic tests
 cd .. && uv run --with-requirements ../firmware/e2e/requirements.txt pytest e2e   # with the simulator
 ```
@@ -229,7 +239,8 @@ from the main checkout rather than a worktree).
 
 A `dove-v*` tag (`dove-v0.2.0`) runs `.github/workflows/companion-release.yml`:
 it checks the tag against the version in `Cargo.toml` and `tauri.conf.json`
-(bump both, and `Cargo.lock`, first), runs the tests, builds the `.deb` and
+(bump both, and `Cargo.lock`, first) and takes the release notes from that
+version's section in [`CHANGELOG.md`](CHANGELOG.md), refusing a tag without one, runs the tests, builds the `.deb` and
 the AppImage with `cargo tauri build` (the tools Tauri downloads for the
 AppImage are fetched first and checked against `appimage-tools.sha256`), and
 publishes them with `SHA256SUMS` and a build provenance attestation per file. The release is never marked
