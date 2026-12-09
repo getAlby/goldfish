@@ -37,7 +37,6 @@ qrcode = { version = "0.15", default-features = false, features = ["std", "svg"]
 rqrr = { version = "0.11", default-features = false }
 rxing = { version = "0.9.4", default-features = false, features = ["qrcode", "decoders", "multi_barcode_readers", "encoding_rs"] }
 zune-jpeg = "0.5"
-v4l = "0.14"
 base64 = "0.22"
 bdk_electrum = "0.24"
 tauri-plugin-opener = "2.7"
@@ -49,6 +48,13 @@ tokio = { version = "1", features = ["net", "io-util", "rt-multi-thread", "sync"
 tor-rtcompat = { version = "0.48", default-features = false, features = ["tokio", "rustls"] }
 tor-proto = { version = "0.48", default-features = false, features = ["stream-ctrl"] }
 tauri-plugin-dialog = "2.8"
+
+# The camera: V4L2 on Linux, AVFoundation on macOS, Media Foundation on Windows.
+[target.'cfg(target_os = "linux")'.dependencies]
+v4l = "0.14"
+
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+nokhwa = { version = "0.10.11", default-features = false, features = ["input-avfoundation", "input-msmf"] }
 
 [dev-dependencies]
 bdk_wallet = { version = "3.2", features = ["keys-bip39"] }
