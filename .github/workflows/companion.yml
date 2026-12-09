@@ -68,7 +68,7 @@ jobs:
     name: Companion builds on ${{ matrix.os }}
     strategy:
       matrix:
-        os: [macos-14, windows-2022]
+        os: [macos-15, windows-2022]
     runs-on: ${{ matrix.os }}
     defaults:
       run:

@@ -51,7 +51,7 @@ jobs:
         include:
           - os: ubuntu-22.04   # the oldest glibc the AppImage then runs on
             bundles: deb,appimage
-          - os: macos-14
+          - os: macos-15
             bundles: dmg
             target: universal-apple-darwin
           - os: windows-2022
