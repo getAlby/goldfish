@@ -917,10 +917,12 @@ const PORTS = {
   regtest: [18443, 18444],
 };
 const HOST = "192.168.1.10";
+const LOCAL = "127.0.0.1";
 function serverExample(kind) {
   const [rpc, peer] = PORTS[current?.network] || PORTS.bitcoin;
   return {
-    bitcoind: `bitcoind://user:password@${HOST}:${rpc}`,
+    // on this computer: no login, Dove reads the node's cookie
+    bitcoind: `bitcoind://${LOCAL}:${rpc}`,
     p2p: `p2p://${HOST}:${peer}`,
     electrum: `ssl://${HOST}:50002`,
     esplora: `https://${HOST}/api`,
@@ -932,8 +934,9 @@ for (const b of $("set-examples").querySelectorAll("button")) {
     const input = $("set-url");
     input.value = url;
     input.focus();
-    const at = url.indexOf(HOST);
-    input.setSelectionRange(at, at + HOST.length);
+    const host = url.includes(HOST) ? HOST : LOCAL;
+    const at = url.indexOf(host);
+    input.setSelectionRange(at, at + host.length);
   };
 }
 function pickSetServer(kind) {
