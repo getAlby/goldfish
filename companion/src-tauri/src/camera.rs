@@ -135,6 +135,24 @@ fn copy_grey(buf: &[u8], stride: usize, step: usize, w: usize, h: usize, out: &m
     }
 }
 
+/// Which of a camera's formats, each (MJPEG, width, height, frames a
+/// second), to ask for: as on Linux, MJPEG at 1280x720 if listed, else an
+/// uncompressed one nearest 640x480, else MJPEG nearest 1280x720; at the
+/// frame rate nearest 30.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+fn pick_format(formats: &[(bool, u32, u32, u32)]) -> Option<usize> {
+    let far = |a: u32, b: u32| (a as i64 - b as i64).abs();
+    (0..formats.len()).min_by_key(|&i| {
+        let (mjpeg, w, h, fps) = formats[i];
+        let (tier, tw, th) = match (mjpeg, w == 1280 && h == 720) {
+            (true, true) => (0, 1280, 720),
+            (false, _) => (1, 640, 480),
+            (true, false) => (2, 1280, 720),
+        };
+        (tier, far(w, tw).pow(2) + far(h, th).pow(2), far(fps, 30))
+    })
+}
+
 /// How an uncompressed frame from nokhwa (macOS, Windows) holds its grey
 /// picture.
 #[cfg_attr(target_os = "linux", allow(dead_code))]
@@ -758,11 +776,22 @@ fn capture(
     }
 
     let index = device.parse().map(CameraIndex::Index).unwrap_or_else(|_| CameraIndex::String(device.into()));
-    let want = RequestedFormat::with_formats(
-        RequestedFormatType::Closest(CameraFormat::new_from(1280, 720, FrameFormat::MJPEG, 30)),
-        FORMATS,
-    );
-    let opened = nokhwa::Camera::new(index, want).and_then(|mut cam| cam.open_stream().map(|_| cam));
+    // Opened with any format Dove reads, then set to the one `pick_format`
+    // chooses from the camera's list: nokhwa's own Closest only looks at one
+    // format at one exact size.
+    let opened = nokhwa::Camera::new(index, RequestedFormat::with_formats(RequestedFormatType::None, FORMATS)).and_then(|mut cam| {
+        let listed: Vec<CameraFormat> =
+            cam.compatible_camera_formats()?.into_iter().filter(|f| FORMATS.contains(&f.format())).collect();
+        let sizes: Vec<_> = listed
+            .iter()
+            .map(|f| (f.format() == FrameFormat::MJPEG, f.width(), f.height(), f.frame_rate()))
+            .collect();
+        if let Some(i) = pick_format(&sizes) {
+            cam.set_camera_requset(RequestedFormat::with_formats(RequestedFormatType::Exact(listed[i]), FORMATS))?;
+        }
+        cam.open_stream()?;
+        Ok(cam)
+    });
     let mut cam = match opened {
         Ok(c) => c,
         Err(e) => {
@@ -1064,6 +1093,19 @@ pub(crate) mod tests {
         assert_eq!(grey_stride(GreyLayout::Yuyv, 640 * 480, 640, 480), None);
         assert_eq!(grey_stride(GreyLayout::Nv12, 640 * 480, 640, 480), None);
         assert_eq!(grey_stride(GreyLayout::Grey, 0, 0, 0), None);
+    }
+
+    #[test]
+    fn picks_mjpeg_720p_else_uncompressed_near_vga() {
+        // a webcam on Windows: 1280x720 MJPEG wins, at 30 fps
+        let cam = [(false, 640, 480, 30), (true, 1280, 720, 15), (true, 1920, 1080, 30), (true, 1280, 720, 30)];
+        assert_eq!(pick_format(&cam), Some(3));
+        // a Mac's camera, no MJPEG: the uncompressed size nearest 640x480
+        let mac = [(false, 1920, 1080, 30), (false, 1280, 720, 30), (false, 640, 480, 30)];
+        assert_eq!(pick_format(&mac), Some(2));
+        // MJPEG only, not at 1280x720: the nearest size
+        assert_eq!(pick_format(&[(true, 640, 480, 30), (true, 1024, 768, 30)]), Some(1));
+        assert_eq!(pick_format(&[]), None);
     }
 
     #[test]

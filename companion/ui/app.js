@@ -128,14 +128,28 @@ function button(el, label, busy) {
 }
 
 // ---- link
+// Counts scan starts and stops: a camera that took a while to open (macOS's
+// permission prompt) while the person moved on is not shown.
+let scanId = 0;
+// True once the camera runs for this scan.
 async function startScan(mode) {
   await stopScan();
-  await call("scan_start", { mode });
+  const id = scanId;
+  // scanning already, so leaving this screen while the camera opens stops it
   scanning = true;
+  try {
+    await call("scan_start", { mode });
+  } catch (e) {
+    if (id === scanId) scanning = false;
+    return false;
+  }
+  if (id !== scanId) return false;
   camera(true);
+  return true;
 }
 async function stopScan() {
   camera(false);
+  scanId++;
   if (!scanning) return;
   scanning = false;
   await invoke("scan_stop");
@@ -421,8 +435,7 @@ async function showDone() {
 }
 
 $("link-scan").onclick = async () => {
-  await startScan("key");
-  button($("link-scan"), "Looking for the QR…", true);
+  if (await startScan("key")) button($("link-scan"), "Looking for the QR…", true);
 };
 // One of: the intro (steps), the paste panel, the multisig panel.
 function linkPanel(name) {
@@ -451,8 +464,7 @@ listen("key", (e) => {
 // ---- multisig: link from a descriptor or the cosigners' keys
 $("ms-keys").oninput = () => ($("ms-threshold-field").hidden = $("ms-keys").value.includes("multi("));
 $("ms-scan").onclick = async () => {
-  await startScan("text");
-  button($("ms-scan"), "Looking for the QR…", true);
+  if (await startScan("text")) button($("ms-scan"), "Looking for the QR…", true);
 };
 listen("text", (e) => {
   scanning = false;
@@ -1001,8 +1013,7 @@ function onScan(ev) {
   }
 }
 $("sign-scan").onclick = async () => {
-  await startScan("psbt");
-  button($("sign-scan"), "Reading the QR…", true);
+  if (await startScan("psbt")) button($("sign-scan"), "Reading the QR…", true);
 };
 $("sign-use").onclick = async () => {
   for (const line of $("sign-text").value.split(/\s+/).filter(Boolean)) onScan(await call("scan_text", { text: line }));

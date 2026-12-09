@@ -664,7 +664,12 @@ fn scan_start(mode: String, handle: AppHandle, state: State<Shared>) -> Res<()> 
     let screen = mode != "text";
     let camera = Camera::start(&device, screen, move |text| {
         let shared = h.state::<Shared>();
+        // A scan stopped or started again since (it can read a code before
+        // scan_start below sees that) leaves the wallet alone; true stops it.
         if mode == "text" {
+            if shared.lock().unwrap().scan_gen != gen {
+                return true;
+            }
             // a cosigner's key or a descriptor (the backup sheet's in parts), for the page to place
             return match texts.receive(&text) {
                 Ok(Some(text)) => {
@@ -675,7 +680,13 @@ fn scan_start(mode: String, handle: AppHandle, state: State<Shared>) -> Res<()> 
             };
         }
         if mode == "key" {
-            let linked = link(&mut shared.lock().unwrap(), &text);
+            let linked = {
+                let mut app = shared.lock().unwrap();
+                if app.scan_gen != gen {
+                    return true;
+                }
+                link(&mut app, &text)
+            };
             let linked = linked.and_then(|ov| save_settings(&h).map(|_| ov));
             return match linked {
                 Ok(ov) => {
@@ -688,7 +699,13 @@ fn scan_start(mode: String, handle: AppHandle, state: State<Shared>) -> Res<()> 
                 }
             };
         }
-        let event = feed(&mut shared.lock().unwrap(), &text);
+        let event = {
+            let mut app = shared.lock().unwrap();
+            if app.scan_gen != gen {
+                return true;
+            }
+            feed(&mut app, &text)
+        };
         // stop once a whole signed PSBT is in, enough signatures or not:
         // the next cosigner's QR is another scan
         let done = event.sigs.is_some();
