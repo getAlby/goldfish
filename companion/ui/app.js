@@ -909,23 +909,15 @@ $("b-form").onsubmit = async (ev) => {
 let setServer = "public";
 // each kind of server's usual address on the wallet's network: picking one
 // fills it in with the host selected, to type over
-const PORTS = {
-  bitcoin: [8332, 8333],
-  testnet: [18332, 18333],
-  testnet4: [48332, 48333],
-  signet: [38332, 38333],
-  regtest: [18443, 18444],
-};
+const RPC_PORTS = { bitcoin: 8332, testnet: 18332, testnet4: 48332, signet: 38332, regtest: 18443 };
 const HOST = "192.168.1.10";
 const LOCAL = "127.0.0.1";
 function serverExample(kind) {
-  const [rpc, peer] = PORTS[current?.network] || PORTS.bitcoin;
+  const rpc = RPC_PORTS[current?.network] || RPC_PORTS.bitcoin;
   return {
     // on this computer: no login, Dove reads the node's cookie
     bitcoind: `bitcoind://${LOCAL}:${rpc}`,
-    p2p: `p2p://${HOST}:${peer}`,
     electrum: `ssl://${HOST}:50002`,
-    esplora: `https://${HOST}/api`,
   }[kind];
 }
 for (const b of $("set-examples").querySelectorAll("button")) {
