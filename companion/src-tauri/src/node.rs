@@ -312,9 +312,21 @@ fn default_port(network: Network) -> u16 {
     }
 }
 
+/// Bitcoin Core's default data folder: `%APPDATA%\Bitcoin` on Windows,
+/// `~/Library/Application Support/Bitcoin` on macOS, `~/.bitcoin` elsewhere.
+fn default_data_dir() -> Res<std::path::PathBuf> {
+    let var = |name: &str| std::env::var_os(name).map(std::path::PathBuf::from).ok_or(format!("no {name} folder to find the node's cookie in"));
+    Ok(if cfg!(windows) {
+        var("APPDATA")?.join("Bitcoin")
+    } else if cfg!(target_os = "macos") {
+        var("HOME")?.join("Library/Application Support/Bitcoin")
+    } else {
+        var("HOME")?.join(".bitcoin")
+    })
+}
+
 fn default_cookie(network: Network) -> Res<std::path::PathBuf> {
-    let home = std::env::var_os("HOME").ok_or("no home folder to find the node's cookie in")?;
-    let dir = std::path::Path::new(&home).join(".bitcoin");
+    let dir = default_data_dir()?;
     Ok(match network {
         Network::Bitcoin => dir,
         Network::Testnet => dir.join("testnet3"),
