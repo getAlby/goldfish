@@ -404,8 +404,8 @@
       <input type="text" id="where" name="where" autocomplete="country-name" maxlength="80">
     </div>
     <div class="field">
-      <label for="email">Your email <span class="opt">Optional. Only to write to you about this kit.</span></label>
-      <input type="email" id="email" name="email" autocomplete="email" spellcheck="false" placeholder="you@example.com">
+      <label for="email">Your email <span class="opt">Only to write to you about this kit.</span></label>
+      <input type="email" id="email" name="email" autocomplete="email" spellcheck="false" placeholder="you@example.com" required>
     </div>
     <div class="row">
       <button type="submit" class="btn">Request my kit</button>
@@ -480,7 +480,7 @@ form.addEventListener('submit', (e) => {
     use: noCase ? null : data.get('use'),
     region: data.get('region'),
     region_other: data.get('region') === 'other' ? String(data.get('where') || '').trim() || null : null,
-    email: email || null,
+    email,
   });
   form.hidden = true;
   kits.forEach((k) => k.removeAttribute('aria-current'));
