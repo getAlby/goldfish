@@ -128,17 +128,43 @@ function button(el, label, busy) {
 }
 
 // ---- link
+// Changes with every scan started, stopped or finished: a camera that took
+// a while to open (macOS's permission prompt) while the person moved on, or
+// after a code was already read, is not shown.
+let scanId = 0;
+// True once the camera runs for this scan.
 async function startScan(mode) {
-  await stopScan();
-  await call("scan_start", { mode });
+  const id = ++scanId;
+  // scanning from here on, so leaving this screen while the last camera
+  // stops or this one opens stops it
+  const was = scanning;
   scanning = true;
+  camera(false);
+  if (was) await invoke("scan_stop");
+  if (id !== scanId) return false;
+  try {
+    await call("scan_start", { mode });
+  } catch (e) {
+    if (id === scanId) scanning = false;
+    return false;
+  }
+  if (id !== scanId) return false;
   camera(true);
+  return true;
 }
 async function stopScan() {
   camera(false);
+  scanId++;
   if (!scanning) return;
   scanning = false;
   await invoke("scan_stop");
+}
+// A code read ends the scan the same way.
+function scanDone() {
+  scanning = false;
+  scanId++;
+  camera(false);
+  invoke("scan_stop");
 }
 
 // ---- camera preview
@@ -421,8 +447,7 @@ async function showDone() {
 }
 
 $("link-scan").onclick = async () => {
-  await startScan("key");
-  button($("link-scan"), "Looking for the QR…", true);
+  if (await startScan("key")) button($("link-scan"), "Looking for the QR…", true);
 };
 // One of: the intro (steps), the paste panel, the multisig panel.
 function linkPanel(name) {
@@ -441,9 +466,7 @@ function linkedFirst(o) {
 }
 $("link-import").onclick = async () => linkedFirst(await call("import_key", { text: $("link-text").value }));
 listen("key", (e) => {
-  scanning = false;
-  camera(false);
-  invoke("scan_stop");
+  scanDone();
   button($("link-scan"), "Scan QR", false);
   linkedFirst(e.payload);
 });
@@ -451,13 +474,11 @@ listen("key", (e) => {
 // ---- multisig: link from a descriptor or the cosigners' keys
 $("ms-keys").oninput = () => ($("ms-threshold-field").hidden = $("ms-keys").value.includes("multi("));
 $("ms-scan").onclick = async () => {
-  await startScan("text");
-  button($("ms-scan"), "Looking for the QR…", true);
+  if (await startScan("text")) button($("ms-scan"), "Looking for the QR…", true);
 };
 listen("text", (e) => {
-  scanning = false;
-  camera(false);
-  invoke("scan_stop");
+  if (!scanning) return; // read as its scan was stopped: not for this screen any more
+  scanDone();
   button($("ms-scan"), "Scan a key or descriptor", false);
   const text = e.payload.trim();
   $("ms-keys").value = text.includes("multi(") ? text : ($("ms-keys").value.trim() + "\n" + text).trim();
@@ -985,9 +1006,7 @@ function onScan(ev) {
   if (ev.total > 1 || ev.percent) showProgress(ev);
   if (ev.sigs && !ev.signed_txid) {
     // a cosigner signed, more are needed: the QR now carries their signature
-    scanning = false;
-    camera(false);
-    invoke("scan_stop");
+    scanDone();
     renderSigs(ev.sigs);
     $("sign-progress").hidden = true;
     $("sign-who").textContent = "Show to the next signer";
@@ -1001,8 +1020,7 @@ function onScan(ev) {
   }
 }
 $("sign-scan").onclick = async () => {
-  await startScan("psbt");
-  button($("sign-scan"), "Reading the QR…", true);
+  if (await startScan("psbt")) button($("sign-scan"), "Reading the QR…", true);
 };
 $("sign-use").onclick = async () => {
   for (const line of $("sign-text").value.split(/\s+/).filter(Boolean)) onScan(await call("scan_text", { text: line }));

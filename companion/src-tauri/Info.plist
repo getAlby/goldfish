@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Tauri merges this into the macOS app's Info.plist. Without it the
+     camera never opens: macOS asks only apps that say why they want it. -->
+<plist version="1.0">
+<dict>
+  <key>NSCameraUsageDescription</key>
+  <string>Dove reads the signed transaction from Goldfish's screen.</string>
+</dict>
+</plist>
