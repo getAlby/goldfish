@@ -282,22 +282,21 @@
         </details>
         <div id="set-own" hidden>
           <label class="field"><span>Server</span><input id="set-url" spellcheck="false" autocomplete="off" placeholder="Pick one below, or type its address"></label>
-          <p class="field-hint">Pick the kind you run to fill in its usual address, then make the host your node's: 127.0.0.1 on this computer, or another computer's address, like 192.168.1.10 or umbrel.local. Saving says what your node offers, and what comes from other peers.</p>
+          <p class="field-hint">Pick yours to fill in its address, then put in your node's host.</p>
           <div class="card examples" id="set-examples">
-            <button type="button" data-kind="bitcoind"><span><b>Bitcoin Core</b> over its RPC</span><code></code><small>On this computer, no login is needed: Dove reads the node's cookie file. On another one, add its login, like <code>bitcoind://user:password@192.168.1.10:8332</code>, from <code>rpcuser</code> and <code>rpcpassword</code> in its <code>bitcoin.conf</code>. Pruned is fine.</small></button>
-            <button type="button" data-kind="p2p"><span><b>Bitcoin Core</b> as a peer</span><code></code><small>No login. Pruned is fine. Dove syncs from your node, and from other peers only for what it doesn't offer.</small></button>
-            <button type="button" data-kind="electrum"><span><b>Electrum server</b> Fulcrum, Electrs</span><code></code><small>Usually <code>ssl://</code> on port 50002, or <code>tcp://</code> on 50001 without SSL. A test network's server may use another port: see its settings.</small></button>
-            <button type="button" data-kind="esplora"><span><b>Esplora</b> your own mempool or Esplora</span><code></code><small>Its API's address, the one ending in <code>/api</code>. With Use Tor on, only at a local address; its proxy is an HTTP one.</small></button>
+            <button type="button" data-kind="bitcoind"><span><b>Bitcoin Core</b> over its RPC</span><code></code><small>No login needed on this computer. On another, add <code>user:password@</code> from its <code>bitcoin.conf</code>.</small></button>
+            <button type="button" data-kind="p2p"><span><b>Bitcoin Core</b> as a peer</span><code></code><small>No login.</small></button>
+            <button type="button" data-kind="electrum"><span><b>Electrum server</b> Fulcrum, Electrs</span><code></code><small>Or <code>tcp://</code> on port 50001.</small></button>
+            <button type="button" data-kind="esplora"><span><b>Esplora</b> your own mempool or Esplora</span><code></code><small>Its API, ending in <code>/api</code>.</small></button>
           </div>
           <label class="field" id="set-proxy-row"><span>Proxy</span><input id="set-proxy" spellcheck="false" autocomplete="off" placeholder="none: directly, or socks5://127.0.0.1:9050"></label>
-          <p class="field-hint">Your node is reached directly at a local address (192.168.…, 10.…, 172.16–31.…, 100.64–127.… as on Tailscale, a <code>.local</code> name, <code>localhost</code>), even with Use Tor on, as Tor can't reach it there. <code>bitcoind://</code> always reaches it directly, wherever it is, so not at an <code>.onion</code>. Other addresses, and other peers, go through Tor when it's on, else through your proxy if you set one.</p>
         </div>
         <button id="set-save" class="primary wide"><span>Save</span></button>
         <p class="ok" id="set-ok" hidden></p>
       </form>
       <form id="bd-form" class="bd-zone">
         <p class="label">Wallet created</p>
-        <p class="hint">Syncing on the Bitcoin network or with your node's filters looks for your payments in blocks from this date on, so the first sync is quicker. Empty: every block since 2017. Not sure? Pick a date a bit earlier: a payment before it isn't found. Moving it earlier later on checks only the blocks before the old date.</p>
+        <p class="hint">The first sync looks for payments from this date on. Not sure? Pick an earlier one.</p>
         <label class="field"><span>Date</span><input id="bd-date" type="date" min="2017-08-01" placeholder="YYYY-MM-DD" spellcheck="false" autocomplete="off"></label>
         <button id="bd-save" class="secondary wide"><span>Save date</span></button>
         <button type="button" id="bd-clear" class="link" hidden>Clear date</button>
