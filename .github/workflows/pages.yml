@@ -243,6 +243,21 @@ jobs:
             [ -n "${2:-}" ] || continue
             sed -i -E "/data-latest=\"$1\"/ { s#href=\"[^\"]*\"#href=\"https://github.com/$GITHUB_REPOSITORY/releases/tag/$2\"#; s#<span class=\"v\">latest</span>#<span class=\"v\">$3</span># }" site/changelog/index.html
           done
+          # Dove's page links each file of its latest release, and hides the
+          # systems that release has no file for; until there's one, every
+          # link stays on the list of Dove releases.
+          if [ -n "$companion" ]; then
+            v=${companion#dove-v}
+            assets=$(gh release view "$companion" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name')
+            for pair in "dmg dove-$v-macos.dmg" "exe dove-$v-windows-x64-setup.exe" "appimage dove-$v-x86_64.AppImage" "deb dove-$v-amd64.deb"; do
+              set -- $pair
+              if grep -qxF "$2" <<<"$assets"; then
+                sed -i -E "s#data-dove=\"$1\" href=\"[^\"]*\"#data-dove=\"$1\" href=\"https://github.com/$GITHUB_REPOSITORY/releases/download/$companion/$2\"#" site/wallet/index.html
+              else
+                sed -i -E "s#data-dove=\"$1\" #data-dove=\"$1\" hidden #" site/wallet/index.html
+              fi
+            done
+          fi
           # Renders are ~2 MB lossless PNGs; serve them as WebP (~15-45 KB each).
           # The repo's pages keep pointing at the PNGs so they still open locally.
           "$RUNNER_TEMP/pillow/bin/python" -I - site/img/renders <<'EOF'

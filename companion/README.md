@@ -6,9 +6,13 @@ transactions as PSBTs, shows them to Goldfish as QR codes, reads the signed
 PSBT back from Goldfish's screen and broadcasts it. Draft brand name **Dove**
 (`marketing/companion/`).
 
-Status: 0.2, in Tauri 2, Linux desktop only: single-sig native segwit
-(`84h`) or `wsh(sortedmulti)` multisig, signet or mainnet. Not for real funds;
-the guides still use Sparrow.
+Status: 0.2, in Tauri 2, tried on Linux: single-sig native segwit
+(`84h`) or `wsh(sortedmulti)` multisig, signet or mainnet. Releases also have
+macOS and Windows builds; CI builds them, but nobody has scanned a QR with
+them on a real Mac or PC yet. The macOS one is signed with Alby's Developer
+ID and notarized by Apple; the Windows one isn't signed yet, so SmartScreen
+warns before the first start. Not for real funds; the guides still use
+Sparrow.
 
 ## Rules
 
@@ -176,7 +180,9 @@ the guides still use Sparrow.
 - Update Goldfish (Settings → Update Goldfish), a screen of its own in three
   steps. Check for update downloads the latest release's firmware (the one
   `.uf2` its `SHA256SUMS` lists, `firmware.uf2` so far) by
-  tag (nothing goes to GitHub before that) and accepts it only if it matches
+  tag (nothing goes to GitHub before that), through the wallet's proxy
+  (Private's is the built-in Tor, which answers HTTP CONNECT for this, so
+  GitHub doesn't see your IP), and accepts it only if it matches
   the release's `SHA256SUMS` and is a UF2 image for the RP2350; the tag and
   SHA-256 are shown. That proves the file is the one the release lists, not
   who built it (the build attestation isn't checked here; the flasher page's
@@ -184,7 +190,8 @@ the guides still use Sparrow.
   you compare the tag with the corner of Goldfish's home screen. Then the
   update-mode steps: plug it into this computer, tap the version, Restart;
   Goldfish comes up as the `RP2350` drive, which Dove finds (`INFO_UF2.TXT`
-  under `/run/media/$USER`, `/media/$USER` or `/media`) and copies the file
+  under `/run/media/$USER`, `/media/$USER` or `/media` on Linux, `/Volumes`
+  on macOS, a drive letter on Windows) and copies the file
   onto. The board restarts as soon as the last block is in, so a final flush
   that fails because the drive is gone counts as done. An HTTP proxy in
   Settings is used; a SOCKS one refuses, rather than going around it.
@@ -199,7 +206,7 @@ the guides still use Sparrow.
 |---|---|
 | core: wallet logic, no UI (BDK, Electrum and Esplora, descriptors, PSBTs, UR codec, QR rendering) | `src-tauri/src/lib.rs` |
 | firmware update: GitHub release download, SHA256SUMS and UF2 checks, the RP2350 drive (tests inside) | `src-tauri/src/firmware.rs` |
-| app: Tauri commands, webcam QR reader (V4L2, MJPEG at 1280x720 or YUYV at 640x480, read with rxing, a port of ZXing, the reader Sparrow uses; in Rust because WebKitGTK's `getUserMedia` is unreliable; scanning Goldfish's screen it turns autofocus off, sets a short exposure, steps the focus to where most frames read and starts there next time, and puts the camera's settings back after), the page (plain HTML/JS, no build step) | `src-tauri/src/main.rs`, `src-tauri/src/camera.rs`, `ui/` |
+| app: Tauri commands, webcam QR reader (V4L2 on Linux, nokhwa on macOS and Windows; MJPEG at 1280x720 or YUYV at 640x480, read with rxing, a port of ZXing, the reader Sparrow uses; in Rust because WebKitGTK's `getUserMedia` is unreliable; scanning Goldfish's screen on Linux it turns autofocus off, sets a short exposure, steps the focus to where most frames read and starts there next time, and puts the camera's settings back after), the page (plain HTML/JS, no build step) | `src-tauri/src/main.rs`, `src-tauri/src/camera.rs`, `ui/` |
 | tests for core | `#[cfg(test)]` in `lib.rs` |
 | e2e: round trips with the firmware simulator, over QR codes both ways | `e2e/`, driving `src-tauri/src/bin/cli.rs` |
 
@@ -215,12 +222,12 @@ the guides still use Sparrow.
 
 ## Run
 
-Needs Rust, the Tauri Linux libraries (`libwebkit2gtk-4.1-dev` and friends),
-and libclang (the V4L2 bindings are generated at build time).
+Needs Rust; on Linux also the Tauri libraries (`libwebkit2gtk-4.1-dev` and
+friends) and libclang (the V4L2 bindings are generated at build time).
 
 ```bash
 cd src-tauri
-cargo run                 # the app; GOLDFISH_CAMERA=/dev/video2 for another camera
+cargo run                 # the app; GOLDFISH_CAMERA=/dev/video2 for another camera (a number on macOS and Windows)
 cargo test                # logic tests
 cd .. && uv run --with-requirements ../firmware/e2e/requirements.txt pytest e2e   # with the simulator
 ```
