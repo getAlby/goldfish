@@ -94,9 +94,8 @@
                color: var(--muted); font-size: 16px; font-weight: 600; white-space: nowrap; }
   .seg label:hover { color: var(--text); }
   .seg input { position: absolute; opacity: 0; pointer-events: none; }
-  .seg label:has(:checked) { background: var(--text); color: var(--bg); }
+  .seg label:has(:checked) { background: var(--bg); color: var(--text); box-shadow: 0 1px 3px rgba(20, 34, 43, .12); }
   .seg label img { width: 20px; height: 20px; margin-right: 8px; }
-  .seg label:has(:checked) .lit, .seg label:not(:has(:checked)) .dark { display: none; }
   .seg label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
   main:has(#a-dove:checked) .sparrow, main:has(#a-sparrow:checked) .dove,
   main:has(#w-single:checked) .multi, main:has(#w-multi:checked) .single,
@@ -154,7 +153,7 @@
     <fieldset class="seg">
       <legend>Your wallet</legend>
       <div>
-        <label><input type="radio" name="app" id="a-dove" value="dove" checked><img class="lit" src="dove-mark.svg" alt=""><img class="dark" src="dove-mark-dark.svg" alt="">Dove</label>
+        <label><input type="radio" name="app" id="a-dove" value="dove" checked><img src="dove-mark.svg" alt="">Dove</label>
         <label><input type="radio" name="app" id="a-sparrow" value="sparrow"><img src="sparrow.svg" alt="">Sparrow</label>
       </div>
     </fieldset>
