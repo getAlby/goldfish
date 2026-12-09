@@ -356,7 +356,7 @@ can name any cosigner keys next to ours:
   - Load multisig: the scanner, for the finished wallet's descriptor. Scan QR on
     the Wallet screen takes it too
   With a wallet in use it shows that wallet: M of N, every key's fingerprint
-  with "This seed" marked, the end of every other key, and the first address; Show my key, now the key at
+  and the end of every key, with "This seed" marked, and the first address; Show my key, now the key at
   the path the descriptor gives for this seed (not the standard one, and not
   from the Network setting); and Leave multisig
 - Show the descriptor QR to the scanner: as
@@ -366,15 +366,15 @@ can name any cosigner keys next to ours:
   Sparrow shows it (pick UR, not BBQr). A checksum, if there is one, must be right
 - The seed must really be one of the keys: the key at the origin path the
   descriptor gives for our fingerprint has to be the xpub written there
-- A screen then shows M of N, every key's fingerprint, the end of every other
-  key and the first receive address to check against the wallet app, and asks
+- A screen then shows M of N, every key's fingerprint and the end of its key
+  ("This seed" marked), and the first receive address to check against the wallet app, and asks
   to check that address on another cosigner too. A fingerprint is only a
   label the descriptor sets, and so is a key's start (version, depth, parent
   fingerprint): a wallet app could put its own key under a cosigner's
   fingerprint and this screen would look the same. The key's end comes from
-  the key itself: its last three groups of four, counted from its start, as
-  the descriptor writes it (`xpub`, `tpub` on testnet), which is how Sparrow's
-  keystore tab shows it unless switched to `Zpub`. A swapped key also gives a
+  the key itself: its last 12 characters, in fours, as the descriptor writes
+  it (`xpub`, `tpub` on testnet), which is how Sparrow's keystore tab shows
+  it unless switched to `Zpub`. A swapped key also gives a
   different first address on the real cosigner's device. Only "Use wallet" makes the device
   use it; leaving the screen drops it. Use wallet goes back to the Multisig
   screen when the scanner came from there, otherwise to the scanner

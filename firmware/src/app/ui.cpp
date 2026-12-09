@@ -1467,7 +1467,7 @@ static void build_multisig_key() {
               KEY_TAP_HINT);
 }
 
-// Fingerprints with "This seed" marked, the end of every other key, and the
+// Every key's fingerprint and end, "This seed" marked, and the
 // first receive address: the check screen's details, below `y` in `parent`. Returns the height used.
 static int ms_details(lv_obj_t *parent, int y);
 
@@ -3947,33 +3947,41 @@ static void ms_cancel_cb(lv_event_t *) { ui_goto(UI_SCAN); }   // leaving unconf
 
 static int ms_details(lv_obj_t *parent, int y) {
     const MsInfo *ms = multisig_info();
-    // Each key with its fingerprint; under every other key, the end of the key
-    // itself (xpub, as the descriptor and Sparrow write it), in groups of four
-    // counted from its start. A fingerprint is only a
-    // label anyone can copy, and so is a key's start; its end comes from the
-    // key, so that is what to compare with the cosigner's own device.
+    // Every key alike: its name and fingerprint, then how the key ends, each
+    // value with the icon that says what it is. Ours is the green one. A
+    // fingerprint is only a label anyone can copy, and so is a key's start;
+    // its end comes from the key, so that is what to compare with Sparrow.
     lv_obj_t *kc = card(parent, CW, 0);
     lv_obj_align(kc, LV_ALIGN_TOP_MID, 0, y);
     const int lh = lv_font_get_line_height(&mono_16);
     int ky = 0;
     for (int i = 0; i < ms->n; i++) {
         if (i) {
-            divider(kc, ky + 6);
-            ky += 12;
+            divider(kc, ky + 10);
+            ky += 20;
         }
-        char label[12], fp[12];
+        const bool ours = i == ms->ours;
+        char name[16], fp[12], key[120], end[24] = "";
+        if (ours) snprintf(name, sizeof(name), "THIS SEED");
+        else snprintf(name, sizeof(name), "KEY %d", i + 1);
         const uint8_t *f = ms->fingerprint[i];
-        if (i == ms->ours) snprintf(label, sizeof(label), "This seed");
-        else snprintf(label, sizeof(label), "Key %d", i + 1);
         snprintf(fp, sizeof(fp), "%02x%02x %02x%02x", f[0], f[1], f[2], f[3]);
-        ky += kv(kc, ky, label, fp, i == ms->ours ? GREEN : TEXT);
-        char key[120], end[24] = "";
-        size_t n = i == ms->ours ? 0 : multisig_key(i, key, sizeof(key));
-        if (n < 12) continue;
-        size_t at = (n - 1) / 4 * 4 - 8, o = size_t(snprintf(end, sizeof(end), "\xE2\x80\xA6"));
-        for (; at < n; at += 4) o += size_t(snprintf(end + o, sizeof(end) - o, "%.4s%s", key + at, at + 4 < n ? " " : ""));
-        lv_obj_align(text(kc, end, &mono_16, TEXT_3), LV_ALIGN_TOP_LEFT, 0, ky + 2);
-        ky += lh + 2;
+        // The last 12 characters, in fours counted from the end, as they
+        // end the xpub (tpub) Sparrow shows for this key.
+        size_t n = multisig_key(i, key, sizeof(key));
+        if (n >= 12) snprintf(end, sizeof(end), "\xE2\x80\xA6%.4s %.4s %.4s", key + n - 12, key + n - 8, key + n - 4);
+
+        for (char *c = fp; *c; c++) *c = char(toupper(*c));
+        char cap_text[48];
+        snprintf(cap_text, sizeof(cap_text), "%s \xC2\xB7 " ICON_FINGERPRINT " %s", name, fp);
+        lv_obj_t *cap = caption(kc, cap_text);
+        if (ours) lv_obj_set_style_text_color(cap, GREEN, 0);
+        lv_obj_align(cap, LV_ALIGN_TOP_LEFT, 0, ky);
+        ky += 22;
+        lv_obj_t *ki = text(kc, ICON_KEY, &inter_15, TEXT_3);
+        lv_obj_align(ki, LV_ALIGN_TOP_LEFT, 0, ky + 1);
+        lv_obj_align(text(kc, end, &mono_16, TEXT), LV_ALIGN_TOP_LEFT, 23, ky);
+        ky += lh;
     }
     lv_obj_set_height(kc, ky + 2 * CARD_PY);
     y += ky + 2 * CARD_PY + 8;
