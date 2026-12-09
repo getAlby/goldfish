@@ -990,10 +990,11 @@ fn broadcast_signed(via: String, handle: AppHandle, state: State<Shared>) -> Res
 /// Download the latest release's firmware and check it; kept until installed.
 #[tauri::command(async)]
 fn firmware_check(state: State<Shared>) -> Res<firmware::Release> {
-    let proxy = state.lock().unwrap().settings.server.proxy.clone();
+    let server = state.lock().unwrap().settings.server.clone();
+    let proxy = &server.proxy;
     // the built-in Tor is a SOCKS5 one, which the download can't use: say
-    // so, rather than go around it
-    if proxy.trim() == "tor" {
+    // so, rather than go around it (Tor is on also with no setting saved)
+    if server.tor() {
         return Err("Firmware downloads can't go through Dove's Tor. Turn Use Tor off in Settings to download it directly, or update with the flasher page.".into());
     }
     let (release, uf2) = firmware::download_latest(proxy.trim())?;

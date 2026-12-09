@@ -1204,7 +1204,7 @@ impl Node {
 
         if self.rpc.is_some() {
             let began = std::time::Instant::now();
-            let read = self.mempool(&descs, covered, &known_scripts, t)?;
+            let read = self.mempool(&descs, covered, &known_scripts, top, t)?;
             eprintln!("companion: mempool: {read} transactions read in {:.1?}", began.elapsed());
         }
         Ok(())
@@ -1456,12 +1456,15 @@ impl Node {
     }
 
     /// Unconfirmed transactions that pay or spend the wallet. Ones that left
-    /// the mempool without confirming are marked so.
+    /// the mempool without confirming are marked so; ones mined in a block
+    /// above `top` (the scan's last, so one that came while this sync ran)
+    /// are left for the next sync to find, not marked gone.
     fn mempool(
         &self,
         descs: &[ExtendedDescriptor; 2],
         covered: [u32; 2],
         known: &HashMap<ScriptBuf, (KeychainKind, u32)>,
+        top: u32,
         t: &mut dyn SyncTarget,
     ) -> Res<usize> {
         let rpc = self.rpc()?;
@@ -1487,7 +1490,18 @@ impl Node {
             .filter_map(|v| v.as_str()?.parse().ok())
             .collect();
         let in_pool: HashSet<Txid> = ids.iter().copied().collect();
-        let key = format!("{}{}{covered:?}", descs[0], descs[1]);
+        // Blocks mined since the scan's last, asked after the mempool: a
+        // transaction that left it for one of them is in it.
+        let mut mined: HashSet<Txid> = HashSet::new();
+        let height = rpc.call("getblockcount", json!([]))?.as_u64().ok_or("getblockcount: no height")? as u32;
+        if height > top {
+            let calls: Vec<(&str, Value)> = self.hashes(top + 1..=height)?.iter().map(|h| ("getblock", json!([h.to_string(), 1]))).collect();
+            for r in rpc.batch(&calls)? {
+                let v = r.map_err(|e| format!("getblock: {}", e.message))?;
+                mined.extend(v["tx"].as_array().into_iter().flatten().filter_map(|id| id.as_str()?.parse::<Txid>().ok()));
+            }
+        }
+        let key =format!("{}{}{covered:?}", descs[0], descs[1]);
         let mut seen = {
             let mut g = MEMPOOL_SEEN.lock().unwrap();
             match g.take() {
@@ -1547,7 +1561,7 @@ impl Node {
         t.with(&mut |w, _| {
             let gone: Vec<(Txid, u64)> = pending
                 .iter()
-                .filter(|(id, seen)| !in_pool.contains(id) && w.tx_graph().get_tx_node(*id).map(|n| n.last_seen) == Some(*seen))
+                .filter(|(id, seen)| !in_pool.contains(id) && !mined.contains(id) && w.tx_graph().get_tx_node(*id).map(|n| n.last_seen) == Some(*seen))
                 .map(|(id, _)| (*id, now))
                 .collect();
             reveal(w, used);
