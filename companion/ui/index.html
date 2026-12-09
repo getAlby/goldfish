@@ -266,17 +266,21 @@
     <section id="v-settings" hidden>
       <header class="bar"><button class="back" aria-label="Back"><svg><use href="#i-back"/></svg></button><h2 id="set-title">Settings</h2></header>
       <div class="set-page" id="sp-list">
+        <p class="label">Wallet</p>
         <div class="card set-rows">
           <button type="button" class="set-row" data-page="find"><b>Find payments</b><span id="row-find"></span><svg><use href="#i-next"/></svg></button>
           <button type="button" class="set-row" data-page="created"><b>Wallet created</b><span id="row-created"></span><svg><use href="#i-next"/></svg></button>
-          <button type="button" class="set-row" data-page="password"><b>Password</b><span id="row-password"></span><svg><use href="#i-next"/></svg></button>
           <button type="button" class="set-row" data-page="backup" id="set-backup" hidden><b>Backup</b><svg><use href="#i-next"/></svg></button>
-          <button type="button" class="set-row" id="set-update"><b>Update Goldfish</b><svg><use href="#i-next"/></svg></button>
-        </div>
-        <div class="card set-rows">
           <button type="button" id="set-forget" class="set-row danger"><b>Forget this wallet</b></button>
         </div>
-        <p class="hint">Dove remembers it on this computer, so you don't have to link it again.</p>
+        <p class="label">This computer</p>
+        <div class="card set-rows">
+          <button type="button" class="set-row" data-page="password"><b>Password</b><span id="row-password"></span><svg><use href="#i-next"/></svg></button>
+        </div>
+        <p class="label">Signer</p>
+        <div class="card set-rows">
+          <button type="button" class="set-row" id="set-update"><b>Update Goldfish</b><svg><use href="#i-next"/></svg></button>
+        </div>
         <p class="hint version" id="set-version"></p>
       </div>
       <div class="set-page" id="sp-find" data-title="Find payments" hidden>
@@ -287,7 +291,7 @@
             <label class="radio"><input type="radio" name="set-mode" value="public"><span><b>Public server</b><small>Quickest, but it sees your addresses.</small></span></label>
           </div>
           <div class="card radios">
-            <label class="radio"><input type="checkbox" id="set-tor"><span><b>Use Tor</b><small>Hides your IP address from peers and servers while syncing, which is slower. Payments you send to peers go over Tor either way.</small></span></label>
+            <label class="radio"><span><b>Use Tor</b><small>Hides your IP address from peers and servers while syncing, which is slower. Payments you send to peers go over Tor either way.</small></span><input type="checkbox" id="set-tor" class="switch" role="switch"></label>
           </div>
           <details class="card advanced" id="set-advanced">
             <summary>Advanced: blocks from other peers</summary>
