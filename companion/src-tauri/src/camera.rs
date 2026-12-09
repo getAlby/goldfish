@@ -1,9 +1,10 @@
-//! Webcam QR reader (Linux, V4L2). Capture happens in Rust, not in the
-//! webview: WebKitGTK's getUserMedia is unreliable.
+//! Webcam QR reader. Capture happens in Rust, not in the webview:
+//! WebKitGTK's getUserMedia is unreliable. On Linux through V4L2; on macOS
+//! and Windows through nokhwa (AVFoundation, Media Foundation).
 //!
 //! Frames come as MJPEG at 1280x720 where the camera offers it (most only
-//! give 640x480 uncompressed), else as YUYV at 640x480; either way only the
-//! grey image is kept. More pixels on each of the QR's modules lets the
+//! give 640x480 uncompressed), else as YUYV at 640x480 (on macOS and
+//! Windows also NV12 or grey); either way only the grey image is kept. More pixels on each of the QR's modules lets the
 //! camera stand further back, where a fixed-focus webcam is sharp. The
 //! decoder is rxing, a port of ZXing (what Sparrow reads QRs with): it reads
 //! codes of 1.5 to 2 pixels a module and blurred ones that rqrr, which needs
@@ -11,7 +12,7 @@
 //! a code ZXing couldn't read, so the preview shows it was seen.
 //!
 //! Reading Goldfish's screen (`Camera::start` with `screen`), the camera is
-//! set for a close, bright screen where it lets us: autofocus off and the
+//! set for a close, bright screen where it lets us (on Linux only for now): autofocus off and the
 //! focus stepped until codes read (`FocusSearch`), exposure low and fixed.
 //! A big signed PSBT comes in 256-byte frames, a 69-module code at 2 screen
 //! pixels a module, which a webcam only reads held still a few centimetres
@@ -25,12 +26,15 @@ use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use v4l::buffer::Type;
-use v4l::control::{Control, Value};
-use v4l::io::traits::CaptureStream;
-use v4l::prelude::*;
-use v4l::video::Capture;
-use v4l::FourCC;
+#[cfg(target_os = "linux")]
+use v4l::{
+    buffer::Type,
+    control::{Control, Value},
+    io::traits::CaptureStream,
+    prelude::*,
+    video::Capture,
+    FourCC,
+};
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use rxing::multi::MultipleBarcodeReader;
@@ -67,10 +71,20 @@ const PREVIEW_H: usize = 240;
 /// backup sheet came in between, or one was turned away).
 const FORGET_AFTER: std::time::Duration = std::time::Duration::from_secs(1);
 
+/// The camera to open unless GOLDFISH_CAMERA names another: a device path
+/// on Linux, a camera's number on macOS and Windows.
+#[cfg(target_os = "linux")]
+pub const DEFAULT_DEVICE: &str = "/dev/video0";
+#[cfg(not(target_os = "linux"))]
+pub const DEFAULT_DEVICE: &str = "0";
+
+#[cfg(target_os = "linux")]
 const MJPG: FourCC = FourCC { repr: *b"MJPG" };
+#[cfg(target_os = "linux")]
 const YUYV: FourCC = FourCC { repr: *b"YUYV" };
 
 /// What a person can do about a camera that won't open.
+#[cfg(target_os = "linux")]
 fn camera_error(device: &str, e: &std::io::Error) -> String {
     match e.raw_os_error() {
         Some(16) => "The camera is in use by another app. Close that app and try again.".into(),
@@ -81,6 +95,7 @@ fn camera_error(device: &str, e: &std::io::Error) -> String {
 }
 
 /// MJPEG at 1280x720 if the camera gives it, else YUYV at 640x480.
+#[cfg(target_os = "linux")]
 fn open(device: &str) -> std::io::Result<(Device, v4l::Format)> {
     let dev = Device::with_path(device)?;
     let mut fmt = dev.format()?;
@@ -100,17 +115,72 @@ fn open(device: &str) -> std::io::Result<(Device, v4l::Format)> {
 }
 
 /// The grey image of a YUYV frame: every other byte.
+#[cfg(target_os = "linux")]
 fn yuyv_grey(buf: &[u8], stride: usize, w: usize, h: usize, out: &mut [u8]) -> bool {
     if buf.len() < h * stride {
         return false;
     }
+    copy_grey(buf, stride, 2, w, h, out);
+    true
+}
+
+/// Copies a `w`x`h` grey picture out of a frame whose rows are `stride`
+/// bytes apart, its pixels `step` bytes apart.
+fn copy_grey(buf: &[u8], stride: usize, step: usize, w: usize, h: usize, out: &mut [u8]) {
     for y in 0..h {
         let row = &buf[y * stride..];
         for x in 0..w {
-            out[y * w + x] = row[2 * x];
+            out[y * w + x] = row[step * x];
         }
     }
-    true
+}
+
+/// Which of a camera's formats, each (MJPEG, width, height, frames a
+/// second), to ask for: as on Linux, MJPEG at 1280x720 if listed, else an
+/// uncompressed one nearest 640x480, else MJPEG nearest 1280x720; at the
+/// frame rate nearest 30.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+fn pick_format(formats: &[(bool, u32, u32, u32)]) -> Option<usize> {
+    let far = |a: u32, b: u32| (a as i64 - b as i64).abs();
+    (0..formats.len()).min_by_key(|&i| {
+        let (mjpeg, w, h, fps) = formats[i];
+        let (tier, tw, th) = match (mjpeg, w == 1280 && h == 720) {
+            (true, true) => (0, 1280, 720),
+            (false, _) => (1, 640, 480),
+            (true, false) => (2, 1280, 720),
+        };
+        (tier, far(w, tw).pow(2) + far(h, th).pow(2), far(fps, 30))
+    })
+}
+
+/// How an uncompressed frame from nokhwa (macOS, Windows) holds its grey
+/// picture.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum GreyLayout {
+    /// grey, colour, grey, colour, …
+    Yuyv,
+    /// a grey plane, then half as many rows of colour
+    Nv12,
+    /// grey only
+    Grey,
+}
+
+/// Where a `w`x`h` frame of `len` bytes keeps its grey pixels: the row
+/// length and the step from one pixel to the next, or None if the frame is
+/// too short to hold the picture. Rows can be padded past the width, so the
+/// row length comes from `len`: h rows of YUYV or grey, 1.5 h of NV12.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+fn grey_stride(layout: GreyLayout, len: usize, w: usize, h: usize) -> Option<(usize, usize)> {
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let (stride, step) = match layout {
+        GreyLayout::Yuyv => (len / h, 2),
+        GreyLayout::Grey => (len / h, 1),
+        GreyLayout::Nv12 => (len * 2 / (3 * h), 1),
+    };
+    (stride >= step * w).then_some((stride, step))
 }
 
 /// An APP0 segment marking a frame as AVI1 MJPEG: zune-jpeg then fills in
@@ -214,12 +284,19 @@ fn preview(grey: &[u8], w: usize, h: usize, codes: Vec<Outline>) -> Preview {
     Preview { width: PREVIEW_W, height: PREVIEW_H, grey: B64.encode(out), codes }
 }
 
+#[cfg(target_os = "linux")]
 const FOCUS_AUTO: u32 = 0x009a_090c; // V4L2_CID_FOCUS_AUTO
+#[cfg(target_os = "linux")]
 const FOCUS_ABSOLUTE: u32 = 0x009a_090a; // V4L2_CID_FOCUS_ABSOLUTE
+#[cfg(target_os = "linux")]
 const EXPOSURE_AUTO: u32 = 0x009a_0901; // V4L2_CID_EXPOSURE_AUTO (menu)
+#[cfg(target_os = "linux")]
 const EXPOSURE_ABSOLUTE: u32 = 0x009a_0902; // V4L2_CID_EXPOSURE_ABSOLUTE, 100 µs units
+#[cfg(target_os = "linux")]
 const EXPOSURE_AUTO_PRIORITY: u32 = 0x009a_0903; // lets auto exposure drop the frame rate
+#[cfg(target_os = "linux")]
 const EXPOSURE_MANUAL: i64 = 1;
+#[cfg(target_os = "linux")]
 /// 2 ms: a screen is a light. On a C920 at 4.5 ms or more its white blooms
 /// over 2-pixel modules and nothing reads; 1.5 to 3 ms reads.
 const SCREEN_EXPOSURE: i64 = 20;
@@ -238,6 +315,7 @@ pub struct FocusRange {
 /// set when it is time to move. The first focus that reads at all is often
 /// at the edge of the sharp range, where few frames do (seen: 1 in 10 at
 /// one focus, half at the next).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub struct FocusSearch {
     range: FocusRange,
     order: Vec<i64>,
@@ -276,8 +354,10 @@ const FOCUS_JUDGE: Duration = Duration::from_millis(600);
 /// board moved, or went away).
 const FOCUS_LOST: Duration = Duration::from_millis(1500);
 /// Frames a focus is sent on before giving up on the camera taking it.
+#[cfg(target_os = "linux")]
 const FOCUS_TRIES: u32 = 5;
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 impl FocusSearch {
     /// Starts a third of the way into the range from its far end (a C920's
     /// focus for the board 6 cm away is 85 of 0 to 250), then alternates
@@ -445,17 +525,21 @@ impl FocusSearch {
     }
 }
 
+#[cfg(target_os = "linux")]
 /// The focus the last screen scan settled on, for the next one: the board
 /// is usually held at the same distance.
 static KNOWN_FOCUS: std::sync::Mutex<Option<i64>> = std::sync::Mutex::new(None);
 
 /// The camera's settings before `screen_settings` changed them, to put back.
+#[cfg(target_os = "linux")]
 struct Saved(Vec<Control>);
 
+#[cfg(target_os = "linux")]
 fn get(dev: &Device, id: u32) -> Option<Value> {
     dev.control(id).ok().map(|c| c.value)
 }
 
+#[cfg(target_os = "linux")]
 fn set(dev: &Device, id: u32, value: Value) -> bool {
     dev.set_control(Control { id, value }).is_ok()
 }
@@ -464,6 +548,7 @@ fn set(dev: &Device, id: u32, value: Value) -> bool {
 /// has a manual focus (else nothing changes, as before). Done once the
 /// stream runs: set before, a C920 didn't keep them. Each set is its own
 /// call: a focus sent along with autofocus off is refused.
+#[cfg(target_os = "linux")]
 fn screen_settings(dev: &Device) -> Option<(Saved, FocusRange)> {
     let controls = dev.query_controls().ok()?;
     let focus = controls.iter().find(|c| c.id == FOCUS_ABSOLUTE)?;
@@ -485,17 +570,54 @@ fn screen_settings(dev: &Device) -> Option<(Saved, FocusRange)> {
 }
 
 /// Sets the focus and says whether the camera took it.
+#[cfg(target_os = "linux")]
 fn set_focus(dev: &Device, focus: i64) -> bool {
     set(dev, FOCUS_ABSOLUTE, Value::Integer(focus)) && get(dev, FOCUS_ABSOLUTE) == Some(Value::Integer(focus))
 }
 
 /// The values first, while focus and exposure are still manual, then the
 /// automatic modes.
+#[cfg(target_os = "linux")]
 fn restore(dev: &Device, saved: Saved) {
     let (values, modes): (Vec<_>, Vec<_>) =
         saved.0.into_iter().partition(|c| c.id == FOCUS_ABSOLUTE || c.id == EXPOSURE_ABSOLUTE);
     for c in values.into_iter().chain(modes.into_iter().rev()) {
         let _ = dev.set_control(c);
+    }
+}
+
+/// What every platform does with a frame's grey picture: reads its codes,
+/// makes the previews, and remembers which codes were just read.
+struct Frames {
+    seen: HashSet<String>,
+    last_new: std::time::Instant,
+    last_preview: std::time::Instant,
+}
+
+impl Frames {
+    fn new() -> Self {
+        let now = std::time::Instant::now();
+        Frames { seen: HashSet::new(), last_new: now, last_preview: now - PREVIEW_EVERY }
+    }
+
+    /// A code not read in the last moments, if any, and whether a code
+    /// (new or not) read in this frame.
+    fn read(&mut self, grey: &[u8], w: usize, h: usize, on_preview: &mut impl FnMut(Preview)) -> (Option<String>, bool) {
+        let show = self.last_preview.elapsed() >= PREVIEW_EVERY;
+        let (found, codes) = read_frame(grey, w, h, &self.seen, show);
+        let read = found.is_some() || codes.iter().any(|c| c.read);
+        if show {
+            self.last_preview = std::time::Instant::now();
+            on_preview(preview(grey, w, h, codes));
+        }
+        if found.is_none() && self.last_new.elapsed() >= FORGET_AFTER {
+            self.seen.clear();
+        }
+        if let Some(text) = &found {
+            self.seen.insert(text.clone());
+            self.last_new = std::time::Instant::now();
+        }
+        (found, read)
     }
 }
 
@@ -512,104 +634,226 @@ impl Camera {
     pub fn start(
         device: &str,
         screen: bool,
-        mut on_text: impl FnMut(String) -> bool + Send + 'static,
-        mut on_preview: impl FnMut(Preview) + Send + 'static,
+        on_text: impl FnMut(String) -> bool + Send + 'static,
+        on_preview: impl FnMut(Preview) + Send + 'static,
     ) -> Res<Camera> {
         let stop = Arc::new(AtomicBool::new(false));
         let (ready_tx, ready_rx) = mpsc::channel::<Res<()>>();
         let device = device.to_string();
         let stop_flag = stop.clone();
-        let thread = std::thread::spawn(move || {
-            let (dev, fmt) = match open(&device) {
-                Ok(v) => v,
-                Err(e) => return drop(ready_tx.send(Err(camera_error(&device, &e)))),
-            };
-            if fmt.fourcc != YUYV && fmt.fourcc != MJPG {
-                return drop(ready_tx.send(Err(format!(
-                    "This camera doesn't give a picture format the companion reads (MJPEG or YUYV, it offers {}). Try another one with GOLDFISH_CAMERA.",
-                    fmt.fourcc
-                ))));
-            }
-            let mut stream = match MmapStream::with_buffers(&dev, Type::VideoCapture, 4) {
-                Ok(s) => s,
-                Err(e) => return drop(ready_tx.send(Err(camera_error(&device, &e)))),
-            };
-            let _ = ready_tx.send(Ok(()));
-            let (w, h, stride) = (fmt.width as usize, fmt.height as usize, fmt.stride as usize);
-            let mut grey = vec![0u8; w * h];
-            let mut seen = HashSet::new();
-            let mut last_new = std::time::Instant::now();
-            let mut jpeg = Vec::new();
-            let mut last_preview = std::time::Instant::now() - PREVIEW_EVERY;
-            let started = std::time::Instant::now();
-            // Set for the screen once the first frame is in, the focus
-            // checked and set again until the camera has it.
-            let mut tuned: Option<(Saved, FocusSearch)> = None;
-            let mut tried = !screen;   // the screen settings, once: a camera without a manual focus stays as it is
-            let mut want_focus = None;
-            let mut focus_tries = 0;
-            while !stop_flag.load(Ordering::Relaxed) {
-                let Ok((buf, meta)) = stream.next() else { break };
-                if !tried {
-                    tried = true;
-                    if let Some((saved, range)) = screen_settings(&dev) {
-                        let known = *KNOWN_FOCUS.lock().unwrap();
-                        let search = FocusSearch::new(range, started.elapsed(), known);
-                        want_focus = Some(search.focus());
-                        tuned = Some((saved, search));
-                    }
-                }
-                // A focus the camera doesn't take (autofocus it won't turn
-                // off, a value it rounds) is given up after a few frames.
-                if let Some(f) = want_focus {
-                    focus_tries += 1;
-                    if set_focus(&dev, f) || focus_tries >= FOCUS_TRIES {
-                        want_focus = None;
-                    }
-                }
-                let ok = if fmt.fourcc == MJPG {
-                    let used = (meta.bytesused as usize).min(buf.len());
-                    jpeg_grey(&buf[..used], w, h, &mut jpeg, &mut grey)
-                } else {
-                    yuyv_grey(buf, stride, w, h, &mut grey)
-                };
-                if !ok {
-                    continue;
-                }
-                let show = last_preview.elapsed() >= PREVIEW_EVERY;
-                let (found, codes) = read_frame(&grey, w, h, &seen, show);
-                if let Some((_, search)) = &mut tuned {
-                    let read = found.is_some() || codes.iter().any(|c| c.read);
-                    if let Some(f) = search.frame(started.elapsed(), read) {
-                        want_focus = Some(f);
-                        focus_tries = 0;
-                    }
-                }
-                if show {
-                    last_preview = std::time::Instant::now();
-                    on_preview(preview(&grey, w, h, codes));
-                }
-                if found.is_none() && last_new.elapsed() >= FORGET_AFTER {
-                    seen.clear();
-                }
-                if let Some(text) = found {
-                    seen.insert(text.clone());
-                    last_new = std::time::Instant::now();
-                    if on_text(text) {
-                        break;
-                    }
-                }
-            }
-            if let Some((saved, search)) = tuned {
-                if let Some(f) = search.found() {
-                    *KNOWN_FOCUS.lock().unwrap() = Some(f);
-                }
-                restore(&dev, saved);
-            }
-        });
+        let thread = std::thread::spawn(move || capture(&device, screen, &stop_flag, &ready_tx, on_text, on_preview));
         ready_rx.recv().map_err(|e| e.to_string())??;
         Ok(Camera { stop, thread: Some(thread) })
     }
+}
+
+/// Reads frames until `stop` or `on_text` says so. Tells `ready` whether the
+/// camera opened.
+#[cfg(target_os = "linux")]
+fn capture(
+    device: &str,
+    screen: bool,
+    stop: &AtomicBool,
+    ready: &mpsc::Sender<Res<()>>,
+    mut on_text: impl FnMut(String) -> bool,
+    mut on_preview: impl FnMut(Preview),
+) {
+    let (dev, fmt) = match open(device) {
+        Ok(v) => v,
+        Err(e) => return drop(ready.send(Err(camera_error(device, &e)))),
+    };
+    if fmt.fourcc != YUYV && fmt.fourcc != MJPG {
+        return drop(ready.send(Err(format!(
+            "This camera doesn't give a picture format the companion reads (MJPEG or YUYV, it offers {}). Try another one with GOLDFISH_CAMERA.",
+            fmt.fourcc
+        ))));
+    }
+    let mut stream = match MmapStream::with_buffers(&dev, Type::VideoCapture, 4) {
+        Ok(s) => s,
+        Err(e) => return drop(ready.send(Err(camera_error(device, &e)))),
+    };
+    let _ = ready.send(Ok(()));
+    let (w, h, stride) = (fmt.width as usize, fmt.height as usize, fmt.stride as usize);
+    let mut grey = vec![0u8; w * h];
+    let mut frames = Frames::new();
+    let mut jpeg = Vec::new();
+    let started = std::time::Instant::now();
+    // Set for the screen once the first frame is in, the focus
+    // checked and set again until the camera has it.
+    let mut tuned: Option<(Saved, FocusSearch)> = None;
+    let mut tried = !screen;   // the screen settings, once: a camera without a manual focus stays as it is
+    let mut want_focus = None;
+    let mut focus_tries = 0;
+    while !stop.load(Ordering::Relaxed) {
+        let Ok((buf, meta)) = stream.next() else { break };
+        if !tried {
+            tried = true;
+            if let Some((saved, range)) = screen_settings(&dev) {
+                let known = *KNOWN_FOCUS.lock().unwrap();
+                let search = FocusSearch::new(range, started.elapsed(), known);
+                want_focus = Some(search.focus());
+                tuned = Some((saved, search));
+            }
+        }
+        // A focus the camera doesn't take (autofocus it won't turn
+        // off, a value it rounds) is given up after a few frames.
+        if let Some(f) = want_focus {
+            focus_tries += 1;
+            if set_focus(&dev, f) || focus_tries >= FOCUS_TRIES {
+                want_focus = None;
+            }
+        }
+        let ok = if fmt.fourcc == MJPG {
+            let used = (meta.bytesused as usize).min(buf.len());
+            jpeg_grey(&buf[..used], w, h, &mut jpeg, &mut grey)
+        } else {
+            yuyv_grey(buf, stride, w, h, &mut grey)
+        };
+        if !ok {
+            continue;
+        }
+        let (found, read) = frames.read(&grey, w, h, &mut on_preview);
+        if let Some((_, search)) = &mut tuned {
+            if let Some(f) = search.frame(started.elapsed(), read) {
+                want_focus = Some(f);
+                focus_tries = 0;
+            }
+        }
+        if let Some(text) = found {
+            if on_text(text) {
+                break;
+            }
+        }
+    }
+    if let Some((saved, search)) = tuned {
+        if let Some(f) = search.found() {
+            *KNOWN_FOCUS.lock().unwrap() = Some(f);
+        }
+        restore(&dev, saved);
+    }
+}
+
+/// macOS and Windows: the camera as it sets itself (`screen` changes
+/// nothing yet).
+#[cfg(not(target_os = "linux"))]
+fn capture(
+    device: &str,
+    _screen: bool,
+    stop: &AtomicBool,
+    ready: &mpsc::Sender<Res<()>>,
+    mut on_text: impl FnMut(String) -> bool,
+    mut on_preview: impl FnMut(Preview),
+) {
+    use nokhwa::utils::{CameraFormat, CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType};
+
+    // MJPEG, or a format with a plain grey (luma) plane.
+    const FORMATS: &[FrameFormat] = &[FrameFormat::MJPEG, FrameFormat::YUYV, FrameFormat::NV12, FrameFormat::GRAY];
+
+    // Media Foundation needs COM on this thread; nokhwa sets it up only on
+    // the first thread that opens a camera, and each scan has its own.
+    #[cfg(target_os = "windows")]
+    {
+        #[link(name = "ole32")]
+        extern "system" {
+            fn CoInitializeEx(reserved: *mut std::ffi::c_void, coinit: u32) -> i32;
+        }
+        // Apartment-threaded, no OLE1 DDE: what nokhwa asks for, so its own
+        // call on the first thread agrees instead of failing.
+        const COINIT_APARTMENTTHREADED_NO_DDE: u32 = 0x2 | 0x4;
+        unsafe { CoInitializeEx(std::ptr::null_mut(), COINIT_APARTMENTTHREADED_NO_DDE) };
+    }
+
+    // macOS asks the person once; the answer comes back on another thread.
+    #[cfg(target_os = "macos")]
+    if !nokhwa::nokhwa_check() {
+        let (tx, rx) = mpsc::channel();
+        nokhwa::nokhwa_initialize(move |granted| drop(tx.send(granted)));
+        if !rx.recv().unwrap_or(false) {
+            return drop(ready.send(Err(
+                "Dove may not use the camera. Allow it in System Settings, Privacy & Security, Camera, and try again.".into(),
+            )));
+        }
+    }
+
+    let index = device.parse().map(CameraIndex::Index).unwrap_or_else(|_| CameraIndex::String(device.into()));
+    // Opened with any format Dove reads, then set to the one `pick_format`
+    // chooses from the camera's list: nokhwa's own Closest only looks at one
+    // format at one exact size.
+    let opened = nokhwa::Camera::new(index, RequestedFormat::with_formats(RequestedFormatType::None, FORMATS)).and_then(|mut cam| {
+        let listed: Vec<CameraFormat> =
+            cam.compatible_camera_formats()?.into_iter().filter(|f| FORMATS.contains(&f.format())).collect();
+        let sizes: Vec<_> = listed
+            .iter()
+            .map(|f| (f.format() == FrameFormat::MJPEG, f.width(), f.height(), f.frame_rate()))
+            .collect();
+        if let Some(i) = pick_format(&sizes) {
+            cam.set_camera_requset(RequestedFormat::with_formats(RequestedFormatType::Exact(listed[i]), FORMATS))?;
+        }
+        cam.open_stream()?;
+        Ok(cam)
+    });
+    let mut cam = match opened {
+        Ok(c) => c,
+        Err(e) => {
+            return drop(ready.send(Err(format!(
+                "The camera didn't open ({e}). Close any other app using it, or set GOLDFISH_CAMERA to another camera's number."
+            ))))
+        }
+    };
+    // Ready once the first frame shows the camera gives a picture Dove can
+    // read; otherwise the scan screen would stay dark with no reason given.
+    let mut ready = Some(ready);
+    let mut frames = Frames::new();
+    let mut grey = Vec::new();
+    let mut jpeg = Vec::new();
+    while !stop.load(Ordering::Relaxed) {
+        let frame = match cam.frame() {
+            Ok(f) => f,
+            Err(e) => {
+                if let Some(r) = ready.take() {
+                    let _ = r.send(Err(format!("The camera opened but gave no picture ({e}).")));
+                }
+                break;
+            }
+        };
+        let res = frame.resolution();
+        let (w, h) = (res.width() as usize, res.height() as usize);
+        let buf = frame.buffer();
+        grey.resize(w * h, 0);
+        let layout = match frame.source_frame_format() {
+            FrameFormat::YUYV => Some(GreyLayout::Yuyv),
+            FrameFormat::NV12 => Some(GreyLayout::Nv12),
+            FrameFormat::GRAY => Some(GreyLayout::Grey),
+            _ => None,
+        };
+        let ok = if frame.source_frame_format() == FrameFormat::MJPEG {
+            jpeg_grey(buf, w, h, &mut jpeg, &mut grey)
+        } else if let Some((stride, step)) = layout.and_then(|l| grey_stride(l, buf.len(), w, h)) {
+            copy_grey(buf, stride, step, w, h, &mut grey);
+            true
+        } else {
+            if let Some(r) = ready.take() {
+                let _ = r.send(Err(format!(
+                    "This camera gives {} pictures, which Dove can't read. Try another one with GOLDFISH_CAMERA.",
+                    frame.source_frame_format()
+                )));
+                break;
+            }
+            continue;
+        };
+        if !ok {
+            continue;
+        }
+        if let Some(r) = ready.take() {
+            let _ = r.send(Ok(()));
+        }
+        if let (Some(text), _) = frames.read(&grey, w, h, &mut on_preview) {
+            if on_text(text) {
+                break;
+            }
+        }
+    }
+    let _ = cam.stop_stream();
 }
 
 impl Drop for Camera {
@@ -834,6 +1078,34 @@ pub(crate) mod tests {
         assert!(grey[3 * 32 + 3] > 180 && grey[3 * 32 + 11] < 80 && grey[11 * 32 + 3] < 80, "{grey:?}");
         // and a frame of another size is turned away
         assert!(!jpeg_grey(BARE_MJPEG, 640, 480, &mut Vec::new(), &mut vec![0; 640 * 480]));
+    }
+
+    #[test]
+    fn grey_rows_from_the_buffer() {
+        // packed 640x480
+        assert_eq!(grey_stride(GreyLayout::Yuyv, 640 * 480 * 2, 640, 480), Some((1280, 2)));
+        assert_eq!(grey_stride(GreyLayout::Nv12, 640 * 480 * 3 / 2, 640, 480), Some((640, 1)));
+        assert_eq!(grey_stride(GreyLayout::Grey, 640 * 480, 640, 480), Some((640, 1)));
+        // rows padded to 704 bytes of grey
+        assert_eq!(grey_stride(GreyLayout::Nv12, 704 * 480 * 3 / 2, 640, 480), Some((704, 1)));
+        assert_eq!(grey_stride(GreyLayout::Yuyv, 1408 * 480, 640, 480), Some((1408, 2)));
+        // too short, or no picture
+        assert_eq!(grey_stride(GreyLayout::Yuyv, 640 * 480, 640, 480), None);
+        assert_eq!(grey_stride(GreyLayout::Nv12, 640 * 480, 640, 480), None);
+        assert_eq!(grey_stride(GreyLayout::Grey, 0, 0, 0), None);
+    }
+
+    #[test]
+    fn picks_mjpeg_720p_else_uncompressed_near_vga() {
+        // a webcam on Windows: 1280x720 MJPEG wins, at 30 fps
+        let cam = [(false, 640, 480, 30), (true, 1280, 720, 15), (true, 1920, 1080, 30), (true, 1280, 720, 30)];
+        assert_eq!(pick_format(&cam), Some(3));
+        // a Mac's camera, no MJPEG: the uncompressed size nearest 640x480
+        let mac = [(false, 1920, 1080, 30), (false, 1280, 720, 30), (false, 640, 480, 30)];
+        assert_eq!(pick_format(&mac), Some(2));
+        // MJPEG only, not at 1280x720: the nearest size
+        assert_eq!(pick_format(&[(true, 640, 480, 30), (true, 1024, 768, 30)]), Some(1));
+        assert_eq!(pick_format(&[]), None);
     }
 
     #[test]

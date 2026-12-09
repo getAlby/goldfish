@@ -111,6 +111,18 @@ tap the board). Run it once per light setup (e.g. `daylight`, `desk-lamp`,
 per shot in `labels.json`, so `capture.py --score` prints one line per setup.
 `capture.py --boot` reboots the board to its BOOT drive, to flash the signer back.
 
+Contributors without this checkout use the website's `/contribute/` page
+(`contribute/index.html`) instead: in Chrome or Edge it puts `camdump.uf2`
+from the latest release on the board, prints one sheet of three fill cards
+(numbered, lined, plain) whose words come from a random contributor code
+(`card_seed("<code>-F01")` here gives the same words), shoots them over Web
+Serial with `capture.py`'s drain and moved checks, and downloads a zip in the
+same `still/<light>/`, `zoom/<light>/` layout with `labels.json` (plus
+`lines`, `contributor`, `moved`). Unzip it into `data/board/` to score it.
+Contributors can also shoot cards they already wrote (`lines: "own"`, ids
+`<code>-O01`, …): the words they typed are the `seed` (`null` when they typed
+none, so label those before scoring) and their `note` comes along.
+
 To collect what goes wrong, run `capture.py --issues` and shoot any card,
 typing its id and a note first (`P12 columns run together`). Each shot goes
 through the board's reader at once and is saved to `data/board/issues/<day>/`
