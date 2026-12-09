@@ -281,12 +281,12 @@
           <label class="radio"><input type="checkbox" id="set-waits"><span><b>Spread out over time</b><small>One block at a time, with a random wait before each, so peers watching together can't link your requests by when they arrive. Much slower. Only over Tor or your proxy: directly, your IP address links them anyway.</small></span></label>
         </details>
         <div id="set-own" hidden>
-          <label class="field"><span>Server</span><input id="set-url" spellcheck="false" autocomplete="off" placeholder="Pick one below, or type its address"></label>
-          <p class="field-hint">Pick yours to fill in its address, then put in your node's host.</p>
-          <div class="card examples" id="set-examples">
+          <label class="field"><span>Server</span><input id="set-url" spellcheck="false" autocomplete="off" placeholder="bitcoind://127.0.0.1:8332"></label>
+          <details class="card advanced examples" id="set-examples">
+            <summary>Examples: Bitcoin Core, Electrum</summary>
             <button type="button" data-kind="bitcoind"><span><b>Bitcoin Core</b> over its RPC</span><code></code><small>No login needed on this computer. On another, add <code>user:password@</code> from its <code>bitcoin.conf</code>.</small></button>
             <button type="button" data-kind="electrum"><span><b>Electrum server</b> Fulcrum, Electrs</span><code></code><small>Or <code>tcp://</code> on port 50001.</small></button>
-          </div>
+          </details>
           <label class="field" id="set-proxy-row"><span>Proxy</span><input id="set-proxy" spellcheck="false" autocomplete="off" placeholder="none: directly, or socks5://127.0.0.1:9050"></label>
         </div>
         <button id="set-save" class="primary wide"><span>Save</span></button>
