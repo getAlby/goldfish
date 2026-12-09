@@ -11,7 +11,8 @@
 //   b           reboot to the BOOT drive (to flash the signer back)
 //   r           camera ID: "GFD id chip=<0x300A,0x300B> rev=<0x302A>\n", then
 //               "GFD otp" and the OTP bytes 0x3D00-0x3D1F as hex, 4 per group
-//               (to tell Waveshare's two OV5640 modules apart, issue #334)
+//               (to tell Waveshare's two OV5640 modules apart, issue #334);
+//               a byte that couldn't be read prints as ??, never 00
 //   e <lines>   longest exposure auto exposure may use, in lines of 46us,
 //               rounded to whole 10ms bands of 217 lines (1..4: 217, 434, 651,
 //               868 = 40ms, the most this frame timing allows). With the
@@ -52,12 +53,23 @@ static lv_obj_t *prev_img, *id_label, *info_label;
 static volatile bool tapped;
 static int shots;
 
-static uint8_t reg(uint16_t r) {   // camera.cpp has begun Wire1 by the time this runs
+static int reg_read(uint16_t r) {   // -1 if the read failed; camera.cpp has begun Wire1 by the time this runs
     Wire1.beginTransmission(0x3C);
     Wire1.write(r >> 8);
     Wire1.write(r & 0xFF);
-    if (Wire1.endTransmission() != 0 || Wire1.requestFrom(0x3C, 1) != 1) return 0;
+    if (Wire1.endTransmission() != 0 || Wire1.requestFrom(0x3C, 1) != 1) return -1;
     return Wire1.read();
+}
+
+static uint8_t reg(uint16_t r) {
+    int v = reg_read(r);
+    return v < 0 ? 0 : v;
+}
+
+static void print_reg(uint16_t r) {   // two hex digits, or ?? if the read failed (not a real 00)
+    int v = reg_read(r);
+    if (v < 0) Serial.print("??");
+    else Serial.printf("%02X", v);
 }
 
 static void set_reg(uint16_t r, uint8_t v) {
@@ -192,11 +204,19 @@ static void serial_in() {
         if (!strcmp(line, "c")) shot();
         else if (!strcmp(line, "b")) rp2040.rebootToBootloader();
         else if (!strcmp(line, "r")) {   // camera ID: chip id, revision, OTP 0x3D00-0x3D1F
-            Serial.printf("GFD id chip=%02X%02X rev=%02X\n", reg(0x300A), reg(0x300B), reg(0x302A));
+            Serial.print("GFD id chip=");
+            print_reg(0x300A);
+            print_reg(0x300B);
+            Serial.print(" rev=");
+            print_reg(0x302A);
+            Serial.println();
             set_reg(0x3D21, 0x01);
             delay(20);
             Serial.print("GFD otp");
-            for (int r = 0x3D00; r < 0x3D20; r++) Serial.printf("%s%02X", (r & 3) ? "" : " ", reg(r));
+            for (int r = 0x3D00; r < 0x3D20; r++) {
+                if (!(r & 3)) Serial.print(" ");
+                print_reg(r);
+            }
             Serial.println();
             set_reg(0x3D21, 0x00);
         }
