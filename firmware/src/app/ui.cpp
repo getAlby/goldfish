@@ -4004,10 +4004,14 @@ static void build_multisig() {
     snprintf(title, sizeof(title), "%d of %d multisig", ms->m, ms->n);
     topbar(scr, title, ms_cancel_cb);
     // The fingerprints are only labels the descriptor sets: a wallet app can
-    // put its own key under a cosigner's and this screen looks the same. The
-    // address it gives can't match on a real cosigner or a backup made earlier.
-    lv_obj_t *hint = para(scr, "Check the first address in your app and on another cosigner.", &inter_13,
-                          TEXT_3);
+    // put its own key under a cosigner's and this screen looks the same. Each
+    // cosigner's device checks its own key, so the same first address on
+    // N-M+1 devices (this one and N-M others) leaves the app fewer than M keys.
+    const int others = ms->n - ms->m > 1 ? ms->n - ms->m : 1;
+    char check[72];
+    if (others == 1) snprintf(check, sizeof(check), "Check the first address in your app and on another cosigner.");
+    else snprintf(check, sizeof(check), "Check the first address in your app and on %d other cosigners.", others);
+    lv_obj_t *hint = para(scr, check, &inter_13, TEXT_3);
     lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(hint, LV_ALIGN_TOP_MID, 0, BAR + 2);
     ms_details(scroll_area(scr, BAR + 44), 0);

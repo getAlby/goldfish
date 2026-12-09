@@ -48,7 +48,9 @@ def scan_descriptor(dev, shown, wallet):
     for fingerprint in wallet.fingerprints():
         assert "%s %s" % (fingerprint[:4], fingerprint[4:]) in text
     assert address_on_screen(dev) == wallet.address(0)
-    assert "Check the first address in your app and on another cosigner." in text
+    others = max(1, n - wallet.desc.miniscript.args[0].num)
+    want = "another cosigner" if others == 1 else "%d other cosigners" % others
+    assert "Check the first address in your app and on %s." % want in text
 
 
 def test_linked_key_to_broadcastable_transaction(dev):
@@ -244,7 +246,7 @@ def test_swapped_cosigner_key_changes_the_address(dev):
     """A wallet app that swaps a cosigner's key for its own, under the real
     cosigner's fingerprint and path, gets the same fingerprints on the check
     screen. The first address is what tells them apart, so the screen asks
-    to check it on another cosigner or the backup sheet."""
+    to check it on another cosigner."""
     real = two_of_three()
     attacker = COSIGNERS[3]
     swapped = attacker.key(BIP48).replace(attacker.fingerprint, COSIGNERS[1].fingerprint)
