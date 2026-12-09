@@ -40,7 +40,7 @@ soap is the obvious one). Earlier options, including the Bowl draft, are in
 ## Product renders
 
 `renders/render.py` renders the device in Blender from the real printed case
-(`case/exports/case-v2.stl`) with the firmware's actual screens
+(`case/exports/case.stl`) with the firmware's actual screens
 (`firmware/docs/screens/*.png`, made by the simulator) on the display. When
 the case or the UI changes, regenerate the inputs and render again:
 

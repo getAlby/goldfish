@@ -15,16 +15,12 @@ board's four M2 standoffs press into sockets in the posts, where crush ribs
 - `parts/case.gcad`: the case
 - `parts/board.gcad`: stand-in model of the board and camera, for fit checks
 - `stateless-signer.gasm`: case + board, with an interference check
-- `exports/case-v1.stl`: the case to print, and the one the website offers. It is the
-  export from commit 8948c6d (#52); its source is `case/parts` at that commit
-- `exports/case-v2.stl`: what `parts/case.gcad` builds now (closed USB tunnel with a
-  socket cover, from #135). Untested: on one board the glass stayed lifted at the end
-  away from USB-C, and pressing it in damaged the LCD (#308). The rest of this page and the STEP export describe v2
+- `exports/`: STL for printing, STEP of the whole assembly
 - `renders/`: engineering views from gcad
 
 ```bash
 gcad check stateless-signer.gasm                 # fit check
-gcad export parts/case.gcad exports/case-v2.stl
+gcad export parts/case.gcad exports/case.stl
 ```
 
 ## Printing

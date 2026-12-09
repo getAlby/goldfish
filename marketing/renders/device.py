@@ -5,7 +5,7 @@ Originally part of render.py; imported by render.py and scenes.py.
 
 Product renders of Goldfish, the stateless signer.
 
-Uses the real printed case (case/exports/case-v2.stl) and the firmware's actual
+Uses the real printed case (case/exports/case.stl) and the firmware's actual
 screens (firmware/docs/screens/*.png, rendered by the simulator), so the
 pictures show what the device really looks like.
 
@@ -19,7 +19,7 @@ from mathutils import Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
-CASE_STL = os.path.join(ROOT, "case", "exports", "case-v2.stl")
+CASE_STL = os.path.join(ROOT, "case", "exports", "case.stl")
 SCREENS = os.path.join(ROOT, "firmware", "docs", "screens")
 OUT = os.path.join(HERE, "out")
 os.makedirs(OUT, exist_ok=True)

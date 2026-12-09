@@ -19,7 +19,7 @@ Goldfish ("Sign and forget."): a stateless, camera-based Bitcoin signer for the 
 - `cards/`: one self-contained page that prints blank cards for 12-word seeds only: the 21×21 SeedQR grid (full page or wallet cards) and word cards; the grid's labels and part lines must match the device's `build_backup_block` in `ui.cpp`
 - `metal/`: one short page on stamping a 12-word seed into M8 × 24 stainless washers (DIN 9021) on an M8 × 35 bolt: what to buy, three steps, an optional printed jig and a 12-washer box (`metal/files`, made by `hardware/stackbox_12.scad`). Its picture is `marketing/renders/metal.py`. No fire claims beyond the melting point until a stack has been tested; the plan and open tests are in `hardware/metal-backup-plan.md`
 - `compare/`: Goldfish next to other signers: a hub (`compare/index.html`, where the landing hero's turning Goldfish sits beside line drawings of other signers; the drawings are made for the page, never product pictures) and one page per signer (`compare/seedsigner/`, the first). Linked from the footer only. Claims about another signer come from its own docs, with the date they were read on the page. The copy names Goldfish and never says "we", "our" or "us"; a new signer page needs its entry in `layout/sync.py`'s `PAGES`
-- `marketing/`: Blender render scripts that consume `case/exports/case-v2.stl` and `firmware/docs/screens/*.png`
+- `marketing/`: Blender render scripts that consume `case/exports/case.stl` and `firmware/docs/screens/*.png`
 
 ## Commands
 
@@ -38,7 +38,7 @@ SIM_SHOTS=docs/screens .pio/build/sim/program   # headless scripted run, writes 
 
 Simulator camera: it decodes the image at `sim/camera.png` (or `$SIM_CAMERA`), reloaded on change. With a scan screen open, `cp sim/samples/<file>.png sim/camera.png`. `sim/samples` has handwritten test backups (`handwritten_page_demo.png`: a filled-in word card from `cards/` with the demo seed, made by `handwriting/make_card.py`, which the landing hero offers), SeedSigner's public test SeedQRs and a matching seed + testnet PSBT (`testseed_height_demise_*`, `testpsbt_height_demise_base64.png`) that the unit tests use, and the demo seed "happy gold fish swim round glass tank sign forget hello again satoshi" (fingerprint 963ee9d9) for screenshots and the website: its SeedQR (`demoseed_happy_gold_fish_12word.png`) and a mainnet PSBT (`mainpsbt_happy_gold_fish_base64.png`, from `sim/make_mainnet_psbt.py`) that `SIM_SHOTS` signs and the landing hero offers.
 
-Case: `gcad check stateless-signer.gasm` (add `--set clip=0` for the screw variant), `gcad export parts/case.gcad exports/case-v2.stl`. `case/exports/case-v1.stl` is the tested case the parts page offers (the export from 8948c6d; its source is `case/parts` at that commit); `case-v2.stl`, what `case/parts` builds now, is untested and not offered.
+Case: `gcad check stateless-signer.gasm` (add `--set clip=0` for the screw variant), `gcad export parts/case.gcad exports/case.stl`.
 
 Renders: `blender -b -P marketing/renders/render.py` (`ONLY=1,3 SAMPLES=64 PCT=50` for a quick preview).
 

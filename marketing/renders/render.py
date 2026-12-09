@@ -1,6 +1,6 @@
 """Product renders of Goldfish, the stateless signer (studio shots).
 
-Uses the real printed case (case/exports/case-v2.stl) and the firmware's actual
+Uses the real printed case (case/exports/case.stl) and the firmware's actual
 screens (firmware/docs/screens/*.png), so the pictures show what the device
 really looks like. Lifestyle scenes live in scenes.py.
 
