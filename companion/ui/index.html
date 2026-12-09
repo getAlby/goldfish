@@ -282,7 +282,7 @@
         </details>
         <div id="set-own" hidden>
           <label class="field"><span>Server</span><input id="set-url" spellcheck="false" autocomplete="off" placeholder="Pick one below, or type its address"></label>
-          <p class="field-hint">Pick the kind you run to fill in its usual address, then change the host to your node's: an IP address like 192.168.1.10, or a name like umbrel.local. Saving says what your node offers, and what comes from other peers.</p>
+          <p class="field-hint">Pick the kind you run to fill in its usual address, then make the host your node's: 127.0.0.1 on this computer, or another computer's address, like 192.168.1.10 or umbrel.local. Saving says what your node offers, and what comes from other peers.</p>
           <div class="card examples" id="set-examples">
             <button type="button" data-kind="bitcoind"><span><b>Bitcoin Core</b> over its RPC</span><code></code><small>On this computer, no login is needed: Dove reads the node's cookie file. On another one, add its login, like <code>bitcoind://user:password@192.168.1.10:8332</code>, from <code>rpcuser</code> and <code>rpcpassword</code> in its <code>bitcoin.conf</code>. Pruned is fine.</small></button>
             <button type="button" data-kind="p2p"><span><b>Bitcoin Core</b> as a peer</span><code></code><small>No login. Pruned is fine. Dove syncs from your node, and from other peers only for what it doesn't offer.</small></button>
