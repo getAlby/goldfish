@@ -48,6 +48,9 @@ def scan_descriptor(dev, shown, wallet):
     for fingerprint in wallet.fingerprints():
         assert "%s %s" % (fingerprint[:4], fingerprint[4:]) in text
     assert address_on_screen(dev) == wallet.address(0)
+    others = max(1, n - wallet.desc.miniscript.args[0].num)
+    want = "another cosigner" if others == 1 else "%d other cosigners" % others
+    assert "Check the first address in your app and on %s." % want in text
 
 
 def test_linked_key_to_broadcastable_transaction(dev):
@@ -237,6 +240,27 @@ def test_wallets_we_are_not_in_are_refused(dev):
     good = two_of_three().descriptor()
     dev.scan(good.replace("sortedmulti(2", "sortedmulti(1"))
     assert dev.screen == "SCAN" and "Damaged descriptor" in dev.text()
+
+
+def test_swapped_cosigner_key_changes_the_address(dev):
+    """A wallet app that swaps a cosigner's key for its own, under the real
+    cosigner's fingerprint and path, gets the same fingerprints on the check
+    screen. The first address is what tells them apart, so the screen asks
+    to check it on another cosigner."""
+    real = two_of_three()
+    attacker = COSIGNERS[3]
+    swapped = attacker.key(BIP48).replace(attacker.fingerprint, COSIGNERS[1].fingerprint)
+    fake = Wallet.multisig(2, [SIGNER.key(BIP48), COSIGNERS[0].key(BIP48), swapped])
+    assert fake.fingerprints() == real.fingerprints()
+    loaded(dev)
+    dev.tap("Scan QR")
+    shown = {}
+    for name, wallet in (("real", real), ("fake", fake)):
+        scan_descriptor(dev, wallet.descriptor(), wallet)   # same fingerprints, each its own address
+        shown[name] = address_on_screen(dev)
+        dev.tap("Cancel")
+    assert shown["real"] == real.address(0) and shown["fake"] == fake.address(0)
+    assert shown["real"] != shown["fake"]
 
 
 def test_change_to_another_multisig_blocks_signing(dev):
