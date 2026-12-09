@@ -103,15 +103,31 @@
   .way h2 { margin: 0 0 6px; font-size: 26px; }
   .way > p { margin: 0 0 16px; }
   .way ul { list-style: none; margin: 0 0 14px; padding: 0; color: var(--muted); font-size: 16px; }
-  .way li { position: relative; margin: 8px 0; padding-left: 28px; }
-  .way li::before { content: "✓"; position: absolute; left: 0; color: var(--accent); font-weight: 700; }
+  .way li, .why li { position: relative; margin: 8px 0; padding-left: 28px; }
+  .way li::before, .why li::before { content: "✓"; position: absolute; left: 0; color: var(--accent); font-weight: 700; }
   .way .btn { margin-top: auto; }
   .btn { display: inline-flex; align-items: center; justify-content: center; height: 48px; padding: 0 20px; border-radius: 12px; border: 0;
          background: var(--text); color: var(--bg); font: 600 16px var(--sans); text-decoration: none; cursor: pointer; }
   .btn.ghost { background: var(--raised); color: var(--text); }
   #diy, #kit { scroll-margin-top: 16px; }
   #diy[hidden], #kit[hidden] { display: none; }
-  @media (max-width: 760px) { .ways { grid-template-columns: 1fr; } }
+  .way .short, .why { display: none; }
+  /* On a phone the two are small tiles side by side, so both show without scrolling. A tile's
+     hidden button covers it; the pick's description and points go below the tiles, in .why. */
+  @media (max-width: 760px) {
+    .ways { grid-template-columns: 1fr 1fr; gap: 10px; }
+    .way { position: relative; padding: 14px; }
+    .way img { width: calc(100% + 28px); margin: -14px -14px 12px; aspect-ratio: 4 / 3; }
+    .way[data-way="diy"] img { padding: 10px 0 0; }
+    .way h2 { font-size: 17px; line-height: 1.25; margin: 0 0 4px; }
+    .way > p, .way ul { display: none; }
+    .way > p.short { display: block; margin: 0; font-size: 14px; line-height: 1.35; }
+    .way .btn { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; }
+    .way:has(.btn:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
+    .why:not([hidden]) { display: block; margin-top: 24px; }
+    .why p { margin: 0 0 8px; }
+    .why ul { list-style: none; margin: 0; padding: 0; color: var(--muted); font-size: 16px; }
+  }
 
   /* ---- the kits, and the form a kit's button opens */
   .kits { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 40px; }
@@ -215,6 +231,7 @@
     <section class="way" data-way="diy">
       <img src="../assemble/img/camera-after.png" alt="The bare board with its camera plugged in">
       <h2>Buy the parts yourself</h2>
+      <p class="short">Private, about $20</p>
       <p>An off-the-shelf board for about $20, a USB-C cable, and a case you print or order.</p>
       <ul>
         <li><b>Private.</b> The board is sold as an ordinary dev board, so no shop learns that you own a bitcoin signer.</li>
@@ -225,6 +242,7 @@
     <section class="way" data-way="kit">
       <img src="img/16_kit.jpg" alt="Render: the complete kit laid out: the case, the board, the camera, blank word cards and a goldfish sticker">
       <h2>Buy a kit</h2>
+      <p class="short">Checked, in one box</p>
       <p>Everything in one box, ready to snap together.</p>
       <ul>
         <li><b>Quality control.</b> The board, its camera and the case are checked for you before they ship.</li>
@@ -234,6 +252,8 @@
       <button type="button" class="btn" data-pick="kit">Buy a kit</button>
     </section>
   </div>
+
+  <div class="why" id="why" hidden></div>
 
   <div id="diy" hidden>
   <ul class="list">
@@ -407,6 +427,9 @@
       <label for="email">Your email <span class="opt">Only to write to you about this kit.</span></label>
       <input type="email" id="email" name="email" autocomplete="email" spellcheck="false" placeholder="you@example.com" required>
     </div>
+    <div class="field choices">
+      <label><input type="checkbox" name="updates">Keep me in the loop: Goldfish news and what's happening in bitcoin, from Alby</label>
+    </div>
     <div class="row">
       <button type="submit" class="btn">Request my kit</button>
       <button type="button" class="btn ghost" id="cancel">Cancel</button>
@@ -414,7 +437,7 @@
   </form>
 
   <div class="sent" id="sent" hidden>
-    <p><b>Got it, thanks!</b> Want a Goldfish now? <a href="#diy" id="sent-diy">Order the parts yourself →</a></p>
+    <p><b>Got it, thanks!</b> You're on our waitlist. Want a Goldfish now? <a href="#diy" id="sent-diy">Order the parts yourself →</a></p>
   </div>
   </div>
 
@@ -430,11 +453,16 @@
 // The two ways: a pick shows its details below and is kept in the address (#diy, #kit),
 // so a link or the back button lands on the same view. #case is inside the parts view.
 const ways = [...document.querySelectorAll('.way')];
+const phone = matchMedia('(max-width: 760px)'), why = document.getElementById('why');
 function pick(way, scroll) {
   ways.forEach((el) => el.setAttribute('aria-current', el.dataset.way === way));
+  // for the phone's tiles: the pick's description and points, shown below them
+  const card = ways.find((el) => el.dataset.way === way);
+  why.replaceChildren(card.querySelector('p:not(.short)').cloneNode(true), card.querySelector('ul').cloneNode(true));
+  why.hidden = false;
   for (const id of ['diy', 'kit']) document.getElementById(id).hidden = id !== way;
   document.querySelector('.bs-foot').hidden = way !== 'diy';   // "Next: flash" is for someone with a board
-  if (scroll) document.getElementById(way).scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (scroll && !phone.matches) document.getElementById(way).scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 ways.forEach((el) => el.querySelector('[data-pick]').addEventListener('click', () => {
   history.replaceState(null, '', '#' + el.dataset.way);
@@ -481,6 +509,7 @@ form.addEventListener('submit', (e) => {
     region: data.get('region'),
     region_other: data.get('region') === 'other' ? String(data.get('where') || '').trim() || null : null,
     email,
+    alby_updates: data.get('updates') === 'on',
   });
   form.hidden = true;
   kits.forEach((k) => k.removeAttribute('aria-current'));
