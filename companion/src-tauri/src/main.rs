@@ -667,13 +667,13 @@ fn scan_start(mode: String, handle: AppHandle, state: State<Shared>) -> Res<()> 
         // A scan stopped or started again since (it can read a code before
         // scan_start below sees that) leaves the wallet alone; true stops it.
         if mode == "text" {
-            if shared.lock().unwrap().scan_gen != gen {
-                return true;
-            }
             // a cosigner's key or a descriptor (the backup sheet's in parts), for the page to place
             return match texts.receive(&text) {
                 Ok(Some(text)) => {
-                    let _ = h.emit("text", text);
+                    // the last part may finish after the scan was stopped
+                    if shared.lock().unwrap().scan_gen == gen {
+                        let _ = h.emit("text", text);
+                    }
                     true
                 }
                 Ok(None) | Err(_) => false,   // more parts to come, or a damaged one: keep looking

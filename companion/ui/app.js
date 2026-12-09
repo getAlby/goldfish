@@ -128,15 +128,20 @@ function button(el, label, busy) {
 }
 
 // ---- link
-// Counts scan starts and stops: a camera that took a while to open (macOS's
-// permission prompt) while the person moved on is not shown.
+// Changes with every scan started, stopped or finished: a camera that took
+// a while to open (macOS's permission prompt) while the person moved on, or
+// after a code was already read, is not shown.
 let scanId = 0;
 // True once the camera runs for this scan.
 async function startScan(mode) {
-  await stopScan();
-  const id = scanId;
-  // scanning already, so leaving this screen while the camera opens stops it
+  const id = ++scanId;
+  // scanning from here on, so leaving this screen while the last camera
+  // stops or this one opens stops it
+  const was = scanning;
   scanning = true;
+  camera(false);
+  if (was) await invoke("scan_stop");
+  if (id !== scanId) return false;
   try {
     await call("scan_start", { mode });
   } catch (e) {
@@ -153,6 +158,13 @@ async function stopScan() {
   if (!scanning) return;
   scanning = false;
   await invoke("scan_stop");
+}
+// A code read ends the scan the same way.
+function scanDone() {
+  scanning = false;
+  scanId++;
+  camera(false);
+  invoke("scan_stop");
 }
 
 // ---- camera preview
@@ -454,9 +466,7 @@ function linkedFirst(o) {
 }
 $("link-import").onclick = async () => linkedFirst(await call("import_key", { text: $("link-text").value }));
 listen("key", (e) => {
-  scanning = false;
-  camera(false);
-  invoke("scan_stop");
+  scanDone();
   button($("link-scan"), "Scan QR", false);
   linkedFirst(e.payload);
 });
@@ -467,9 +477,8 @@ $("ms-scan").onclick = async () => {
   if (await startScan("text")) button($("ms-scan"), "Looking for the QR…", true);
 };
 listen("text", (e) => {
-  scanning = false;
-  camera(false);
-  invoke("scan_stop");
+  if (!scanning) return; // read as its scan was stopped: not for this screen any more
+  scanDone();
   button($("ms-scan"), "Scan a key or descriptor", false);
   const text = e.payload.trim();
   $("ms-keys").value = text.includes("multi(") ? text : ($("ms-keys").value.trim() + "\n" + text).trim();
@@ -997,9 +1006,7 @@ function onScan(ev) {
   if (ev.total > 1 || ev.percent) showProgress(ev);
   if (ev.sigs && !ev.signed_txid) {
     // a cosigner signed, more are needed: the QR now carries their signature
-    scanning = false;
-    camera(false);
-    invoke("scan_stop");
+    scanDone();
     renderSigs(ev.sigs);
     $("sign-progress").hidden = true;
     $("sign-who").textContent = "Show to the next signer";
