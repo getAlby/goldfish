@@ -12,6 +12,7 @@
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
       <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+      <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
       <symbol id="i-camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></symbol>
       <symbol id="i-paste" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></symbol>
       <symbol id="i-sync" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
@@ -261,74 +262,79 @@
       </form>
     </section>
 
-    <!-- Settings -->
+    <!-- Settings: a list of rows, each opening its own page -->
     <section id="v-settings" hidden>
-      <header class="bar"><button class="back" aria-label="Back"><svg><use href="#i-back"/></svg></button><h2>Settings</h2></header>
-      <form id="set-form">
-        <p class="label">Find payments</p>
-        <div class="card radios">
-          <label class="radio"><input type="radio" name="set-mode" value="private"><span><b>Private</b><small>On the Bitcoin network. No server sees your addresses.</small></span></label>
-          <label class="radio"><input type="radio" name="set-mode" value="own"><span><b>My own node</b><small>Bitcoin Core, Electrum or Esplora you run.</small></span></label>
-          <label class="radio"><input type="radio" name="set-mode" value="public"><span><b>Public server</b><small>Quickest, but it sees your addresses.</small></span></label>
+      <header class="bar"><button class="back" aria-label="Back"><svg><use href="#i-back"/></svg></button><h2 id="set-title">Settings</h2></header>
+      <div class="set-page" id="sp-list">
+        <div class="card set-rows">
+          <button type="button" class="set-row" data-page="find"><b>Find payments</b><span id="row-find"></span><svg><use href="#i-next"/></svg></button>
+          <button type="button" class="set-row" data-page="created"><b>Wallet created</b><span id="row-created"></span><svg><use href="#i-next"/></svg></button>
+          <button type="button" class="set-row" data-page="password"><b>Password</b><span id="row-password"></span><svg><use href="#i-next"/></svg></button>
+          <button type="button" class="set-row" data-page="backup" id="set-backup" hidden><b>Backup</b><svg><use href="#i-next"/></svg></button>
+          <button type="button" class="set-row" id="set-update"><b>Update Goldfish</b><svg><use href="#i-next"/></svg></button>
         </div>
-        <div class="card radios">
-          <label class="radio"><input type="checkbox" id="set-tor"><span><b>Use Tor</b><small>Hides your IP address from peers and servers while syncing, which is slower. Payments you send to peers go over Tor either way.</small></span></label>
+        <div class="card set-rows">
+          <button type="button" id="set-forget" class="set-row danger"><b>Forget this wallet</b></button>
         </div>
-        <details class="card advanced" id="set-advanced">
-          <summary>Advanced: blocks from other peers</summary>
-          <p class="advanced-hint">When your payments' blocks come from other peers: on the Bitcoin network, or from a pruned node of yours. Not with an Electrum or Esplora server.</p>
-          <label class="radio"><input type="checkbox" id="set-decoys"><span><b>Decoy blocks</b><small>Two random blocks come with each one your wallet needs, so the peer that sends it can't tell which are yours. Three times the download.</small></span></label>
-          <label class="radio"><input type="checkbox" id="set-waits"><span><b>Spread out over time</b><small>One block at a time, with a random wait before each, so peers watching together can't link your requests by when they arrive. Much slower. Only over Tor or your proxy: directly, your IP address links them anyway.</small></span></label>
-        </details>
-        <div id="set-own" hidden>
-          <label class="field"><span>Server</span><input id="set-url" spellcheck="false" autocomplete="off" placeholder="bitcoind://127.0.0.1:8332"></label>
-          <details class="card advanced examples" id="set-examples">
-            <summary>Examples: Bitcoin Core, Electrum</summary>
-            <button type="button" data-kind="bitcoind"><span><b>Bitcoin Core</b> over its RPC</span><code></code><small>No login needed on this computer. On another, add <code>user:password@</code> from its <code>bitcoin.conf</code>.</small></button>
-            <button type="button" data-kind="electrum"><span><b>Electrum server</b> Fulcrum, Electrs</span><code></code><small>Or <code>tcp://</code> on port 50001.</small></button>
+        <p class="hint">Dove remembers it on this computer, so you don't have to link it again.</p>
+        <p class="hint version" id="set-version"></p>
+      </div>
+      <div class="set-page" id="sp-find" data-title="Find payments" hidden>
+        <form id="set-form">
+          <div class="card radios">
+            <label class="radio"><input type="radio" name="set-mode" value="private"><span><b>Private</b><small>On the Bitcoin network. No server sees your addresses.</small></span></label>
+            <label class="radio"><input type="radio" name="set-mode" value="own"><span><b>My own node</b><small>Bitcoin Core, Electrum or Esplora you run.</small></span></label>
+            <label class="radio"><input type="radio" name="set-mode" value="public"><span><b>Public server</b><small>Quickest, but it sees your addresses.</small></span></label>
+          </div>
+          <div class="card radios">
+            <label class="radio"><input type="checkbox" id="set-tor"><span><b>Use Tor</b><small>Hides your IP address from peers and servers while syncing, which is slower. Payments you send to peers go over Tor either way.</small></span></label>
+          </div>
+          <details class="card advanced" id="set-advanced">
+            <summary>Advanced: blocks from other peers</summary>
+            <p class="advanced-hint">When your payments' blocks come from other peers: on the Bitcoin network, or from a pruned node of yours. Not with an Electrum or Esplora server.</p>
+            <label class="radio"><input type="checkbox" id="set-decoys"><span><b>Decoy blocks</b><small>Two random blocks come with each one your wallet needs, so the peer that sends it can't tell which are yours. Three times the download.</small></span></label>
+            <label class="radio"><input type="checkbox" id="set-waits"><span><b>Spread out over time</b><small>One block at a time, with a random wait before each, so peers watching together can't link your requests by when they arrive. Much slower. Only over Tor or your proxy: directly, your IP address links them anyway.</small></span></label>
           </details>
-          <label class="field" id="set-proxy-row"><span>Proxy</span><input id="set-proxy" spellcheck="false" autocomplete="off" placeholder="none: directly, or socks5://127.0.0.1:9050"></label>
-        </div>
-        <button id="set-save" class="primary wide"><span>Save</span></button>
-        <p class="ok" id="set-ok" hidden></p>
-      </form>
-      <form id="bd-form" class="bd-zone">
-        <p class="label">Wallet created</p>
-        <p class="hint">The first sync looks for payments from this date on. Not sure? Pick an earlier one.</p>
-        <label class="field"><span>Date</span><input id="bd-date" type="date" min="2017-08-01" placeholder="YYYY-MM-DD" spellcheck="false" autocomplete="off"></label>
-        <button id="bd-save" class="secondary wide"><span>Save date</span></button>
-        <button type="button" id="bd-clear" class="link" hidden>Clear date</button>
-        <p class="ok" id="bd-ok" hidden></p>
-        <button type="button" id="set-rescan" class="link" hidden>Sync from scratch</button>
-      </form>
-      <form id="pw-form" class="pw-zone">
-        <p class="label">Password</p>
-        <p class="hint" id="pw-hint"></p>
-        <label class="field"><span id="pw-new-label">New password</span><input id="pw-new" type="password" autocomplete="new-password"></label>
-        <label class="field"><span>Again</span><input id="pw-again" type="password" autocomplete="new-password"></label>
-        <button id="pw-save" class="secondary wide"><span>Set password</span></button>
-        <button type="button" id="pw-remove" class="link danger" hidden>Remove password</button>
-        <p class="ok" id="pw-ok" hidden></p>
-      </form>
-      <div class="bk-zone" id="set-backup" hidden>
-        <p class="label">Backup</p>
+          <div id="set-own" hidden>
+            <label class="field"><span>Server</span><input id="set-url" spellcheck="false" autocomplete="off" placeholder="bitcoind://127.0.0.1:8332"></label>
+            <details class="card advanced examples" id="set-examples">
+              <summary>Examples: Bitcoin Core, Electrum</summary>
+              <button type="button" data-kind="bitcoind"><span><b>Bitcoin Core</b> over its RPC</span><code></code><small>No login needed on this computer. On another, add <code>user:password@</code> from its <code>bitcoin.conf</code>.</small></button>
+              <button type="button" data-kind="electrum"><span><b>Electrum server</b> Fulcrum, Electrs</span><code></code><small>Or <code>tcp://</code> on port 50001.</small></button>
+            </details>
+            <label class="field" id="set-proxy-row"><span>Proxy</span><input id="set-proxy" spellcheck="false" autocomplete="off" placeholder="none: directly, or socks5://127.0.0.1:9050"></label>
+          </div>
+          <button id="set-save" class="primary wide"><span>Save</span></button>
+          <p class="ok" id="set-ok" hidden></p>
+        </form>
+      </div>
+      <div class="set-page" id="sp-created" data-title="Wallet created" hidden>
+        <form id="bd-form">
+          <p class="hint">The first sync looks for payments from this date on. Not sure? Pick an earlier one.</p>
+          <label class="field"><span>Date</span><input id="bd-date" type="date" min="2017-08-01" placeholder="YYYY-MM-DD" spellcheck="false" autocomplete="off"></label>
+          <button id="bd-save" class="secondary wide"><span>Save date</span></button>
+          <button type="button" id="bd-clear" class="link" hidden>Clear date</button>
+          <p class="ok" id="bd-ok" hidden></p>
+          <button type="button" id="set-rescan" class="link" hidden>Sync from scratch</button>
+        </form>
+      </div>
+      <div class="set-page" id="sp-password" data-title="Password" hidden>
+        <form id="pw-form">
+          <p class="hint" id="pw-hint"></p>
+          <label class="field"><span id="pw-new-label">New password</span><input id="pw-new" type="password" autocomplete="new-password"></label>
+          <label class="field"><span>Again</span><input id="pw-again" type="password" autocomplete="new-password"></label>
+          <button id="pw-save" class="secondary wide"><span>Set password</span></button>
+          <button type="button" id="pw-remove" class="link danger" hidden>Remove password</button>
+          <p class="ok" id="pw-ok" hidden></p>
+        </form>
+      </div>
+      <div class="set-page" id="sp-backup" data-title="Backup" hidden>
         <p class="hint">Your seeds alone can't bring a multisig wallet back. Keep the backup sheet with each of them.</p>
         <div class="stack">
           <button type="button" data-backup="sheet" class="secondary wide"><svg><use href="#i-print"/></svg><span>Print backup sheet</span></button>
           <button type="button" data-backup="file" class="secondary wide"><svg><use href="#i-download"/></svg><span>Save as file</span></button>
         </div>
       </div>
-      <div class="fw-zone">
-        <p class="label">Goldfish firmware</p>
-        <p class="hint">Put the newest Goldfish firmware on your signer from this computer.</p>
-        <button type="button" id="set-update" class="secondary wide"><span>Update Goldfish</span></button>
-      </div>
-      <div class="danger-zone">
-        <p class="label">This wallet</p>
-        <p class="hint">Dove remembers it on this computer, so you don't have to link it again.</p>
-        <button type="button" id="set-forget" class="link danger">Forget this wallet</button>
-      </div>
-      <p class="hint version" id="set-version"></p>
     </section>
 
     <!-- Update Goldfish: check, update mode, install -->

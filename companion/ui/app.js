@@ -402,7 +402,7 @@ function renderEmpty() {
     el.dataset.html = html;
     el.innerHTML = html;
     for (const b of el.querySelectorAll("button"))
-      b.onclick = () => ({ receive: () => $("w-receive").click(), retry: sync, settings: () => $("w-settings").click(), skip: skipScan, birthday: openBirthday })[b.dataset.act]();
+      b.onclick = () => ({ receive: () => $("w-receive").click(), retry: sync, settings: () => openSettings("find"), skip: skipScan, birthday: openBirthday })[b.dataset.act]();
   }
   const card = el.querySelector(".sync");
   if (card) updateSync(card);
@@ -730,25 +730,50 @@ $("w-send").onclick = () => {
   loadRates("s-rates", "s-fee");
   loadCoins(false);
 };
-$("conn").onclick = () => $("w-settings").click();
-$("w-settings").onclick = () => {
+// Settings is a list of rows; each opens its own page, filled afresh from
+// what is saved, so a page left without saving shows what holds.
+let setPage = "list";
+function openSettings(page = "list") {
   show("settings");
-  $("set-url").value = modeOf(server) === "own" ? server.url : "";
-  $("set-proxy").value = modeOf(server) === "own" && server.proxy !== "tor" ? server.proxy : "";
-  $("set-tor").checked = torOf(server);
-  $("set-decoys").checked = !!server.decoys;
-  $("set-waits").checked = !!server.waits;
-  $("set-advanced").open = !!server.decoys || !!server.waits;
-  pickSetServer(modeOf(server));
-  $("set-ok").hidden = true;
-  $("set-backup").hidden = !current?.multisig;
-  passwordSection();
-  $("bd-date").value = birthday;
-  $("bd-ok").hidden = true;
-  $("bd-clear").hidden = !birthday;
-  $("set-rescan").hidden = !scanned;
-  bdReset();
-};
+  settingsPage(page);
+}
+function settingsPage(page) {
+  setPage = page;
+  for (const el of document.querySelectorAll("#v-settings .set-page")) el.hidden = el.id !== "sp-" + page;
+  $("set-title").textContent = $("sp-" + page).dataset.title || "Settings";
+  $("set-forget").dataset.sure = "";
+  $("set-forget").querySelector("b").textContent = "Forget this wallet";
+  if (page === "list") {
+    const mode = modeOf(server);
+    $("row-find").textContent = CONN[mode === "private" && !torOf(server) ? "direct" : mode][1];
+    $("row-created").textContent = birthday ? DATE.format(new Date(birthday)) : "Not set";
+    $("row-password").textContent = hasPassword ? "On" : "Off";
+    $("set-backup").hidden = !current?.multisig;
+  }
+  if (page === "find") {
+    $("set-url").value = modeOf(server) === "own" ? server.url : "";
+    $("set-proxy").value = modeOf(server) === "own" && server.proxy !== "tor" ? server.proxy : "";
+    $("set-tor").checked = torOf(server);
+    $("set-decoys").checked = !!server.decoys;
+    $("set-waits").checked = !!server.waits;
+    $("set-advanced").open = !!server.decoys || !!server.waits;
+    pickSetServer(modeOf(server));
+    $("set-ok").hidden = true;
+  }
+  if (page === "created") {
+    $("bd-date").value = birthday;
+    $("bd-ok").hidden = true;
+    $("bd-clear").hidden = !birthday;
+    $("set-rescan").hidden = !scanned;
+    bdReset();
+  }
+  if (page === "password") passwordSection();
+  error("");
+  window.scrollTo(0, 0);
+}
+for (const b of document.querySelectorAll("#sp-list [data-page]")) b.onclick = () => settingsPage(b.dataset.page);
+$("conn").onclick = () => openSettings("find");
+$("w-settings").onclick = () => openSettings();
 // An earlier date has the next sync check the blocks from it up to the old
 // one: once the wallet has synced, saving one takes a second tap. A later
 // one checks nothing again, and what was found stays.
@@ -780,8 +805,7 @@ $("bd-clear").onclick = () => {
 $("bd-date").oninput = bdReset;
 // from the first scan's card: Settings, at the wallet's creation date
 function openBirthday() {
-  $("w-settings").click();
-  $("bd-form").scrollIntoView({ block: "center" });
+  openSettings("created");
   $("bd-date").focus();
 }
 $("bd-form").onsubmit = async (ev) => {
@@ -986,14 +1010,15 @@ $("set-form").onsubmit = async (ev) => {
   }
 };
 $("set-forget").onclick = async () => {
+  const label = $("set-forget").querySelector("b");
   if ($("set-forget").dataset.sure !== "1") {
     $("set-forget").dataset.sure = "1";
-    $("set-forget").textContent = "Tap again to forget";
+    label.textContent = "Tap again to forget";
     return;
   }
   await call("forget_wallet");
   $("set-forget").dataset.sure = "";
-  $("set-forget").textContent = "Forget this wallet";
+  label.textContent = "Forget this wallet";
   current = null;
   for (const id of ["link-text", "ms-keys"]) $(id).value = "";
   wzMultisig = false;
@@ -1001,6 +1026,9 @@ $("set-forget").onclick = async () => {
   step("welcome");
 };
 for (const b of document.querySelectorAll(".back")) b.onclick = () => show("wallet");
+// a Settings page goes back to the list, and so does Update Goldfish
+$("v-settings").querySelector(".back").onclick = () => (setPage === "list" ? show("wallet") : settingsPage("list"));
+$("v-update").querySelector(".back").onclick = () => openSettings();
 
 // ---- update Goldfish: check, update mode, install. Nothing goes to GitHub
 // until Check for update.
