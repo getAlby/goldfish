@@ -1,6 +1,7 @@
 // camdump: a separate test firmware, never the signer. It sends the board
 // camera's pictures to a PC over USB serial, so the handwriting reader can be
-// tested on what the OV5640 really sees (handwriting/capture.py drives it).
+// tested on what the OV5640 really sees (handwriting/capture.py or the
+// website's contribute/ page drives it).
 // It links no app code: no seed, no wallet, no reader. Only src/board's
 // camera and display, unchanged, so the pictures are the signer's.
 //
@@ -145,7 +146,7 @@ static void shot() {
                   (unsigned long)gain, max_exp ? max_exp : 217, focus, got);
     if (!send(still, w * h)) {
         platform_camera_still_free();
-        info("Not sent: is capture.py running?");
+        info("Not sent: is the PC listening?");
         return;
     }
     Serial.printf("GFD zoom %d %d\n", w * CAM_ZOOM, h * CAM_ZOOM);
@@ -165,7 +166,7 @@ static void shot() {
     if (!ok) memset(zoom, 0, sizeof(zoom));   // keep the byte count; the host sees the error line
     if (!send(zoom, sizeof(zoom))) {
         platform_camera_still_free();
-        info("Not sent: is capture.py running?");
+        info("Not sent: is the PC listening?");
         return;
     }
     Serial.printf(ok ? "GFD done\n" : "GFD done error=%s\n", platform_camera_error() ? platform_camera_error() : "zoom failed");
@@ -251,7 +252,7 @@ void setup() {
     lv_obj_set_pos(title, 6, H + 8);
     id_label = lv_label_create(scr);
     lv_obj_set_style_text_color(id_label, lv_color_hex(0xFFD24A), 0);
-    lv_label_set_text(id_label, "waiting for capture.py");
+    lv_label_set_text(id_label, "waiting for the PC");
     lv_obj_set_pos(id_label, 6, H + 34);
     info_label = lv_label_create(scr);
     lv_obj_set_style_text_color(info_label, lv_color_hex(0xA0A0A0), 0);
