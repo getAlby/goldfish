@@ -1,7 +1,8 @@
 //! Tor built in, with arti (the Tor Project's Tor in Rust): nothing to
 //! install. It starts on first use and runs until Dove quits, behind a
-//! SOCKS5 proxy on a random localhost port that the p2p node and the
-//! Electrum client use like any other proxy (proxy setting `tor`).
+//! proxy on a random localhost port that the p2p node and the Electrum
+//! client use like any other SOCKS5 proxy (proxy setting `tor`), and the
+//! firmware download like an HTTP proxy (it answers CONNECT too).
 
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
@@ -26,8 +27,16 @@ enum State {
     Up(SocketAddr),
 }
 static STATE: Mutex<State> = Mutex::new(State::Off);
+/// The running Tor and its runtime, for lookups that want every address a
+/// name has ([`resolve_all`]): SOCKS gives back only one.
+static CLIENT: Mutex<Option<(std::sync::Arc<TorClient<tor_rtcompat::PreferredRuntime>>, tokio::runtime::Handle)>> = Mutex::new(None);
 
 const BOOTSTRAP_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// Whether `addr` is the running built-in Tor's SOCKS5 port.
+pub fn is_builtin(addr: SocketAddr) -> bool {
+    matches!(*STATE.lock().unwrap(), State::Up(a) if a == addr)
+}
 
 pub fn set_dir(dir: PathBuf) {
     let _ = DIR.set(dir);
@@ -74,6 +83,33 @@ pub fn proxy() -> Res<SocketAddr> {
     }
 }
 
+/// Every address of each of `names`, looked up at once through the
+/// built-in Tor if it's running (else none), each over a circuit of its own;
+/// what has come back after `wait`. For the p2p node's DNS seeds: one
+/// lookup at a time, through SOCKS, gives one address a name and can take
+/// longer than all of these together.
+pub fn resolve_all(names: &[String], wait: Duration) -> Vec<IpAddr> {
+    let Some((tor, rt)) = CLIENT.lock().unwrap().clone() else { return vec![] };
+    let (tx, rx) = mpsc::channel();
+    for name in names {
+        let (tor, tx, name) = (tor.clone(), tx.clone(), name.clone());
+        rt.spawn(async move {
+            let mut prefs = StreamPrefs::new();
+            prefs.isolate_every_stream();
+            if let Ok(Ok(ips)) = tokio::time::timeout(wait, tor.resolve_with_prefs(&name, &prefs)).await {
+                let _ = tx.send(ips);
+            }
+        });
+    }
+    drop(tx);
+    let deadline = std::time::Instant::now() + wait;
+    let mut all = vec![];
+    while let Ok(ips) = rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())) {
+        all.extend(ips);
+    }
+    all
+}
+
 async fn serve(dir: PathBuf, ready: mpsc::Sender<Res<SocketAddr>>) {
     let config = match TorClientConfigBuilder::from_directories(dir.join("state"), dir.join("cache")).build() {
         Ok(c) => c,
@@ -87,11 +123,19 @@ async fn serve(dir: PathBuf, ready: mpsc::Sender<Res<SocketAddr>>) {
         Ok(l) => l,
         Err(e) => return drop(ready.send(Err(e.to_string()))),
     };
+    *CLIENT.lock().unwrap() = Some((tor.clone(), tokio::runtime::Handle::current()));
     let _ = ready.send(listener.local_addr().map_err(|e| e.to_string()));
     while let Ok((stream, _)) = listener.accept().await {
         let tor = tor.clone();
         tokio::spawn(async move {
-            if let Err(e) = socks5(stream, &tor).await {
+            // a SOCKS5 greeting starts with its version, 5; HTTP with "CONNECT"
+            let mut first = [0u8; 1];
+            let served = match stream.peek(&mut first).await {
+                Ok(1) if first[0] == b'C' => http_connect(stream, &tor).await,
+                Ok(_) => socks5(stream, &tor).await,
+                Err(e) => Err(e.to_string()),
+            };
+            if let Err(e) = served {
                 eprintln!("tor: {e}");
             }
         });
@@ -100,15 +144,14 @@ async fn serve(dir: PathBuf, ready: mpsc::Sender<Res<SocketAddr>>) {
 
 /// Just enough SOCKS5 (RFC 1928) for our own clients: no authentication,
 /// CONNECT, and Tor's RESOLVE (0xF0), which the p2p node uses to look up its
-/// DNS seeds through Tor. Every connection gets a circuit of its own, so
-/// each peer is reached through its own exit (most likely another one): one
-/// exit can't feed both of the node's peers the same lie, or see all of a
-/// sync's traffic, and the peer we send to and the one we hear it back from
-/// don't share one.
+/// DNS seeds through Tor. Every connection and lookup gets a circuit of its
+/// own ([`isolated`]), so each peer is reached through its own exit (most
+/// likely another one): one exit can't feed all of the node's peers the
+/// same lie, or see all of a sync's traffic, and the peer we send to and
+/// the one we hear it back from don't share one.
 async fn socks5(mut s: TcpStream, tor: &TorClient<tor_rtcompat::PreferredRuntime>) -> Res<()> {
     let e = |e: std::io::Error| e.to_string();
-    let mut prefs = StreamPrefs::new();
-    prefs.isolate_every_stream();
+    let prefs = isolated();
     let mut head = [0u8; 2];
     s.read_exact(&mut head).await.map_err(e)?;
     let mut methods = vec![0u8; head[1] as usize];
@@ -163,7 +206,7 @@ async fn socks5(mut s: TcpStream, tor: &TorClient<tor_rtcompat::PreferredRuntime
         _ => Err("SOCKS: unknown address type".into()),
     };
     let stream = match target {
-        Ok(t) => tor.connect_with_prefs(t, &prefs).await.map_err(|e| e.to_string()),
+        Ok(t) => open(tor, t).await,
         Err(err) => Err(err),
     };
     let mut stream = match stream {
@@ -173,12 +216,82 @@ async fn socks5(mut s: TcpStream, tor: &TorClient<tor_rtcompat::PreferredRuntime
             return Err(err);
         }
     };
+    s.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).await.map_err(e)?;
+    let _ = tokio::io::copy_bidirectional(&mut s, &mut stream).await;
+    Ok(())
+}
+
+/// HTTP CONNECT, for clients that speak only HTTP proxies (minreq, for the
+/// firmware download): the same Tor streams as [`socks5`], names resolved
+/// at the exit.
+async fn http_connect(mut s: TcpStream, tor: &TorClient<tor_rtcompat::PreferredRuntime>) -> Res<()> {
+    let e = |e: std::io::Error| e.to_string();
+    // byte by byte, so nothing past the request's head is read here
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        if head.len() >= 4096 {
+            return Err("HTTP proxy: request too long".into());
+        }
+        head.push(s.read_u8().await.map_err(e)?);
+    }
+    let target = connect_target(&String::from_utf8_lossy(&head)).and_then(|(host, port)| (host.as_str(), port).into_tor_addr().map_err(|e| e.to_string()));
+    let stream = match target {
+        Ok(t) => open(tor, t).await,
+        Err(err) => Err(err),
+    };
+    let mut stream = match stream {
+        Ok(st) => st,
+        Err(err) => {
+            let _ = s.write_all(b"HTTP/1.1 502 Bad Gateway\r\n\r\n").await;
+            return Err(err);
+        }
+    };
+    s.write_all(b"HTTP/1.1 200 Connection established\r\n\r\n").await.map_err(e)?;
+    let _ = tokio::io::copy_bidirectional(&mut s, &mut stream).await;
+    Ok(())
+}
+
+/// The host and port of an HTTP `CONNECT host:port HTTP/1.1` request.
+fn connect_target(head: &str) -> Res<(String, u16)> {
+    let mut words = head.lines().next().unwrap_or("").split(' ');
+    let (Some("CONNECT"), Some(authority)) = (words.next(), words.next()) else {
+        return Err("HTTP proxy: only CONNECT".into());
+    };
+    let (host, port) = authority.rsplit_once(':').ok_or("HTTP proxy: no port")?;
+    let port = port.parse().map_err(|_| "HTTP proxy: bad port".to_string())?;
+    Ok((host.trim_start_matches('[').trim_end_matches(']').to_string(), port))
+}
+
+/// Every stream on a circuit of its own, so each peer is reached through its
+/// own exit (most likely another one): one exit can't feed both of the
+/// node's peers the same lie, or see all of a sync's traffic, and the peer
+/// we send to and the one we hear it back from don't share one.
+fn isolated() -> StreamPrefs {
+    let mut prefs = StreamPrefs::new();
+    prefs.isolate_every_stream();
+    prefs
+}
+
+async fn open(tor: &TorClient<tor_rtcompat::PreferredRuntime>, target: TorAddr) -> Res<arti_client::DataStream> {
+    let stream = tor.connect_with_prefs(target, &isolated()).await.map_err(|e| e.to_string())?;
     // which circuit and exit, to see that each connection has its own
     if let Some(t) = stream.client_stream_ctrl().and_then(|c| tor_proto::client::stream::ClientStreamCtrl::tunnel(&**c)) {
         let exit = t.last_hop_info().ok().flatten().map(|h| h.to_string()).unwrap_or_default();
         eprintln!("tor: circuit {} exit {exit}", t.unique_id());
     }
-    s.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).await.map_err(e)?;
-    let _ = tokio::io::copy_bidirectional(&mut s, &mut stream).await;
-    Ok(())
+    Ok(stream)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::connect_target;
+
+    #[test]
+    fn reads_a_connect_request() {
+        let t = |h: &str| connect_target(h);
+        assert_eq!(t("CONNECT api.github.com:443 HTTP/1.1\r\nHost: api.github.com:443\r\n\r\n").unwrap(), ("api.github.com".into(), 443));
+        assert_eq!(t("CONNECT [2001:db8::1]:443 HTTP/1.1\r\n\r\n").unwrap(), ("2001:db8::1".into(), 443));
+        assert!(t("GET http://example.com/ HTTP/1.1\r\n\r\n").unwrap_err().contains("only CONNECT"));
+        assert!(t("CONNECT example.com HTTP/1.1\r\n\r\n").is_err());
+    }
 }

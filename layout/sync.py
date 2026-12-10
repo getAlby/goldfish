@@ -9,7 +9,7 @@ The repo's pages hold only markers, each replaced by its part:
 
 `python3 layout/sync.py <site>` fills them in a copy of the site laid out as deployed
 (landing at the root, the other pages in their folders); pages.yml runs it on `site/`.
-Each served page stays one static file (cards/ must make no requests).
+Each served page stays one static file.
 `--check` only checks that every page in the repo has each marker once (CI runs it).
 """
 import pathlib
@@ -26,11 +26,12 @@ NOTE = "Goldfish is open source. Don't trust, verify."
 PAGES = {
     "landing":   dict(root="", here=None, note=NOTE),
     "changelog": dict(here="changelog", note=NOTE),
-    "wallet":    dict(here="wallet", note="Dove is an early preview, not for real funds yet."),
+    "wallet":    dict(here="wallet", note=NOTE),
     "parts":     dict(here=None, note=NOTE),
     "flasher":   dict(here=None, note="The firmware is copied from this page to the board. Nothing is uploaded."),
+    "contribute": dict(here=None, note="Pictures stay in this page until you download them. Nothing is uploaded."),
     "assemble":  dict(here=None, note=NOTE),
-    "cards":     dict(here=None, note="This page sends nothing anywhere. Save it and print offline."),
+    "cards":     dict(here=None, note="Save this page and print it offline."),
     "start":     dict(here=None, note=NOTE),
     "metal":     dict(here=None, note=NOTE),
     "compare":   dict(here=None, note=NOTE),
@@ -40,22 +41,26 @@ PAGES = {
 MARKERS = ["<!-- layout:header -->", "<!-- layout:footer -->", "/* layout:css */"]
 
 
+GITHUB = "https://github.com/getAlby/goldfish"
+
+
 def nav_links(root, here):
-    lines = []
+    """The nav's links, then the same ones as the rows of the phone's menu (layout.css shows one or the other)."""
+    pages = [("How it works", f"{root}#how", None), ("Build one", f"{root}#build", None),
+             ("Wallet", "./" if here == "wallet" else f"{root}wallet/", "wallet"),
+             ("Blog", f"{root}blog/", "blog")]
+    lines, rows = [], []
     if here != "changelog":   # the changelog page is "What's new"
         lines.append(f'    <a class="thought" href="{root}changelog/"><i></i><i></i><span>What\'s new?</span></a>')
-    lines.append(f'    <a class="link wide" href="{root}#how">How it works</a>')
-    lines.append(f'    <a class="link wide" href="{root}#build">Build one</a>')
-    if here == "wallet":
-        lines.append('    <a class="link wide here" href="./" aria-current="page">Wallet</a>')
-    else:
-        lines.append(f'    <a class="link wide" href="{root}wallet/">Wallet</a>')
-    if here == "blog":
-        lines.append(f'    <a class="link wide here" href="{root}blog/" aria-current="page">Blog</a>')
-    else:
-        lines.append(f'    <a class="link wide" href="{root}blog/">Blog</a>')
+    for label, href, key in pages:
+        cur = ' aria-current="page"' if key and key == here else ""
+        lines.append(f'    <a class="link wide{" here" if cur else ""}" href="{href}"{cur}>{label}</a>')
+        rows.append(f'      <a{" class=" + chr(34) + "here" + chr(34) if cur else ""} href="{href}"{cur}>{label}</a>')
+    if here != "changelog":
+        rows.append(f'      <a class="new" href="{root}changelog/">What\'s new</a>')
+    rows.append(f'      <a href="{GITHUB}">GitHub</a>')
     lines.append(f'    <a class="link try" href="{root}#plug">Try it</a>')
-    return "\n".join(lines)
+    return "\n".join(lines), "\n".join(rows)
 
 
 def render(cfg):
@@ -63,7 +68,9 @@ def render(cfg):
     mark = re.sub(r"<!--.*?-->\s*", "", MARK.read_text(), flags=re.S).strip()
     mark = mark.replace(' width="282" height="162">', ' aria-hidden="true">')
     header = (LAYOUT / "header.html").read_text().strip().replace("{{mark}}", mark)
-    header = header.replace("{{brand_href}}", root or "#").replace("{{links}}", nav_links(root, cfg["here"]))
+    links, rows = nav_links(root, cfg["here"])
+    header = header.replace("{{brand_href}}", root or "#").replace("{{links}}", links).replace("{{menu}}", rows)
+    header += "\n" + re.sub(r"<!--.*?-->\s*", "", (LAYOUT / "analytics.html").read_text(), flags=re.S).strip()
     footer = (LAYOUT / "footer.html").read_text().strip()
     footer = footer.replace("{{root}}", root).replace("{{note}}", cfg["note"])
     css = (LAYOUT / "layout.css").read_text().strip()

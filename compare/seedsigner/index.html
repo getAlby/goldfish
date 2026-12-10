@@ -96,10 +96,7 @@
   .pick { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 16px; }
   .pick > div { background: var(--raised); border-radius: 24px; padding: 28px; }
   .pick > div.us { background: var(--tint); }
-  /* Goldfish turning on its card too */
-  .pick .us { position: relative; padding-right: 150px; }
-  .pick .spin { position: absolute; right: 28px; top: 50%; translate: 0 -50%; height: 170px; pointer-events: none; }
-  @media (max-width: 420px) { .pick .us { padding-right: 28px; } .pick .spin { display: none; } }
+  .pick h3 .mark { height: 20px; width: auto; margin-right: 10px; vertical-align: -3px; }
   .pick ul { margin: 10px 0 0; padding-left: 20px; color: var(--muted); font-size: 16px; }
   .pick li { margin: 6px 0; }
   .pick > div { display: flex; flex-direction: column; align-items: flex-start; }
@@ -204,6 +201,17 @@
 
   <h2>Which one for you</h2>
   <div class="pick">
+    <div class="us">
+      <h3><img class="mark" src="../../wallet/goldfish-mark.svg" alt="">Goldfish, if you want</h3>
+      <ul>
+        <li>The fewest parts: one board and a case</li>
+        <li>No pins to fit and nothing to solder</li>
+        <li>The lowest price</li>
+        <li>A touch screen and plain wording</li>
+        <li>To install and update from a web page</li>
+      </ul>
+      <a class="btn primary" href="../../">Get started with Goldfish</a>
+    </div>
     <div>
       <h3>SeedSigner, if you want</h3>
       <ul>
@@ -214,18 +222,6 @@
         <li>Software on a card you can remove</li>
       </ul>
       <a class="btn" href="https://seedsigner.com/">Get started with SeedSigner</a>
-    </div>
-    <div class="us">
-      <div class="spin" aria-hidden="true"><img src="../../img/turn/orange-0.webp" alt=""></div>
-      <h3>Goldfish, if you want</h3>
-      <ul>
-        <li>The fewest parts: one board and a case</li>
-        <li>No pins to fit and nothing to solder</li>
-        <li>The lowest price</li>
-        <li>A touch screen and plain wording</li>
-        <li>To install and update from a web page</li>
-      </ul>
-      <a class="btn primary" href="../../">Get started with Goldfish</a>
     </div>
   </div>
 

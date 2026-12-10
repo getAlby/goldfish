@@ -1,6 +1,7 @@
 // camdump: a separate test firmware, never the signer. It sends the board
 // camera's pictures to a PC over USB serial, so the handwriting reader can be
-// tested on what the OV5640 really sees (handwriting/capture.py drives it).
+// tested on what the OV5640 really sees (handwriting/capture.py or the
+// website's contribute/ page drives it).
 // It links no app code: no seed, no wallet, no reader. Only src/board's
 // camera and display, unchanged, so the pictures are the signer's.
 //
@@ -8,6 +9,10 @@
 //   id <text>   shown under the preview (the card and light being shot)
 //   c           take a shot
 //   b           reboot to the BOOT drive (to flash the signer back)
+//   r           camera ID: "GFD id chip=<0x300A,0x300B> rev=<0x302A>\n", then
+//               "GFD otp" and the OTP bytes 0x3D00-0x3D1F as hex, 4 per group
+//               (to tell Waveshare's two OV5640 modules apart, issue #334);
+//               a byte that couldn't be read prints as ??, never 00
 //   e <lines>   longest exposure auto exposure may use, in lines of 46us,
 //               rounded to whole 10ms bands of 217 lines (1..4: 217, 434, 651,
 //               868 = 40ms, the most this frame timing allows). With the
@@ -48,12 +53,23 @@ static lv_obj_t *prev_img, *id_label, *info_label;
 static volatile bool tapped;
 static int shots;
 
-static uint8_t reg(uint16_t r) {   // camera.cpp has begun Wire1 by the time this runs
+static int reg_read(uint16_t r) {   // -1 if the read failed; camera.cpp has begun Wire1 by the time this runs
     Wire1.beginTransmission(0x3C);
     Wire1.write(r >> 8);
     Wire1.write(r & 0xFF);
-    if (Wire1.endTransmission() != 0 || Wire1.requestFrom(0x3C, 1) != 1) return 0;
+    if (Wire1.endTransmission() != 0 || Wire1.requestFrom(0x3C, 1) != 1) return -1;
     return Wire1.read();
+}
+
+static uint8_t reg(uint16_t r) {
+    int v = reg_read(r);
+    return v < 0 ? 0 : v;
+}
+
+static void print_reg(uint16_t r) {   // two hex digits, or ?? if the read failed (not a real 00)
+    int v = reg_read(r);
+    if (v < 0) Serial.print("??");
+    else Serial.printf("%02X", v);
 }
 
 static void set_reg(uint16_t r, uint8_t v) {
@@ -142,7 +158,7 @@ static void shot() {
                   (unsigned long)gain, max_exp ? max_exp : 217, focus, got);
     if (!send(still, w * h)) {
         platform_camera_still_free();
-        info("Not sent: is capture.py running?");
+        info("Not sent: is the PC listening?");
         return;
     }
     Serial.printf("GFD zoom %d %d\n", w * CAM_ZOOM, h * CAM_ZOOM);
@@ -162,7 +178,7 @@ static void shot() {
     if (!ok) memset(zoom, 0, sizeof(zoom));   // keep the byte count; the host sees the error line
     if (!send(zoom, sizeof(zoom))) {
         platform_camera_still_free();
-        info("Not sent: is capture.py running?");
+        info("Not sent: is the PC listening?");
         return;
     }
     Serial.printf(ok ? "GFD done\n" : "GFD done error=%s\n", platform_camera_error() ? platform_camera_error() : "zoom failed");
@@ -187,6 +203,23 @@ static void serial_in() {
         line_n = 0;
         if (!strcmp(line, "c")) shot();
         else if (!strcmp(line, "b")) rp2040.rebootToBootloader();
+        else if (!strcmp(line, "r")) {   // camera ID: chip id, revision, OTP 0x3D00-0x3D1F
+            Serial.print("GFD id chip=");
+            print_reg(0x300A);
+            print_reg(0x300B);
+            Serial.print(" rev=");
+            print_reg(0x302A);
+            Serial.println();
+            set_reg(0x3D21, 0x01);
+            delay(20);
+            Serial.print("GFD otp");
+            for (int r = 0x3D00; r < 0x3D20; r++) {
+                if (!(r & 3)) Serial.print(" ");
+                print_reg(r);
+            }
+            Serial.println();
+            set_reg(0x3D21, 0x00);
+        }
         else if (!strncmp(line, "id ", 3)) lv_label_set_text(id_label, line + 3);
         else if (!strncmp(line, "e ", 2)) {
             int v = atoi(line + 2);
@@ -239,7 +272,7 @@ void setup() {
     lv_obj_set_pos(title, 6, H + 8);
     id_label = lv_label_create(scr);
     lv_obj_set_style_text_color(id_label, lv_color_hex(0xFFD24A), 0);
-    lv_label_set_text(id_label, "waiting for capture.py");
+    lv_label_set_text(id_label, "waiting for the PC");
     lv_obj_set_pos(id_label, 6, H + 34);
     info_label = lv_label_create(scr);
     lv_obj_set_style_text_color(info_label, lv_color_hex(0xA0A0A0), 0);
