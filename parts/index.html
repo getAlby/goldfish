@@ -56,20 +56,19 @@
   .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0 0; }
   .v1note { font-size: 14px; color: var(--faint); margin: 12px 0 0; }
   .note { background: var(--raised); color: var(--muted); border-radius: 12px; padding: 12px 16px; max-width: 70ch; margin: 16px 0; font-size: 16px; }
-  /* the note's (i) opens one more line under it */
-  .note summary { list-style: none; cursor: pointer; }
-  .note summary::-webkit-details-marker { display: none; }
-  .note summary span { white-space: nowrap; }
-  .note summary i {
-    display: inline-grid; place-items: center; width: 16px; height: 16px; margin-left: 1px; vertical-align: middle; position: relative; top: -1px;
-    border: 1.5px solid currentColor; border-radius: 50%; font: 700 11px/1 var(--sans);
-  }
-  .note[open] summary i { background: var(--muted); border-color: var(--muted); color: var(--raised); }
-  .note p { color: inherit; max-width: none; margin: 8px 0 0; }
+  .note b { font-weight: 600; }
+  .ordernote { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
+  .ordernote code { padding: 6px 10px; border-radius: 8px; background: var(--bg); color: var(--text); font: 500 15px var(--sans); }
+  .copy { height: 32px; padding: 0 12px; border: 1px solid var(--rule); border-radius: 8px; background: var(--bg); color: var(--text);
+          font: 600 14px var(--sans); cursor: pointer; }
+  .note p { color: inherit; max-width: none; margin: 0; }
   @media (max-width: 640px) { h2 { margin-top: 40px; font-size: 24px; } }
 
   .list { list-style: none; margin: 28px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
   .list li { background: var(--raised); border-radius: 16px; padding: 22px; }
+  /* each part's picture in the same white well, the same height */
+  .list .pic { display: block; width: 100%; height: 150px; margin-bottom: 18px; border-radius: 12px; background: #FFFFFF; object-fit: cover; }
+  .list .pic.fit { object-fit: contain; padding: 10px; }
   .list small { display: block; color: var(--accent); font-size: 14px; font-weight: 600; margin-bottom: 10px; }
   .list p { font-size: 15px; margin: 6px 0 0; }
   .scroll { overflow-x: auto; margin-top: 16px; }
@@ -93,114 +92,58 @@
   .routes dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 20px; margin: 0; font-size: 16px; }
   .routes dt { color: var(--muted); }
   .routes dd { margin: 0; font-weight: 600; }
-  .src { margin-top: 16px; font-size: 15px; }
+  /* a side case: small, under the sellers */
+  .aside { margin-top: 24px; max-width: 62ch; }
+  .aside h3 { font-size: 16px; margin-bottom: 4px; }
+  .aside p { font-size: 15px; color: var(--faint); margin: 0; }
   @media (max-width: 760px) { .list, .print, .routes { grid-template-columns: 1fr; } .print { gap: 20px; } }
 
-  /* ---- two ways to get one: the parts yourself, or a kit. The pick shows its details below. */
-  .ways { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 28px; }
-  .way { position: relative; display: flex; flex-direction: column; padding: 28px; border-radius: 16px; overflow: hidden;
-         background: var(--raised); }
-  /* pick one: a radio circle on each card, ticked on the pick */
-  .way::after { content: ""; position: absolute; top: 16px; left: 16px; width: 32px; height: 32px; border-radius: 50%;
-                background: var(--bg); box-shadow: inset 0 0 0 2px var(--rule), 0 1px 3px rgba(20, 34, 43, .15); }
-  .way[aria-current="true"] { outline: 2px solid var(--accent); outline-offset: 3px; }
-  .way[aria-current="true"]::after { box-shadow: none; background: var(--accent) center / 18px no-repeat
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l5 5 9-10'/%3E%3C/svg%3E"); }
-  .way img { display: block; width: calc(100% + 56px); max-width: none; margin: -28px -28px 24px; aspect-ratio: 16 / 9; object-fit: cover; }
-  /* the bare board, a photo on white: multiplied, the white takes the card's colour */
-  .way[data-way="diy"] img { object-fit: contain; padding: 20px 0 0; mix-blend-mode: multiply; }
-  /* the kit is the warm card with the orange button */
-  .way[data-way="kit"] { background: #FBEDE4; }
-  .way[data-way="kit"] img { object-position: 50% 30%; }
-  .way[data-way="kit"] .btn { background: var(--accent); color: #FFFFFF; }
-  .way h2 { margin: 0 0 6px; font-size: 26px; }
-  .way > p { margin: 0 0 16px; }
-  .way ul { list-style: none; margin: 0 0 14px; padding: 0; color: var(--muted); font-size: 16px; }
-  .way li, .why li { position: relative; margin: 8px 0; padding-left: 28px; }
-  .way li::before, .why li::before { content: "✓"; position: absolute; left: 0; color: var(--accent); font-weight: 700; }
-  .way .btn { margin-top: auto; }
-  /* the whole card picks: the button's click area covers it */
-  .way .btn::before { content: ""; position: absolute; inset: 0; }
   .btn { display: inline-flex; align-items: center; justify-content: center; height: 48px; padding: 0 20px; border-radius: 12px; border: 0;
          background: var(--text); color: var(--bg); font: 600 16px var(--sans); text-decoration: none; cursor: pointer; }
-  .btn.ghost { background: var(--raised); color: var(--text); }
-  #diy, #kit { scroll-margin-top: 16px; }
-  #diy[hidden], #kit[hidden] { display: none; }
-  .way .short, .why { display: none; }
-  /* On a phone the two are small tiles side by side, so both show without scrolling. A tile's
-     hidden button covers it; the pick's description and points go below the tiles, in .why. */
-  @media (max-width: 760px) {
-    .ways { grid-template-columns: 1fr 1fr; gap: 10px; }
-    .way { padding: 14px; }
-    .way::after { top: 8px; left: 8px; width: 24px; height: 24px; }
-    .way[aria-current="true"]::after { background-size: 14px; }
-    .way img { width: calc(100% + 28px); margin: -14px -14px 12px; aspect-ratio: 4 / 3; }
-    .way[data-way="diy"] img { padding: 10px 0 0; }
-    .way h2 { font-size: 17px; line-height: 1.25; margin: 0 0 4px; }
-    .way > p, .way ul { display: none; }
-    .way > p.short { display: block; margin: 0; font-size: 14px; line-height: 1.35; }
-    .way .btn { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; }
-    .way:has(.btn:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
-    .why:not([hidden]) { display: block; margin-top: 24px; }
-    .why p { margin: 0 0 8px; }
-    .why ul { list-style: none; margin: 0; padding: 0; color: var(--muted); font-size: 16px; }
-  }
+  #diy, #kit, #case { scroll-margin-top: 16px; }
 
-  /* ---- the kits, and the form a kit's button opens */
-  .kits { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 40px; }
-  .kit { display: flex; flex-direction: column; gap: 10px; padding: 24px; border: 1px solid var(--rule); border-radius: 16px; background: var(--bg); }
-  .kit[aria-current="true"] { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
-  .kit img { display: block; width: calc(100% + 48px); margin: -24px -24px 6px; aspect-ratio: 16 / 9; object-fit: cover;
-             border-radius: 15px 15px 0 0; background: var(--raised); }
-  .kit h3 { font-size: 20px; }
-  .kit p { margin: 0; }
-  .kit ul { margin: 4px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: 15px; }
-  .kit li { position: relative; margin: 4px 0; padding-left: 26px; }
-  .kit li::before { content: "✓"; position: absolute; left: 0; color: var(--accent); font-weight: 700; }
-  .kit .price { color: var(--text); font-size: 40px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
-  .kit .price small { font-size: 15px; font-weight: 500; letter-spacing: 0; color: var(--faint); }
-  .kit:not(.featured) .btn { margin-top: auto; }
-  /* The complete kit leads, like a shop's one product: picture left, price and checklist right */
-  .kit.featured { grid-column: 1 / -1; display: grid; grid-template-columns: 1.25fr 1fr; gap: 0 40px; padding: 0; overflow: hidden; }
-  .kit.featured img { width: 100%; height: 100%; margin: 0; aspect-ratio: auto; min-height: 360px; border-radius: 0; }
-  .kit.featured .body { display: flex; flex-direction: column; gap: 12px; padding: 36px 36px 36px 0; }
-  .kit.featured h3 { font-size: 28px; letter-spacing: -0.01em; }
-  .kit.featured .price { font-size: 56px; }
-  .kit.featured ul { font-size: 16px; }
-  .kit.featured .btn { height: 56px; font-size: 17px; margin-top: 8px; }
-  .tag { align-self: flex-start; padding: 3px 10px; border-radius: 99px; background: var(--raised); color: var(--accent); font-size: 13px; font-weight: 600; }
-  .kit .colours { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--muted); }
-  .kit .colours span { margin-right: 4px; }
-  .kit .colours i { width: 18px; height: 18px; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px rgba(20, 34, 43, .15); }
+  /* ---- the kits: not sold yet. A card with its own short form; sending it is one PostHog event. */
+  /* the one thing on this page that's for sale (soon): the warm card, orange price and button */
+  .kitcard { display: grid; grid-template-columns: 5fr 6fr; margin-top: 40px; border-radius: 20px; overflow: hidden; background: #FBEDE4; }
+  .kitcard > img { display: block; width: 100%; height: 100%; min-height: 320px; object-fit: cover; }
+  .kitcard > div { padding: 36px 40px; }
+  .kitcard .eyebrow { margin: 0 0 6px; color: var(--accent); font-size: 14px; font-weight: 600; }
+  .kitcard .head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+  .kitcard h2 { margin: 0; font-size: 34px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+  .kitcard .price { color: var(--accent); font-size: 34px; font-weight: 700; letter-spacing: -0.02em; }
+  .kitcard p { margin: 0; font-size: 16px; }
+  .kitcard .pitch { margin-top: 10px; color: var(--text); font-size: 18px; }
+  .inbox { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; margin: 16px 0 0; padding: 0; list-style: none;
+           color: var(--muted); font-size: 15px; }
+  .inbox li { position: relative; padding-left: 24px; }
+  .inbox li::before { content: "✓"; position: absolute; left: 0; color: var(--accent); font-weight: 700; }
+  .kitcard select, .kitcard input[type="email"] { border-color: #EBD3C4; }
+  .kitcard .btn { height: 48px; padding: 0 28px; background: var(--accent); color: #FFFFFF; font-size: 17px; }
+  .kitcard .btn:hover { background: #A94515; }
+  .kitcard .check input { accent-color: var(--accent); }
+  .kitcard .sent { margin-top: 20px; color: var(--text); font-size: 18px; }
+  .kitcard .sent b { color: var(--accent); }
+  .want { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; margin-top: 24px; }
+  .want .wide { grid-column: 1 / -1; }
+  .want .go { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 4px; }
+  .field { display: block; margin: 0; }
+  .field > span:first-child { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 600; color: var(--text); }
+  .field > span small { font-weight: 400; color: var(--faint); font-size: 14px; }
+  select, input[type="email"] { width: 100%; height: 44px; padding: 0 12px; border: 1px solid var(--rule); border-radius: 10px;
+         background: var(--bg); color: var(--text); font: 16px var(--sans); }
+  .check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); cursor: pointer; }
+  .check input { accent-color: var(--text); width: 18px; height: 18px; margin: 0; }
+  .sent { margin: 16px 0 0; color: var(--text); }
+  .sent[hidden] { display: none; }
   @media (max-width: 760px) {
-    .kits { grid-template-columns: 1fr; }
-    .kit.featured { grid-template-columns: 1fr; }
-    .kit.featured img { min-height: 0; aspect-ratio: 1 / 1; }
-    .kit.featured .body { padding: 24px; }
-    .kit.featured .price { font-size: 44px; }
+    .kitcard { grid-template-columns: 1fr; }
+    .kitcard > img { min-height: 0; aspect-ratio: 16 / 10; }
+    .kitcard > div { padding: 24px 20px; }
+    .kitcard h2, .kitcard .price { font-size: 26px; }
+    .inbox { grid-template-columns: 1fr; }
+    .kitcard .btn { width: 100%; }
+    .want { grid-template-columns: 1fr; }
   }
-
-  form, .sent { margin-top: 24px; padding: 24px; border-radius: 16px; background: var(--raised); max-width: 640px; }
-  form[hidden], .sent[hidden] { display: none; }
-  form h3 { margin-bottom: 16px; font-size: 20px; }
-  .field { margin: 0 0 18px; border: 0; padding: 0; }
-  .field[hidden] { display: none; }
-  .field > label, .field > legend { display: block; margin-bottom: 8px; font-size: 15px; font-weight: 600; padding: 0; }
-  .field .opt { display: block; font-weight: 400; color: var(--faint); font-size: 14px; }
-  select, input[type="text"], input[type="email"], input[type="number"] { width: 100%; height: 44px; padding: 0 12px; border: 1px solid var(--rule); border-radius: 10px; background: var(--bg);
-                               color: var(--text); font: 16px var(--sans); }
-  input[type="number"] { width: 120px; }
-  .swatches { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-  .swatches label { position: relative; display: inline-flex; align-items: center; gap: 8px; font-size: 15px; color: var(--muted); cursor: pointer; }
-  .swatches input { position: absolute; opacity: 0; }
-  .swatches .sw { width: 22px; height: 22px; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px rgba(20, 34, 43, .15); }
-  .swatches input:checked + .sw { box-shadow: inset 0 0 0 1px rgba(20, 34, 43, .15), 0 0 0 2px var(--raised), 0 0 0 4px var(--text); }
-  .swatches input:focus-visible + .sw { outline: 2px solid var(--accent); outline-offset: 5px; }
-  .choices { display: flex; flex-wrap: wrap; gap: 8px 20px; }
-  .choices label { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; color: var(--muted); cursor: pointer; }
-  .choices input { accent-color: var(--text); width: 18px; height: 18px; margin: 0; }
-  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-  .sent p { margin: 0; color: var(--text); }
 
   /* ---- build steps: the same bar and Back/Next on parts, flasher, assemble, cards and start
      (flasher and cards show them only when opened with ?build). Keep the five copies in step. */
@@ -227,7 +170,7 @@
   @media (max-width: 640px) { .bs a:not([aria-current]) { flex: none; } .bs a:not([aria-current]) span { display: none; } }
   @media print { .bs, .bs-foot { display: none !important; } }
 </style>
-<noscript><style>#diy[hidden], #kit[hidden] { display: block; } .bs-foot[hidden] { display: flex; } .way .btn { display: none; }</style></noscript>
+<noscript><style>.kitcard form { display: none; }</style></noscript>
 </head>
 <body>
 
@@ -242,65 +185,64 @@
     <a href="../start/"><i>5</i><span>First use</span></a>
   </nav>
   <h1>Get the parts</h1>
-  <p class="lede">Two ways to get everything a Goldfish needs. Pick the one that suits you.</p>
+  <p class="lede">An off-the-shelf board for about $20, a USB-C cable, and a case you print or order.
+     The board is sold as an ordinary dev board, so no shop learns that you own a bitcoin signer.</p>
 
-  <div class="ways">
-    <section class="way" data-way="diy">
-      <img src="../assemble/img/camera-after.png" alt="The bare board with its camera plugged in">
-      <h2>Buy the parts yourself</h2>
-      <p class="short">Private, about $20</p>
-      <p>An off-the-shelf board for about $20, a USB-C cable, and a case you print or order.</p>
-      <ul>
-        <li><b>Private.</b> The board is sold as an ordinary dev board, so no shop learns that you own a bitcoin signer.</li>
-        <li><b>Less supply chain risk.</b> Buy it from any shop: nobody who handles it knows what it will become.</li>
-      </ul>
-      <button type="button" class="btn" data-pick="diy">Buy the parts myself</button>
-    </section>
-    <section class="way" data-way="kit">
-      <img src="img/16_kit.jpg" alt="Render: the complete kit laid out: the case, the board, the camera, blank word cards and a goldfish sticker">
-      <h2>Buy a kit</h2>
-      <p class="short">Checked, in one box</p>
-      <p>Everything in one box, ready to snap together.</p>
-      <ul>
-        <li><b>Quality control.</b> The board, its camera and the case are checked for you before they ship.</li>
-        <li><b>Convenient.</b> One order, nothing to print.</li>
-        <li><b>The useful extras.</b> Things you'd otherwise find yourself, like blank word cards for your backup.</li>
-      </ul>
-      <button type="button" class="btn" data-pick="kit">Buy a kit</button>
-    </section>
-  </div>
-
-  <div class="why" id="why" hidden></div>
-
-  <div id="diy" hidden>
+  <div id="diy">
   <ul class="list">
     <li>
-      <small>Buy</small>
-      <h3>Waveshare RP2350-Touch-LCD-2-C</h3>
-      <p>SKU 30718. The board with its 2&quot; touch screen, and an OV5640 camera in the same box.
-         The <b>-C</b> at the end is what gets you the camera.</p>
+      <img class="pic fit" src="../assemble/img/camera-after.png" alt="The Waveshare board from the back, with its camera plugged in">
+      <small>Buy, about $20</small>
+      <h3>The board</h3>
+      <p>Search for Waveshare RP2350-Touch-LCD-2-C. Get the one ending in -C: it comes with the camera.</p>
     </li>
     <li>
+      <svg class="pic" viewBox="0 0 240 140" role="img" aria-label="Drawing: a USB-C cable">
+        <path d="M58 70 C 100 70, 96 26, 132 30 S 160 112, 184 104" fill="none" stroke="#14222B" stroke-width="6" stroke-linecap="round"/>
+        <rect x="22" y="58" width="40" height="24" rx="7" fill="#14222B"/>
+        <rect x="8" y="63" width="16" height="14" rx="5" fill="#B9C4CA"/>
+        <g transform="rotate(-18 196 100)"><rect x="180" y="88" width="40" height="24" rx="7" fill="#14222B"/>
+        <rect x="218" y="93" width="16" height="14" rx="5" fill="#B9C4CA"/></g>
+      </svg>
       <small>Buy, or find in a drawer</small>
-      <h3>USB-C data cable</h3>
-      <p>Powers the device and flashes the firmware. A charge-only cable powers it but can't flash it.</p>
+      <h3>A USB-C cable</h3>
+      <p>One that can move data, like the one you'd sync a phone with. A charge-only cable can't load the firmware.</p>
     </li>
     <li>
-      <small>Print, or order printed</small>
+      <img class="pic" src="../img/renders/02_back.png" alt="Render: the printed case from the back, with the hole for the camera lens and the USB-C opening" loading="lazy">
+      <small>Print it, or order it printed</small>
       <h3>The case</h3>
-      <p>One piece, about 37 × 59 × 17 mm, on your own printer or from a printing service. <a href="#case">File and settings below.</a></p>
+      <p>One part the board simply presses into, no screws. Any printing service can make it for you. <a href="#case">File and settings below.</a></p>
     </li>
   </ul>
+
+
+  <section class="kitcard" id="kit" data-kit="complete" data-price="69">
+    <img src="img/16_kit.jpg" alt="Render: what the complete kit holds: the orange case, the board with its glass, the camera on its cable, two blank word cards and a goldfish sticker">
+    <div>
+      <p class="eyebrow">Rather skip the shopping?</p>
+      <div class="head"><h2>Goldfish, in one box</h2><span class="price">$69</span></div>
+      <p class="pitch">Snap it together, flash it from your browser, sign. Unplug it and it forgets.</p>
+      <ul class="inbox">
+        <li>Board and camera, tested</li>
+        <li>Case with glass on top</li>
+        <li>Blank word cards</li>
+        <li>A goldfish sticker</li>
+      </ul>
+      <form class="want"></form>
+      <p class="sent" hidden><b>You're on the list!</b> One email when kits are ready.</p>
+    </div>
+  </section>
 
   <h2>Where to buy the board</h2>
   <p>Waveshare sells it direct and ships worldwide from China. These resellers had it in
      November 2026; prices and stock change, so check the listing, and check which version it is.</p>
-  <details class="note">
-    <summary>Leave a note with your order asking for the <b>DC-5M21-5640-803-V1</b>
-      <span>camera <i aria-hidden="true">i</i></span></summary>
-    <p>There are two camera variants. If you get the other one, that's fine: you'll just need to
-       tap the rotate button when scanning.</p>
-  </details>
+  <div class="note">
+    <p><b>Tip:</b> when you order, add this note so you get the camera that scans the right way up.
+       The other one works too; you'd just tap rotate when scanning.</p>
+    <div class="ordernote"><code>Please send the DC-5M21-5640-803-V1 camera.</code>
+      <button type="button" class="copy" data-copy="Please send the DC-5M21-5640-803-V1 camera.">Copy</button></div>
+  </div>
   <div class="scroll">
   <table>
     <tr><th>Region</th><th>Seller</th><th>Version</th><th>Notes</th></tr>
@@ -313,11 +255,13 @@
   </table>
   </div>
 
-  <h2>If you can only get the board without a camera</h2>
+  <div class="aside">
+  <h3>Only the board without a camera?</h3>
   <p>The base board (SKU 30711) works with an OV5640 module bought separately. The module must
      have the <b>24-pin, 0.5&nbsp;mm DVP</b> ribbon (the kind sold for ESP32-CAM boards). Check its
      pinout against the board's camera connector before plugging it in. A 60–75° lens suits
      scanning QR codes better than a wide-angle one.</p>
+  </div>
 
   <h2 id="case">Print the case</h2>
   <div class="print">
@@ -353,81 +297,16 @@
       </dl>
     </section>
   </div>
-  <p class="src">Need to change a dimension? The case is modelled in gcad:
-    <a href="https://github.com/getAlby/goldfish/tree/master/case">source and measurements on GitHub</a>.</p>
+
+
 
   </div>
 
-  <div id="kit" hidden>
-  <div class="kits">
-    <section class="kit featured" data-kit="complete" data-price="119">
-      <img src="img/16_kit.jpg" alt="Render: what the complete kit holds: the orange case, the board with its glass, the camera on its cable, two blank word cards and a goldfish sticker">
-      <div class="body">
-        <span class="tag">Everything in one box</span>
-        <h3>Complete kit</h3>
-        <p class="price">$119</p>
-        <p>Snap it together, flash it from your browser, sign. Unplug it and it forgets. Already have a hardware wallet? Add Goldfish as a key from a different maker.</p>
-        <ul>
-          <li>The board with its camera</li>
-          <li>Case in your colour, glass on top</li>
-          <li>Blank word cards and a goldfish sticker</li>
-          <li>Firmware from your browser in one click</li>
-        </ul>
-        <button type="button" class="btn" data-want>Get this kit · $119</button>
-      </div>
-    </section>
-    <section class="kit" data-kit="case" data-price="39">
-      <img src="img/17_case_kit.jpg" alt="Render: the case in its four colours, orange, black, blue and white, to pick one from, with two blank word cards and a goldfish sticker" loading="lazy">
-      <h3>Case kit</h3>
-      <p class="price">$39 <small>board not included</small></p>
-      <p>The printed case, so you only buy the board.</p>
-      <p class="colours"><span>One case, your pick:</span><i style="--sw: var(--case-orange)" title="Orange"></i><i style="--sw: var(--case-black)" title="Black"></i><i style="--sw: var(--case-blue)" title="Blue"></i><i style="--sw: var(--case-white)" title="White"></i></p>
-      <ul>
-        <li>Case in your colour, glass on top</li>
-        <li>Blank word cards</li>
-        <li>A goldfish sticker</li>
-      </ul>
-      <button type="button" class="btn" data-want>Get this kit · $39</button>
-    </section>
-    <section class="kit" data-kit="backup" data-price="49">
-      <img src="img/18_steel_kit.jpg" alt="Render: blank stainless washers, an M8 bolt with its nut and the orange screw-top box" loading="lazy">
-      <h3>Steel backup kit</h3>
-      <p class="price">$49</p>
-      <p>Your 12 words in steel, on a bolt. Bring your own punches.</p>
-      <ul>
-        <li>12 stainless washers, bolt and nut</li>
-        <li>Printed stamping jig</li>
-        <li>Printed screw-top box</li>
-      </ul>
-      <button type="button" class="btn" data-want>Get this kit · $49</button>
-    </section>
-  </div>
-
-  <form id="want" hidden>
-    <h3 id="want-title">Complete kit</h3>
-    <div class="field">
-      <label for="quantity">How many</label>
-      <input type="number" id="quantity" name="quantity" value="1" min="1" step="1" inputmode="numeric" required>
-    </div>
-    <fieldset class="field" id="colour-field">
-      <legend>Case colour</legend>
-      <div class="swatches">
-        <label><input type="radio" name="colour" value="orange" checked><span class="sw" style="--sw: var(--case-orange)"></span>Orange</label>
-        <label><input type="radio" name="colour" value="black"><span class="sw" style="--sw: var(--case-black)"></span>Black</label>
-        <label><input type="radio" name="colour" value="blue"><span class="sw" style="--sw: var(--case-blue)"></span>Blue</label>
-        <label><input type="radio" name="colour" value="white"><span class="sw" style="--sw: var(--case-white)"></span>White</label>
-      </div>
-    </fieldset>
-    <fieldset class="field" id="use-field">
-      <legend>What would you use it for? <span class="opt">Optional</span></legend>
-      <div class="choices">
-        <label><input type="radio" name="use" value="single">My only signer</label>
-        <label><input type="radio" name="use" value="multisig">One key of a multisig</label>
-      </div>
-    </fieldset>
-    <div class="field">
-      <label for="region">Where you'd want it sent</label>
-      <select id="region" name="region" required>
+  <template id="want-fields">
+    <label class="field"><span>Your email</span>
+      <input type="email" name="email" autocomplete="email" spellcheck="false" placeholder="you@example.com" required></label>
+    <label class="field"><span>Ship to</span>
+      <select name="region" required>
         <option value="" selected disabled>Choose…</option>
         <option value="eu">European Union</option>
         <option value="uk">United Kingdom</option>
@@ -439,31 +318,12 @@
         <option value="anz">Australia and New Zealand</option>
         <option value="africa">Africa</option>
         <option value="other">Somewhere else</option>
-      </select>
-    </div>
-    <div class="field" id="where-field" hidden>
-      <label for="where">Where? <span class="opt">Optional</span></label>
-      <input type="text" id="where" name="where" autocomplete="country-name" maxlength="80">
-    </div>
-    <div class="field">
-      <label for="email">Your email <span class="opt">Only to write to you about this kit.</span></label>
-      <input type="email" id="email" name="email" autocomplete="email" spellcheck="false" placeholder="you@example.com" required>
-    </div>
-    <div class="field choices">
-      <label><input type="checkbox" name="updates">Goldfish updates and bitcoin news from Alby, in my inbox</label>
-    </div>
-    <div class="row">
-      <button type="submit" class="btn">Request my kit</button>
-      <button type="button" class="btn ghost" id="cancel">Cancel</button>
-    </div>
-  </form>
+      </select></label>
+    <label class="check wide"><input type="checkbox" name="updates">Goldfish updates and bitcoin news from Alby, in my inbox</label>
+    <div class="go wide"><button type="submit" class="btn">Join the waitlist</button></div>
+  </template>
 
-  <div class="sent" id="sent" hidden>
-    <p><b>Got it, thanks!</b> You're on our waitlist. Want a Goldfish now? <a href="#diy" id="sent-diy">Order the parts yourself →</a></p>
-  </div>
-  </div>
-
-  <div class="bs-foot" hidden>
+  <div class="bs-foot">
     <a class="back" href="../#build">← Build one</a>
     <div class="go"><p>Got the board? Flash it as it comes, before the camera or the case go on.</p><a class="fwd" href="../flasher/?build">Next: flash the firmware →</a></div>
   </div>
@@ -472,75 +332,37 @@
 <!-- layout:footer -->
 
 <script>
-// The two ways: a pick shows its details below and is kept in the address (#diy, #kit),
-// so a link or the back button lands on the same view. #case is inside the parts view.
-const ways = [...document.querySelectorAll('.way')];
-const phone = matchMedia('(max-width: 760px)'), why = document.getElementById('why');
-function pick(way, scroll) {
-  ways.forEach((el) => el.setAttribute('aria-current', el.dataset.way === way));
-  // for the phone's tiles: the pick's description and points, shown below them
-  const card = ways.find((el) => el.dataset.way === way);
-  why.replaceChildren(card.querySelector('p:not(.short)').cloneNode(true), card.querySelector('ul').cloneNode(true));
-  why.hidden = false;
-  for (const id of ['diy', 'kit']) document.getElementById(id).hidden = id !== way;
-  document.querySelector('.bs-foot').hidden = way !== 'diy';   // "Next: flash" is for someone with a board
-  if (scroll && !phone.matches) document.getElementById(way).scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
-ways.forEach((el) => el.querySelector('[data-pick]').addEventListener('click', () => {
-  history.replaceState(null, '', '#' + el.dataset.way);
-  pick(el.dataset.way, true);
+// The kits aren't sold yet: each card's form is the same few fields (#want-fields), and
+// sending one is one PostHog event, kit_interest (layout/analytics.html loads PostHog, on
+// goldfish.getalby.com only). Quantity, colour and use are no longer asked: sent as null.
+// The camera note's Copy button
+document.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; }
+  catch { b.textContent = 'Select it to copy'; }
+  setTimeout(() => { b.textContent = 'Copy'; }, 2000);
 }));
-const hash = location.hash.slice(1);
-if (hash === 'kit' || hash === 'diy') pick(hash, false);
-else if (hash === 'case') { pick('diy', false); document.getElementById('case').scrollIntoView(); }
 
-// A kit's button opens the form for it. Sending the form is one PostHog event, kit_interest
-// (layout/analytics.html loads PostHog, on goldfish.getalby.com only).
-const form = document.getElementById('want'), sent = document.getElementById('sent');
-const kits = [...document.querySelectorAll('.kit')];
-let kit = null;
-kits.forEach((el) => el.querySelector('[data-want]').addEventListener('click', () => {
-  kit = el;
-  kits.forEach((k) => k.setAttribute('aria-current', k === el));
-  document.getElementById('want-title').textContent = el.querySelector('h3').textContent + ' · $' + el.dataset.price;
-  const noCase = el.dataset.kit === 'backup';   // the backup kit has no case
-  document.getElementById('colour-field').hidden = noCase;
-  document.getElementById('use-field').hidden = noCase;
-  sent.hidden = true;
-  form.hidden = false;
-  form.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-}));
-// "Somewhere else" asks where
-const region = document.getElementById('region');
-region.addEventListener('change', () => { document.getElementById('where-field').hidden = region.value !== 'other'; });
-document.getElementById('cancel').addEventListener('click', () => {
-  form.hidden = true;
-  kits.forEach((k) => k.removeAttribute('aria-current'));
-});
-form.addEventListener('submit', (e) => {
-  e.preventDefault();
-  if (!kit) return;
-  const data = new FormData(form), noCase = kit.dataset.kit === 'backup';
-  const email = String(data.get('email') || '').trim();
-  window.posthog?.capture?.('kit_interest', {
-    kit: kit.dataset.kit,
-    price_usd: Number(kit.dataset.price),
-    quantity: Number(data.get('quantity')),
-    colour: noCase ? null : data.get('colour'),
-    use: noCase ? null : data.get('use'),
-    region: data.get('region'),
-    region_other: data.get('region') === 'other' ? String(data.get('where') || '').trim() || null : null,
-    email,
-    alby_updates: data.get('updates') === 'on',
+const fields = document.getElementById('want-fields');
+document.querySelectorAll('.kitcard').forEach((card) => {
+  const form = card.querySelector('form');
+  form.append(fields.content.cloneNode(true));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const data = new FormData(form);
+    window.posthog?.capture?.('kit_interest', {
+      kit: card.dataset.kit,
+      price_usd: Number(card.dataset.price),
+      quantity: null,
+        colour: null,
+      use: null,
+      region: data.get('region'),
+      region_other: null,
+      email: String(data.get('email') || '').trim(),
+      alby_updates: data.get('updates') === 'on',
+    });
+    form.hidden = true;
+    card.querySelector('.sent').hidden = false;
   });
-  form.hidden = true;
-  kits.forEach((k) => k.removeAttribute('aria-current'));
-  sent.hidden = false;
-});
-document.getElementById('sent-diy').addEventListener('click', (e) => {
-  e.preventDefault();
-  history.replaceState(null, '', '#diy');
-  pick('diy', true);
 });
 </script>
 
