@@ -34,6 +34,14 @@ struct Settings {
     /// older one again before any coins have reached it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     receive_index: Option<u32>,
+    /// When the wallet was created ("YYYY-MM-DD"), if the user said: its
+    /// first p2p sync scans from about then, not from segwit's activation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    birthday: Option<String>,
+    /// How far a sync on your own node's filter index (`bitcoind://`) has
+    /// tested the wallet's scripts, so it goes on from there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    node_scan: Option<node::NodeScan>,
 }
 
 /// Move the wallet's changes since the last call into the saved settings.
@@ -135,6 +143,17 @@ struct App {
 
 type Shared = Mutex<App>;
 
+/// Held by the sync running now: one at a time, so a sync that was stopped
+/// has ended before the next one starts.
+static SYNC: Mutex<()> = Mutex::new(());
+
+/// Stop the sync running now, if any: what it would find is stale (another
+/// server, birthday or wallet). From here on it changes nothing and tells
+/// the page nothing.
+fn stop_sync(app: &App) {
+    app.stop_sync.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn loaded<'a>(app: &'a mut App) -> Res<(&'a Account, &'a mut Wallet)> {
     match (&app.account, &mut app.wallet) {
         (Some(a), Some(w)) => Ok((a, w)),
@@ -156,11 +175,12 @@ fn link_account(app: &mut App, account: Account) -> Res<Overview> {
     (app.account, app.wallet) = (Some(account), Some(wallet));
     (app.unsigned, app.encoder, app.signed) = (None, None, None);
     app.scanner = PsbtScanner::default();
+    stop_sync(app);
     if app.settings.key.as_ref() != Some(&saved) {
-        app.settings.receive_index = None;
+        (app.settings.receive_index, app.settings.birthday) = (None, None);
     }
     app.settings.key = Some(saved);
-    app.settings.chain = None;
+    (app.settings.chain, app.settings.node_scan) = (None, None);
     app.settings.new_wallet = false;
     Ok(overview)
 }
@@ -257,6 +277,11 @@ struct Startup {
     /// the settings are locked: ask for the password first
     locked: bool,
     has_password: bool,
+    /// the wallet's birthday, "YYYY-MM-DD"
+    birthday: Option<String>,
+    /// a sync has found or tested something, which a new birthday throws
+    /// away (the page asks first)
+    scanned: bool,
 }
 
 fn startup_of(app: &App) -> Startup {
@@ -264,7 +289,14 @@ fn startup_of(app: &App) -> Startup {
         (Some(a), Some(w)) => Some(overview(a, w)),
         _ => None,
     };
-    Startup { wallet, server: app.settings.server.clone(), locked: app.locked, has_password: app.password.is_some() }
+    Startup {
+        wallet,
+        server: app.settings.server.clone(),
+        locked: app.locked,
+        has_password: app.password.is_some(),
+        birthday: app.settings.birthday.clone(),
+        scanned: app.settings.chain.is_some() || app.settings.node_scan.is_some(),
+    }
 }
 
 /// What the page shows first: the saved wallet, if there is one.
@@ -324,34 +356,136 @@ fn forget_wallet(handle: AppHandle, state: State<Shared>) -> Res<()> {
     {
         let mut app = state.lock().unwrap();
         unlocked(&app)?;
+        stop_sync(&app);
         (app.account, app.wallet, app.unsigned, app.encoder, app.signed) = (None, None, None, None, None);
-        (app.settings.key, app.settings.receive_index) = (None, None);
-        app.settings.chain = None;
+        (app.settings.key, app.settings.receive_index, app.settings.birthday) = (None, None, None);
+        (app.settings.chain, app.settings.node_scan) = (None, None);
         app.settings.new_wallet = false;
     }
     save_settings(&handle)
+}
+
+/// What Settings shows once a server is saved.
+#[derive(Serialize)]
+struct ServerCheck {
+    /// the server's fee rates (none for the peer-to-peer network)
+    rates: Option<FeeRates>,
+    /// your own node (`bitcoind://`, `p2p://host:port`): what it offers,
+    /// and where a sync gets what
+    about: Option<String>,
 }
 
 /// Check the server answers, then save it. The peer-to-peer network isn't
 /// asked for fees here (before a first sync that means fetching years of
 /// block headers); its built-in Tor is started, so a Tor problem shows now.
 #[tauri::command(async)]
-fn set_server(url: String, proxy: String, handle: AppHandle, state: State<Shared>) -> Res<Option<FeeRates>> {
-    let server = ServerConfig { url: url.trim().into(), proxy: proxy.trim().into() };
+fn set_server(url: String, proxy: String, decoys: bool, waits: bool, handle: AppHandle, state: State<Shared>) -> Res<ServerCheck> {
+    let server = ServerConfig { url: url.trim().into(), proxy: proxy.trim().into(), decoys, waits };
     let network = state.lock().unwrap().account.as_ref().map(|a| a.network).unwrap_or(bdk_wallet::bitcoin::Network::Signet);
     let backend = server.connect(network)?;
     backend.check_network(network)?;
-    let rates = match backend {
-        Backend::P2p(_) => None,
-        b => Some(b.fee_rates()?),
+    let check = match &backend {
+        Backend::P2p(p) => ServerCheck { rates: None, about: p.describe()? },
+        Backend::Node(n) => ServerCheck { rates: Some(n.fee_rates()?), about: Some(n.describe()?) },
+        b => ServerCheck { rates: Some(b.fee_rates()?), about: None },
     };
     {
         let mut app = state.lock().unwrap();
         unlocked(&app)?;
+        stop_sync(&app);
         app.settings.server = server;
     }
     save_settings(&handle)?;
-    Ok(rates)
+    Ok(check)
+}
+
+/// "YYYY-MM-DD" as unix seconds at midnight UTC.
+fn parse_date(date: &str) -> Res<u64> {
+    let bad = || format!("{date:?} isn't a date like 2024-03-31");
+    let mut parts = date.trim().splitn(3, '-').map(|p| p.parse::<i64>().map_err(|_| bad()));
+    let (y, m, d) = (parts.next().ok_or_else(bad)??, parts.next().ok_or_else(bad)??, parts.next().ok_or_else(bad)??);
+    if !(2009..=9999).contains(&y) || !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return Err(bad());
+    }
+    // days since 1970-01-01 (Howard Hinnant's days_from_civil)
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * ((m + 9) % 12) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    Ok(((era * 146_097 + doe - 719_468) * 86_400) as u64)
+}
+
+/// Where a first scan starts with a birthday: the block, for Settings to show.
+#[derive(Serialize)]
+struct ScanStart {
+    height: u32,
+}
+
+/// The wallet's birthday ("YYYY-MM-DD", or empty for none): its first p2p
+/// sync scans from the last checkpoint before it. A wallet that has synced
+/// keeps what it found: an earlier birthday has the next sync test only the
+/// blocks from it up to where the last scan began, a later one changes
+/// nothing found. A sync running now stops, and the page syncs again.
+/// Returns where the scan starts.
+#[tauri::command]
+fn set_birthday(date: String, handle: AppHandle, state: State<Shared>) -> Res<ScanStart> {
+    let date = date.trim().to_string();
+    let birthday = if date.is_empty() { None } else { Some(parse_date(&date)?) };
+    if birthday.is_some_and(|b| b > std::time::UNIX_EPOCH.elapsed().map_or(0, |n| n.as_secs()) + 86_400) {
+        return Err("That date is in the future.".into());
+    }
+    let start = {
+        let mut app = state.lock().unwrap();
+        unlocked(&app)?;
+        let account = app.account.clone().ok_or("no wallet yet")?;
+        stop_sync(&app);
+        if app.settings.birthday.as_deref() != (!date.is_empty()).then_some(date.as_str()) {
+            // a scan saved before it said where it began began where the
+            // old date says: kept, so the next sync knows what's new
+            let old = app.settings.birthday.as_deref().and_then(|d| parse_date(d).ok());
+            if let Some(scan) = app.settings.node_scan.as_mut().filter(|s| s.from.is_none()) {
+                let mut p = p2p::P2p::new(account.network, "", "")?;
+                p.birthday = old;
+                scan.from = Some(p.scan_from().height.max(node::earliest_for(account.network)));
+            }
+            // a date set after "this wallet is new": the blocks from it are
+            // checked after all
+            if let Some(scan) = app.settings.node_scan.as_mut() {
+                scan.skipped = false;
+            }
+            app.settings.new_wallet = false;
+        }
+        app.settings.birthday = (!date.is_empty()).then_some(date);
+        let mut p = p2p::P2p::new(account.network, "", "")?;
+        p.birthday = birthday;
+        ScanStart { height: p.scan_from().height }
+    };
+    save_settings(&handle)?;
+    Ok(start)
+}
+
+/// Check every block again from the wallet's creation date, as if it were
+/// new here: what syncs found is forgotten, and so are the kept block
+/// headers. A sync running now stops; the page syncs again.
+#[tauri::command]
+fn rescan_all(handle: AppHandle, state: State<Shared>) -> Res<()> {
+    {
+        let mut app = state.lock().unwrap();
+        unlocked(&app)?;
+        let account = app.account.clone().ok_or("no wallet yet")?;
+        stop_sync(&app);
+        let mut wallet = account.wallet()?;
+        if let Some(i) = app.settings.receive_index {
+            let _ = wallet.reveal_addresses_to(KeychainKind::External, i);
+        }
+        app.wallet = Some(wallet);
+        (app.settings.chain, app.settings.node_scan) = (None, None);
+        app.settings.new_wallet = false;
+        p2p::forget_headers(account.network);
+        node::forget_mempool();
+    }
+    save_settings(&handle)
 }
 
 /// "This wallet is new", during a first p2p sync: stop scanning past blocks
@@ -361,21 +495,29 @@ fn skip_scan(handle: AppHandle, state: State<Shared>) -> Res<()> {
     {
         let mut app = state.lock().unwrap();
         app.settings.new_wallet = true;
-        app.stop_sync.store(true, std::sync::atomic::Ordering::Relaxed);
+        stop_sync(&app);
     }
     save_settings(&handle)
 }
 
 fn backend(state: &State<Shared>) -> Res<Backend> {
-    let (server, network, start) = {
+    let (server, network, start, birthday, new) = {
         let mut app = state.lock().unwrap();
         let server = app.settings.server.clone();
+        let birthday = app.settings.birthday.as_deref().and_then(|d| parse_date(d).ok());
+        let new = app.settings.new_wallet;
         let (a, w) = loaded(&mut app)?;
-        (server, a.network, p2p::start_for(w))
+        (server, a.network, p2p::start_for(w), birthday, new)
     };
     let mut backend = server.connect(network)?;
-    if let Backend::P2p(p) = &mut backend {
-        p.start = start;
+    match &mut backend {
+        Backend::P2p(p) => (p.start, p.birthday) = (start, birthday),
+        Backend::Node(n) => {
+            // the same block a p2p sync would start at, so the page can say which
+            n.start = birthday.and_then(|b| p2p::birthday_checkpoint(network, b)).map(|c| c.height);
+            n.new_wallet = new;
+        }
+        _ => {}
     }
     backend.check_network(network)?;
     Ok(backend)
@@ -388,52 +530,132 @@ fn fee_rates(state: State<Shared>) -> Res<FeeRates> {
 
 #[tauri::command(async)]
 fn sync(handle: AppHandle, state: State<Shared>) -> Res<Overview> {
-    {
-        // a sync still running (say, of the server before Settings changed
-        // it) stops: its result would be stale
+    let stop = {
+        // a sync still running (say, from before a new birthday) stops: its
+        // result would be stale
         let mut app = state.lock().unwrap();
-        app.stop_sync.store(true, std::sync::atomic::Ordering::Relaxed);
+        stop_sync(&app);
         app.stop_sync = Default::default();
-    }
-    let backend = backend(&state)?;
-    if let Backend::P2p(p) = &backend {
-        let (client, span, stop) = {
-            let mut app = state.lock().unwrap();
-            let new = app.settings.new_wallet;
-            let stop = app.stop_sync.clone();
-            let (client, span) = p.prepare(loaded(&mut app)?.1, new)?;
-            (client, span, stop)
-        };
-        let h = handle.clone();
-        let progress = move |p: p2p::Progress| drop(h.emit("sync-progress", p));
-        let update = p2p::P2p::run(client, span, progress, stop)?;   // no lock held over the network
-        let overview = {
-            let mut app = state.lock().unwrap();
-            let (a, w) = loaded(&mut app)?;
-            w.apply_update(update).map_err(|e| e.to_string())?;
-            let overview = overview(a, w);
-            keep_changes(&mut app);
-            app.settings.new_wallet = false;
-            overview
-        };
-        save_settings(&handle)?;
-        return Ok(overview);
-    }
-    let request = {
-        let mut app = state.lock().unwrap();
-        loaded(&mut app)?.1.start_full_scan().build()
+        app.stop_sync.clone()
     };
-    let update = backend.full_scan(request)?;   // no lock held over the network
+    // and ends before this one starts (no app lock held while waiting)
+    let _one = SYNC.lock().unwrap_or_else(|e| e.into_inner());
+    let stopped = || stop.load(std::sync::atomic::Ordering::Relaxed);
+    // a newer one came meanwhile
+    if stopped() {
+        return Err(p2p::STOPPED.into());
+    }
+    // whatever a stopped sync ends with, it ends as stopped
+    let began = std::time::Instant::now();
+    let r = sync_holding(&handle, &state, &stop);
+    let how = match &r {
+        _ if stopped() => "stopped".to_string(),
+        Ok(_) => "done".to_string(),
+        Err(e) => format!("failed ({e})"),
+    };
+    eprintln!("companion: sync {how} after {:.1?}", began.elapsed());
+    if stopped() { Err(p2p::STOPPED.into()) } else { r }
+}
+
+fn sync_holding(handle: &AppHandle, state: &State<Shared>, stop: &std::sync::Arc<std::sync::atomic::AtomicBool>) -> Res<Overview> {
+    let mut backend = backend(state)?;
+    let target = || -> Res<AppTarget> {
+        let mut app = state.lock().unwrap();
+        Ok(AppTarget { handle, descriptor: loaded(&mut app)?.0.descriptor.clone(), stop: stop.clone() })
+    };
+    match &mut backend {
+        // headers from the network, then the same scan as a node's: filters
+        // and blocks from your node where it has them, other peers for the rest
+        Backend::P2p(p) => {
+            let new = state.lock().unwrap().settings.new_wallet;
+            p.sync(&mut target()?, new)?;
+        }
+        // filters from its index, or from peers without one
+        Backend::Node(n) => n.sync(&mut target()?)?,
+        _ => {
+            let request = {
+                let mut app = state.lock().unwrap();
+                loaded(&mut app)?.1.start_full_scan().build()
+            };
+            let update = backend.full_scan(request)?;   // no lock held over the network
+            let mut app = state.lock().unwrap();
+            if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err(p2p::STOPPED.into());
+            }
+            loaded(&mut app)?.1.apply_update(bdk_wallet::Update::from(update)).map_err(|e| e.to_string())?;
+            keep_changes(&mut app);
+        }
+    }
     let overview = {
         let mut app = state.lock().unwrap();
+        if stop.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(p2p::STOPPED.into());
+        }
+        app.settings.new_wallet = false;
         let (a, w) = loaded(&mut app)?;
-        w.apply_update(update).map_err(|e| e.to_string())?;
-        let overview = overview(a, w);
-        keep_changes(&mut app);
-        overview
+        overview(a, w)
     };
-    save_settings(&handle)?;
+    save_settings(handle)?;
     Ok(overview)
+}
+
+/// The wallet and its scan state, for a filter sync (`bitcoind://`, `p2p://`) that runs
+/// without the app's lock and takes it for each step; refuses if another
+/// wallet was linked meanwhile.
+struct AppTarget<'a> {
+    handle: &'a AppHandle,
+    descriptor: String,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl node::SyncTarget for AppTarget<'_> {
+    fn with(&mut self, f: &mut dyn FnMut(&mut Wallet, &mut Option<node::NodeScan>) -> Res<()>) -> Res<()> {
+        let shared = self.handle.state::<Shared>();
+        let mut app = shared.lock().unwrap();
+        let app = &mut *app;
+        // stopped: the wallet may have been reset since (a new birthday)
+        if self.stopped() {
+            return Err(p2p::STOPPED.into());
+        }
+        let r = match (&app.account, app.wallet.as_mut()) {
+            (Some(a), Some(w)) if a.descriptor == self.descriptor => f(w, &mut app.settings.node_scan),
+            _ => Err("the wallet changed while it was syncing".into()),
+        };
+        keep_changes(app);
+        r
+    }
+
+    /// On a thread of its own, so the scan goes on meanwhile (with a
+    /// password, sealing takes most of a second). One waits at most: a
+    /// save asked for while one waits is the same save, as the snapshot is
+    /// taken once it has the turn. The sync's last save, when it ends, is
+    /// done in place.
+    fn save(&mut self) -> Res<()> {
+        static WAITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if WAITING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return Ok(());
+        }
+        let h = self.handle.clone();
+        std::thread::spawn(move || {
+            let _saving = SAVING.lock().unwrap();
+            WAITING.store(false, std::sync::atomic::Ordering::SeqCst);
+            if let Err((_, e)) = save_holding(&h) {
+                eprintln!("companion: saving during the sync: {e}");
+            }
+        });
+        Ok(())
+    }
+
+    fn progress(&mut self, p: p2p::Progress) {
+        // a stopped sync's would mix with the next one's on the page
+        if !self.stopped() {
+            let _ = self.handle.emit("sync-progress", p);
+        }
+    }
+
+    fn stop(&self) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+        self.stop.clone()
+    }
 }
 
 #[derive(Serialize)]
@@ -741,35 +963,72 @@ fn scan_stop(state: State<Shared>) {
     drop(camera);
 }
 
-/// Whether Broadcast goes to peers over the built-in Tor (see p2p.rs): not
-/// for your own server, which gets it itself, nor on regtest, which has no
-/// public peers.
+/// Whether Broadcast goes to peers over the built-in Tor (see p2p.rs),
+/// whatever Use Tor says: sending is quick and one-off, and the peer that
+/// hears it first could tie the transaction to this computer's IP address.
+/// Not for your own server, which gets it itself, nor on regtest, which has
+/// no public peers, nor with a SOCKS5 proxy of your own (Use Tor off),
+/// which it goes through instead.
 fn over_tor(app: &App) -> bool {
+    to_peers(app) && own_socks(app).is_none()
+}
+
+/// The SOCKS5 proxy you set (Use Tor off), if any.
+fn own_socks(app: &App) -> Option<std::net::SocketAddr> {
+    let proxy = app.settings.server.proxy.trim();
+    proxy.strip_prefix("socks5h://").or_else(|| proxy.strip_prefix("socks5://"))?.parse().ok()
+}
+
+/// A broadcast goes to peers, not to the server: unless it's your own
+/// server (or a regtest wallet's, whose peers are only local).
+fn to_peers(app: &App) -> bool {
     !app.settings.server.own_server() && app.wallet.as_ref().is_some_and(|w| w.network() != bdk_wallet::bitcoin::Network::Regtest)
 }
 
-/// Wait until Tor is up (at once if it already is), for the Signed screen to
-/// say what it's waiting on. False when Broadcast won't use Tor.
+/// How Broadcast will send, for the Signed screen: "tor" (once Tor is up;
+/// at once if it already is), "proxy" (your own SOCKS5 proxy) or "server"
+/// (your own server, or regtest: it gets it itself).
 #[tauri::command(async)]
-fn tor_ready(state: State<Shared>) -> Res<bool> {
-    if !over_tor(&state.lock().unwrap()) {
-        return Ok(false);
+fn tor_ready(state: State<Shared>) -> Res<&'static str> {
+    {
+        let app = state.lock().unwrap();
+        if !to_peers(&app) {
+            return Ok("server");
+        }
+        if !over_tor(&app) {
+            return Ok("proxy");
+        }
     }
-    tor::proxy().map(|_| true)
+    tor::proxy().map(|_| "tor")
 }
 
-/// `via_server`: through the wallet's server after all, when Tor or the
-/// peers couldn't be reached and the user chose to.
+/// The signed transaction as hex, to broadcast some other way.
+#[tauri::command]
+fn signed_hex(state: State<Shared>) -> Res<String> {
+    let app = state.lock().unwrap();
+    Ok(bdk_wallet::bitcoin::consensus::encode::serialize_hex(app.signed.as_ref().ok_or("nothing signed")?))
+}
+
+/// `via`: "" to peers (over the built-in Tor, or your own SOCKS5 proxy;
+/// your own server gets it itself), or, after that failed and the user
+/// chose to, "server" (the wallet's server) or "direct" (peers, from this
+/// computer's IP address).
 #[tauri::command(async)]
-fn broadcast_signed(via_server: bool, handle: AppHandle, state: State<Shared>) -> Res<String> {
-    let (tx, network, start, tor) = {
+fn broadcast_signed(via: String, handle: AppHandle, state: State<Shared>) -> Res<String> {
+    let (tx, network, start, to_peers, tor, socks) = {
         let mut app = state.lock().unwrap();
-        let tor = !via_server && over_tor(&app);
+        let to_peers = via != "server" && to_peers(&app);
+        let tor = via.is_empty() && over_tor(&app);
+        let socks = if via.is_empty() { own_socks(&app) } else { None };
         let tx = app.signed.clone().ok_or("nothing signed")?;
         let w = loaded(&mut app)?.1;
-        (tx, w.network(), p2p::broadcast_start(w), tor)
+        (tx, w.network(), p2p::broadcast_start(w), to_peers, tor, socks)
     };
-    let txid = if tor { p2p::broadcast(network, start, Some(tor::proxy()?), &tx)? } else { backend(&state)?.broadcast(&tx)? };
+    let txid = if to_peers {
+        p2p::broadcast(network, start, if tor { Some(tor::proxy()?) } else { socks }, &tx)?
+    } else {
+        backend(&state)?.broadcast(&tx)?
+    };
     let mut app = state.lock().unwrap();
     if let Some(w) = app.wallet.as_mut() {
         w.apply_unconfirmed_txs([(tx, std::time::UNIX_EPOCH.elapsed().unwrap().as_secs())]);
@@ -820,6 +1079,7 @@ fn main() {
         .setup(|app| {
             if let Ok(dir) = app.path().app_data_dir() {
                 tor::set_dir(dir.join("tor"));
+                node::set_dir(dir.clone());
             }
             // Reopen the saved watch-only wallet, if any; a locked one waits
             // for the password.
@@ -838,6 +1098,7 @@ fn main() {
             start_over,
             set_password,
             forget_wallet,
+            rescan_all,
             link_multisig,
             wallet_descriptor,
             next_wallet_frame,
@@ -846,6 +1107,7 @@ fn main() {
             set_server,
             fee_rates,
             skip_scan,
+            set_birthday,
             create_bump,
             import_key,
             sync,
@@ -861,6 +1123,7 @@ fn main() {
             scan_start,
             scan_stop,
             tor_ready,
+            signed_hex,
             broadcast_signed,
             firmware_check,
             firmware_drive,
@@ -868,4 +1131,19 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Goldfish Companion");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dates_parse_to_midnight_utc() {
+        assert_eq!(parse_date("2017-08-24"), Ok(1_503_532_800));
+        assert_eq!(parse_date("2024-02-29"), Ok(1_709_164_800));
+        assert_eq!(parse_date(" 2026-12-06 "), Ok(1_796_515_200));
+        for bad in ["", "2024", "2024-13-01", "24-01-01", "2024-01-xx", "1999-01-01"] {
+            assert!(parse_date(bad).is_err(), "{bad}");
+        }
+    }
 }

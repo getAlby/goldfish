@@ -42,12 +42,14 @@ bdk_electrum = "0.24"
 tauri-plugin-opener = "2.7"
 age = { version = "0.11", default-features = false }
 minreq = { version = "2.14", features = ["https-rustls", "proxy"] }
-bdk_kyoto = "0.19"
+# kyoto, as released: the header sync, broadcasts and fee rates (p2p.rs)
+bip157 = "0.9"
 arti-client = { version = "0.48", default-features = false, features = ["tokio", "rustls", "compression", "static-sqlite", "onion-service-client"] }
 tokio = { version = "1", features = ["net", "io-util", "rt-multi-thread", "sync", "time"] }
 tor-rtcompat = { version = "0.48", default-features = false, features = ["tokio", "rustls"] }
 tor-proto = { version = "0.48", default-features = false, features = ["stream-ctrl"] }
 tauri-plugin-dialog = "2.8"
+rand = "0.8"
 
 # The camera: V4L2 on Linux, AVFoundation on macOS, Media Foundation on Windows.
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -59,12 +61,11 @@ nokhwa = { version = "0.10.11", default-features = false, features = ["input-avf
 [dev-dependencies]
 bdk_wallet = { version = "3.2", features = ["keys-bip39"] }
 
-# Unoptimized, the password's scrypt makes a dev build slow to unlock.
-[profile.dev.package.scrypt]
-opt-level = 3
-[profile.dev.package.salsa20]
-opt-level = 3
-[profile.dev.package.sha2]
+# Dependencies optimized in dev builds too (`cargo run`): unoptimized, the
+# password's scrypt is slow to unlock, and a p2p sync, which hashes and
+# decodes about 25 KB of filter a block, runs many times slower. Dove's own
+# code stays a debug build.
+[profile.dev.package."*"]
 opt-level = 3
 # The webcam's QR reading, likewise: unoptimized it falls behind the frames.
 [profile.dev.package.rxing]
