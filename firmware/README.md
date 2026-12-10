@@ -533,6 +533,12 @@ pio test -e test
   over and over, alternating and repeating coin patterns are flagged
 - BIP-85: the spec's 12 and 24-word BIP39 vectors, child number bounds, and
   the child's fingerprint matching the same seed loaded
+- SHRINCS (post-quantum, stateless path; not on any screen yet): the draft
+  spec's vectors from shrincs-bip at `a3bd21d`, the stateless root of all six
+  keygen vectors and the stateless signature byte for byte; another message,
+  context or stateful root, a flipped bit, prefix or length refused; a
+  sighash-sized message under a context round trips; an oversized message is
+  refused with the signature left zeroed
 - Word reader: the integer network bit for bit against `handwriting/export_words.py`,
   log-probabilities and words read for synthetic strips, a ruled-out word never
   picked, a blank strip read as no word
