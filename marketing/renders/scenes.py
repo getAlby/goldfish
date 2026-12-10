@@ -478,3 +478,22 @@ if want("e"):   # the complete kit for parts/: board, the case from the back, ca
     scene.render.resolution_x, scene.render.resolution_y = 1400, 1500
     top_down("16_kit.png", (0.6, 0.0), 31, lens=50)
     scene.render.resolution_x, scene.render.resolution_y = res
+
+
+if want("f"):   # the three parts on parts/, one picture each, in the kit picture's light and ground
+    shots = []
+    def parts_shot(fname, build, height):
+        clear_scene()
+        world((0.75, 0.72, 0.68, 1), 0.5)
+        ground(mat("paper_bg", (0.56, 0.53, 0.49, 1), rough=0.9))
+        build()
+        area("key", (-55, 30, 30), 35, 90000, (1.0, 0.97, 0.92))
+        area("fill", (30, -25, 35), 25, 12000, (0.9, 0.95, 1.0))
+        res = scene.render.resolution_x, scene.render.resolution_y
+        scene.render.resolution_x, scene.render.resolution_y = 920, 500
+        top_down(fname, (0, 0), height, lens=50)
+        scene.render.resolution_x, scene.render.resolution_y = res
+    parts_shot("parts_board.png", lambda: kit_board((0, 0, 0), math.radians(-4), "1_home"), 22)
+    parts_shot("parts_cable.png", lambda: coiled_cable((0, 0.3), [(-5.6, 1.0), (-3.4, 0.6)],
+               [(2.4, -2.6, 0.9), (4.0, -2.6, 0.3), (5.6, -2.4)], turns=3.27), 29)
+    parts_shot("parts_case.png", lambda: kit_case((0, 0, 0), math.radians(4), SIGNAL), 22)
