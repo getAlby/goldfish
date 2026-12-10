@@ -1,11 +1,11 @@
 name: Companion release
 
 # Builds Dove (companion/) for a release tag (dove-v0.1.0) and publishes it as
-# a GitHub release: the .deb and AppImage for Linux, a .dmg for macOS (Intel
-# and Apple silicon in one), a setup .exe for Windows, SHA256SUMS and a build
+# a GitHub release: a .deb for Linux, a .dmg for macOS (Intel and Apple
+# silicon in one), a setup .exe for Windows, SHA256SUMS and a build
 # provenance attestation for each, so anyone can check a file came from this
 # workflow at this tag:
-#   gh attestation verify dove-0.1.0-x86_64.AppImage --repo getAlby/goldfish \
+#   gh attestation verify dove-0.1.0-amd64.deb --repo getAlby/goldfish \
 #     --signer-workflow getAlby/goldfish/.github/workflows/companion-release.yml --source-ref refs/tags/dove-v0.1.0
 # Unlike the firmware, these builds aren't reproducible. The macOS build is
 # signed with Alby's Developer ID and notarized by Apple (the same certificate
@@ -50,8 +50,8 @@ jobs:
     strategy:
       matrix:
         include:
-          - os: ubuntu-22.04   # the oldest glibc the AppImage then runs on
-            bundles: deb,appimage
+          - os: ubuntu-22.04   # the oldest glibc the .deb then runs on
+            bundles: deb
           - os: macos-15
             bundles: dmg
             target: universal-apple-darwin
@@ -78,13 +78,12 @@ jobs:
           if [ "$cargo" != "$want" ] || [ "$tauri" != "$want" ]; then
             echo "Cargo.toml says '$cargo', tauri.conf.json '$tauri', tag wants '$want'"; exit 1
           fi
-      # Tauri on Linux needs WebKitGTK; the camera's V4L2 bindings need libclang;
-      # the AppImage step runs linuxdeploy, which needs FUSE or file.
+      # Tauri on Linux needs WebKitGTK; the camera's V4L2 bindings need libclang.
       - if: runner.os == 'Linux'
         run: >-
           sudo apt-get update && sudo apt-get install -y
           libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
-          librsvg2-dev libclang-dev libfuse2 file
+          librsvg2-dev libclang-dev
       - if: runner.os == 'macOS'
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       # A .dmg that macOS opens without a warning or none at all.
@@ -99,15 +98,7 @@ jobs:
       # No cache: nothing an earlier run left goes into a release.
       - run: cargo test --locked
       - run: cargo install tauri-cli --version 2.12.6 --locked
-      - name: Fetch the AppImage tools, checked against appimage-tools.sha256
-        if: runner.os == 'Linux'
-        run: |
-          dir=~/.cache/tauri && mkdir -p "$dir"
-          while read -r sum name url; do
-            curl -fsSL -o "$dir/$name" "$url"
-            echo "$sum  $dir/$name" | sha256sum -c
-            chmod +x "$dir/$name"
-          done < <(grep -v '^#' ../appimage-tools.sha256)
+      # On Linux Tauri packs the .deb itself, with no downloaded tool.
       # On Windows Tauri fetches NSIS itself and checks it against hashes
       # built into tauri-cli.
       # On macOS Tauri signs with the Developer ID, then has Apple notarize
@@ -120,15 +111,6 @@ jobs:
           APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_USERNAME || '' }}
           APPLE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_PASSWORD || '' }}
           APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
-      - name: Check Tauri fetched no tool beyond the checked ones
-        if: runner.os == 'Linux'
-        run: |
-          # The two .sh plugins are embedded in tauri-bundler, not downloaded.
-          for f in ~/.cache/tauri/*; do
-            n=$(basename "$f")
-            case "$n" in linuxdeploy-plugin-gtk.sh|linuxdeploy-plugin-gstreamer.sh) continue ;; esac
-            grep -q "  $n  " ../appimage-tools.sha256 || { echo "Not in appimage-tools.sha256: $n"; exit 1; }
-          done
       - name: Collect files
         run: |
           # Tauri names them Dove_<version>_<arch>.*; publish lowercase, like dove-0.1.0-amd64.deb.
@@ -136,8 +118,7 @@ jobs:
           mkdir -p dist
           case "$RUNNER_OS" in
             Linux)
-              cp target/release/bundle/deb/Dove_${v}_amd64.deb "dist/dove-$v-amd64.deb"
-              cp target/release/bundle/appimage/Dove_${v}_amd64.AppImage "dist/dove-$v-x86_64.AppImage" ;;
+              cp target/release/bundle/deb/Dove_${v}_amd64.deb "dist/dove-$v-amd64.deb" ;;
             macOS)
               cp target/universal-apple-darwin/release/bundle/dmg/Dove_${v}_universal.dmg "dist/dove-$v-macos.dmg" ;;
             Windows)
@@ -184,7 +165,7 @@ jobs:
           cat > notes.md <<EOF
           Dove $version, the watch-only wallet app for Goldfish.
 
-          - Linux (x86-64): the .deb or the AppImage
+          - Linux (x86-64): the .deb
           - macOS (Intel and Apple silicon): the .dmg, signed by Alby and notarized by Apple
           - Windows (x64): the setup .exe. Not signed yet: on the SmartScreen warning choose More info, then Run anyway.
 

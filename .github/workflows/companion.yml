@@ -103,8 +103,7 @@ jobs:
 
   # A .deb of this commit, to try a change without building it: it's under
   # Artifacts on the run's page. For testing, not a release (no attestation).
-  # A .deb and not the AppImage: Tauri packs a .deb itself, with no downloaded
-  # tool. The runner and tauri-cli version are companion-release.yml's.
+  # The runner and tauri-cli version are companion-release.yml's.
   build-linux:
     name: Companion builds on ubuntu-22.04
     runs-on: ubuntu-22.04
