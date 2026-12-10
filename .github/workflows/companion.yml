@@ -46,6 +46,17 @@ jobs:
           sudo apt-get update && sudo apt-get install -y
           libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
           librsvg2-dev libclang-dev libx11-dev
+      # For the own-node sync tests on regtest (tests/node_regtest.rs),
+      # which skip without it. Pinned by the release's SHA256SUMS.
+      - name: Bitcoin Core
+        env:
+          VERSION: "31.3"
+          SHA256: 864a06a5106e437a1b87b3c048cd7f14ee6140555262aae9d0e9e3b7bea87568
+        run: |
+          curl -sSfLo core.tar.gz "https://bitcoincore.org/bin/bitcoin-core-$VERSION/bitcoin-$VERSION-x86_64-linux-gnu.tar.gz"
+          echo "$SHA256  core.tar.gz" | sha256sum -c
+          tar xzf core.tar.gz
+          echo "$PWD/bitcoin-$VERSION/bin" >> "$GITHUB_PATH"
       - name: Unit tests
         working-directory: companion/src-tauri
         run: cargo test --locked
@@ -64,6 +75,8 @@ jobs:
 
   # The release builds Dove for macOS and Windows too; this keeps their camera
   # and drive code compiling. Nothing here can try a real camera.
+  # TODO: package and upload these builds too (.dmg, setup .exe), as
+  # build-linux below does, once someone is going to try them.
   build:
     name: Companion builds on ${{ matrix.os }}
     strategy:
@@ -87,3 +100,30 @@ jobs:
         run: cargo test --locked
       - name: App builds
         run: cargo build --locked
+
+  # A .deb of this commit, to try a change without building it: it's under
+  # Artifacts on the run's page. For testing, not a release (no attestation).
+  # A .deb and not the AppImage: Tauri packs a .deb itself, with no downloaded
+  # tool. The runner and tauri-cli version are companion-release.yml's.
+  build-linux:
+    name: Companion builds on ubuntu-22.04
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        working-directory: companion/src-tauri
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Tauri on Linux needs WebKitGTK; the camera's V4L2 bindings need libclang.
+      - run: >-
+          sudo apt-get update && sudo apt-get install -y
+          libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
+          librsvg2-dev libclang-dev
+      - name: Package the .deb
+        run: |
+          cargo install tauri-cli --version 2.12.6 --locked
+          cargo tauri build --ci --bundles deb -- --locked
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dove-amd64-deb
+          path: companion/src-tauri/target/release/bundle/deb/*.deb
+          if-no-files-found: error

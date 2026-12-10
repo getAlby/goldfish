@@ -164,12 +164,18 @@
              margin-top: 56px; padding-top: 28px; border-top: 1px solid #D9E2E6; }
   .bs-foot .back { color: #5A6B75; font-weight: 500; text-decoration: none; }
   .bs-foot .back:hover { color: #14222B; }
-  .bs-foot .go { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin-left: auto; }
-  .bs-foot .go p { margin: 0; }
+  .bs-foot .go { display: flex; flex: 1 1 0; min-width: 0; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: flex-end; }
+  .bs-foot .go p { flex: 0 1 auto; min-width: 200px; max-width: 52ch; margin: 0; text-align: right; }
   .bs-foot .fwd { display: inline-flex; align-items: center; height: 48px; padding: 0 20px; border-radius: 12px;
                   background: #14222B; color: #FFFFFF; font-size: 16px; font-weight: 600; text-decoration: none; }
   .bs[hidden], .bs-foot[hidden] { display: none; }
   @media (max-width: 640px) { .bs a:not([aria-current]) { flex: none; } .bs a:not([aria-current]) span { display: none; } }
+  @media (max-width: 640px) {
+    .bs-foot { flex-direction: column; align-items: stretch; }
+    .bs-foot .go { flex-basis: auto; }
+    .bs-foot .go p { flex-basis: 100%; min-width: 0; max-width: none; text-align: left; }
+    .bs-foot .fwd { flex: 1 1 auto; justify-content: center; }
+  }
   @media print { .bs, .bs-foot { display: none !important; } }
 </style>
 </head>
@@ -395,18 +401,13 @@ async function load() {
     $('version').textContent = $('commit').textContent = 'unknown';
   }
 
-  // Chrome on Linux refuses the RP2350 drive in its folder picker (mounted under
-  // /run/media, which it treats as system files), so there the copy is by hand too.
-  const linux = /Linux/.test(navigator.userAgentData?.platform || navigator.platform) && !/Android|CrOS/.test(navigator.userAgent);
-  if (!window.showDirectoryPicker || linux) {
+  if (!window.showDirectoryPicker) {
     // No way to write from here: the same three steps, with the copy done by hand.
     setState('unsupported');
     button.hidden = true;
     $('download').hidden = false;
     $('drive-title').textContent = 'Copy the firmware onto the RP2350 drive';
-    $('drive-text').textContent = linux
-      ? 'Chrome on Linux can\'t open the drive itself, so download the file and drag it onto the drive.'
-      : 'This browser cannot write to a drive, so download the file and drag it onto the drive. Chrome and Edge on a computer can do it for you.';
+    $('drive-text').textContent = 'This browser cannot write to a drive, so download the file and drag it onto the drive. Chrome and Edge on a computer can do it for you.';
     return;
   }
   setState('ready');

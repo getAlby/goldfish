@@ -20,6 +20,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rethink+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="../brand.css" rel="stylesheet">
 <style>
   /* Follows the landing page's brand (landing/index.html): white ground, ink text,
      paper surfaces, one orange. */
@@ -54,11 +55,19 @@
   .action.quiet { background: var(--raised); color: var(--text); }
   .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0 0; }
   .v1note { font-size: 14px; color: var(--faint); margin: 12px 0 0; }
-  .note { background: var(--amber-dim); color: var(--amber); border-radius: 12px; padding: 12px 16px; max-width: 62ch; margin: 16px 0; font-size: 16px; }
+  .note { background: var(--raised); color: var(--muted); border-radius: 12px; padding: 12px 16px; max-width: 70ch; margin: 16px 0; font-size: 16px; }
+  .note b { font-weight: 600; }
+  .ordernote { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
+  .ordernote code { padding: 6px 10px; border-radius: 8px; background: var(--bg); color: var(--text); font: 500 15px var(--sans); }
+  .copy { height: 32px; padding: 0 12px; border: 1px solid var(--rule); border-radius: 8px; background: var(--bg); color: var(--text);
+          font: 600 14px var(--sans); cursor: pointer; }
+  .note p { color: inherit; max-width: none; margin: 0; }
   @media (max-width: 640px) { h2 { margin-top: 40px; font-size: 24px; } }
 
   .list { list-style: none; margin: 28px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
   .list li { background: var(--raised); border-radius: 16px; padding: 22px; }
+  /* each part's picture in the same white well, the same height */
+  .list .pic { display: block; width: 100%; height: auto; aspect-ratio: 46 / 25; margin-bottom: 18px; border-radius: 12px; background: #FFFFFF; object-fit: cover; }
   .list small { display: block; color: var(--accent); font-size: 14px; font-weight: 600; margin-bottom: 10px; }
   .list p { font-size: 15px; margin: 6px 0 0; }
   .scroll { overflow-x: auto; margin-top: 16px; }
@@ -82,8 +91,72 @@
   .routes dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 20px; margin: 0; font-size: 16px; }
   .routes dt { color: var(--muted); }
   .routes dd { margin: 0; font-weight: 600; }
-  .src { margin-top: 16px; font-size: 15px; }
+  /* the two ways to get one, chosen first; each button jumps to its section. Kit in the kit card's colour */
+  .ways { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 28px; }
+  .ways section { display: flex; flex-direction: column; background: var(--raised); border-radius: 20px; padding: 28px; }
+  .ways section.kitway { background: #FBEDE4; }
+  .ways h2 { margin: 0 0 8px; font-size: 24px; }
+  .ways p { font-size: 16px; margin: 0 0 12px; }
+  .ways ul { list-style: none; margin: 0 0 24px; padding: 0; color: var(--muted); font-size: 15px; }
+  .ways li { position: relative; margin: 6px 0; padding-left: 24px; }
+  .ways li::before { content: "✓"; position: absolute; left: 0; color: var(--accent); font-weight: 700; }
+  .ways .btn { margin-top: auto; align-self: flex-start; }
+  .ways .kitway .btn { background: var(--accent); color: #FFFFFF; }
+  @media (max-width: 760px) { .ways { grid-template-columns: 1fr; } .ways .btn { align-self: stretch; } }
+  /* a side case: small, under the sellers */
+  .aside { margin-top: 24px; max-width: 62ch; }
+  .aside h3 { font-size: 16px; margin-bottom: 4px; }
+  .aside p { font-size: 15px; color: var(--faint); margin: 0; }
   @media (max-width: 760px) { .list, .print, .routes { grid-template-columns: 1fr; } .print { gap: 20px; } }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; height: 48px; padding: 0 20px; border-radius: 12px; border: 0;
+         background: var(--text); color: var(--bg); font: 600 16px var(--sans); text-decoration: none; cursor: pointer; }
+  #diy, #kit, #case { scroll-margin-top: 16px; }
+
+  /* ---- the kits: not sold yet. A card with its own short form; sending it is one PostHog event. */
+  /* the one thing on this page that's for sale (soon): the warm card, orange price and button */
+  .kitcard { display: grid; grid-template-columns: 5fr 6fr; margin-top: 40px; border-radius: 20px; overflow: hidden; background: #FBEDE4; }
+  .kitcard > img { display: block; width: 100%; height: 100%; min-height: 320px; object-fit: cover; }
+  .kitcard > div { padding: 36px 40px; }
+  .kitcard .eyebrow { margin: 0 0 6px; color: var(--accent); font-size: 14px; font-weight: 600; }
+  .kitcard .head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+  .kitcard h2 { margin: 0; font-size: 34px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+  .kitcard .price { color: var(--accent); font-size: 34px; font-weight: 700; letter-spacing: -0.02em; }
+  .kitcard p { margin: 0; font-size: 16px; }
+  .kitcard .pitch { margin-top: 10px; color: var(--text); font-size: 18px; }
+  .inbox { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; margin: 16px 0 0; padding: 0; list-style: none;
+           color: var(--muted); font-size: 15px; }
+  .inbox li { position: relative; padding-left: 24px; }
+  .inbox li::before { content: "✓"; position: absolute; left: 0; color: var(--accent); font-weight: 700; }
+  .kitcard select, .kitcard input[type="email"] { border-color: #EBD3C4; }
+  .kitcard .btn { height: 48px; padding: 0 28px; background: var(--accent); color: #FFFFFF; font-size: 17px; }
+  .kitcard .btn:hover { background: #A94515; }
+  .kitcard .check input { accent-color: var(--accent); }
+  .kitcard .sent { margin-top: 20px; color: var(--text); font-size: 18px; }
+  .kitcard .sent b { color: var(--accent); }
+  .kitcard .fail { margin-top: 14px; color: var(--accent); font-size: 15px; }
+  .want { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; margin-top: 24px; }
+  .want[hidden] { display: none; }
+  .want .wide { grid-column: 1 / -1; }
+  .want .go { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 4px; }
+  .field { display: block; margin: 0; }
+  .field > span:first-child { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 600; color: var(--text); }
+  .field > span small { font-weight: 400; color: var(--faint); font-size: 14px; }
+  select, input[type="email"] { width: 100%; height: 44px; padding: 0 12px; border: 1px solid var(--rule); border-radius: 10px;
+         background: var(--bg); color: var(--text); font: 16px var(--sans); }
+  .check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); cursor: pointer; }
+  .check input { accent-color: var(--text); width: 18px; height: 18px; margin: 0; }
+  .sent { margin: 16px 0 0; color: var(--text); }
+  .sent[hidden] { display: none; }
+  @media (max-width: 760px) {
+    .kitcard { grid-template-columns: 1fr; }
+    .kitcard > img { min-height: 0; aspect-ratio: 16 / 10; }
+    .kitcard > div { padding: 24px 20px; }
+    .kitcard h2, .kitcard .price { font-size: 26px; }
+    .inbox { grid-template-columns: 1fr; }
+    .kitcard .btn { width: 100%; }
+    .want { grid-template-columns: 1fr; }
+  }
 
   /* ---- build steps: the same bar and Back/Next on parts, flasher, assemble, cards and start
      (flasher and cards show them only when opened with ?build). Keep the five copies in step. */
@@ -102,14 +175,21 @@
              margin-top: 56px; padding-top: 28px; border-top: 1px solid #D9E2E6; }
   .bs-foot .back { color: #5A6B75; font-weight: 500; text-decoration: none; }
   .bs-foot .back:hover { color: #14222B; }
-  .bs-foot .go { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin-left: auto; }
-  .bs-foot .go p { margin: 0; }
+  .bs-foot .go { display: flex; flex: 1 1 0; min-width: 0; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: flex-end; }
+  .bs-foot .go p { flex: 0 1 auto; min-width: 200px; max-width: 52ch; margin: 0; text-align: right; }
   .bs-foot .fwd { display: inline-flex; align-items: center; height: 48px; padding: 0 20px; border-radius: 12px;
                   background: #14222B; color: #FFFFFF; font-size: 16px; font-weight: 600; text-decoration: none; }
   .bs[hidden], .bs-foot[hidden] { display: none; }
   @media (max-width: 640px) { .bs a:not([aria-current]) { flex: none; } .bs a:not([aria-current]) span { display: none; } }
+  @media (max-width: 640px) {
+    .bs-foot { flex-direction: column; align-items: stretch; }
+    .bs-foot .go { flex-basis: auto; }
+    .bs-foot .go p { flex-basis: 100%; min-width: 0; max-width: none; text-align: left; }
+    .bs-foot .fwd { flex: 1 1 auto; justify-content: center; }
+  }
   @media print { .bs, .bs-foot { display: none !important; } }
 </style>
+<noscript><style>.kitcard form { display: none; }</style></noscript>
 </head>
 <body>
 
@@ -124,30 +204,61 @@
     <a href="../start/"><i>5</i><span>First use</span></a>
   </nav>
   <h1>Get the parts</h1>
-  <p class="lede">Two things to buy and one to print. Nothing is soldered, and the case needs no screws.</p>
+  <p class="lede">Two ways to get everything a Goldfish needs. Pick the one that suits you.</p>
 
+  <div class="ways">
+    <section>
+      <h2>Buy the parts yourself</h2>
+      <p>An off-the-shelf board for about $20, a USB-C cable, and a case you print or order.</p>
+      <ul>
+        <li><b>Private.</b> The board is sold as an ordinary dev board, so no shop learns that you own a bitcoin signer.</li>
+        <li><b>Less supply chain risk.</b> Buy it from any shop: nobody who handles it knows what it will become.</li>
+      </ul>
+      <a class="btn" href="#diy">Show me the parts</a>
+    </section>
+    <section class="kitway">
+      <h2>Get the kit, $79</h2>
+      <p>Everything you need in one box: snap it together and start signing. Join the waitlist to hear when it's ready.</p>
+      <ul>
+        <li><b>Convenient.</b> One order with the right board, camera and cable, nothing to print.</li>
+        <li><b>The extras.</b> A die for making a new seed, blank word cards for your backup, and a goldfish sticker.</li>
+      </ul>
+      <a class="btn" href="#kit">Join the waitlist</a>
+    </section>
+  </div>
+
+  <div id="diy">
+  <h2>Buy the parts yourself</h2>
   <ul class="list">
     <li>
-      <small>Buy</small>
-      <h3>Waveshare RP2350-Touch-LCD-2-C</h3>
-      <p>SKU 30718. The board with its 2&quot; touch screen, and an OV5640 camera in the same box.
-         The <b>-C</b> at the end is what gets you the camera.</p>
+      <img class="pic" src="img/part_board.jpg" alt="Render: the board from the front, its touch screen showing Goldfish's home screen">
+      <small>Buy, about $20</small>
+      <h3>The board</h3>
+      <p>Search for Waveshare RP2350-Touch-LCD-2-C. Get the one ending in -C: it comes with the camera.</p>
     </li>
     <li>
+      <img class="pic" src="img/part_cable.jpg" alt="Render: a coiled USB-C to USB-C cable" loading="lazy">
       <small>Buy, or find in a drawer</small>
-      <h3>USB-C data cable</h3>
-      <p>Powers the device and flashes the firmware. A charge-only cable powers it but can't flash it.</p>
+      <h3>A USB-C cable</h3>
+      <p>One that can move data, like the one you'd sync a phone with. A charge-only cable can't load the firmware.</p>
     </li>
     <li>
-      <small>Print, or order printed</small>
+      <img class="pic" src="img/part_case.jpg" alt="Render: the printed case from the back, with the hole for the camera lens" loading="lazy">
+      <small>Print it, or order it printed</small>
       <h3>The case</h3>
-      <p>One piece, about 37 × 59 × 17 mm, on your own printer or from a printing service. <a href="#case">File and settings below.</a></p>
+      <p>One part the board simply presses into, no screws. Any printing service can make it for you. <a href="#case">File and settings below.</a></p>
     </li>
   </ul>
 
   <h2>Where to buy the board</h2>
   <p>Waveshare sells it direct and ships worldwide from China. These resellers had it in
      November 2026; prices and stock change, so check the listing, and check which version it is.</p>
+  <div class="note">
+    <p><b>Tip:</b> when you order, add this note so you get the camera that scans the right way up.
+       The other one works too; you'd just tap rotate when scanning.</p>
+    <div class="ordernote"><code>Please send the DC-5M21-5640-803-V1 camera.</code>
+      <button type="button" class="copy" data-copy="Please send the DC-5M21-5640-803-V1 camera.">Copy</button></div>
+  </div>
   <div class="scroll">
   <table>
     <tr><th>Region</th><th>Seller</th><th>Version</th><th>Notes</th></tr>
@@ -160,11 +271,13 @@
   </table>
   </div>
 
-  <h2>If you can only get the board without a camera</h2>
+  <div class="aside">
+  <h3>Only the board without a camera?</h3>
   <p>The base board (SKU 30711) works with an OV5640 module bought separately. The module must
      have the <b>24-pin, 0.5&nbsp;mm DVP</b> ribbon (the kind sold for ESP32-CAM boards). Check its
      pinout against the board's camera connector before plugging it in. A 60–75° lens suits
      scanning QR codes better than a wide-angle one.</p>
+  </div>
 
   <h2 id="case">Print the case</h2>
   <div class="print">
@@ -200,16 +313,96 @@
       </dl>
     </section>
   </div>
-  <p class="src">Need to change a dimension? The case is modelled in gcad:
-    <a href="https://github.com/getAlby/goldfish/tree/master/case">source and measurements on GitHub</a>.</p>
+  </div>
+
+  <section class="kitcard" id="kit" data-kit="complete" data-price="79">
+    <img src="img/16_kit.jpg" alt="Render: what the complete kit holds: the board with its screen, the orange case from the back with its lens opening, the camera on its ribbon, a coiled 1 m USB-C to USB-C cable, a die, two blank word cards and a goldfish sticker">
+    <div>
+      <p class="eyebrow">Rather skip the shopping?</p>
+      <div class="head"><h2>Goldfish, in one box</h2><span class="price">$79</span></div>
+      <p class="pitch">One order, nothing to print. Snap it together, flash it from your browser, sign.</p>
+      <ul class="inbox">
+        <li>Board and camera</li>
+        <li>Case with glass on top</li>
+        <li>USB-C to USB-C cable, 1 m</li>
+        <li>A die for new seeds</li>
+        <li>Blank word cards</li>
+        <li>A goldfish sticker</li>
+      </ul>
+      <form class="want"></form>
+      <p class="sent" hidden><b>You're on the list!</b> One email when kits are ready.</p>
+      <p class="fail" hidden>That didn't go through: a content blocker may have stopped it. Allow this page and try again.</p>
+    </div>
+  </section>
+
+  <template id="want-fields">
+    <label class="field"><span>Your email</span>
+      <input type="email" name="email" autocomplete="email" spellcheck="false" placeholder="you@example.com" required></label>
+    <label class="field"><span>Ship to</span>
+      <select name="region" required>
+        <option value="" selected disabled>Choose…</option>
+        <option value="eu">European Union</option>
+        <option value="uk">United Kingdom</option>
+        <option value="europe_other">Rest of Europe</option>
+        <option value="us">United States</option>
+        <option value="ca">Canada</option>
+        <option value="latam">Latin America</option>
+        <option value="asia">Asia</option>
+        <option value="anz">Australia and New Zealand</option>
+        <option value="africa">Africa</option>
+        <option value="other">Somewhere else</option>
+      </select></label>
+    <label class="check wide"><input type="checkbox" name="updates">Goldfish updates and bitcoin news from Alby, in my inbox</label>
+    <div class="go wide"><button type="submit" class="btn">Join the waitlist</button></div>
+  </template>
 
   <div class="bs-foot">
     <a class="back" href="../#build">← Build one</a>
-    <div class="go"><p>Got the board? Flash it as it comes, before the camera or the case go on.</p><a class="fwd" href="../flasher/?build">Next: flash the firmware →</a></div>
+    <div class="go"><p>Got your board? Put Goldfish on it first, while it's still bare.</p><a class="fwd" href="../flasher/?build">Next: flash the firmware →</a></div>
   </div>
 </main>
 
 <!-- layout:footer -->
+
+<script>
+// The camera note's Copy button
+document.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; }
+  catch { b.textContent = 'Select it to copy'; }
+  setTimeout(() => { b.textContent = 'Copy'; }, 2000);
+}));
+
+// The kit isn't sold yet: the kit card's form (#want-fields) sends one PostHog event,
+// kit_interest (layout/analytics.html loads PostHog, on goldfish.getalby.com only).
+// Quantity, colour and use are no longer asked: sent as null. The analytics snippet always
+// leaves a stub that only queues events, so the card confirms only once PostHog has loaded;
+// with a blocker in the way it says the sign-up didn't go through.
+const fields = document.getElementById('want-fields');
+document.querySelectorAll('.kitcard').forEach((card) => {
+  const form = card.querySelector('form');
+  form.append(fields.content.cloneNode(true));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const fail = card.querySelector('.fail');
+    if (!window.posthog?.__loaded) { fail.hidden = false; return; }
+    fail.hidden = true;
+    const data = new FormData(form);
+    window.posthog.capture('kit_interest', {
+      kit: card.dataset.kit,
+      price_usd: Number(card.dataset.price),
+      quantity: null,
+      colour: null,
+      use: null,
+      region: data.get('region'),
+      region_other: null,
+      email: String(data.get('email') || '').trim(),
+      alby_updates: data.get('updates') === 'on',
+    });
+    form.hidden = true;
+    card.querySelector('.sent').hidden = false;
+  });
+});
+</script>
 
 <!-- integrity: browsers that check import map hashes refuse a changed file from jsDelivr.
      Recompute them (sha384, base64) when bumping the version. -->
