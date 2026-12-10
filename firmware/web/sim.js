@@ -60,10 +60,11 @@ window.goldfishSim = (canvas, { base = '', onReboot = () => {} } = {}) => {
       gray[i] = (rgba[j] * 77 + rgba[j + 1] * 150 + rgba[j + 2] * 29) >> 8;
     M._web_camera_set(w, h);
   }
+  // A picture that won't load leaves its scan without one, not the demo unstarted.
   async function picture(path) {
     const im = new Image();
     im.src = base + path;
-    await im.decode();
+    try { await im.decode(); } catch { return null; }
     return im;
   }
   function unplug() {
@@ -94,7 +95,7 @@ window.goldfishSim = (canvas, { base = '', onReboot = () => {} } = {}) => {
       locateFile: (p) => base + p,
       showSample: (name) => {
         const im = { seed, transaction, idle }[name];
-        feed(im, im.naturalWidth, im.naturalHeight);
+        if (im) feed(im, im.naturalWidth, im.naturalHeight);
       },
       onReboot,
     };

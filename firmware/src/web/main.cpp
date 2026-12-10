@@ -22,6 +22,8 @@ static uint8_t *src;          // the page's picture, src_w x src_h, 8-bit gray
 static int src_w, src_h;
 static size_t src_room;
 static bool src_ok, frame_stale, camera_open;
+#define CHECK_SLIDE_MS 2500u
+static uint32_t check_started;   // when Check card's camera opened
 
 extern "C" {
 
@@ -50,9 +52,7 @@ const uint8_t *platform_camera_frame(int *width, int *height) {
     if (!camera_open) {
         camera_open = true;
         if (ui_current() == UI_BACKUP_SCAN) {
-            const uint8_t *qr = ui_backup_qr();
-            if (!qr) return nullptr;
-            fit_qr(qr, cam_frame);
+            check_started = lv_tick_get();
         } else if (ui_current() == UI_SCAN_SEED) {
             EM_ASM({ Module.showSample('seed'); });
             // One empty frame before the card enters view also re-arms Retake.
@@ -64,7 +64,15 @@ const uint8_t *platform_camera_frame(int *width, int *height) {
             EM_ASM({ Module.showSample('transaction'); });
         }
     }
-    if (ui_current() == UI_BACKUP_SCAN) return cam_frame;
+    if (ui_current() == UI_BACKUP_SCAN) {
+        // The code the device just drew slides into view, so the visitor sees
+        // it before the check reads it: cut off, it doesn't decode.
+        const uint8_t *qr = ui_backup_qr();
+        if (!qr) return nullptr;
+        uint32_t t = lv_tick_elaps(check_started);
+        fit_qr(qr, cam_frame, t < CHECK_SLIDE_MS ? int(CAM_W * (CHECK_SLIDE_MS - t) / CHECK_SLIDE_MS) : 0);
+        return cam_frame;
+    }
     if (!src_ok) return nullptr;
     if (frame_stale) {
         fit(src, src_w, src_h, cam_frame, CAM_W, CAM_H);
