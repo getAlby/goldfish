@@ -1362,6 +1362,15 @@ function openReady() {
   $("ready-direct").hidden = true;
 }
 $("w-waiting").onclick = openReady;
+$("ready-copy").onclick = async () => {
+  const label = $("ready-copy").querySelector("span");
+  try {
+    label.textContent = (await copyText(await call("signed_hex"))) ? "Copied" : "Couldn't copy";
+    setTimeout(() => (label.textContent = "Copy signed transaction"), 1600);
+  } catch (_) {
+    // shown in the error line
+  }
+};
 // Payments go to peers over Tor whatever Use Tor says (or through your own
 // SOCKS5 proxy): quick, and what ties a transaction to an IP address. via,
 // after that failed: "server" (the wallet's), or "direct" (peers, from here).

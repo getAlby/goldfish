@@ -1002,6 +1002,13 @@ fn tor_ready(state: State<Shared>) -> Res<&'static str> {
     tor::proxy().map(|_| "tor")
 }
 
+/// The signed transaction as hex, to broadcast some other way.
+#[tauri::command]
+fn signed_hex(state: State<Shared>) -> Res<String> {
+    let app = state.lock().unwrap();
+    Ok(bdk_wallet::bitcoin::consensus::encode::serialize_hex(app.signed.as_ref().ok_or("nothing signed")?))
+}
+
 /// `via`: "" to peers (over the built-in Tor, or your own SOCKS5 proxy;
 /// your own server gets it itself), or, after that failed and the user
 /// chose to, "server" (the wallet's server) or "direct" (peers, from this
@@ -1116,6 +1123,7 @@ fn main() {
             scan_start,
             scan_stop,
             tor_ready,
+            signed_hex,
             broadcast_signed,
             firmware_check,
             firmware_drive,

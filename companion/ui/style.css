@@ -312,8 +312,14 @@ main > #v-wallet { min-height: 0; }
   main > section:not(#v-wallet) {
     max-width: 480px; width: 100%; margin: 12px auto; min-height: min(720px, calc(100vh - 80px));
     background: var(--surface); border: 1px solid var(--border); border-radius: 24px;
-    --pad-b: 20px; padding: 12px 28px var(--pad-b); box-shadow: 0 12px 40px rgba(20, 34, 43, .06);
+    --pad-b: 20px; padding: 28px 28px var(--pad-b); box-shadow: 0 12px 40px rgba(20, 34, 43, .06);
   }
+  /* the back arrow's icon, not its 40px button, on the 28px padding line */
+  main > section:not(#v-wallet) > .bar { margin-top: -13px; }
+  main > section:not(#v-wallet) > .bar .back { margin-left: -11px; }
+  main > section:not(#v-wallet) > .bar h2 { padding-right: 29px; }
+  main > section:not(#v-wallet) > .bar .bar-action { margin-right: -11px; }
+  main > section:not(#v-wallet) > .bar:has(.bar-action) h2 { padding-right: 0; }
   main > section:not(#v-wallet) .actions { background: linear-gradient(to bottom, transparent, var(--surface) 18px); }
   /* white on white: the inner cards and fields take the page grey instead */
   main > section:not(#v-wallet) :is(.card, .steps, .panel, .sig-status, input:not(.switch), textarea, .unit, .chips button) { background: var(--bg); }
