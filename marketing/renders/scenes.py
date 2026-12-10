@@ -12,6 +12,7 @@ Run from the repo root:
 Options (env): SAMPLES=256, PCT=100, ONLY=a,b,c,d
 """
 import os, sys, math
+import bmesh
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from device import *   # noqa: F401,F403
 from mathutils import Vector
@@ -295,3 +296,185 @@ if want("d"):   # writing the new seed's words onto the card
     area("rim", (25, 35, 20), 20, 14000, (0.9, 0.95, 1.0))
     cam_data.dof.aperture_fstop = 4.0
     shoot("13_backup_copy.png", (2, -20, 20), (0.8, 0, 0.8), (-1.0, 0.3, 1.7), lens=60)
+
+
+def sticker(loc, rz, size=4.6):
+    """The app icon as a die-cut vinyl sticker (assets/sticker.png, transparent around it)."""
+    m, nt, p = node_mat("sticker")
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = bpy.data.images.load(os.path.join(ASSETS, "sticker.png"))
+    nt.links.new(tex.outputs["Color"], p.inputs["Base Color"])
+    nt.links.new(tex.outputs["Alpha"], p.inputs["Alpha"])
+    p.inputs["Roughness"].default_value = 0.35
+    p.inputs["Coat Weight"].default_value = 0.4
+    bpy.ops.mesh.primitive_plane_add(size=size, location=(loc[0], loc[1], 0.03))
+    ob = bpy.context.object
+    ob.rotation_euler = (0, 0, rz)
+    ob.data.materials.append(m)
+    return ob
+
+
+def kit_board(loc, rz, screen):
+    """The board as it comes out of the box: the touch display's glass on a thin black PCB."""
+    root = bpy.data.objects.new("kit_board", None)
+    link(root)
+    rounded_box("kb_pcb", GW - 0.06, GH - 0.06, 0.16, GR, 0.01, mat("pcb", (0.02, 0.02, 0.022, 1), rough=0.5), root, (0, 0, 0.08))
+    rounded_box("kb_lcd", GW - 0.2, GH - 0.3, 0.3, 0.1, 0.0, m_metal, root, (0, 0, 0.31))
+    rounded_box("kb_glass", GW, GH, GT, GR, 0.005, m_glass, root, (0, 0, 0.46 + GT / 2), top_edge=GE)
+    bpy.ops.mesh.primitive_plane_add(size=1, location=(0, SCY, 0.46 + GT + 0.001))
+    disp = bpy.context.object
+    disp.scale = (SW, SH, 1); disp.parent = root
+    disp.data.materials.append(screen_mat(screen))
+    root.location = loc; root.rotation_euler = (0, 0, rz)
+    return root
+
+
+def kit_case(loc, rz, color):
+    """The empty printed case, face down: its back with the lens opening on top."""
+    shell = CASE_SRC.copy()
+    link(shell)
+    shell.hide_render = False; shell.hide_viewport = False
+    if not shell.material_slots:
+        shell.data.materials.append(None)
+    shell.material_slots[0].link = 'OBJECT'
+    shell.material_slots[0].material = mat("kit_pla", color, rough=0.62)
+    shell.location = (loc[0], loc[1], DOWN)
+    shell.rotation_euler = (0, math.pi, rz)
+    return shell
+
+
+def kit_camera(loc, rz):
+    """OV5640 module: a small lens block on its flat amber ribbon."""
+    root = bpy.data.objects.new("kit_cam", None)
+    link(root)
+    rounded_box("kc_flex", 0.75, 2.6, 0.02, 0.05, 0.0, mat("flex", (0.55, 0.28, 0.04, 1), rough=0.35), root, (0, -1.5, 0.01))
+    rounded_box("kc_block", 0.85, 0.85, 0.42, 0.06, 0.02, mat("cam_block", (0.015, 0.015, 0.015, 1), rough=0.6), root, (0, 0, 0.23))
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.3, depth=0.14, vertices=96, location=(0, 0, 0.51))
+    barrel = bpy.context.object; barrel.parent = root; barrel.data.materials.append(m_dark)
+    bpy.ops.object.shade_smooth()
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.2, segments=64, ring_count=32, location=(0, 0, 0.58))
+    lens = bpy.context.object; lens.scale = (1, 1, 0.3); lens.parent = root
+    lens.data.materials.append(m_lens); bpy.ops.object.shade_smooth()
+    root.location = loc; root.rotation_euler = (0, 0, rz)
+    return root
+
+
+def plug_body(name, parent, cable_r=0.17, w=1.05, h=0.62, sleeve=0.5, shoulder=0.95, length=2.6):
+    """A USB-C plug's overmold, lofted along +Y from the cable: a short strain-relief sleeve
+    barely thicker than the cable, a long smooth taper up to the overmold, a rounded rectangle
+    w x h (wider than the steel shell, like most cables), up to the shell."""
+    bm = bmesh.new()
+    rings, seg = [], 48
+    ys = ([sleeve * i / 6 for i in range(7)] + [sleeve + shoulder * i / 16 for i in range(1, 17)]
+          + [sleeve + shoulder + (length - sleeve - shoulder) * i / 4 for i in range(1, 5)])
+    sr = cable_r * 1.3                                  # sleeve radius where it meets the shoulder
+    for y in ys:
+        if y <= sleeve:                                  # sleeve: round, a slight taper
+            a = c = cable_r + (sr - cable_r) * (y / sleeve) ** 1.5
+            n = 2.0
+        else:                                            # shoulder, then the overmold
+            t = min((y - sleeve) / shoulder, 1.0); t = t * t * (3 - 2 * t)
+            a = sr + (w / 2 - sr) * t
+            c = sr + (h / 2 - sr) * t
+            n = 2 + 2.5 * t
+        ring = []
+        for k in range(seg):
+            th = 2 * math.pi * k / seg
+            ct, st = math.cos(th), math.sin(th)
+            x = a * math.copysign(abs(ct) ** (2 / n), ct)
+            z = c * math.copysign(abs(st) ** (2 / n), st)
+            ring.append(bm.verts.new((x, y, c + z)))      # resting on the ground, in line with the cable
+        rings.append(ring)
+    for r0, r1 in zip(rings, rings[1:]):
+        for k in range(seg):
+            bm.faces.new((r0[k], r0[(k + 1) % seg], r1[(k + 1) % seg], r1[k]))
+    bm.faces.new(list(reversed(rings[0]))); bm.faces.new(rings[-1])
+    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
+    for poly in me.polygons:
+        poly.use_smooth = True
+    ob = bpy.data.objects.new(name, me); link(ob, parent)
+    me.materials.append(m_plug)
+    return ob
+
+
+def loose_cable(path):
+    """A USB-C cable lying loose: a plug at each end of a curve through path (XY on the ground,
+    or XYZ where it crosses over itself)."""
+    cu = bpy.data.curves.new("kit_cable", 'CURVE')
+    cu.dimensions = '3D'
+    cu.bevel_depth = 0.17
+    cu.bevel_resolution = 6
+    sp = cu.splines.new('BEZIER')
+    sp.bezier_points.add(len(path) - 1)
+    for bp, pt in zip(sp.bezier_points, path):
+        bp.co = (pt[0], pt[1], pt[2] if len(pt) > 2 else 0.17)
+        bp.handle_left_type = bp.handle_right_type = 'AUTO'
+    ob = bpy.data.objects.new("kit_cable", cu)
+    link(ob)
+    cu.materials.append(m_cable)
+    for (x0, y0, *_), (x1, y1, *_) in ((path[1], path[0]), (path[-2], path[-1])):
+        d = Vector((x1 - x0, y1 - y0, 0)).normalized()
+        rz = math.atan2(d.y, d.x) - math.pi / 2
+        end = bpy.data.objects.new("kit_plug", None); link(end)
+        end.location = (x1, y1, 0); end.rotation_euler = (0, 0, rz)
+        # USB-C plug body as one lofted piece: round where it leaves the cable, easing into the
+        # slim, flat overmold, then the steel shell
+        plug_body("kit_overmold", end)
+        rounded_box("kit_usbc", 0.83, 0.65, 0.25, 0.12, 0.0, m_alu, end, (0, 2.6 + 0.3, 0.31), axis='y')
+    return ob
+
+
+def coiled_cable(centre, head, tail, turns=3.67, r=3.2):
+    """A 1 m cable coiled by hand: from the plug at head[0] through head[1:] into the coil,
+    turns loops of about the same size lying on each other, each a little off round and
+    off centre, like a cable coiled neatly by hand, then out through tail to the plug at tail[-1]."""
+    cx, cy = centre
+    a0 = math.atan2(head[-1][1] - cy, head[-1][0] - cx)
+    n = int(turns * 24)
+    pts = list(head)
+    for i in range(1, n + 1):
+        t = i / n
+        a = a0 + t * turns * 2 * math.pi            # counter-clockwise: on the right side it heads up, out to its plug
+        loop = t * turns
+        # each loop lies just inside the last, so all show; centre and radius drift a little
+        ox = 0.2 * math.sin(loop * 2.1 + 0.4)
+        oy = 0.15 * math.cos(loop * 1.7 + 1.1)
+        rr = r - 0.22 * loop + r * (0.02 * math.sin(loop * 2.9) + 0.012 * math.sin(3 * a + loop))
+        pts.append((cx + ox + rr * math.cos(a), cy + oy + 0.95 * rr * math.sin(a), 0.17 + 0.3 * loop))
+    pts += list(tail)
+    return loose_cable(pts)
+
+
+def die(loc, rz, size=1.6):
+    """A white six-sided die, five up."""
+    root = bpy.data.objects.new("kit_die", None); link(root)
+    rounded_box("die_body", size, size, size, size * 0.14, size * 0.1, mat("die", (0.82, 0.80, 0.76, 1), rough=0.3, coat=0.5),
+                root, (0, 0, size / 2))
+    pip = mat("pip", (0.02, 0.02, 0.025, 1), rough=0.4)
+    q = size * 0.27
+    for x, y in ((0, 0), (q, q), (-q, q), (q, -q), (-q, -q)):
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=size * 0.09, segments=24, ring_count=12, location=(x, y, size + 0.005))
+        o = bpy.context.object; o.scale = (1, 1, 0.35); o.parent = root
+        o.data.materials.append(pip); bpy.ops.object.shade_smooth()
+    root.location = (loc[0], loc[1], 0); root.rotation_euler = (0, 0, rz)
+    return root
+
+
+if want("e"):   # the complete kit for parts/: board, the case from the back, camera, a 1 m cable, die, blank cards, sticker
+    clear_scene()
+    world((0.75, 0.72, 0.68, 1), 0.5)
+    ground(mat("paper_bg", (0.56, 0.53, 0.49, 1), rough=0.9))
+    kit_board((-5.4, 4.6, 0), math.radians(3), "1_home")
+    kit_case((0.4, 4.6, 0), math.radians(-2), SIGNAL)
+    kit_camera((6.4, 6.6, 0), math.radians(-6))
+    seed_card((-2.6, -3.8, 0), math.radians(4), "word_card_blank.png")
+    c2 = seed_card((-2.2, -5.4, 0), math.radians(-3), "word_card_blank.png"); c2.location.z = 0.04
+    sticker((6.4, -5.9), math.radians(8), size=4.0)
+    coiled_cable((7.0, -0.4), [(4.4, 4.0), (4.6, 2.6)], [(9.5, 1.5, 0.95), (9.6, 2.9, 0.3), (9.5, 4.4)])
+    die((-6.6, -0.6), math.radians(18))
+    area("key", (-55, 30, 30), 35, 90000, (1.0, 0.97, 0.92))
+    area("fill", (30, -25, 35), 25, 12000, (0.9, 0.95, 1.0))
+    res = scene.render.resolution_x, scene.render.resolution_y
+    scene.render.resolution_x, scene.render.resolution_y = 1400, 1500
+    top_down("16_kit.png", (0.6, 0.0), 31, lens=50)
+    scene.render.resolution_x, scene.render.resolution_y = res
