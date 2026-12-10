@@ -1140,8 +1140,15 @@ fn main() {
             firmware_drive,
             firmware_install,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Goldfish Companion");
+        .build(tauri::generate_context!())
+        .expect("error while running Goldfish Companion")
+        .run(|app, event| {
+            // Quit mid-scan: stop the camera so it gets its own settings
+            // back (screen scans set exposure and focus by hand).
+            if let tauri::RunEvent::Exit = event {
+                scan_stop(app.state::<Shared>());
+            }
+        });
 }
 
 #[cfg(test)]
