@@ -114,7 +114,8 @@ def test_connect_wallet_shows_either_key(dev):
     """Single-sig keys on Connect wallet, multisig keys on Multisig's Show my
     key, on both networks, as embit derives them from the same words;
     switching back and forth doesn't mix them up. The short key under the QR
-    and the details behind it match the QR."""
+    and the details behind it match the QR; every line under the QR opens
+    the details, and so does the QR."""
     loaded(dev)
     dev.tap("Wallet options")
     seen = {}
@@ -123,13 +124,18 @@ def test_connect_wallet_shows_either_key(dev):
         if kind == "Multisig":
             dev.tap("Multisig")
             dev.tap("Show my key")
-            assert "Tap for fingerprint and path" in dev.texts()
         else:
             dev.tap("Connect wallet")
+        assert "Tap for extra details" in dev.texts()
         shown = dev.read_qr()
         seen[kind, network] = shown
         key = shown.split("]")[1]
         assert "%s\u2026%s" % (key[:8], key[-4:]) in dev.texts()
+        title = [t for t in dev.texts() if "key" in t][-1]
+        for line in ("Tap for extra details", title, "120 140", "20 300"):   # two lines, the QR, the empty corner
+            dev.cmd("tap " + line) if line[0].isdigit() else dev.tap(line)
+            assert SIGNER.fingerprint[:4] in dev.text()
+            dev.back()   # to the QR
         dev.tap("%s\u2026%s" % (key[:8], key[-4:]))   # the details: fingerprint, path, all of the key
         text = dev.text()
         assert "%s %s" % (SIGNER.fingerprint[:4], SIGNER.fingerprint[4:]) in text
@@ -447,7 +453,7 @@ def test_my_key_is_the_one_in_the_wallet(dev):
     dev.tap("Use wallet")
     dev.scroll_down()
     dev.tap("Show my key")
-    assert "Your key in this wallet" in dev.texts() and "Tap for fingerprint and path" in dev.texts()
+    assert "Your key in this wallet" in dev.texts() and "Tap for extra details" in dev.texts()
     assert parse_key_export(dev.read_qr()) == (SIGNER.fingerprint, path, SIGNER.key(path))
     dev.back()
     assert dev.screen == "MULTISIG_OPTIONS"
