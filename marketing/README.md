@@ -78,6 +78,8 @@ ONLY=a SAMPLES=64 PCT=50 blender -b -P marketing/renders/scenes.py
 | `out/11_flatlay.png` | Flat lay on slate: wallet menu, written word card, cable |
 | `out/12_backup_closeup.png` | Seed loaded, next to the word card it was scanned from |
 | `out/13_backup_copy.png` | Writing a new seed's words onto the word card |
+| `out/16_kit.png` | The complete kit, flat lay for `/parts/` (`parts/img/16_kit.jpg`): board, case from the back, camera, coiled 1 m cable, die, blank word cards, sticker |
+| `out/parts_board.png`, `out/parts_cable.png`, `out/parts_case.png` | The three parts on `/parts/` (`parts/img/part_*.jpg`), in the kit's light |
 
 `renders/metal.py` renders the steel backup for the `/metal/` page
 (`out/15_metal_stack.png`): the device showing the words, nine stamped M8

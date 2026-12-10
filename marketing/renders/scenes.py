@@ -9,7 +9,8 @@ one has the New seed screenshot's first four words (assets/make_word_card.py).
 
 Run from the repo root:
     blender -b -P marketing/renders/scenes.py
-Options (env): SAMPLES=256, PCT=100, ONLY=a,b,c,d
+Options (env): SAMPLES=256, PCT=100, ONLY=a,b,c,d,e,f (e: the complete kit, f: the three
+part pictures, both for parts/)
 """
 import os, sys, math
 import bmesh
@@ -481,7 +482,6 @@ if want("e"):   # the complete kit for parts/: board, the case from the back, ca
 
 
 if want("f"):   # the three parts on parts/, one picture each, in the kit picture's light and ground
-    shots = []
     def parts_shot(fname, build, height):
         clear_scene()
         world((0.75, 0.72, 0.68, 1), 0.5)
