@@ -145,7 +145,7 @@
   .power { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .hero-fig.on .power { display: none; }
   .hero-fig.on .swatches { visibility: hidden; }   /* keeps its room, so the device doesn't jump */
-  /* Plugged in: how to try the camera, and how to unplug. */
+  /* Plugged in: how to unplug. */
   .camera { display: none; margin-top: 46px; max-width: 600px; margin-left: auto; margin-right: auto; text-align: left; }
   .hero-fig.on .camera { display: block; margin-top: 100px; }   /* room for the cable */
   /* The USB-C cable, drawn like the walk-through's: hidden below the case until
@@ -157,7 +157,6 @@
   }
   .hero-fig.on .plug { opacity: 1; translate: 0 0; }
   .hero-fig.on .turn { cursor: default; }
-  .camera p { margin: 0; text-align: center; color: var(--muted); font-size: 15px; }
   .unplug { display: flex; justify-content: center; margin-top: 16px; }
   #power-off { display: inline-flex; align-items: center; gap: 6px; }
   #power-off svg { width: 14px; height: 14px; }
@@ -403,7 +402,6 @@
         </button>
       </div>
       <div class="camera" role="group" aria-label="Things to try">
-        <p>Tap Scan to read the demo seed card. Once the wallet opens, tap Scan QR to review and sign a sample transaction.</p>
         <div class="unplug">
           <button type="button" id="power-off">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2v4M15 2v4M6 6h12v5a6 6 0 0 1-12 0zM12 17v5"/><path d="M3 3l18 18"/></svg>
