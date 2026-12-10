@@ -62,6 +62,7 @@ wide.addEventListener("change", layout);
 $("backdrop").onclick = () => show("wallet");
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !$("sign-menu").hidden) return menu(false);
+  if (e.key === "Escape" && !$("ready-menu").hidden) return otherMenu(false);
   if (e.key === "Escape" && document.body.classList.contains("dialog-open")) show("wallet");
 });
 
@@ -1365,8 +1366,8 @@ function openReady() {
   show("ready");
   $("ready-txid").textContent = shortId(waiting);
   $("ready-txid").title = waiting;
-  $("ready-server").hidden = true;
-  $("ready-direct").hidden = true;
+  $("ready-more").hidden = true;
+  otherMenu(false);
   // Tor started with the payment; this starts it again for a transaction
   // left waiting (Dove restarted, or Tor gave up). A failure shows when
   // Broadcast asks again
@@ -1385,8 +1386,20 @@ $("ready-copy").onclick = async () => {
 function offerOthers() {
   if (sendHow === "server") return; // regtest: the server gets it itself
   $("ready-server").hidden = modeOf(server) === "private"; // Private has no server
-  $("ready-direct").hidden = false;
+  $("ready-more").hidden = false;
 }
+// the other ways, in a menu above the caret next to Broadcast
+function otherMenu(open) {
+  $("ready-menu").hidden = !open;
+  $("ready-more").setAttribute("aria-expanded", open);
+}
+$("ready-more").onclick = (e) => {
+  e.stopPropagation();
+  otherMenu($("ready-menu").hidden);
+};
+document.addEventListener("click", (e) => {
+  if (!$("ready-menu").hidden && !$("ready-menu").contains(e.target)) otherMenu(false);
+});
 // what the broadcast is doing, from p2p::broadcast
 listen("broadcast-progress", ({ payload: [via, stage] }) => {
   if (via !== sendVia || $("ready-sending").hidden) return;
@@ -1404,7 +1417,8 @@ async function broadcast(via = "") {
   const status = $("ready-sending");
   $("ready-send").disabled = true;
   // while Tor tries, the other ways stay usable
-  $("ready-server").disabled = $("ready-direct").disabled = !!via;
+  $("ready-more").disabled = !!via;
+  otherMenu(false);
   status.hidden = false;
   clearTimeout(offerTimer);
   if (!via) offerTimer = setTimeout(() => run === sendRun && offerOthers(), OFFER_AFTER);
@@ -1433,7 +1447,7 @@ async function broadcast(via = "") {
   } finally {
     if (run === sendRun) {
       clearTimeout(offerTimer);
-      $("ready-send").disabled = $("ready-server").disabled = $("ready-direct").disabled = false;
+      $("ready-send").disabled = $("ready-more").disabled = false;
       status.hidden = true;
     }
   }
