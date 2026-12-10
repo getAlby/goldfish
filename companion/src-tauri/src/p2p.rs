@@ -254,6 +254,12 @@ const PROXY_RESPONSE_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// How long a broadcast waits for a peer to ask for the transaction.
 const SEND_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long after the first peer connects its minimum fee (`feefilter`) is
+/// awaited before checking against it: it comes right after the handshake.
+const FEEFILTER_WAIT: Duration = Duration::from_secs(3);
+/// Above this a `feefilter` says the node takes nothing for now (one still
+/// syncing announces 21 million BTC), not what the network accepts.
+const FEEFILTER_CAP: FeeRate = FeeRate::from_sat_per_kwu(250_000); // 1000 sat/vB
 
 #[derive(Clone, Debug)]
 pub struct P2p {
@@ -906,10 +912,12 @@ pub fn broadcast_start(wallet: &Wallet) -> HashCheckpoint {
 
 /// Send `tx` to peers; done once one of them has asked for it. A peer asks
 /// for any transaction it hears of, but drops one that pays less than it
-/// accepts, so `fee_rate` (when the wallet knows it) is checked against
-/// the highest minimum the connected peers announced (`feefilter`). A
-/// transaction no node accepts for another reason (a coin already spent)
-/// still counts as sent: Activity then never shows it.
+/// accepts, so before anything goes out `fee_rate` (when the wallet knows
+/// it) is checked against the highest minimum the connected peers announced
+/// (`feefilter`): refused there, nothing was sent, so a new payment can't
+/// end up paying twice. A transaction no node accepts for another reason (a
+/// coin already spent) still counts as sent, and shows as pending until its
+/// fee is raised or it's replaced.
 /// `proxy` is the built-in Tor's SOCKS5 address (every connection gets a
 /// circuit of its own); start from [`broadcast_start`]. `step` hears
 /// "peers" (looking for one to take it), then "taken" (one asked for it).
@@ -950,21 +958,28 @@ fn send(network: Network, start: HashCheckpoint, proxy: Option<SocketAddr>, tx: 
         let running = tokio::spawn(node.run());
         let result = async {
             step("peers");
-            // queued until a peer is connected
-            tokio::time::timeout(SEND_TIMEOUT, r.submit_package(tx.clone()))
-                .await
-                .map_err(|_| "No peer took it in time. Try Broadcast again in a few minutes.".to_string())?
-                .map_err(err)?;
-            step("taken");
+            let deadline = tokio::time::Instant::now() + SEND_TIMEOUT;
+            let late = || "No peer took it in time. Try Broadcast again in a few minutes.".to_string();
             if let Some(rate) = fee_rate {
+                // nothing is queued yet, so nothing goes out while waiting
+                while r.peer_info().await.map_err(err)?.is_empty() {
+                    if tokio::time::Instant::now() >= deadline {
+                        return Err(late());
+                    }
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+                tokio::time::sleep(FEEFILTER_WAIT).await;
                 let min = r.broadcast_min_feerate().await.map_err(err)?;
-                if rate < min {
+                if min <= FEEFILTER_CAP && rate < min {
                     return Err(format!(
-                        "Peers accept at least {} sat/vB right now, so they won't pass on this payment. Make it again with a higher fee.",
+                        "Peers accept at least {} sat/vB right now. Nothing was sent: make the payment again with a higher fee.",
                         sat_per_vb(min)
                     ));
                 }
             }
+            // queued until a peer is connected
+            tokio::time::timeout_at(deadline, r.submit_package(tx.clone())).await.map_err(|_| late())?.map_err(err)?;
+            step("taken");
             Ok(txid)
         }
         .await;
@@ -1333,9 +1348,9 @@ mod tests {
         assert!(r.is_err());
     }
 
-    /// A transaction paying less than peers accept is refused once a peer
-    /// has asked for it, here over the built-in Tor (it spends a coin that
-    /// doesn't exist, so nothing goes out):
+    /// A transaction paying less than peers accept is refused before it
+    /// goes out, here over the built-in Tor (it spends a coin that doesn't
+    /// exist anyway):
     /// `cargo test p2p_broadcast_low_fee -- --ignored --nocapture`.
     #[test]
     #[ignore]

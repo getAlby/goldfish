@@ -1039,8 +1039,14 @@ fn broadcast_signed(via: String, handle: AppHandle, state: State<Shared>) -> Res
     if let Some(w) = app.wallet.as_mut() {
         w.apply_unconfirmed_txs([(tx, std::time::UNIX_EPOCH.elapsed().unwrap().as_secs())]);
     }
-    app.signed = None;
-    app.unsigned = None;
+    // a try that ends after another way already sent it (the screen lets
+    // you pick one while Tor still tries) mustn't clear a newer payment
+    let ours = app.signed.as_ref().is_some_and(|s| s.compute_txid() == txid)
+        || app.unsigned.as_ref().is_some_and(|p| p.unsigned_tx.compute_txid() == txid);
+    if ours {
+        app.signed = None;
+        app.unsigned = None;
+    }
     keep_changes(&mut app);
     drop(app);
     // it's sent either way; an unsaved change goes with the next save

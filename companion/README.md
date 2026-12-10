@@ -98,10 +98,12 @@ Sparrow.
   gets its own Tor circuit. The transaction goes to the peers that connect
   (two) and counts as sent once one of them asks for it, as most wallets
   count it. A peer asks for any transaction but drops one that pays less
-  than it accepts, so Dove checks the fee rate against the highest minimum
-  the peers announced (`feefilter`) and says so when it's below. A
-  transaction nodes refuse for another reason (a coin already spent) still
-  counts as sent and never shows up in Activity. (Listening for it to come
+  than it accepts, so before sending, Dove checks the fee rate against the
+  highest minimum the connected peers announced (`feefilter`, ignoring a
+  node that takes nothing while it syncs) and, when it's below, says so and
+  sends nothing. A transaction nodes refuse for another reason (a coin
+  already spent) still counts as sent, and Activity shows it as pending
+  until it's replaced, say by raising its fee. (Listening for it to come
   back from another peer doesn't work with kyoto: its listening connection
   hands the transaction over itself, and a node never sends a transaction
   back where it came from.) This is so whatever Use Tor says: the switch
