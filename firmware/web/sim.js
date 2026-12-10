@@ -45,13 +45,13 @@ window.goldfishSim = (canvas, { base = '', onReboot = () => {} } = {}) => {
   // ---- camera: one grayscale picture at a time, at most 2000 px on its longer side
   const grab = document.createElement('canvas');
   const gctx = grab.getContext('2d', { willReadFrequently: true });
-  function feed(source, w, h) {
+  function feed(w, h, draw) {
     const s = Math.min(1, 2000 / Math.max(w, h));
     w = Math.round(w * s); h = Math.round(h * s);
     grab.width = w; grab.height = h;
     gctx.fillStyle = '#fff';
     gctx.fillRect(0, 0, w, h);
-    gctx.drawImage(source, 0, 0, w, h);
+    draw(w, h);
     const rgba = gctx.getImageData(0, 0, w, h).data;
     const p = M._web_camera_buffer(w, h);
     if (!p) return;
@@ -59,6 +59,29 @@ window.goldfishSim = (canvas, { base = '', onReboot = () => {} } = {}) => {
     for (let i = 0, j = 0; i < gray.length; i++, j += 4)
       gray[i] = (rgba[j] * 77 + rgba[j + 1] * 150 + rgba[j + 2] * 29) >> 8;
     M._web_camera_set(w, h);
+  }
+  // A sample slides in over the desk, as a hand brings a card, so the visitor
+  // sees what the camera reads; cut off, it doesn't read yet. Its last frame
+  // is the sample alone.
+  const SLIDE_MS = 1800;
+  let sliding = 0;
+  function slide(im, desk) {
+    clearTimeout(sliding);
+    const start = performance.now();
+    const step = () => {
+      if (!M) return;
+      const t = Math.min(1, (performance.now() - start) / SLIDE_MS), e = 1 - (1 - t) ** 3;
+      feed(im.naturalWidth, im.naturalHeight, (w, h) => {
+        if (t < 1 && desk) {
+          const k = Math.max(w / desk.naturalWidth, h / desk.naturalHeight);
+          gctx.drawImage(desk, (w - desk.naturalWidth * k) / 2, (h - desk.naturalHeight * k) / 2,
+            desk.naturalWidth * k, desk.naturalHeight * k);
+        }
+        gctx.drawImage(im, Math.round(w * (1 - e)), 0, w, h);
+      });
+      if (t < 1) sliding = setTimeout(step, 40);
+    };
+    step();
   }
   // A picture that won't load leaves its scan without one, not the demo unstarted.
   async function picture(path) {
@@ -69,6 +92,7 @@ window.goldfishSim = (canvas, { base = '', onReboot = () => {} } = {}) => {
   }
   function unplug() {
     off.abort();
+    clearTimeout(sliding);
     if (!M) return;
     M._web_unplug();
     M.HEAPU8.fill(0);
@@ -96,8 +120,11 @@ window.goldfishSim = (canvas, { base = '', onReboot = () => {} } = {}) => {
       locateFile: (p) => base + p,
       showSample: (name) => {
         const im = { seed, transaction, multisig, idle }[name];
-        if (im) feed(im, im.naturalWidth, im.naturalHeight);
+        if (!im) return;
+        if (im === idle) { clearTimeout(sliding); feed(im.naturalWidth, im.naturalHeight, (w, h) => gctx.drawImage(im, 0, 0, w, h)); }
+        else slide(im, idle);
       },
+      stopSample: () => clearTimeout(sliding),
       onReboot,
     };
     return window.Signer(M);

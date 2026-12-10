@@ -50,8 +50,13 @@ EMSCRIPTEN_KEEPALIVE void web_camera_set(int w, int h) {
 const uint8_t *platform_camera_frame(int *width, int *height) {
     *width = CAM_W;
     *height = CAM_H;
+    // A scanner opened again with the camera still on (Retake, or Back from
+    // Words found) brings its sample in again, as a fresh start would.
+    static UiScreen open_on;
+    if (camera_open && ui_current() != open_on) camera_open = false;
     if (!camera_open) {
         camera_open = true;
+        open_on = ui_current();
         if (ui_current() == UI_BACKUP_SCAN) {
             check_started = lv_tick_get();
         } else if (ui_current() == UI_SCAN_SEED) {
@@ -91,6 +96,7 @@ const uint8_t *platform_camera_frame(int *width, int *height) {
 const char *platform_camera_error() { return nullptr; }
 
 void platform_camera_stop() {
+    EM_ASM({ if (Module.stopSample) Module.stopSample(); });
     if (src_ok) memset(src, 0, src_room);
     memset(cam_frame, 0, sizeof(cam_frame));
     camera_open = src_ok = false;
