@@ -145,7 +145,7 @@
   .power { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .hero-fig.on .power { display: none; }
   .hero-fig.on .swatches { visibility: hidden; }   /* keeps its room, so the device doesn't jump */
-  /* Plugged in: two things to try. Picking a picture holds it up to the camera. */
+  /* Plugged in: how to try the camera, and how to unplug. */
   .camera { display: none; margin-top: 46px; max-width: 600px; margin-left: auto; margin-right: auto; text-align: left; }
   .hero-fig.on .camera { display: block; margin-top: 100px; }   /* room for the cable */
   /* The USB-C cable, drawn like the walk-through's: hidden below the case until
@@ -157,17 +157,7 @@
   }
   .hero-fig.on .plug { opacity: 1; translate: 0 0; }
   .hero-fig.on .turn { cursor: default; }
-  /* two steps between hairlines; "Camera sees" heads the pictures' column */
-  .tries { list-style: none; margin: 0; padding: 0; }
-  .tries li { display: grid; grid-template-columns: 28px 1fr 200px;   /* one width for the pictures column, so "Camera sees" centres over it */
-    gap: 14px; align-items: center; padding: 14px 0; border-top: 1px solid var(--line); }
-  .tries li:last-child { border-bottom: 1px solid var(--line); }
-  .tries .head { padding: 0 0 6px; border: 0; }
-  .tries .head small { grid-column: 3; justify-self: center; color: var(--faint); font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
-  .tries .n { width: 26px; height: 26px; border-radius: 50%; background: var(--raised); color: var(--muted); font-size: 13px; font-weight: 600; display: grid; place-items: center; }
-  .tries h3 { margin: 0; font-size: 15px; font-weight: 600; }
-  .tries p { margin: 0; color: var(--muted); font-size: 13px; }
-  .camera .pics { display: flex; gap: 6px; justify-content: center; }   /* centred under "Camera sees" */
+  .camera p { margin: 0; text-align: center; color: var(--muted); font-size: 15px; }
   .unplug { display: flex; justify-content: center; margin-top: 16px; }
   #power-off { display: inline-flex; align-items: center; gap: 6px; }
   #power-off svg { width: 14px; height: 14px; }
@@ -176,7 +166,6 @@
     font: inherit; font-size: 13px; font-weight: 600; color: var(--text); cursor: pointer;
   }
   .camera button:hover { border-color: var(--muted); }
-  .camera button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
   .camera > small { display: block; margin-top: 12px; text-align: center; color: var(--faint); font-size: 13px; }
   h1 { font-size: clamp(42px, 7.6vw, 72px); letter-spacing: -0.02em; line-height: 1.02; max-width: 12ch; margin: 0 auto; }
   .hero .sub { color: var(--muted); font-size: clamp(17px, 2.2vw, 20px); margin: 20px auto 0; max-width: 34ch; }
@@ -343,9 +332,6 @@
     .camera { margin-top: 20px; }
     .hero-fig.on .camera { margin-top: 84px; }
     .plug { scale: .84; transform-origin: 50% 0; }
-    .tries li { grid-template-columns: 28px 1fr; row-gap: 10px; }
-    .tries .head { display: none; }   /* stacked, it would head the step, not the pictures */
-    .camera .pics { grid-column: 2; justify-content: flex-start; }
     section { padding: 64px 0; }
     .tank { grid-template-columns: 1fr; padding: 36px 24px; }
     /* narrow: the top two bubbles would overlap, so the blue fish's sits higher, with room above the school */
@@ -417,17 +403,7 @@
         </button>
       </div>
       <div class="camera" role="group" aria-label="Things to try">
-        <ol class="tries">
-          <li class="head" aria-hidden="true"><small>Camera sees</small></li>
-          <li><span class="n">1</span><div><h3>Load a seed</h3><p>Tap Scan, then show it</p></div>
-            <div class="pics">
-              <button type="button" aria-pressed="false" data-src="sim/samples/handwritten_page_demo.png">Backup card</button>
-            </div></li>
-          <li><span class="n">2</span><div><h3>Sign a transaction</h3><p>Tap Scan QR, check it, slide to sign</p></div>
-            <div class="pics">
-              <button type="button" aria-pressed="false" data-src="sim/samples/mainpsbt_happy_gold_fish_base64.png">Transaction</button>
-            </div></li>
-        </ol>
+        <p>Tap Scan to read the demo seed card. Once the wallet opens, tap Scan QR to review and sign a sample transaction.</p>
         <div class="unplug">
           <button type="button" id="power-off">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2v4M15 2v4M6 6h12v5a6 6 0 0 1-12 0zM12 17v5"/><path d="M3 3l18 18"/></svg>
@@ -784,11 +760,8 @@ show(0);
   const canvas = document.getElementById('screen');
   const powerOn = document.getElementById('power-on'), powerOff = document.getElementById('power-off');
   const powerStatus = document.getElementById('power-status');
-  const cams = [...document.querySelectorAll('.camera .pics button[data-src]')];
-  const select = (el) => cams.forEach((c) => c.setAttribute('aria-pressed', String(c === el)));
   let sim = null, booting = null;
   canvas.addEventListener('pointerdown', (e) => e.stopPropagation());   // a touch, not a turn
-  cams.forEach((c) => c.addEventListener('click', () => { if (sim) { select(c); sim.show(c.dataset.src); } }));
   powerOn.addEventListener('click', () => {
     if (booting) return;
     fig.classList.add('on', 'booting');
@@ -798,7 +771,6 @@ show(0);
     powerStatus.textContent = 'Loading the firmware…';
     booting = goldfishSim(canvas, {
       base: 'sim/',
-      onCameraStop: () => select(null),
       onReboot: () => { powerStatus.textContent = 'The device would now restart as a USB drive, to take new firmware.'; },
     }).then((s) => {
       sim = s;
@@ -817,7 +789,6 @@ show(0);
     await booting;
     if (sim) sim.unplug();
     sim = null; booting = null;
-    select(null);
     fig.classList.remove('on');
   });
 

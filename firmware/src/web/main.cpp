@@ -1,8 +1,8 @@
 // Browser simulator: the app compiled to WebAssembly (web/Makefile), drawn on
 // a <canvas> by firmware/web/sim.js, in the landing page's hero. Pointer = touch.
 //
-// Camera: the page hands over one grayscale picture at a time (the sample the
-// user picked) through web_camera_buffer / web_camera_set.
+// Camera: the page hands over one grayscale picture at a time (the sample for
+// the current scan) through web_camera_buffer / web_camera_set.
 // From it, exactly like the desktop simulator's image file (src/sim/fit.h):
 // the board's 240x180 view, and twice that for the sharper bands.
 #include <lvgl.h>
@@ -21,7 +21,7 @@ static uint8_t cam_frame[CAM_W * CAM_H];
 static uint8_t *src;          // the page's picture, src_w x src_h, 8-bit gray
 static int src_w, src_h;
 static size_t src_room;
-static bool src_ok, frame_stale;
+static bool src_ok, frame_stale, camera_open;
 
 extern "C" {
 
@@ -42,28 +42,45 @@ EMSCRIPTEN_KEEPALIVE void web_camera_set(int w, int h) {
     frame_stale = true;
 }
 
-EMSCRIPTEN_KEEPALIVE void web_camera_clear() {
-    if (src) memset(src, 0, src_room);
-    src_ok = false;
-}
-
 }   // extern "C"
 
 const uint8_t *platform_camera_frame(int *width, int *height) {
+    *width = CAM_W;
+    *height = CAM_H;
+    if (!camera_open) {
+        camera_open = true;
+        if (ui_current() == UI_BACKUP_SCAN) {
+            const uint8_t *qr = ui_backup_qr();
+            if (!qr) return nullptr;
+            fit_qr(qr, cam_frame);
+        } else if (ui_current() == UI_SCAN_SEED) {
+            EM_ASM({ Module.showSample('seed'); });
+            // One empty frame before the card enters view also re-arms Retake.
+            memset(cam_frame, 128, sizeof(cam_frame));
+            return cam_frame;
+        } else if (ui_scanning_multisig()) {
+            EM_ASM({ Module.showSample('idle'); });
+        } else {
+            EM_ASM({ Module.showSample('transaction'); });
+        }
+    }
+    if (ui_current() == UI_BACKUP_SCAN) return cam_frame;
     if (!src_ok) return nullptr;
     if (frame_stale) {
         fit(src, src_w, src_h, cam_frame, CAM_W, CAM_H);
         frame_stale = false;
     }
-    *width = CAM_W;
-    *height = CAM_H;
     return cam_frame;
 }
 
-// No picture yet isn't an error: the page beside the device asks for one.
+// The browser uses local demo pictures.
 const char *platform_camera_error() { return nullptr; }
 
-void platform_camera_stop() { EM_ASM({ if (Module.onCameraStop) Module.onCameraStop(); }); }
+void platform_camera_stop() {
+    if (src_ok) memset(src, 0, src_room);
+    memset(cam_frame, 0, sizeof(cam_frame));
+    camera_open = src_ok = false;
+}
 
 void platform_backlight(int) {}   // the canvas has no backlight
 

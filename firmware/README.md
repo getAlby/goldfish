@@ -696,9 +696,10 @@ camera and secure boot only show up on the real board.
 
 The same `src/app`, compiled to WebAssembly with Emscripten, with `src/web`
 in place of `src/sim`: the screen is a `<canvas>`, the pointer is the touch
-screen, and the camera sees a picture the page hands it (one of a few
-`sim/samples`: a filled-in word card of the demo seed, `handwritten_page_demo.png`, which the
-firmware reads 12 of 12, and a transaction for it). It runs on the website's hero device
+screen. Scan shows the camera a handwritten card with the 12 demo words, and
+the wallet's Scan QR shows it a matching sample transaction. When checking a
+QR backup, the camera sees a copy of the code the device just generated.
+The simulator runs on the website's hero device
 after "Plug it in" ([`web/sim.js`](web/sim.js)); Unplug stops it and zeroes its
 memory. Needs `emcc` (emsdk 4.0.10).
 

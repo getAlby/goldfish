@@ -1,15 +1,13 @@
 // The firmware in the browser, on a canvas: the landing page's hero ("Plug it in").
 //
-//   goldfishSim(canvas, { base, onCameraStop, onReboot }) -> Promise<{ show(url), unplug() }>
+//   goldfishSim(canvas, { base, onReboot }) -> Promise<{ unplug() }>
 //
 // base is where signer.js, signer.wasm and samples/ live ('sim/' from the landing
-// page); signer.js is loaded on the first call, not before. show(url) puts a
-// picture in front of the camera; onCameraStop says the device took it away again.
-// With no picture picked, the camera sees img/camera_idle.jpg: a desk, out of focus,
-// so the view is live rather than a black box.
+// page). The scanner chooses its picture when it opens. The pictures and
+// signer.js load when the demo is plugged in.
 // unplug() stops the firmware and zeroes all of its memory, as pulling the cable
 // does on the board; call goldfishSim again for a fresh start.
-window.goldfishSim = (canvas, { base = '', onCameraStop = () => {}, onReboot = () => {} } = {}) => {
+window.goldfishSim = (canvas, { base = '', onReboot = () => {} } = {}) => {
   const ctx = canvas.getContext('2d');
   const img = ctx.createImageData(240, 320);
   let M;
@@ -62,16 +60,12 @@ window.goldfishSim = (canvas, { base = '', onCameraStop = () => {}, onReboot = (
       gray[i] = (rgba[j] * 77 + rgba[j + 1] * 150 + rgba[j + 2] * 29) >> 8;
     M._web_camera_set(w, h);
   }
-  let picked = false;
-  async function load(url, idle) {
+  async function picture(path) {
     const im = new Image();
-    im.src = url;
-    try { await im.decode(); } catch { return; }
-    if (idle && picked) return;   // a pick came first
-    if (M) feed(im, im.naturalWidth, im.naturalHeight);
+    im.src = base + path;
+    await im.decode();
+    return im;
   }
-  const show = (url) => { picked = true; return load(url, false); };
-  const idle = () => load(base + 'img/camera_idle.jpg', true);
   function unplug() {
     off.abort();
     if (!M) return;
@@ -88,15 +82,22 @@ window.goldfishSim = (canvas, { base = '', onCameraStop = () => {}, onReboot = (
     s.onload = ok; s.onerror = fail;
     document.head.append(s);
   });
-  return script.then(() => {
+  return Promise.all([
+    script,
+    picture('samples/handwritten_page_demo.png'),
+    picture('samples/mainpsbt_happy_gold_fish_base64.png'),
+    picture('img/camera_idle.jpg'),
+  ]).then(([, seed, transaction, idle]) => {
     // The options object is the module itself: set M now, main() draws before the promise resolves.
     M = {
       onFlush,
       locateFile: (p) => base + p,
-      // The device is done looking: take the picture away, as you would a card.
-      onCameraStop: () => { M._web_camera_clear(); picked = false; idle(); onCameraStop(); },
+      showSample: (name) => {
+        const im = { seed, transaction, idle }[name];
+        feed(im, im.naturalWidth, im.naturalHeight);
+      },
       onReboot,
     };
     return window.Signer(M);
-  }).then(() => { idle(); return { show, unplug }; });
+  }).then(() => ({ unplug })).catch(error => { off.abort(); throw error; });
 };
