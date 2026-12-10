@@ -3391,10 +3391,12 @@ mod tests {
         let magic = Magic::from(Network::Regtest);
         let hashes: Vec<BlockHash> = (0..160 * RANGE as u32).map(|i| BlockHash::hash(&i.to_le_bytes())).collect();
         let claims = vec![vec![FilterHash::hash(&[0u8])]; hashes.len()];
-        let fast = Duration::from_millis(20);
+        // long enough that a stall on a busy CI runner (Windows sleeps in
+        // ~16 ms steps) doesn't make a fast peer look 4x slower
+        let fast = Duration::from_millis(50);
         let mut conns: Vec<(String, TcpStream)> = (0..5)
             .map(|i| {
-                let pause = if i == 4 { fast * 20 } else { fast };
+                let pause = if i == 4 { fast * 10 } else { fast };
                 (format!("peer{i}"), TcpStream::connect(fake_filter_peer_paced(magic, hashes.clone(), false, pause)).unwrap())
             })
             .collect();
