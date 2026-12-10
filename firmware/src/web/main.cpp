@@ -12,6 +12,7 @@
 #include <string.h>
 #include "../app/qrscan.h"
 #include "../app/ui.h"
+#include "../app/wallet.h"
 #include "../sim/fit.h"
 
 // ------------------------------------------------------------ camera
@@ -59,9 +60,14 @@ const uint8_t *platform_camera_frame(int *width, int *height) {
             memset(cam_frame, 128, sizeof(cam_frame));
             return cam_frame;
         } else if (ui_scanning_multisig()) {
-            EM_ASM({ Module.showSample('idle'); });
+            EM_ASM({ Module.showSample('multisig'); });
         } else {
-            EM_ASM({ Module.showSample('transaction'); });
+            // The sample transaction spends a coin of the demo seed, with no
+            // passphrase: any other wallet would only refuse it.
+            char fp[9];
+            wallet_fingerprint_hex(fp);
+            if (strcmp(fp, "963ee9d9") == 0) EM_ASM({ Module.showSample('transaction'); });
+            else EM_ASM({ Module.showSample('idle'); });
         }
     }
     if (ui_current() == UI_BACKUP_SCAN) {

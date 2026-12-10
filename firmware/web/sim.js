@@ -87,14 +87,15 @@ window.goldfishSim = (canvas, { base = '', onReboot = () => {} } = {}) => {
     script,
     picture('samples/handwritten_page_demo.png'),
     picture('samples/mainpsbt_happy_gold_fish_base64.png'),
+    picture('samples/multisig_happy_gold_fish_descriptor.png'),
     picture('img/camera_idle.jpg'),
-  ]).then(([, seed, transaction, idle]) => {
+  ]).then(([, seed, transaction, multisig, idle]) => {
     // The options object is the module itself: set M now, main() draws before the promise resolves.
     M = {
       onFlush,
       locateFile: (p) => base + p,
       showSample: (name) => {
-        const im = { seed, transaction, idle }[name];
+        const im = { seed, transaction, multisig, idle }[name];
         if (im) feed(im, im.naturalWidth, im.naturalHeight);
       },
       onReboot,
