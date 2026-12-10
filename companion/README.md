@@ -421,6 +421,11 @@ gh attestation verify dove-0.2.0-x86_64.AppImage --repo getAlby/goldfish \
   --signer-workflow getAlby/goldfish/.github/workflows/companion-release.yml --source-ref refs/tags/dove-v0.2.0
 ```
 
+To try a change before a release: `.github/workflows/companion.yml` builds a
+`.deb` (amd64) on every `master` and pull request run and keeps it under
+Artifacts on the run's page (`dove-amd64-deb`). It carries no attestation, so
+it is for testing only.
+
 ## Not done yet
 
 Android/iOS builds, CPFP, coin control and labels, multisig descriptors as
