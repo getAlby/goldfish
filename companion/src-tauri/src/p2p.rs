@@ -911,15 +911,23 @@ pub fn broadcast_start(wallet: &Wallet) -> HashCheckpoint {
 /// not just the one we told (which may have dropped it, say for a fee below
 /// its minimum). Until then it goes out again, to a random peer each time.
 /// `proxy` is the built-in Tor's SOCKS5 address (every connection gets a
-/// circuit of its own); start from [`broadcast_start`].
-pub fn broadcast(network: Network, start: HashCheckpoint, proxy: Option<SocketAddr>, tx: &Transaction) -> Res<Txid> {
+/// circuit of its own); start from [`broadcast_start`]. `step` hears
+/// each step: "peers" (looking for one to take it), "taken" (a peer asked
+/// for it) and "again" with the round (sending it once more).
+pub fn broadcast(
+    network: Network,
+    start: HashCheckpoint,
+    proxy: Option<SocketAddr>,
+    tx: &Transaction,
+    step: impl Fn(&'static str, usize) + Send + 'static,
+) -> Res<Txid> {
     let tx = tx.clone();
     // on a thread of its own: the node's runtime can't start inside the
     // caller's (Tauri runs commands on a tokio runtime)
-    std::thread::spawn(move || send(network, start, proxy, tx)).join().map_err(|_| "the broadcast stopped unexpectedly".to_string())?
+    std::thread::spawn(move || send(network, start, proxy, tx, step)).join().map_err(|_| "the broadcast stopped unexpectedly".to_string())?
 }
 
-fn send(network: Network, start: HashCheckpoint, proxy: Option<SocketAddr>, tx: Transaction) -> Res<Txid> {
+fn send(network: Network, start: HashCheckpoint, proxy: Option<SocketAddr>, tx: Transaction, step: impl Fn(&'static str, usize)) -> Res<Txid> {
     let txid = tx.compute_txid();
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().map_err(err)?;
     rt.block_on(async move {
@@ -942,7 +950,11 @@ fn send(network: Network, start: HashCheckpoint, proxy: Option<SocketAddr>, tx: 
             let watch = GossipMonitorRequestBuilder::from_expected_inputs(tx.input.iter().map(|i| i.previous_output)).build();
             let mut heard = r.subscribe_to_gossip(watch).await.map_err(err)?.ok_or("already listening for transactions")?;
             let mut taken = false; // a peer asked for it at least once
-            for _ in 0..SEND_ROUNDS {
+            step("peers", 1);
+            for n in 1..=SEND_ROUNDS {
+                if n > 1 {
+                    step("again", n);
+                }
                 let round = async {
                     // queued until a peer is connected; a peer that already
                     // has it doesn't ask again, so this may never finish
@@ -955,6 +967,7 @@ fn send(network: Network, start: HashCheckpoint, proxy: Option<SocketAddr>, tx: 
                                 s.map_err(err)?;
                                 sending = false;
                                 taken = true;
+                                step("taken", n);
                             }
                             t = heard.recv() => match t {
                                 Some(t) if t.compute_txid() == txid => return Ok::<_, String>(()),
@@ -1332,7 +1345,7 @@ mod tests {
         use bdk_wallet::bitcoin::{absolute::LockTime, transaction::Version};
         let tx = Transaction { version: Version::TWO, lock_time: LockTime::ZERO, input: vec![], output: vec![] };
         let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
-        let r = rt.block_on(async { broadcast(Network::Regtest, HashCheckpoint::from_genesis(Network::Regtest), None, &tx) });
+        let r = rt.block_on(async { broadcast(Network::Regtest, HashCheckpoint::from_genesis(Network::Regtest), None, &tx, |_, _| {}) });
         assert!(r.is_err());
     }
 
@@ -1355,7 +1368,7 @@ mod tests {
         let proxy = crate::tor::proxy().unwrap();
         eprintln!("tor up at {proxy} in {:?}", t.elapsed());
         let t = std::time::Instant::now();
-        let e = broadcast(Network::Signet, signet_start(), Some(proxy), &tx).unwrap_err();
+        let e = broadcast(Network::Signet, signet_start(), Some(proxy), &tx, |_, _| {}).unwrap_err();
         eprintln!("{e} after {:?}", t.elapsed());
         assert!(e.contains("hasn't spread") || e.contains("No peer answered"), "{e}");
     }

@@ -1354,12 +1354,23 @@ $("sign-paste-item").onclick = () => {
 };
 
 // ---- broadcast
+let sendRun = 0; // the newest try; a way chosen while Tor still tries supersedes it
+let sendVia = null; // what the newest try sends through: "", "server" or "direct"
+let sendHow = ""; // "tor", "proxy" or "server"
+let offerTimer = null;
+// Tor may be blocked here: the other ways show up after this long, while
+// Tor keeps trying, instead of only once it gave up (up to 5 minutes)
+const OFFER_AFTER = 30000;
 function openReady() {
   show("ready");
   $("ready-txid").textContent = shortId(waiting);
   $("ready-txid").title = waiting;
   $("ready-server").hidden = true;
   $("ready-direct").hidden = true;
+  // Tor started with the payment; this starts it again for a transaction
+  // left waiting (Dove restarted, or Tor gave up). A failure shows when
+  // Broadcast asks again
+  invoke("tor_ready").catch(() => {});
 }
 $("w-waiting").onclick = openReady;
 $("ready-copy").onclick = async () => {
@@ -1371,22 +1382,47 @@ $("ready-copy").onclick = async () => {
     // shown in the error line
   }
 };
+function offerOthers() {
+  if (sendHow === "server") return; // regtest: the server gets it itself
+  $("ready-server").hidden = modeOf(server) === "private"; // Private has no server
+  $("ready-direct").hidden = false;
+}
+// what the broadcast is doing, from p2p::broadcast
+listen("broadcast-progress", ({ payload: [via, stage, round] }) => {
+  if (via !== sendVia || $("ready-sending").hidden) return;
+  const tor = sendHow === "tor" && !via ? " over Tor" : "";
+  $("ready-sending").textContent =
+    stage === "peers"
+      ? `Looking for Bitcoin peers${tor}…`
+      : stage === "taken"
+        ? "A peer took it. Waiting to hear it back from the network…"
+        : `Not heard back yet. Trying another peer (${round} of 3)…`;
+});
 // Payments go to peers over Tor whatever Use Tor says (or through your own
 // SOCKS5 proxy): quick, and what ties a transaction to an IP address. via,
-// after that failed: "server" (the wallet's), or "direct" (peers, from here).
+// chosen when Tor is slow or failed: "server" (the wallet's), or "direct"
+// (peers, from here). A Tor try still running then goes on unseen: the
+// transaction may go out twice, which is harmless.
 async function broadcast(via = "") {
-  const buttons = [$("ready-send"), $("ready-server"), $("ready-direct")];
-  buttons.forEach((b) => (b.disabled = true));
+  const run = ++sendRun;
+  sendVia = via;
   const status = $("ready-sending");
+  $("ready-send").disabled = true;
+  // while Tor tries, the other ways stay usable
+  $("ready-server").disabled = $("ready-direct").disabled = !!via;
   status.hidden = false;
-  let how = ""; // "tor", "proxy" or "server"
+  clearTimeout(offerTimer);
+  if (!via) offerTimer = setTimeout(() => run === sendRun && offerOthers(), OFFER_AFTER);
+  error("");
   try {
     if (!via) {
       status.textContent = "Connecting to Tor…";
-      how = await call("tor_ready");
+      sendHow = await invoke("tor_ready");
     }
-    status.textContent = how === "tor" ? "Sending over Tor. This can take a minute or two." : "Sending…";
-    const txid = await call("broadcast_signed", { via });
+    if (run !== sendRun) return;
+    status.textContent = via === "server" || sendHow === "server" ? "Sending to your server…" : "Connecting to Bitcoin peers…";
+    const txid = await invoke("broadcast_signed", { via });
+    if (run !== sendRun) return;
     waiting = null;
     show("sent");
     $("sent-txid").textContent = groups(txid);
@@ -1395,16 +1431,16 @@ async function broadcast(via = "") {
     // after the broadcast would tie its IP to the transaction, which is
     // what sending over Tor avoids. The ID can be looked up anywhere.
     sync();
-  } catch (_) {
-    // shown in the error line; Tor may be blocked here, so offer the
-    // server, if there is one (Private has none), and peers directly
-    if (!via && how !== "server") {
-      $("ready-server").hidden = modeOf(server) === "private";
-      $("ready-direct").hidden = false;
-    }
+  } catch (e) {
+    if (run !== sendRun) return;
+    error(e);
+    if (!via) offerOthers();
   } finally {
-    buttons.forEach((b) => (b.disabled = false));
-    status.hidden = true;
+    if (run === sendRun) {
+      clearTimeout(offerTimer);
+      $("ready-send").disabled = $("ready-server").disabled = $("ready-direct").disabled = false;
+      status.hidden = true;
+    }
   }
 }
 $("ready-send").onclick = () => broadcast();

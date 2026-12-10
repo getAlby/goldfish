@@ -87,7 +87,7 @@ Sparrow.
   from the seed (Sparrow by default) stop looking after 20 unused addresses
   in a row, so coins sent beyond that could be missed. Dove's own sync
   looks through every address it handed out, plus 20 more.
-- Broadcast: not through that server, but straight to Bitcoin's p2p
+- Broadcast: not through the server, even your own, but straight to Bitcoin's p2p
   network over Tor built into Dove, so peers and anyone watching the network
   can't tell which IP it came from. The server still sees it at the next
   sync, since it knows the wallet's addresses. Tor is arti (it keeps its
@@ -102,13 +102,15 @@ Sparrow.
   is for syncing, which is long and slower over Tor, while a broadcast takes
   a few seconds and is what ties a transaction to an IP address. With Use
   Tor off and a SOCKS5 proxy of your own, it goes through that proxy
-  instead. If Tor or the peers can't be reached, Dove says so, keeps the
-  transaction, and offers to send it through the server (if there is one;
-  Private has none) or directly to peers, which then see your IP address.
-  Your own server (.onion, .local or a private address) and regtest get it
-  themselves, without Tor; `bitcoind://` sends it through the node
-  (`sendrawtransaction`), which can tie your IP address to it unless the
-  node runs over Tor (`onlynet=onion`).
+  instead. Sending shows each step (connecting to Tor, finding peers, a
+  peer took it, trying another). After 30 seconds, while it keeps trying,
+  and again if Tor or the peers can't be reached, Dove offers to send it
+  through the server (if there is one; Private has none) or directly to
+  peers, which then see your IP address.
+  Your own server or node gets the same: sent through it, the node would
+  tell its peers from its own IP address unless it runs over Tor, which
+  Umbrel's, say, doesn't by default. Only regtest gets it straight from the
+  server, since its peers are only local.
 - Sent shows the transaction ID with a Copy button and no block explorer
   link: opening one from this computer right after the broadcast would tie
   its IP to the transaction. Activity shows it confirm.

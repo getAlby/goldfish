@@ -494,8 +494,8 @@ impl BackupSheet {
 
 // ------------------------------------------------------------ chain
 
-/// Where the wallet syncs, and broadcasts when it's your own server (else
-/// they go to peers over Tor, see [`p2p`]): an Esplora API (`https://…`), an
+/// Where the wallet syncs, and broadcasts on regtest or when you choose to
+/// (else they go to peers over Tor, see [`p2p`]): an Esplora API (`https://…`), an
 /// Electrum server (`ssl://host:port`, `tcp://host:port`), your own Bitcoin
 /// Core over its RPC (`bitcoind://`, see [`node`]), or Bitcoin's
 /// peer-to-peer network with compact block filters (`p2p://`, or
@@ -589,20 +589,6 @@ impl ServerConfig {
     /// Whether Tor is on: the built-in Tor reaches peers and servers.
     pub fn tor(&self) -> bool {
         self.url.trim().is_empty() || self.proxy.trim() == "tor"
-    }
-
-    /// Your own server (on .onion, .local or a private address): broadcasts
-    /// go to it, not over the built-in Tor, since it already knows the
-    /// wallet and it's how a regtest or local-only setup reaches its node.
-    pub fn own_server(&self) -> bool {
-        let url = self.url.trim();
-        if url.starts_with("bitcoind://") {
-            return true; // the node itself sends
-        }
-        let rest = ["ssl://", "tcp://", "https://", "http://"].iter().find_map(|p| url.strip_prefix(p)).unwrap_or("");
-        let authority = rest.split('/').next().unwrap_or("");
-        let host = authority.rsplit_once(':').filter(|(_, port)| port.chars().all(|c| c.is_ascii_digit())).map_or(authority, |(h, _)| h);
-        !host.is_empty() && own_host(host)
     }
 
     pub fn connect(&self, network: Network) -> Res<Backend> {
@@ -1607,17 +1593,6 @@ mod tests {
     }
 
     #[test]
-    fn own_server_broadcasts_itself() {
-        let own = |url: &str| ServerConfig { url: url.into(), proxy: String::new(), ..Default::default() }.own_server();
-        for u in ["ssl://abc.onion:50002", "tcp://192.168.1.20:50001", "http://umbrel.local:3002/api", "tcp://[::1]:60401", "https://[fd00::1]/api"] {
-            assert!(own(u), "{u}");
-        }
-        for u in ["", "ssl://electrum.blockstream.info:50002", "https://mempool.space/api", "ssl://8.8.8.8:50002"] {
-            assert!(!own(u), "{u}");
-        }
-    }
-
-    #[test]
     fn own_hosts_skip_domain_check() {
         for h in ["abc.onion", "umbrel.local", "localhost", "192.168.1.20", "10.0.0.5", "127.0.0.1", "[::1]", "[fd00::1]"] {
             assert!(own_host(h), "{h}");
@@ -2308,7 +2283,7 @@ mod tests {
     fn own_node_urls_need_a_login_or_cookie() {
         let s = ServerConfig { url: "bitcoind://u:p@127.0.0.1:1".into(), proxy: "".into(), ..Default::default() };
         assert!(matches!(s.connect(Network::Signet), Ok(Backend::Node(_))));
-        assert!(s.own_server() && !s.tor());
+        assert!(!s.tor());
         let s = ServerConfig { url: "bitcoind://u:p@127.0.0.1:1".into(), proxy: "http://127.0.0.1:9080".into(), ..Default::default() };
         assert!(s.connect(Network::Signet).err().unwrap().contains("SOCKS5"));
         assert!(ServerConfig { url: "".into(), proxy: "".into(), ..Default::default() }.tor());

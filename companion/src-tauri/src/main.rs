@@ -966,8 +966,8 @@ fn scan_stop(state: State<Shared>) {
 /// Whether Broadcast goes to peers over the built-in Tor (see p2p.rs),
 /// whatever Use Tor says: sending is quick and one-off, and the peer that
 /// hears it first could tie the transaction to this computer's IP address.
-/// Not for your own server, which gets it itself, nor on regtest, which has
-/// no public peers, nor with a SOCKS5 proxy of your own (Use Tor off),
+/// Your own server too: it gets it back from the network. Not on regtest,
+/// which has no public peers, nor with a SOCKS5 proxy of your own (Use Tor off),
 /// which it goes through instead.
 fn over_tor(app: &App) -> bool {
     to_peers(app) && own_socks(app).is_none()
@@ -979,15 +979,16 @@ fn own_socks(app: &App) -> Option<std::net::SocketAddr> {
     proxy.strip_prefix("socks5h://").or_else(|| proxy.strip_prefix("socks5://"))?.parse().ok()
 }
 
-/// A broadcast goes to peers, not to the server: unless it's your own
-/// server (or a regtest wallet's, whose peers are only local).
+/// A broadcast goes to peers, not to the server, even your own: a node
+/// relays it from its own IP address unless it runs over Tor (Umbrel's
+/// doesn't by default). Not for regtest, whose peers are only local.
 fn to_peers(app: &App) -> bool {
-    !app.settings.server.own_server() && app.wallet.as_ref().is_some_and(|w| w.network() != bdk_wallet::bitcoin::Network::Regtest)
+    app.wallet.as_ref().is_some_and(|w| w.network() != bdk_wallet::bitcoin::Network::Regtest)
 }
 
 /// How Broadcast will send, for the Signed screen: "tor" (once Tor is up;
 /// at once if it already is), "proxy" (your own SOCKS5 proxy) or "server"
-/// (your own server, or regtest: it gets it itself).
+/// (regtest: the server gets it itself).
 #[tauri::command(async)]
 fn tor_ready(state: State<Shared>) -> Res<&'static str> {
     {
@@ -1010,9 +1011,9 @@ fn signed_hex(state: State<Shared>) -> Res<String> {
 }
 
 /// `via`: "" to peers (over the built-in Tor, or your own SOCKS5 proxy;
-/// your own server gets it itself), or, after that failed and the user
-/// chose to, "server" (the wallet's server) or "direct" (peers, from this
-/// computer's IP address).
+/// on regtest the server gets it itself), or, when that's slow or failed
+/// and the user chose to, "server" (the wallet's server) or "direct"
+/// (peers, from this computer's IP address).
 #[tauri::command(async)]
 fn broadcast_signed(via: String, handle: AppHandle, state: State<Shared>) -> Res<String> {
     let (tx, network, start, to_peers, tor, socks) = {
@@ -1025,7 +1026,11 @@ fn broadcast_signed(via: String, handle: AppHandle, state: State<Shared>) -> Res
         (tx, w.network(), p2p::broadcast_start(w), to_peers, tor, socks)
     };
     let txid = if to_peers {
-        p2p::broadcast(network, start, if tor { Some(tor::proxy()?) } else { socks }, &tx)?
+        let (h, via) = (handle.clone(), via.clone());
+        let progress = move |stage: &'static str, round: usize| {
+            let _ = h.emit("broadcast-progress", (&via, stage, round));
+        };
+        p2p::broadcast(network, start, if tor { Some(tor::proxy()?) } else { socks }, &tx, progress)?
     } else {
         backend(&state)?.broadcast(&tx)?
     };
