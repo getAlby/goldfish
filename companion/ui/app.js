@@ -369,7 +369,8 @@ function renderSyncPop() {
     pop.hidden = true;
     return;
   }
-  const ask = progress?.first && progress.step !== "connecting" && !birthday;
+  // only before the past blocks are all checked: later, a skip would restart a finished scan
+  const ask = progress?.first && ["headers", "filters", "checking"].includes(progress.step) && !birthday;
   const html = SYNC_CARD + (ask
     ? `<span class="sync-actions"><button class="secondary" data-act="skip">It's a new wallet</button><button class="secondary" data-act="birthday">Set start date</button></span>`
     : "");
