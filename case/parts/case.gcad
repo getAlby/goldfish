@@ -61,5 +61,74 @@ plane XZ offset=oh/2
 rect usbw usbt-usbb at=0,(usbt+usbb)/2 r=2.5
 usb: cut t+pd
 chamfer 0.5 usb.side&<Y
+let ed=0.4 gw=0.6
+plane case.start
+rect 6.079 6.079 at=-13.508,-4.046 r=1.351
+rect 6.079-2*gw 6.079-2*gw at=-13.508,-4.046 r=0.751
+logo0: cut ed
+plane case.start
+rect 6.079 6.079 at=-13.508,-10.800 r=1.351
+rect 6.079-2*gw 6.079-2*gw at=-13.508,-10.800 r=0.751
+logo1: cut ed
+plane case.start
+rect 6.079 6.079 at=-13.508,-17.554 r=1.351
+rect 6.079-2*gw 6.079-2*gw at=-13.508,-17.554 r=0.751
+logo2: cut ed
+plane case.start
+rect 6.079 6.079 at=-13.508,-24.308 r=1.351
+rect 6.079-2*gw 6.079-2*gw at=-13.508,-24.308 r=0.751
+logo3: cut ed
+plane case.start
+rect 6.079 6.079 at=-6.754,-17.554 r=1.351
+rect 6.079-2*gw 6.079-2*gw at=-6.754,-17.554 r=0.751
+logo4: cut ed
+plane case.start
+rect 6.079 6.079 at=-6.754,-24.308 r=1.351
+rect 6.079-2*gw 6.079-2*gw at=-6.754,-24.308 r=0.751
+logo5: cut ed
+plane case.start
+rect 6.079 6.079 at=0.000,9.462 r=1.351
+rect 6.079-2*gw 6.079-2*gw at=0.000,9.462 r=0.751
+logo6: cut ed
+plane case.start
+rect 6.079 6.079 at=0.000,-17.554 r=1.351
+rect 6.079-2*gw 6.079-2*gw at=0.000,-17.554 r=0.751
+logo7: cut ed
+plane case.start
+rect 6.079 6.079 at=0.000,-24.308 r=1.351
+rect 6.079-2*gw 6.079-2*gw at=0.000,-24.308 r=0.751
+logo8: cut ed
+plane case.start
+rect 6.079 6.079 at=6.754,-17.554 r=1.351
+rect 6.079-2*gw 6.079-2*gw at=6.754,-17.554 r=0.751
+logo9: cut ed
+plane case.start
+rect 6.079 6.079 at=6.754,-24.308 r=1.351
+rect 6.079-2*gw 6.079-2*gw at=6.754,-24.308 r=0.751
+logo10: cut ed
+plane case.start
+rect 6.079 6.079 at=13.508,-4.046 r=1.351
+rect 6.079-2*gw 6.079-2*gw at=13.508,-4.046 r=0.751
+logo11: cut ed
+plane case.start
+rect 6.079 6.079 at=13.508,-10.800 r=1.351
+rect 6.079-2*gw 6.079-2*gw at=13.508,-10.800 r=0.751
+logo12: cut ed
+plane case.start
+rect 6.079 6.079 at=13.508,-17.554 r=1.351
+rect 6.079-2*gw 6.079-2*gw at=13.508,-17.554 r=0.751
+logo13: cut ed
+plane case.start
+rect 6.079 6.079 at=13.508,-24.308 r=1.351
+rect 6.079-2*gw 6.079-2*gw at=13.508,-24.308 r=0.751
+logo14: cut ed
+plane case.start
+rect 19.587 19.587 at=0.000,-4.046 r=2.026
+rect 19.587-2*gw 19.587-2*gw at=0.000,-4.046 r=1.426
+logo15: cut ed
+plane case.start
+rect 12.833+2*gw 12.833+2*gw at=0.000,-4.046 r=1.613
+rect 12.833 12.833 at=0.000,-4.046 r=1.013
+logo16: cut ed
 color #1c1c1c
 material pla
