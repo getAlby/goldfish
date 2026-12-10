@@ -30,16 +30,14 @@ How hard the standoffs grip depends on the print; tune `rw` after a test fit.
 
 ## Logo on the back
 
-The back carries the whole goldfish mark from
-`marketing/mascot/goldfish-mark.svg`, in its own proportions: one SVG unit is
-`lu` (0.498 mm, a 4.98 mm module pitch). The eye is centred on the camera
-lens, the lens hole standing in for the finder's centre, and the tail points
-away from the USB end, ending 2 mm from it; `lu` is the largest that allows
-that. Each module and the eye ring is outlined by a 0.6 mm wide, 0.4 mm deep
-groove just inside its edge (`logo0`..`logo22`, `gw`, `ed`), so the module
-faces print flat on the bed and only the narrow grooves bridge. The ring's gap
-(9.47 mm) is a little narrower than the lens countersink (9.6 mm), so the two
-just meet at the middle of each side.
+The back carries the goldfish mark from `marketing/mascot/goldfish-mark.svg`
+in its own proportions, head and body: the tail's three columns don't fit in
+the case's length. Its eye is centred on the camera lens, the lens hole
+standing in for the finder's centre. One SVG unit is `lu`, sized so the
+padding to the sides and to the far end is the same: 0.6 mm (6 mm pitch),
+3.85 mm padding. Each module and the eye ring is outlined by a 0.6 mm wide,
+0.4 mm deep groove just inside its edge (`logo0`..`logo16`, `lw`, `ed`), so
+the module faces print flat on the bed and only the narrow grooves bridge.
 
 ## Where the dimensions come from
 
