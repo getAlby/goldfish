@@ -101,8 +101,17 @@ button.wide { width: 100%; }
 
 /* framed like a .card, so it has an edge on the white page cards too; no
    padding: the SVG's own 4-module quiet zone is the white space the spec asks */
-.qr { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 0; overflow: hidden; margin: 8px auto 0; max-width: 300px; }
-.qr:empty { border-color: transparent; }
+.qr { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 0; overflow: hidden; margin: 8px auto 0; }
+.qr:empty { border-color: transparent; aspect-ratio: auto; }
+/* A QR is always whole on screen, quiet zone and all, or a camera can't read
+   it: square, never squeezed by a flex column, and no taller than the window
+   leaves once the screen's header and pinned action are counted
+   (--qr-chrome, per screen). Below 200px the screen scrolls instead. */
+.qr {
+  --qr-max: 300px; --qr-chrome: 310px;
+  flex: none; aspect-ratio: 1; box-sizing: border-box;
+  width: min(100%, var(--qr-max), max(200px, 100vh - var(--qr-chrome)));
+}
 .qr svg { display: block; width: 100%; height: auto; stroke: none; }
 .addr { text-align: center; word-break: normal; max-width: 300px; margin-left: auto; margin-right: auto; font-size: 15px; margin-top: 4px; line-height: 1.6; }
 
@@ -282,14 +291,13 @@ main > #v-wallet { min-height: 0; }
 .connect small { color: var(--text-2); font-size: 13px; font-weight: 400; }
 .connect .chev { margin-left: auto; color: var(--text-3); font-size: 22px; }
 .banner.waiting { margin-top: 16px; }
-#v-sign .qr { max-width: 260px; }
+#v-sign .qr { --qr-max: 260px; --qr-chrome: 280px; }
 #v-sign .sending .big { font-size: 30px; }
-.qr { width: 100%; box-sizing: border-box; }
 /* a text action on the right of a header; the title stays centred */
 .bar .bar-action { width: 40px; padding: 0; font-size: 14px; }
 .bar:has(.bar-action) h2 { padding-right: 0; }
 .row button.copy { margin-top: 0; }
-#v-receive .qr { max-width: 240px; }
+#v-receive .qr { --qr-max: 240px; --qr-chrome: 260px; }
 
 /* Wide windows (desktop): the wallet in two columns, every other screen as a
    centred panel, instead of a phone-width strip in a sea of grey. */
@@ -436,7 +444,7 @@ button.link.danger { color: var(--red); padding: 4px 0; font-size: 14px; justify
   #v-sign #review { grid-area: det; }
   #v-sign #sign-paste { grid-area: paste; }
   #v-sign .sign-qr-col { grid-area: qr; }
-  #v-sign .qr { max-width: 300px; margin: 0; }
+  #v-sign .qr { --qr-max: 300px; --qr-chrome: 240px; margin: 0; }
 }
 
 /* a note about what the camera sees, right under it */
@@ -487,7 +495,7 @@ button.link.danger { color: var(--red); padding: 4px 0; font-size: 14px; justify
 .advanced[open] > summary { border-bottom: 1px solid var(--border); }
 .advanced-hint { margin: 0; padding: 10px 14px 0; color: var(--text-2); font-size: 13px; line-height: 1.4; }
 #wz-done .gf-hint { margin: 0 0 16px; }
-#wz-done .qr { max-width: 240px; }
+#wz-done .qr { --qr-max: 240px; }
 #wz-done .addr { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 10px; margin-top: 14px; }
 #wz-done .addr .alt { color: var(--text-3); }
 @media (min-width: 900px) {
