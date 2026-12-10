@@ -1494,6 +1494,11 @@ impl Node {
             }
             Ok(())
         })?;
+        // the tip before and after: a chain that changed in between (a
+        // reorg can put a mined transaction back in the mempool after it was
+        // read) marks nothing gone this time; the next sync sees it again
+        let tip = || rpc.call("getbestblockhash", json!([])).and_then(|v| hash_of(&v));
+        let tip_before = tip()?;
         let ids: Vec<Txid> = rpc
             .call("getrawmempool", json!([]))?
             .as_array()
@@ -1513,6 +1518,7 @@ impl Node {
                 mined.extend(v["tx"].as_array().into_iter().flatten().filter_map(|id| id.as_str()?.parse::<Txid>().ok()));
             }
         }
+        let steady = tip()? == tip_before;
         let key =format!("{}{}{covered:?}", descs[0], descs[1]);
         let mut seen = {
             let mut g = MEMPOOL_SEEN.lock().unwrap();
@@ -1573,7 +1579,7 @@ impl Node {
         t.with(&mut |w, _| {
             let gone: Vec<(Txid, u64)> = pending
                 .iter()
-                .filter(|(id, seen)| !in_pool.contains(id) && !mined.contains(id) && w.tx_graph().get_tx_node(*id).map(|n| n.last_seen) == Some(*seen))
+                .filter(|(id, seen)| steady && !in_pool.contains(id) && !mined.contains(id) && w.tx_graph().get_tx_node(*id).map(|n| n.last_seen) == Some(*seen))
                 .map(|(id, _)| (*id, now))
                 .collect();
             reveal(w, used);
