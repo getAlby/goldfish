@@ -123,6 +123,7 @@
   .kitcard .check input { accent-color: var(--accent); }
   .kitcard .sent { margin-top: 20px; color: var(--text); font-size: 18px; }
   .kitcard .sent b { color: var(--accent); }
+  .kitcard .fail { margin-top: 14px; color: var(--accent); font-size: 15px; }
   .want { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; margin-top: 24px; }
   .want[hidden] { display: none; }
   .want .wide { grid-column: 1 / -1; }
@@ -232,6 +233,7 @@
       </ul>
       <form class="want"></form>
       <p class="sent" hidden><b>You're on the list!</b> One email when kits are ready.</p>
+      <p class="fail" hidden>That didn't go through: a content blocker may have stopped it. Allow this page and try again.</p>
     </div>
   </section>
 
@@ -333,9 +335,6 @@
 <!-- layout:footer -->
 
 <script>
-// The kits aren't sold yet: each card's form is the same few fields (#want-fields), and
-// sending one is one PostHog event, kit_interest (layout/analytics.html loads PostHog, on
-// goldfish.getalby.com only). Quantity, colour and use are no longer asked: sent as null.
 // The camera note's Copy button
 document.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; }
@@ -343,18 +342,26 @@ document.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('clic
   setTimeout(() => { b.textContent = 'Copy'; }, 2000);
 }));
 
+// The kit isn't sold yet: the kit card's form (#want-fields) sends one PostHog event,
+// kit_interest (layout/analytics.html loads PostHog, on goldfish.getalby.com only).
+// Quantity, colour and use are no longer asked: sent as null. The analytics snippet always
+// leaves a stub that only queues events, so the card confirms only once PostHog has loaded;
+// with a blocker in the way it says the sign-up didn't go through.
 const fields = document.getElementById('want-fields');
 document.querySelectorAll('.kitcard').forEach((card) => {
   const form = card.querySelector('form');
   form.append(fields.content.cloneNode(true));
   form.addEventListener('submit', (e) => {
     e.preventDefault();
+    const fail = card.querySelector('.fail');
+    if (!window.posthog?.__loaded) { fail.hidden = false; return; }
+    fail.hidden = true;
     const data = new FormData(form);
-    window.posthog?.capture?.('kit_interest', {
+    window.posthog.capture('kit_interest', {
       kit: card.dataset.kit,
       price_usd: Number(card.dataset.price),
       quantity: null,
-        colour: null,
+      colour: null,
       use: null,
       region: data.get('region'),
       region_other: null,
