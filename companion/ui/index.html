@@ -296,8 +296,8 @@
           <details class="card advanced" id="set-advanced">
             <summary>Advanced: blocks from other peers</summary>
             <p class="advanced-hint">When your payments' blocks come from other peers: on the Bitcoin network, or from a pruned node of yours. Not with an Electrum or Esplora server.</p>
-            <label class="radio"><input type="checkbox" id="set-decoys"><span><b>Decoy blocks</b><small>Two random blocks come with each one your wallet needs, so the peer that sends it can't tell which are yours. Three times the download.</small></span></label>
-            <label class="radio"><input type="checkbox" id="set-waits"><span><b>Spread out over time</b><small>One block at a time, with a random wait before each, so peers watching together can't link your requests by when they arrive. Much slower. Only over Tor or your proxy: directly, your IP address links them anyway.</small></span></label>
+            <label class="radio"><span><b>Decoy blocks</b><small>Two random blocks come with each one your wallet needs, so the peer that sends it can't tell which are yours. Three times the download.</small></span><input type="checkbox" id="set-decoys" class="switch" role="switch"></label>
+            <label class="radio"><span><b>Spread out over time</b><small>One block at a time, with a random wait before each, so peers watching together can't link your requests by when they arrive. Much slower. Only over Tor or your proxy: directly, your IP address links them anyway.</small></span><input type="checkbox" id="set-waits" class="switch" role="switch"></label>
           </details>
           <div id="set-own" hidden>
             <label class="field"><span>Server</span><input id="set-url" spellcheck="false" autocomplete="off" placeholder="bitcoind://127.0.0.1:8332"></label>
