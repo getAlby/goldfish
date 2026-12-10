@@ -45,9 +45,9 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
    next read
 4. Connect wallet (the Watch-only wallet screen): shows the native segwit xpub as
    `[fingerprint/84h/0h/0h]zpub…`, the same static format SeedSigner exports,
-   readable by Sparrow, with the start and end of the key under the QR. Tapping
-   the QR shows everything in it: fingerprint, path and the whole key in groups
-   of four. Network in Wallet options switches it to testnet
+   readable by Sparrow, with the start and end of the key under the QR and the
+   line "Tap for extra details". A tap anywhere under the top bar shows
+   everything in the QR: fingerprint, path and the whole key in groups of four. Network in Wallet options switches it to testnet
    (`[fingerprint/84h/1h/0h]vpub…`, shown in amber), which also serves signet and
    Mutinynet. The choice is kept in RAM, so every boot starts on mainnet. Signing and
    Verify address don't use it: they read the network from the PSBT or the address.
