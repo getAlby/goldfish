@@ -414,8 +414,8 @@ gh attestation verify dove-0.2.0-x86_64.AppImage --repo getAlby/goldfish \
 
 To try a change before a release: `.github/workflows/companion.yml` builds a
 `.deb` (amd64) on every `master` and pull request run and keeps it under
-Artifacts on the run's page (`dove-amd64-deb`, the file named after the
-commit). It carries no attestation, so it is for testing only.
+Artifacts on the run's page (`dove-amd64-deb`). It carries no attestation, so
+it is for testing only.
 
 ## Not done yet
 
