@@ -47,6 +47,11 @@ jobs:
 
   build:
     needs: notes
+    # Waits until a second person approves the run: the release environment's
+    # required reviewers, with self-review off (Settings > Environments). One
+    # approval lets all three builds go; the APPLE_* secrets can live in the
+    # environment, out of reach before then.
+    environment: release
     strategy:
       matrix:
         include:
