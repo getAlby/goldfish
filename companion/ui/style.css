@@ -308,7 +308,7 @@ main > #v-wallet { min-height: 0; }
   }
   main > section:not(#v-wallet) .actions { background: linear-gradient(to bottom, transparent, var(--surface) 18px); }
   /* white on white: the inner cards and fields take the page grey instead */
-  main > section:not(#v-wallet) :is(.card, .steps, .panel, .sig-status, input, textarea, .unit, .chips button) { background: var(--bg); }
+  main > section:not(#v-wallet) :is(.card, .steps, .panel, .sig-status, input:not(.switch), textarea, .unit, .chips button) { background: var(--bg); }
   main > section:not(#v-wallet) .unit input { background: none; }
 }
 
@@ -475,7 +475,8 @@ button.link.danger { color: var(--red); padding: 4px 0; font-size: 14px; justify
 .radio:has(input:disabled) { opacity: 0.5; cursor: default; }
 /* an on/off setting: a switch on the right instead of a checkbox */
 .radio:has(.switch) > span { flex: 1; }
-.radio input.switch { appearance: none; position: relative; width: 40px; height: 24px; margin: 0; align-self: flex-start; border-radius: 999px; background: var(--border); cursor: pointer; transition: background .15s; }
+/* padding: 0 and border: 0 undo the text-field rule for input above */
+.radio input.switch { appearance: none; position: relative; flex: none; width: 40px; height: 24px; margin: 0; padding: 0; border: 0; align-self: flex-start; border-radius: 999px; background: color-mix(in srgb, var(--text-3) 45%, var(--surface)); cursor: pointer; transition: background .15s; }
 .radio input.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(20, 34, 43, .25); transition: transform .15s; }
 .radio input.switch:checked { background: var(--accent); }
 .radio input.switch:disabled { cursor: default; }
