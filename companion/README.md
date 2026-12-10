@@ -95,15 +95,21 @@ Sparrow.
   so it's up by the time the signed PSBT comes back, and never for a wallet
   that's only looked at. The broadcast runs a short-lived kyoto
   (`bip157`) node that follows headers from the wallet's last block. Each peer connection
-  gets its own Tor circuit. The transaction goes to one random peer; it
-  counts as sent once it comes back over a second connection that listens
-  to what the network relays, and goes out again to a random peer otherwise
-  (three rounds of a minute). This is so whatever Use Tor says: the switch
+  gets its own Tor circuit. The transaction goes to the peers that connect
+  (two) and counts as sent once one of them asks for it, as most wallets
+  count it. A peer asks for any transaction but drops one that pays less
+  than it accepts, so Dove checks the fee rate against the highest minimum
+  the peers announced (`feefilter`) and says so when it's below. A
+  transaction nodes refuse for another reason (a coin already spent) still
+  counts as sent and never shows up in Activity. (Listening for it to come
+  back from another peer doesn't work with kyoto: its listening connection
+  hands the transaction over itself, and a node never sends a transaction
+  back where it came from.) This is so whatever Use Tor says: the switch
   is for syncing, which is long and slower over Tor, while a broadcast takes
   a few seconds and is what ties a transaction to an IP address. With Use
   Tor off and a SOCKS5 proxy of your own, it goes through that proxy
   instead. Sending shows each step (connecting to Tor, finding peers, a
-  peer took it, trying another). After 30 seconds, while it keeps trying,
+  peer took it); it gives up after two minutes. After 30 seconds, while it keeps trying,
   and again if Tor or the peers can't be reached, Dove offers to send it
   through the server (if there is one; Private has none) or directly to
   peers, which then see your IP address.

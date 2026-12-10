@@ -1388,15 +1388,10 @@ function offerOthers() {
   $("ready-direct").hidden = false;
 }
 // what the broadcast is doing, from p2p::broadcast
-listen("broadcast-progress", ({ payload: [via, stage, round] }) => {
+listen("broadcast-progress", ({ payload: [via, stage] }) => {
   if (via !== sendVia || $("ready-sending").hidden) return;
   const tor = sendHow === "tor" && !via ? " over Tor" : "";
-  $("ready-sending").textContent =
-    stage === "peers"
-      ? `Looking for Bitcoin peers${tor}…`
-      : stage === "taken"
-        ? "A peer took it. Waiting to hear it back from the network…"
-        : `Not heard back yet. Trying another peer (${round} of 3)…`;
+  $("ready-sending").textContent = stage === "peers" ? `Looking for Bitcoin peers${tor}…` : "A peer took it…";
 });
 // Payments go to peers over Tor whatever Use Tor says (or through your own
 // SOCKS5 proxy): quick, and what ties a transaction to an IP address. via,

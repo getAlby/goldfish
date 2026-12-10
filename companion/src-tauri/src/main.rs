@@ -1016,21 +1016,22 @@ fn signed_hex(state: State<Shared>) -> Res<String> {
 /// (peers, from this computer's IP address).
 #[tauri::command(async)]
 fn broadcast_signed(via: String, handle: AppHandle, state: State<Shared>) -> Res<String> {
-    let (tx, network, start, to_peers, tor, socks) = {
+    let (tx, network, start, fee_rate, to_peers, tor, socks) = {
         let mut app = state.lock().unwrap();
         let to_peers = via != "server" && to_peers(&app);
         let tor = via.is_empty() && over_tor(&app);
         let socks = if via.is_empty() { own_socks(&app) } else { None };
         let tx = app.signed.clone().ok_or("nothing signed")?;
         let w = loaded(&mut app)?.1;
-        (tx, w.network(), p2p::broadcast_start(w), to_peers, tor, socks)
+        let fee_rate = w.calculate_fee_rate(&tx).ok();
+        (tx, w.network(), p2p::broadcast_start(w), fee_rate, to_peers, tor, socks)
     };
     let txid = if to_peers {
         let (h, via) = (handle.clone(), via.clone());
-        let progress = move |stage: &'static str, round: usize| {
-            let _ = h.emit("broadcast-progress", (&via, stage, round));
+        let progress = move |stage: &'static str| {
+            let _ = h.emit("broadcast-progress", (&via, stage));
         };
-        p2p::broadcast(network, start, if tor { Some(tor::proxy()?) } else { socks }, &tx, progress)?
+        p2p::broadcast(network, start, if tor { Some(tor::proxy()?) } else { socks }, &tx, fee_rate, progress)?
     } else {
         backend(&state)?.broadcast(&tx)?
     };
