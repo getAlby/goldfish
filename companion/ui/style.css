@@ -85,7 +85,7 @@ button.wide { width: 100%; }
 .kv dd { text-align: right; word-break: normal; padding-left: 12px; }
 .kv dd.mono { font-size: 13px; }
 
-.list-head { display: flex; justify-content: space-between; align-items: center; margin: 28px 0 8px; }
+.list-head { position: relative; display: flex; justify-content: space-between; align-items: center; margin: 28px 0 8px; }
 .list-head .label { margin: 0; }
 .list-head .synced { margin: 0 12px 0 auto; color: var(--text-3); font-size: 13px; }
 .list { list-style: none; margin: 0; padding: 0 14px; }
@@ -265,7 +265,7 @@ main > #v-wallet { min-height: 0; }
 /* empty Activity: an icon badge like Goldfish's, a line, and the way forward */
 .empty { padding: 28px 20px 24px; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
 .empty > b { font-size: 16px; font-weight: 600; margin-top: 8px; }
-.empty > span:not(.empty-badge):not(.empty-actions):not(.sync) { color: var(--text-2); font-size: 14px; max-width: 280px; }
+.empty > span:not(.empty-badge):not(.empty-actions) { color: var(--text-2); font-size: 14px; max-width: 280px; }
 .empty-badge { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-dim); color: var(--accent); }
 .empty-badge svg { width: 24px; height: 24px; }
 .empty-badge.warn { background: var(--amber-dim); color: var(--amber); }
@@ -292,6 +292,13 @@ main > #v-wallet { min-height: 0; }
 .sync-date { align-items: center; justify-content: flex-start; gap: 4px; }
 .sync-date button.link { padding: 2px; color: var(--text-3); }
 .sync-date button.link svg { width: 13px; height: 13px; }
+/* the sync's progress, opened from "Syncing 11%" next to Activity */
+.sync-pop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 5; width: min(340px, 100%); padding: 16px; box-shadow: 0 8px 24px rgb(0 0 0 / .12); }
+.sync-pop .sync { max-width: none; margin-top: 0; }
+.sync > b { font-size: 15px; font-weight: 600; }
+/* first sync: skip or start later, under a line of their own */
+.sync-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.sync-actions button.secondary { height: 36px; padding: 0 10px; font-size: 13px; white-space: nowrap; }
 .empty-actions { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
 .empty-actions button.secondary { height: 40px; padding: 0 16px; font-size: 15px; }
 /* Connect Goldfish: the fish mark at the dove's module size (brand sheet) */

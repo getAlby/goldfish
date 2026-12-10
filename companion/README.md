@@ -149,15 +149,18 @@ must match `ui/`.
   headers) and looks again from the date, after a second tap. Test
   networks still check from their first block. With a date set, the first sync's card
   shows it ("Wallet created 1 May 2023", with a pencil that opens the date)
-  instead of Skip and "Set when it was created". While it syncs,
-  Activity shows the step (finding peers, block headers, block filters,
-  checking past blocks; later syncs check only new blocks and offer no
-  Skip) as "Step N of M" with a bar and its percent, and once it has run
-  for 20 s an estimate of the whole sync's time left, from how fast it has
-  gone so far (each step weighted by roughly how long it takes). Before the
-  headers arrive the chain's height is guessed at one block per ten minutes;
-  where the chain turns out longer (testnet3), the step shows the block it
-  has reached instead of a percent. A new sync (Settings saved, Refresh)
+  instead of "It's a new wallet" (skips the search) and "Set start date". While it
+  syncs, Activity only says it's looking for payments and offers Receive;
+  the progress is "Syncing 11%" next to it, which opens a card: what it's
+  doing in plain words (connecting, catching up with the network, searching
+  past blocks; later syncs check only new blocks and offer no Skip), one bar
+  for the whole sync with its percent and, once it has run for 20 s, an
+  estimate of the time left, from how fast it has gone so far (each step
+  weighted by roughly how long it takes), and how other peers stand in for
+  your node where they do.
+  Before the headers arrive the chain's height is guessed at one block per
+  ten minutes; where the chain turns out longer (testnet3), the bar sweeps
+  and the card shows the block it has reached instead of a percent. A new sync (Settings saved, Refresh)
   stops one still running. Fee suggestions wait for the first sync, since
   before it a node would fetch years of headers first; Send keeps a typed
   rate. If a broadcast over Tor fails on Private, there's no server to fall

@@ -301,13 +301,6 @@ function timeLeft() {
   if (s < 3600) return `About ${Math.round(s / 60)} min left`;
   return `About ${Math.round(s / 360) / 10} h left`;
 }
-const STEP_NAME = {
-  connecting: (p) => `Finding peers: ${p.peers} of ${p.peers_needed}`,
-  headers: () => "Getting block headers",
-  filters: () => "Getting block filters",
-  checking: (p) => (p.first ? "Checking past blocks" : "Checking new blocks"),
-  mempool: () => "Checking unconfirmed payments",
-};
 // Where other peers stand in for your node, and how they're reached.
 const ROUTE = { tor: "over Tor", proxy: "through your proxy", direct: "directly, and see your IP address" };
 function viaNote(p) {
@@ -324,19 +317,31 @@ function viaNote(p) {
   return "";
 }
 const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-// On the network: the step with its bar and percent, which step of how
-// many, and the time left for the whole sync once there's enough to go on.
-// Before anything can be measured the bar sweeps instead.
-// The sync card is built once and then updated in place: rebuilt on every
-// progress event, its spinner and bar restarted each time, and a click on
-// the date's pencil was lost when the button was replaced under the pointer.
-const SYNC_CARD = `<span class="sync">
-    <span class="sync-row"><b data-k="name"></b><span data-k="pct"></span></span>
+// What the sync is doing, in plain words, under the one bar for the whole sync.
+const PLAIN = {
+  connecting: () => "Connecting to the network",
+  headers: () => "Catching up with the network",
+  filters: () => "Catching up with the network",
+  checking: (p) => (p.first ? "Searching past blocks" : "Checking new blocks"),
+  mempool: () => "Checking unconfirmed payments",
+};
+// On the network the sync shows only as "Syncing 11%" next to Activity; a
+// click on it opens this: what it's doing in plain words, one bar for the
+// whole sync, its percent and the time left once there's enough to go on
+// (before anything can be measured the bar sweeps instead), and how peers
+// stand in for a node where they do. On the first sync it offers to skip the
+// past blocks or start them nearer the wallet's creation; with a date set,
+// it shows the date.
+// The card is built once and then updated in place: rebuilt on every
+// progress event, its bar restarted each time, and a click on the date's
+// pencil was lost when the button was replaced under the pointer.
+const SYNC_CARD = `<div class="sync">
+    <b data-k="plain"></b>
     <span class="sync-bar" data-k="bar"><i></i></span>
-    <span class="sync-row sync-note"><span data-k="which"></span><span data-k="left"></span></span>
+    <span class="sync-row sync-note"><span data-k="pct"></span><span data-k="left"></span></span>
+    <span class="sync-row sync-note sync-date" data-k="date-row"><span data-k="date"></span><button class="link" data-act="birthday" aria-label="Change when the wallet was created" title="Change the date"><svg><use href="#i-edit"/></svg></button></span>
     <span class="sync-row sync-note sync-wrap" data-k="note-row"><span data-k="note"></span></span>
-    <span class="sync-row sync-note sync-wrap sync-date" data-k="date-row"><span data-k="date"></span><button class="link" data-act="birthday" aria-label="Change when the wallet was created" title="Change the date"><svg><use href="#i-edit"/></svg></button></span>
-  </span>`;
+  </div>`;
 function updateSync(root) {
   const p = progress || { step: "connecting", percent: 0, height: 0, first: false, number: 1, steps: 4, overall: 0, peers: 0, peers_needed: 2 };
   const k = (name) => root.querySelector(`[data-k="${name}"]`);
@@ -344,37 +349,54 @@ function updateSync(root) {
     if (k(name).textContent !== text) k(name).textContent = text;
   };
   const measured = p.step !== "connecting" && p.percent !== null;
-  set("name", STEP_NAME[p.step](p));
-  set("pct", p.percent === null ? `block ${p.height.toLocaleString("en-US")}` : measured ? `${p.percent}%` : "");
+  set("plain", PLAIN[p.step](p));
   const bar = k("bar");
   bar.classList.toggle("busy", !measured);
-  bar.firstElementChild.style.width = `${measured ? Math.max(p.percent, 2) : 100}%`;
-  const once = p.first && p.step === "checking" ? "Only needed once" : "";
-  // the blocks that match, part of checking: from other peers
-  const [got, of] = p.fetching || [];
-  const fetching = of
-    ? `Getting matching block ${Math.min(got + 1, of)} of ${of}`
-    : p.peer_filters && p.step === "checking"
-      ? "Getting block filters from peers"
-      : "";
-  set("which", [p.steps > 1 ? `Step ${p.number} of ${p.steps}` : "", fetching || once].filter(Boolean).join(" · "));
+  bar.firstElementChild.style.width = `${measured ? Math.max(p.overall, 2) : 100}%`;
+  set("pct", measured ? `${p.overall}%` : p.percent === null ? `Block ${p.height.toLocaleString("en-US")}` : "");
   set("left", timeLeft());
-  const note = viaNote(p);
-  k("note-row").hidden = !note;
-  set("note", note);
   // the first scan, with a creation date set: the date, and a way to change it
   k("date-row").hidden = !(p.first && birthday);
   set("date", birthday ? `Wallet created ${DATE.format(new Date(birthday))}` : "");
+  const note = viaNote(p);
+  k("note-row").hidden = !note;
+  set("note", note);
 }
+const syncPop = () => $("sync-pop");
+function renderSyncPop() {
+  const pop = syncPop();
+  if (syncState !== "syncing" || !onNetwork()) {
+    pop.hidden = true;
+    return;
+  }
+  // only before the past blocks are all checked: later, a skip would restart a finished scan
+  const ask = progress?.first && ["headers", "filters", "checking"].includes(progress.step) && !birthday;
+  const html = SYNC_CARD + (ask
+    ? `<span class="sync-actions"><button class="secondary" data-act="skip">It's a new wallet</button><button class="secondary" data-act="birthday">Set start date</button></span>`
+    : "");
+  if (pop.dataset.html !== html) {
+    pop.dataset.html = html;
+    pop.innerHTML = html;
+    for (const b of pop.querySelectorAll("button[data-act]"))
+      b.onclick = () => {
+        pop.hidden = true;
+        ({ skip: skipScan, birthday: openBirthday })[b.dataset.act]();
+      };
+  }
+  updateSync(pop.querySelector(".sync"));
+}
+document.addEventListener("click", (ev) => {
+  if (!syncPop().hidden && !syncPop().contains(ev.target) && !$("w-sync").contains(ev.target)) syncPop().hidden = true;
+});
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape") syncPop().hidden = true;
+});
 const NETWORK = {
+  // the progress is next to Activity; here only what the person can do meanwhile
   syncing: () => ({
-    text: "",
-    sync: true,
-    // the first scan of past blocks: skip it, or start it nearer the wallet's
-    // creation; with a date set, the card shows the date instead
-    actions: progress?.first && progress.step !== "connecting" && !birthday
-      ? [...(progress.step === "checking" ? [["skip", "link", null, "Skip: this wallet is new"]] : []), ["birthday", "link", null, "Set when it was created"]]
-      : undefined,
+    title: "Looking for your payments",
+    text: "This can take a while the first time. You can already receive.",
+    actions: [["receive", "secondary", "i-in", "Receive"]],
   }),
   // your node's mempool shows a payment at once; the network only once it's in a block
   ok: () => (server.url.startsWith("bitcoind") ? {} : { text: "Bitcoin you receive shows up here once it's in a block." }),
@@ -394,7 +416,7 @@ function renderEmpty() {
   const base = EMPTY[syncState] || EMPTY.ok;
   const st = onNetwork() ? { ...base, ...(NETWORK[syncState] || NETWORK.ok)() } : base;
   const html = `<span class="empty-badge${st.spin ? " spin" : ""}${st.tone ? " " + st.tone : ""}"><svg><use href="#${st.icon}"/></svg></span>
-    <b>${st.title}</b>${st.text ? `<span>${st.text}</span>` : ""}${st.sync ? SYNC_CARD : ""}
+    <b>${st.title}</b>${st.text ? `<span>${st.text}</span>` : ""}
     ${st.actions ? `<span class="empty-actions">${st.actions
       .map(([act, cls, icon, label]) => `<button class="${cls}" data-act="${act}">${icon ? `<svg><use href="#${icon}"/></svg>` : ""}${label}</button>`)
       .join("")}</span>` : ""}`;
@@ -403,10 +425,8 @@ function renderEmpty() {
     el.dataset.html = html;
     el.innerHTML = html;
     for (const b of el.querySelectorAll("button"))
-      b.onclick = () => ({ receive: () => $("w-receive").click(), retry: sync, settings: () => openSettings("find"), skip: skipScan, birthday: openBirthday })[b.dataset.act]();
+      b.onclick = () => ({ receive: () => $("w-receive").click(), retry: sync, settings: () => openSettings("find") })[b.dataset.act]();
   }
-  const card = el.querySelector(".sync");
-  if (card) updateSync(card);
 }
 
 function linked(o) {
@@ -640,8 +660,9 @@ function renderSigs(sigs) {
 listen("sync-progress", ({ payload }) => {
   progress = payload;
   if (syncState !== "syncing") return;
-  if (progress.step !== "connecting") button($("w-sync"), `Refreshing ${progress.overall}%`, true);
+  if (progress.step !== "connecting") button($("w-sync"), onNetwork() ? `Syncing ${progress.overall}%` : `Refreshing ${progress.overall}%`, !onNetwork());
   renderEmpty();
+  renderSyncPop();
 });
 let inflight = null;
 let syncRun = 0; // a newer sync supersedes (and stops) an older one
@@ -654,12 +675,14 @@ function took(ms) {
 }
 async function sync() {
   const run = ++syncRun;
-  button($("w-sync"), "Refreshing…", true);
+  // on the network a sync can take long: its button opens the progress instead
+  button($("w-sync"), onNetwork() ? "Syncing…" : "Refreshing…", !onNetwork());
   progress = null;
   syncStarted = Date.now();
   $("w-synced").hidden = true;
   syncState = "syncing";
   renderEmpty();
+  renderSyncPop();
   try {
     const o = await (inflight = call("sync"));
     if (run !== syncRun) return;
@@ -681,10 +704,17 @@ async function sync() {
     if (!current?.txs.length) error("");
     renderEmpty();
   } finally {
-    if (run === syncRun) button($("w-sync"), "Refresh", false);
+    if (run === syncRun) {
+      button($("w-sync"), "Refresh", false);
+      renderSyncPop();
+    }
   }
 }
-$("w-sync").onclick = sync;
+$("w-sync").onclick = () => {
+  if (syncState !== "syncing") return sync();
+  syncPop().hidden = !syncPop().hidden;
+  renderSyncPop();
+};
 // "This wallet is new": stop checking past blocks, then follow new ones only.
 async function skipScan() {
   await call("skip_scan");
