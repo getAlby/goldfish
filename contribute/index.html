@@ -833,11 +833,8 @@ async function start() {
   if ('serial' in navigator) $('support').hidden = true;
   else $('support').className = 'note error lead';
   $('connect').disabled = !('serial' in navigator);
-  // Chrome on Linux refuses the RP2350 drive in its folder picker (it is mounted
-  // under /run/media, which Chrome treats as system files): there, and where
-  // there is no picker, the download is the way and the file is dragged by hand.
-  const linux = /Linux/.test(navigator.userAgentData?.platform || navigator.platform) && !/Android|CrOS/.test(navigator.userAgent);
-  if (linux || !window.showDirectoryPicker) {
+  // Where there is no folder picker, the download is the way and the file is dragged by hand.
+  if (!window.showDirectoryPicker) {
     for (const id of ['flash-camdump', 'flash-signer']) $(id).hidden = true;
     for (const id of ['get-camdump', 'get-signer']) $(id).className = 'action';
     for (const e of document.querySelectorAll('.drag')) e.textContent = 'Then drag the file onto the RP2350 drive.';
