@@ -138,6 +138,17 @@ input:focus, textarea:focus { border-color: var(--text-2); }
 .menu button:hover, .menu button:focus-visible { background: var(--surface-2); outline: none; }
 .menu svg { width: 16px; height: 16px; color: var(--text-2); }
 .menu hr { border: 0; border-top: 1px solid var(--border); margin: 6px 4px; }
+/* Broadcast with a caret for the other ways to send, once offered */
+.split { display: flex; }
+.split > button:has(+ button:not([hidden])) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.split > button + button { flex: none; width: 46px; padding: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; box-shadow: inset 1px 0 rgba(255, 255, 255, .2); }
+.split > button + button[hidden] { display: none; }
+.split > button svg { width: 18px; height: 18px; }
+/* opens above its button, as wide as the row: Signed's other ways to send */
+.menu.up { top: auto; bottom: calc(100% + 4px); left: 0; min-width: 0; }
+.menu button span { text-align: left; }
+.menu button span small { display: block; font-size: 13px; font-weight: 400; color: var(--text-3); margin-top: 2px; }
+.menu button:has(small) { height: auto; padding-top: 8px; padding-bottom: 8px; }
 .paste { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
 
 .badge { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; margin: 32px auto 0; }

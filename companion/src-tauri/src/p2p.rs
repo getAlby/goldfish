@@ -29,7 +29,7 @@ use bdk_wallet::bitcoin::p2p::ServiceFlags;
 use bdk_wallet::bitcoin::{BlockHash, Network, Transaction, Txid};
 use bdk_wallet::Wallet;
 use bip157::chain::{BlockHeaderChanges, ChainState};
-use bip157::{tokio, Builder as NodeBuilder, Event, GossipMonitorRequestBuilder, HashCheckpoint, Requester, Socks5Proxy, TrustedPeer};
+use bip157::{tokio, Builder as NodeBuilder, Event, HashCheckpoint, Requester, Socks5Proxy, TrustedPeer};
 
 use crate::node::{Node, NodeScan, SyncTarget};
 use crate::{err, FeeRates, Res};
@@ -252,10 +252,8 @@ const PROXY_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(10);
 const PROXY_RESPONSE_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// A broadcast goes out up to this many times, each waiting this long to
-/// hear it back from the network.
-const SEND_ROUNDS: usize = 3;
-const ROUND: Duration = Duration::from_secs(60);
+/// How long a broadcast waits for a peer to ask for the transaction.
+const SEND_TIMEOUT: Duration = Duration::from_secs(120);
 
 #[derive(Clone, Debug)]
 pub struct P2p {
@@ -829,7 +827,8 @@ impl P2p {
                 return Err("no fee estimates".into());
             }
             rates.sort_by(|a, b| a.partial_cmp(b).unwrap());
-            let round = |r: f64| (r.max(1.0) * 10.0).ceil() / 10.0;
+            // 0.1 sat/vB is what current nodes relay, as for your own Core
+            let round = |r: f64| (r.max(0.1) * 10.0).ceil() / 10.0;
             let (slow, normal, fast) = (rates[0], rates[rates.len() / 2], rates[rates.len() - 1]);
             Ok(FeeRates { fast: round(fast), normal: round(normal), slow: round(slow) })
         }))
@@ -906,23 +905,35 @@ pub fn broadcast_start(wallet: &Wallet) -> HashCheckpoint {
     }
 }
 
-/// Send `tx` to one random peer, and done once it comes back over a second
-/// connection that hears what the network relays: so another peer took it,
-/// not just the one we told (which may have dropped it, say for a fee below
-/// its minimum). Until then it goes out again, to a random peer each time.
+/// Send `tx` to peers; done once one of them has asked for it, as most
+/// wallets count it. A peer asks for any transaction it hears of, so one
+/// that nodes drop (a fee below what some accept, a coin already spent)
+/// still counts as sent and shows as pending until it confirms or is
+/// replaced (Speed up). There's no reliable check before: peers don't say
+/// why they drop one, and kyoto gives only the highest minimum fee among
+/// them, which an older node (1 sat/vB) sets above what most relay.
 /// `proxy` is the built-in Tor's SOCKS5 address (every connection gets a
-/// circuit of its own); start from [`broadcast_start`].
-pub fn broadcast(network: Network, start: HashCheckpoint, proxy: Option<SocketAddr>, tx: &Transaction) -> Res<Txid> {
+/// circuit of its own); start from [`broadcast_start`]. `step` hears
+/// "peers" (looking for one to take it), then "taken" (one asked for it).
+pub fn broadcast(
+    network: Network,
+    start: HashCheckpoint,
+    proxy: Option<SocketAddr>,
+    tx: &Transaction,
+    step: impl Fn(&'static str) + Send + 'static,
+) -> Res<Txid> {
     let tx = tx.clone();
     // on a thread of its own: the node's runtime can't start inside the
     // caller's (Tauri runs commands on a tokio runtime)
-    std::thread::spawn(move || send(network, start, proxy, tx)).join().map_err(|_| "the broadcast stopped unexpectedly".to_string())?
+    std::thread::spawn(move || send(network, start, proxy, tx, step)).join().map_err(|_| "the broadcast stopped unexpectedly".to_string())?
 }
 
-fn send(network: Network, start: HashCheckpoint, proxy: Option<SocketAddr>, tx: Transaction) -> Res<Txid> {
+fn send(network: Network, start: HashCheckpoint, proxy: Option<SocketAddr>, tx: Transaction, step: impl Fn(&'static str)) -> Res<Txid> {
     let txid = tx.compute_txid();
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().map_err(err)?;
     rt.block_on(async move {
+        // every peer that connects while it's waiting is told of it: two
+        // spread it further than one
         let mut b = NodeBuilder::new(network)
             .response_timeout(Duration::from_secs(10))
             .required_peers(2)
@@ -939,41 +950,14 @@ fn send(network: Network, start: HashCheckpoint, proxy: Option<SocketAddr>, tx: 
         tokio::spawn(log(info_rx, warn_rx));
         let running = tokio::spawn(node.run());
         let result = async {
-            let watch = GossipMonitorRequestBuilder::from_expected_inputs(tx.input.iter().map(|i| i.previous_output)).build();
-            let mut heard = r.subscribe_to_gossip(watch).await.map_err(err)?.ok_or("already listening for transactions")?;
-            let mut taken = false; // a peer asked for it at least once
-            for _ in 0..SEND_ROUNDS {
-                let round = async {
-                    // queued until a peer is connected; a peer that already
-                    // has it doesn't ask again, so this may never finish
-                    let sent = r.submit_package(tx.clone());
-                    tokio::pin!(sent);
-                    let mut sending = true;
-                    loop {
-                        tokio::select! {
-                            s = &mut sent, if sending => {
-                                s.map_err(err)?;
-                                sending = false;
-                                taken = true;
-                            }
-                            t = heard.recv() => match t {
-                                Some(t) if t.compute_txid() == txid => return Ok::<_, String>(()),
-                                Some(_) => {}
-                                None => return Err("the node stopped".to_string()),
-                            },
-                        }
-                    }
-                };
-                if let Ok(done) = tokio::time::timeout(ROUND, round).await {
-                    return done.map(|_| txid);
-                }
-            }
-            Err(if taken {
-                "A peer took it, but it hasn't spread yet. Try Broadcast again in a few minutes."
-            } else {
-                "No peer answered over Tor. Try Broadcast again in a few minutes."
-            }
-            .to_string())
+            step("peers");
+            // queued until a peer is connected
+            tokio::time::timeout(SEND_TIMEOUT, r.submit_package(tx.clone()))
+                .await
+                .map_err(|_| "No peer took it in time. Try Broadcast again in a few minutes.".to_string())?
+                .map_err(err)?;
+            step("taken");
+            Ok(txid)
         }
         .await;
         let _ = r.shutdown();
@@ -1319,11 +1303,6 @@ mod tests {
         assert!(tip_estimate(Network::Signet) > 194_932);
     }
 
-    /// A recent signet block, so the node fetches only a few headers.
-    fn signet_start() -> HashCheckpoint {
-        HashCheckpoint::try_from((194932, "0000014197afc2080256e22cb07ade59fbc1f9360a424ea97f55b38df43c7f08".to_string())).unwrap()
-    }
-
     /// Tauri runs commands on a tokio runtime; a broadcast from there must
     /// fail or succeed, not panic on starting its own. Regtest has no peers
     /// to find, so it ends in an error.
@@ -1332,31 +1311,7 @@ mod tests {
         use bdk_wallet::bitcoin::{absolute::LockTime, transaction::Version};
         let tx = Transaction { version: Version::TWO, lock_time: LockTime::ZERO, input: vec![], output: vec![] };
         let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
-        let r = rt.block_on(async { broadcast(Network::Regtest, HashCheckpoint::from_genesis(Network::Regtest), None, &tx) });
+        let r = rt.block_on(async { broadcast(Network::Regtest, HashCheckpoint::from_genesis(Network::Regtest), None, &tx, |_| {}) });
         assert!(r.is_err());
-    }
-
-    /// A transaction no peer accepts (it spends a coin that doesn't exist)
-    /// is asked for but never relayed back, so the broadcast fails instead
-    /// of claiming it went out, here over the built-in Tor:
-    /// `cargo test p2p_broadcast_unrelayed -- --ignored --nocapture`.
-    #[test]
-    #[ignore]
-    fn p2p_broadcast_unrelayed_signet() {
-        use bdk_wallet::bitcoin::{absolute::LockTime, hashes::Hash, transaction::Version, Amount, OutPoint, ScriptBuf, TxIn, TxOut};
-        let tx = Transaction {
-            version: Version::TWO,
-            lock_time: LockTime::ZERO,
-            input: vec![TxIn { previous_output: OutPoint::new(Txid::from_byte_array([7; 32]), 0), ..Default::default() }],
-            output: vec![TxOut { value: Amount::from_sat(10_000), script_pubkey: ScriptBuf::new_op_return([1u8; 8]) }],
-        };
-        crate::tor::set_dir(std::env::temp_dir().join("dove-tor-test"));
-        let t = std::time::Instant::now();
-        let proxy = crate::tor::proxy().unwrap();
-        eprintln!("tor up at {proxy} in {:?}", t.elapsed());
-        let t = std::time::Instant::now();
-        let e = broadcast(Network::Signet, signet_start(), Some(proxy), &tx).unwrap_err();
-        eprintln!("{e} after {:?}", t.elapsed());
-        assert!(e.contains("hasn't spread") || e.contains("No peer answered"), "{e}");
     }
 }

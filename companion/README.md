@@ -87,7 +87,7 @@ Sparrow.
   from the seed (Sparrow by default) stop looking after 20 unused addresses
   in a row, so coins sent beyond that could be missed. Dove's own sync
   looks through every address it handed out, plus 20 more.
-- Broadcast: not through that server, but straight to Bitcoin's p2p
+- Broadcast: not through the server, even your own, but straight to Bitcoin's p2p
   network over Tor built into Dove, so peers and anyone watching the network
   can't tell which IP it came from. The server still sees it at the next
   sync, since it knows the wallet's addresses. Tor is arti (it keeps its
@@ -95,20 +95,29 @@ Sparrow.
   so it's up by the time the signed PSBT comes back, and never for a wallet
   that's only looked at. The broadcast runs a short-lived kyoto
   (`bip157`) node that follows headers from the wallet's last block. Each peer connection
-  gets its own Tor circuit. The transaction goes to one random peer; it
-  counts as sent once it comes back over a second connection that listens
-  to what the network relays, and goes out again to a random peer otherwise
-  (three rounds of a minute). This is so whatever Use Tor says: the switch
+  gets its own Tor circuit. The transaction goes to the peers that connect
+  (two) and counts as sent once one of them asks for it, as most wallets
+  count it. A peer asks for any transaction, so one that nodes drop (a fee
+  below what some accept, a coin already spent) still counts as sent, and
+  Activity shows it as pending until it confirms or Speed up replaces it.
+  There's no fee check before sending: peers don't say why they drop one,
+  and kyoto only gives the highest minimum fee among them, which one older
+  node (1 sat/vB) sets above the 0.1 sat/vB most now relay. (Listening for it to come
+  back from another peer doesn't work with kyoto: its listening connection
+  hands the transaction over itself, and a node never sends a transaction
+  back where it came from.) This is so whatever Use Tor says: the switch
   is for syncing, which is long and slower over Tor, while a broadcast takes
   a few seconds and is what ties a transaction to an IP address. With Use
   Tor off and a SOCKS5 proxy of your own, it goes through that proxy
-  instead. If Tor or the peers can't be reached, Dove says so, keeps the
-  transaction, and offers to send it through the server (if there is one;
-  Private has none) or directly to peers, which then see your IP address.
-  Your own server (.onion, .local or a private address) and regtest get it
-  themselves, without Tor; `bitcoind://` sends it through the node
-  (`sendrawtransaction`), which can tie your IP address to it unless the
-  node runs over Tor (`onlynet=onion`).
+  instead. Sending shows each step (connecting to Tor, finding peers, a
+  peer took it); it gives up after two minutes. After 30 seconds, while it keeps trying,
+  and again if Tor or the peers can't be reached, Dove offers to send it
+  through the server (if there is one; Private has none) or directly to
+  peers, which then see your IP address.
+  Your own server or node gets the same: sent through it, the node would
+  tell its peers from its own IP address unless it runs over Tor, which
+  Umbrel's, say, doesn't by default. Only regtest gets it straight from the
+  server, since its peers are only local.
 - Sent shows the transaction ID with a Copy button and no block explorer
   link: opening one from this computer right after the broadcast would tie
   its IP to the transaction. Activity shows it confirm.
@@ -235,7 +244,7 @@ Sparrow.
   after that Dove keeps what it found (see Settings), so later syncs,
   after a restart too, check only blocks since the last one. No mempool:
   an incoming payment shows once it is in a block. Fee suggestions are
-  what the last three blocks paid on average. Each sync, broadcast and fee
+  what the last three blocks paid on average, at least 0.1 sat/vB. Each sync, broadcast and fee
   lookup runs only for as long as it needs.
 - Your own Bitcoin Core over its RPC (`src/node.rs`), pruned or not, with
   no Electrum, Esplora or Core wallet in between (nothing is imported, the
