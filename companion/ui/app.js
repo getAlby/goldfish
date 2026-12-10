@@ -9,24 +9,31 @@ let waiting = null; // txid of a signed transaction not broadcast yet
 let current = null; // the linked wallet's overview
 let showTimer = null;
 let server = { url: "", proxy: "" };
+let birthday = ""; // "YYYY-MM-DD": when the wallet was created, if said
 // Private: Bitcoin's peer-to-peer network with compact block filters,
 // through the Tor built into Dove. It's also what no setting means, so a
 // public server (url "public") is only ever one picked in Settings.
+// Without Tor, the same network directly (proxy empty). The Use Tor switch
+// sets proxy "tor" for every mode: how other peers, and servers that aren't
+// on the local network, are reached.
 const PRIVATE = { url: "p2p://", proxy: "tor" };
 const PUBLIC = { url: "public", proxy: "" };
 const modeOf = (s) =>
-  s.url === PUBLIC.url ? "public" : !s.url || (s.url === PRIVATE.url && s.proxy === PRIVATE.proxy) ? "private" : "own";
-const onNetwork = () => !server.url || server.url.startsWith("p2p");
+  s.url === PUBLIC.url ? "public" : !s.url || (s.url === PRIVATE.url && (s.proxy === "tor" || !s.proxy)) ? "private" : "own";
+const torOf = (s) => !s.url || s.proxy === "tor";
+// syncs with progress: the peer-to-peer network, or your node's filters
+const onNetwork = () => !server.url || server.url.startsWith("p2p") || server.url.startsWith("bitcoind");
 // The top bar says how Dove finds payments, and who could see the wallet's
 // addresses on the way.
 const CONN = {
   private: ["i-shield", "Private · Tor", "Payments are found over Tor. No server sees your addresses."],
+  direct: ["i-shield", "Private", "Payments are found on the Bitcoin network, without Tor. No server sees your addresses, but peers see your IP address."],
   own: ["i-server", "Your node", "Payments are found through your own node or server."],
   public: ["i-eye", "Public server", "This public server sees your addresses. Pick Private in Settings to stop that."],
 };
 function renderConn() {
   const mode = modeOf(server);
-  const [icon, label, tip] = CONN[mode];
+  const [icon, label, tip] = CONN[mode === "private" && !torOf(server) ? "direct" : mode];
   $("conn").className = `pill conn ${mode}`;
   $("conn").title = tip;
   $("conn").setAttribute("aria-label", `${label}: ${tip}`);
@@ -74,7 +81,8 @@ function show(view) {
 // shown under the open screen's header.
 function friendly(raw) {
   const s = String(raw);
-  if (/timed out|timeout|refused|unreachable|could not connect|failed to lookup|dns error|resolve|os error (101|110|111|113)|IoError|Minreq|HttpResponse|ConnectionReset|broken pipe|no peers|no answer from the network|tor didn't connect|^tor:/i.test(s))
+  if (/^Can't reach your node/.test(s)) return [s, ""]; // bitcoind://: it says which node
+  if (/timed out|timeout|refused|unreachable|could not connect|failed to lookup|dns error|resolve|os error (101|110|111|113)|IoError|Minreq|HttpResponse|ConnectionReset|broken pipe|no peers|halted execution|no answer from the network|tor didn't connect|^tor:/i.test(s))
     return [onNetwork()
       ? "Can't reach the Bitcoin network. Check your internet connection."
       : "Can't reach the server. Check your internet connection, or the server in Settings.", s];
@@ -258,6 +266,7 @@ function renderOverview(o) {
 // What the Activity list says while it has nothing to list: still looking,
 // nothing there, or the server out of reach.
 let syncState = "idle"; // "syncing" | "ok" | "failed" | "idle"
+let syncError = ""; // why the last sync failed
 const EMPTY = {
   syncing: {
     icon: "i-sync", spin: true,
@@ -296,44 +305,107 @@ const STEP_NAME = {
   headers: () => "Getting block headers",
   filters: () => "Getting block filters",
   checking: (p) => (p.first ? "Checking past blocks" : "Checking new blocks"),
+  mempool: () => "Checking unconfirmed payments",
 };
-const STEP_NO = { connecting: 1, headers: 2, filters: 3, checking: 4 };
+// Where other peers stand in for your node, and how they're reached.
+const ROUTE = { tor: "over Tor", proxy: "through your proxy", direct: "directly, and see your IP address" };
+function viaNote(p) {
+  const how = ROUTE[p.route] || ROUTE.tor;
+  if (p.via === "no_filters")
+    return `Your node doesn't share block filters, so other peers send them ${how}. Headers and blocks come from your node, or from those peers where it has pruned them.`;
+  if (p.via === "pruned_node") return `Your node is pruned: other peers send the blocks it no longer has ${how}.`;
+  if (p.via === "no_index")
+    return `Your node has no block filter index, so other peers send the filters ${how}. Blocks, unconfirmed payments and fees come from your node, and payments are sent through it.`;
+  if (p.via === "no_index_pruned")
+    return `Your node is pruned and has no block filter index, so other peers send the filters ${how}, and any old blocks it no longer has. Recent blocks, unconfirmed payments and fees come from your node, and payments are sent through it.`;
+  if (p.via === "pruned")
+    return `Your node has pruned these blocks, so other peers send them ${how}${server.decoys ? ", each mixed with random other blocks" : ""}.`;
+  return "";
+}
+const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 // On the network: the step with its bar and percent, which step of how
 // many, and the time left for the whole sync once there's enough to go on.
 // Before anything can be measured the bar sweeps instead.
-function syncCard() {
-  const p = progress || { step: "connecting", percent: 0, height: 0, first: false, steps: 4, overall: 0, peers: 0, peers_needed: 2 };
-  const measured = p.step !== "connecting" && p.percent !== null;
-  const pct = p.percent === null ? `block ${p.height.toLocaleString("en-US")}` : measured ? `${p.percent}%` : "";
-  const once = p.first && p.step === "checking" ? " · only needed once" : "";
-  return `<span class="sync">
-    <span class="sync-row"><b>${STEP_NAME[p.step](p)}</b><span>${pct}</span></span>
-    <span class="sync-bar${measured ? "" : " busy"}"><i style="width:${measured ? Math.max(p.percent, 2) : 100}%"></i></span>
-    <span class="sync-row sync-note"><span>Step ${STEP_NO[p.step]} of ${p.steps}${once}</span><span>${timeLeft()}</span></span>
+// The sync card is built once and then updated in place: rebuilt on every
+// progress event, its spinner and bar restarted each time, and a click on
+// the date's pencil was lost when the button was replaced under the pointer.
+const SYNC_CARD = `<span class="sync">
+    <span class="sync-row"><b data-k="name"></b><span data-k="pct"></span></span>
+    <span class="sync-bar" data-k="bar"><i></i></span>
+    <span class="sync-row sync-note"><span data-k="which"></span><span data-k="left"></span></span>
+    <span class="sync-row sync-note sync-wrap" data-k="note-row"><span data-k="note"></span></span>
+    <span class="sync-row sync-note sync-wrap sync-date" data-k="date-row"><span data-k="date"></span><button class="link" data-act="birthday" aria-label="Change when the wallet was created" title="Change the date"><svg><use href="#i-edit"/></svg></button></span>
   </span>`;
+function updateSync(root) {
+  const p = progress || { step: "connecting", percent: 0, height: 0, first: false, number: 1, steps: 4, overall: 0, peers: 0, peers_needed: 2 };
+  const k = (name) => root.querySelector(`[data-k="${name}"]`);
+  const set = (name, text) => {
+    if (k(name).textContent !== text) k(name).textContent = text;
+  };
+  const measured = p.step !== "connecting" && p.percent !== null;
+  set("name", STEP_NAME[p.step](p));
+  set("pct", p.percent === null ? `block ${p.height.toLocaleString("en-US")}` : measured ? `${p.percent}%` : "");
+  const bar = k("bar");
+  bar.classList.toggle("busy", !measured);
+  bar.firstElementChild.style.width = `${measured ? Math.max(p.percent, 2) : 100}%`;
+  const once = p.first && p.step === "checking" ? "Only needed once" : "";
+  // the blocks that match, part of checking: from other peers
+  const [got, of] = p.fetching || [];
+  const fetching = of
+    ? `Getting matching block ${Math.min(got + 1, of)} of ${of}`
+    : p.peer_filters && p.step === "checking"
+      ? "Getting block filters from peers"
+      : "";
+  set("which", [p.steps > 1 ? `Step ${p.number} of ${p.steps}` : "", fetching || once].filter(Boolean).join(" · "));
+  set("left", timeLeft());
+  const note = viaNote(p);
+  k("note-row").hidden = !note;
+  set("note", note);
+  // the first scan, with a creation date set: the date, and a way to change it
+  k("date-row").hidden = !(p.first && birthday);
+  set("date", birthday ? `Wallet created ${DATE.format(new Date(birthday))}` : "");
 }
 const NETWORK = {
   syncing: () => ({
     text: "",
-    html: syncCard(),
-    actions: progress?.step === "checking" && progress.first ? [["skip", "link", null, "Skip: this wallet is new"]] : undefined,
+    sync: true,
+    // the first scan of past blocks: skip it, or start it nearer the wallet's
+    // creation; with a date set, the card shows the date instead
+    actions: progress?.first && progress.step !== "connecting" && !birthday
+      ? [...(progress.step === "checking" ? [["skip", "link", null, "Skip: this wallet is new"]] : []), ["birthday", "link", null, "Set when it was created"]]
+      : undefined,
   }),
-  ok: () => ({ text: "Bitcoin you receive shows up here once it's in a block." }),
-  failed: () => ({ title: "Can't reach the Bitcoin network", text: "Your wallet is fine. Check your connection, or pick another option in Settings." }),
+  // your node's mempool shows a payment at once; the network only once it's in a block
+  ok: () => (server.url.startsWith("bitcoind") ? {} : { text: "Bitcoin you receive shows up here once it's in a block." }),
+  // a reason Dove knows (say, your node doesn't share filters) in its own words
+  failed: () => {
+    const [reason, reach] = friendly(syncError);
+    return !syncError || reach
+      ? { title: "Can't reach the Bitcoin network", text: "Your wallet is fine. Check your connection, or pick another option in Settings." }
+      : { title: "Can't sync", text: escapeHtml(reason) };
+  },
 };
+const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 function renderEmpty() {
   const el = $("txs-empty");
   el.hidden = (current?.txs.length ?? 0) > 0;
   if (el.hidden) return;
   const base = EMPTY[syncState] || EMPTY.ok;
   const st = onNetwork() ? { ...base, ...(NETWORK[syncState] || NETWORK.ok)() } : base;
-  el.innerHTML = `<span class="empty-badge${st.spin ? " spin" : ""}${st.tone ? " " + st.tone : ""}"><svg><use href="#${st.icon}"/></svg></span>
-    <b>${st.title}</b>${st.text ? `<span>${st.text}</span>` : ""}${st.html || ""}
+  const html = `<span class="empty-badge${st.spin ? " spin" : ""}${st.tone ? " " + st.tone : ""}"><svg><use href="#${st.icon}"/></svg></span>
+    <b>${st.title}</b>${st.text ? `<span>${st.text}</span>` : ""}${st.sync ? SYNC_CARD : ""}
     ${st.actions ? `<span class="empty-actions">${st.actions
       .map(([act, cls, icon, label]) => `<button class="${cls}" data-act="${act}">${icon ? `<svg><use href="#${icon}"/></svg>` : ""}${label}</button>`)
       .join("")}</span>` : ""}`;
-  for (const b of el.querySelectorAll("button"))
-    b.onclick = () => ({ receive: () => $("w-receive").click(), retry: sync, settings: () => $("w-settings").click(), skip: skipScan })[b.dataset.act]();
+  // only what changed: the same card stays, and only its numbers move
+  if (el.dataset.html !== html) {
+    el.dataset.html = html;
+    el.innerHTML = html;
+    for (const b of el.querySelectorAll("button"))
+      b.onclick = () => ({ receive: () => $("w-receive").click(), retry: sync, settings: () => $("w-settings").click(), skip: skipScan, birthday: openBirthday })[b.dataset.act]();
+  }
+  const card = el.querySelector(".sync");
+  if (card) updateSync(card);
 }
 
 function linked(o) {
@@ -572,17 +644,30 @@ listen("sync-progress", ({ payload }) => {
 });
 let inflight = null;
 let syncRun = 0; // a newer sync supersedes (and stops) an older one
+// "45 s", "4 min 12 s", "1 h 5 min"
+function took(ms) {
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ${s % 60} s`;
+  return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
+}
 async function sync() {
   const run = ++syncRun;
   button($("w-sync"), "Refreshing…", true);
   progress = null;
   syncStarted = Date.now();
+  $("w-synced").hidden = true;
   syncState = "syncing";
   renderEmpty();
   try {
     const o = await (inflight = call("sync"));
     if (run !== syncRun) return;
     syncState = "ok";
+    scanned = true;
+    // how long this whole sync took, from the tap (or the start) to done
+    $("w-synced").textContent = `Synced in ${took(Date.now() - syncStarted)}`;
+    $("w-synced").title = `Finished at ${new Date().toLocaleTimeString()}`;
+    $("w-synced").hidden = false;
     renderOverview(o);
     // payments just found may move Receive on, or allow more new addresses
     if (currentView === "receive") call("receive_address").then(showReceive, () => {});
@@ -590,6 +675,7 @@ async function sync() {
   } catch (e) {
     if (run !== syncRun || String(e) === "stopped") return error(""); // superseded or skipped: another sync follows
     syncState = "failed";
+    syncError = String(e);
     // with nothing to list, the Activity card says it; otherwise the error line does
     if (!current?.txs.length) error("");
     renderEmpty();
@@ -648,11 +734,123 @@ $("conn").onclick = () => $("w-settings").click();
 $("w-settings").onclick = () => {
   show("settings");
   $("set-url").value = modeOf(server) === "own" ? server.url : "";
-  $("set-proxy").value = modeOf(server) === "own" ? server.proxy : "";
+  $("set-proxy").value = modeOf(server) === "own" && server.proxy !== "tor" ? server.proxy : "";
+  $("set-tor").checked = torOf(server);
+  $("set-decoys").checked = !!server.decoys;
+  $("set-waits").checked = !!server.waits;
+  $("set-advanced").open = !!server.decoys || !!server.waits;
   pickSetServer(modeOf(server));
   $("set-ok").hidden = true;
   $("set-backup").hidden = !current?.multisig;
   passwordSection();
+  $("bd-date").value = birthday;
+  $("bd-ok").hidden = true;
+  $("bd-clear").hidden = !birthday;
+  $("set-rescan").hidden = !scanned;
+  bdReset();
+};
+// An earlier date has the next sync check the blocks from it up to the old
+// one: once the wallet has synced, saving one takes a second tap. A later
+// one checks nothing again, and what was found stays.
+let scanned = false;
+const earlier = (date) => date < birthday; // "" is 2017, before any date
+function bdReset() {
+  $("set-rescan").dataset.sure = "";
+  $("set-rescan").classList.remove("danger");
+  $("set-rescan").textContent = "Sync from scratch";
+  $("bd-clear").dataset.sure = "";
+  $("bd-clear").classList.remove("danger");
+  $("bd-clear").textContent = "Clear date";
+  $("bd-save").dataset.sure = "";
+  $("bd-save").querySelector("span").textContent = "Save date";
+}
+// a date field can't be emptied in every webview: clear it and save
+$("bd-clear").onclick = () => {
+  if (scanned && $("bd-clear").dataset.sure !== "1") {
+    $("bd-clear").dataset.sure = "1";
+    $("bd-clear").classList.add("danger");
+    $("bd-clear").textContent = "Tap again to clear: the blocks from 2017 up to the old date are checked, which can take a long time";
+    return;
+  }
+  bdReset();
+  $("bd-date").value = "";
+  $("bd-save").dataset.sure = "1"; // asked already
+  $("bd-form").requestSubmit();
+};
+$("bd-date").oninput = bdReset;
+// from the first scan's card: Settings, at the wallet's creation date
+function openBirthday() {
+  $("w-settings").click();
+  $("bd-form").scrollIntoView({ block: "center" });
+  $("bd-date").focus();
+}
+$("bd-form").onsubmit = async (ev) => {
+  ev.preventDefault();
+  const date = $("bd-date").value.trim();
+  if (scanned && earlier(date) && $("bd-save").dataset.sure !== "1") {
+    $("bd-save").dataset.sure = "1";
+    $("bd-save").querySelector("span").textContent = `Tap again: the blocks from ${date ? "this date" : "2017"} up to the old one are checked`;
+    return;
+  }
+  const was = birthday;
+  $("bd-save").dataset.sure = "";
+  button($("bd-save"), "Saving…", true);
+  try {
+    const r = await call("set_birthday", { date });
+    birthday = date;
+    $("bd-clear").hidden = !birthday;
+    const from = !date ? "2017" : r.height ? `block ${r.height.toLocaleString("en-US")}` : "";
+    $("bd-ok").textContent = !scanned
+      ? !date
+        ? "Saved. The first sync looks at every block since 2017."
+        : r.height
+          ? `Saved. The first sync looks from block ${r.height.toLocaleString("en-US")} on.`
+          : "Saved. Test networks are short, so Dove still looks from their first block."
+      : date === was
+        ? "Saved."
+        : date < was
+          ? from
+            ? `Saved. The next sync checks the blocks from ${from} up to where it looked before.`
+            : "Saved. Test networks are short, so Dove already looked from their first block."
+          : "Saved. Nothing to check again: the payments found stay.";
+    $("bd-ok").hidden = false;
+    current = await call("startup").then((s) => {
+      scanned = s.scanned;
+      return s.wallet || current;
+    });
+    $("set-rescan").hidden = !scanned;
+    if (current) renderOverview(current);
+    sync();
+  } catch (_) {
+    // shown in the error line
+  } finally {
+    button($("bd-save"), "Save date", false);
+  }
+};
+// Everything again: what syncs found is forgotten (and the kept block
+// headers), then a sync from the creation date. Two taps.
+$("set-rescan").onclick = async () => {
+  if ($("set-rescan").dataset.sure !== "1") {
+    $("set-rescan").dataset.sure = "1";
+    $("set-rescan").classList.add("danger");
+    $("set-rescan").textContent = "Tap again: Dove forgets what syncs found and looks for your payments all over again, which can take a long time";
+    return;
+  }
+  bdReset();
+  try {
+    await call("rescan_all");
+    $("bd-ok").textContent = "Starting over: the next sync looks for your payments all over again.";
+    $("bd-ok").hidden = false;
+    current = await call("startup").then((s) => {
+      scanned = s.scanned;
+      return s.wallet || current;
+    });
+    $("set-rescan").hidden = !scanned;
+    if (current) renderOverview(current);
+    sync();
+  } catch (_) {
+    // shown in the error line
+  }
 };
 window.__TAURI__.app.getVersion().then((v) => { $("set-version").textContent = `Dove ${v}`; }, () => {});
 
@@ -709,11 +907,46 @@ $("b-form").onsubmit = async (ev) => {
 
 // ---- settings
 let setServer = "public";
+// each kind of server's usual address on the wallet's network: picking one
+// fills it in with the host selected, to type over
+const RPC_PORTS = { bitcoin: 8332, testnet: 18332, testnet4: 48332, signet: 38332, regtest: 18443 };
+const HOST = "192.168.1.10";
+const LOCAL = "127.0.0.1";
+function serverExample(kind) {
+  const rpc = RPC_PORTS[current?.network] || RPC_PORTS.bitcoin;
+  return {
+    // on this computer: no login, Dove reads the node's cookie
+    bitcoind: `bitcoind://${LOCAL}:${rpc}`,
+    electrum: `ssl://${HOST}:50002`,
+  }[kind];
+}
+for (const b of $("set-examples").querySelectorAll("button")) {
+  b.onclick = () => {
+    const url = serverExample(b.dataset.kind);
+    const input = $("set-url");
+    input.value = url;
+    input.focus();
+    const host = url.includes(HOST) ? HOST : LOCAL;
+    const at = url.indexOf(host);
+    input.setSelectionRange(at, at + host.length);
+  };
+}
 function pickSetServer(kind) {
   setServer = kind;
   for (const r of document.querySelectorAll("[name=set-mode]")) r.checked = r.value === kind;
   $("set-own").hidden = kind !== "own";
+  for (const b of $("set-examples").querySelectorAll("button")) b.querySelector(":scope > code").textContent = serverExample(b.dataset.kind);
+  // a proxy of your own only stands in for Tor
+  $("set-proxy-row").hidden = $("set-tor").checked;
+  // a public server sends no blocks; waits need Tor or a proxy
+  $("set-advanced").hidden = kind === "public";
+  $("set-waits").disabled = !viaProxy();
 }
+function viaProxy() {
+  return $("set-tor").checked || (setServer === "own" && $("set-proxy").value.trim() !== "");
+}
+$("set-tor").onchange = () => pickSetServer(setServer);
+$("set-proxy").oninput = () => ($("set-waits").disabled = !viaProxy());
 for (const r of document.querySelectorAll("[name=set-mode]"))
   r.onchange = () => {
     pickSetServer(r.value);
@@ -721,17 +954,29 @@ for (const r of document.querySelectorAll("[name=set-mode]"))
   };
 $("set-form").onsubmit = async (ev) => {
   ev.preventDefault();
+  const tor = $("set-tor").checked;
+  const proxy = tor ? "tor" : setServer === "own" ? $("set-proxy").value.trim() : "";
+  const blocks = { decoys: $("set-decoys").checked, waits: $("set-waits").checked };
   const next =
-    setServer === "private" ? PRIVATE : setServer === "own" ? { url: $("set-url").value.trim(), proxy: $("set-proxy").value.trim() } : PUBLIC;
+    setServer === "private"
+      ? { ...PRIVATE, proxy, ...blocks }
+      : setServer === "own"
+        ? { url: $("set-url").value.trim(), proxy, ...blocks }
+        : { ...PUBLIC, proxy, ...blocks };
   if (setServer === "own" && !next.url) return error("Enter your server's address, or pick another option.");
-  button($("set-save"), setServer === "private" ? "Starting Tor…" : "Checking the server…", true);
+  // p2p:// with no node is Private's: here it has to name your node
+  if (setServer === "own" && /^p2p(:\/\/)?\/*$/i.test(next.url))
+    return error("Enter your node's address and port, like p2p://192.168.1.10:8333. For peers found on the network, pick Private.");
+  button($("set-save"), tor ? "Starting Tor…" : "Checking the server…", true);
   try {
     const r = await call("set_server", next);
     server = next;
     renderConn();
-    $("set-ok").textContent = r
-      ? `Connected and saved. Fees now ${r.fast} / ${r.normal} / ${r.slow} sat/vB.`
-      : "Saved. Dove now finds your payments on the Bitcoin network.";
+    $("set-ok").textContent = r.rates
+      ? `Connected and saved. Fees now ${r.rates.fast} / ${r.rates.normal} / ${r.rates.slow} sat/vB.${r.about ? " " + r.about : ""}`
+      : r.about
+        ? `Connected and saved. ${r.about}`
+        : "Saved. Dove now finds your payments on the Bitcoin network.";
     $("set-ok").hidden = false;
     sync();
   } catch (_) {
@@ -1085,22 +1330,25 @@ function openReady() {
   $("ready-txid").textContent = shortId(waiting);
   $("ready-txid").title = waiting;
   $("ready-server").hidden = true;
+  $("ready-direct").hidden = true;
 }
 $("w-waiting").onclick = openReady;
-// viaServer: after Tor or its peers failed, through the wallet's server after all
-async function broadcast(viaServer) {
-  const buttons = [$("ready-send"), $("ready-server")];
+// Payments go to peers over Tor whatever Use Tor says (or through your own
+// SOCKS5 proxy): quick, and what ties a transaction to an IP address. via,
+// after that failed: "server" (the wallet's), or "direct" (peers, from here).
+async function broadcast(via = "") {
+  const buttons = [$("ready-send"), $("ready-server"), $("ready-direct")];
   buttons.forEach((b) => (b.disabled = true));
   const status = $("ready-sending");
   status.hidden = false;
-  let tor = false;
+  let how = ""; // "tor", "proxy" or "server"
   try {
-    if (!viaServer) {
+    if (!via) {
       status.textContent = "Connecting to Tor…";
-      tor = await call("tor_ready");
+      how = await call("tor_ready");
     }
-    status.textContent = tor ? "Sending over Tor. This can take a minute or two." : "Sending…";
-    const txid = await call("broadcast_signed", { viaServer });
+    status.textContent = how === "tor" ? "Sending over Tor. This can take a minute or two." : "Sending…";
+    const txid = await call("broadcast_signed", { via });
     waiting = null;
     show("sent");
     $("sent-txid").textContent = groups(txid);
@@ -1110,16 +1358,20 @@ async function broadcast(viaServer) {
     // what sending over Tor avoids. The ID can be looked up anywhere.
     sync();
   } catch (_) {
-    // shown in the error line; Tor may be blocked here, so offer the server,
-    // if there is one: Private has none, its broadcast goes over Tor too
-    if (!viaServer && modeOf(server) !== "private") $("ready-server").hidden = false;
+    // shown in the error line; Tor may be blocked here, so offer the
+    // server, if there is one (Private has none), and peers directly
+    if (!via && how !== "server") {
+      $("ready-server").hidden = modeOf(server) === "private";
+      $("ready-direct").hidden = false;
+    }
   } finally {
     buttons.forEach((b) => (b.disabled = false));
     status.hidden = true;
   }
 }
-$("ready-send").onclick = () => broadcast(false);
-$("ready-server").onclick = () => broadcast(true);
+$("ready-send").onclick = () => broadcast();
+$("ready-server").onclick = () => broadcast("server");
+$("ready-direct").onclick = () => broadcast("direct");
 
 async function copyText(text) {
   try {
@@ -1198,6 +1450,8 @@ $("pw-remove").onclick = async () => {
 
 function started(s) {
   server = s.server;
+  birthday = s.birthday || "";
+  scanned = s.scanned;
   renderConn();
   hasPassword = s.has_password;
   if (s.locked) {

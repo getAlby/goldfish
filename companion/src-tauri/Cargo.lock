@@ -625,16 +625,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bdk_kyoto"
-version = "0.19.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f51399b3cb0bfb4448e3f7caf3ec58b1be3f8a240adaf5664c0b54f5e62d0651"
-dependencies = [
- "bdk_wallet",
- "bip157",
-]
-
-[[package]]
 name = "bdk_tx"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3167,11 +3157,12 @@ dependencies = [
  "base64 0.22.1",
  "bdk_electrum",
  "bdk_esplora",
- "bdk_kyoto",
  "bdk_wallet",
+ "bip157",
  "minreq",
  "nokhwa",
  "qrcode",
+ "rand 0.8.8",
  "rqrr",
  "rxing",
  "serde",
