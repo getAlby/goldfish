@@ -96,6 +96,7 @@
   .pick { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 16px; }
   .pick > div { background: var(--raised); border-radius: 24px; padding: 28px; }
   .pick > div.us { background: var(--tint); }
+  .pick h3 .mark { height: 20px; width: auto; margin-right: 10px; vertical-align: -3px; }
   .pick ul { margin: 10px 0 0; padding-left: 20px; color: var(--muted); font-size: 16px; }
   .pick li { margin: 6px 0; }
   .pick > div { display: flex; flex-direction: column; align-items: flex-start; }
@@ -201,7 +202,7 @@
   <h2>Which one for you</h2>
   <div class="pick">
     <div class="us">
-      <h3>Goldfish, if you want</h3>
+      <h3><img class="mark" src="../../wallet/goldfish-mark.svg" alt="">Goldfish, if you want</h3>
       <ul>
         <li>The fewest parts: one board and a case</li>
         <li>No pins to fit and nothing to solder</li>
