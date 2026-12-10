@@ -88,14 +88,14 @@ jobs:
       - name: App builds
         run: cargo build --locked
 
-  # An AppImage of every master and PR build, to try a change without building
-  # it: it's under Artifacts on the run's page. Built the way the release
-  # builds its own (companion-release.yml: same runner, tauri-cli and checked
-  # AppImage tools; keep the two in step), but with a cached tauri-cli and no
-  # attestation, so it's for testing, not a release.
+  # A .deb of every master and PR build, to try a change without building it:
+  # it's under Artifacts on the run's page. Built with the release's runner and
+  # tauri-cli (companion-release.yml; keep the two in step), but with a cached
+  # tauri-cli and no attestation, so it's for testing, not a release. A .deb
+  # and not the AppImage: Tauri packs a .deb itself, with no downloaded tool.
   package:
-    name: Companion AppImage to try
-    runs-on: ubuntu-22.04   # the oldest glibc the AppImage then runs on
+    name: Companion .deb to try
+    runs-on: ubuntu-22.04   # as the release: the oldest glibc it then runs on
     defaults:
       run:
         working-directory: companion/src-tauri
@@ -114,41 +114,24 @@ jobs:
             ~/.cargo/.crates.toml
             ~/.cargo/.crates2.json
           key: cargo-package-${{ hashFiles('companion/src-tauri/Cargo.lock') }}
-      # Tauri on Linux needs WebKitGTK; the camera's V4L2 bindings need libclang;
-      # the AppImage step runs linuxdeploy, which needs FUSE or file.
+      # Tauri on Linux needs WebKitGTK; the camera's V4L2 bindings need libclang.
       - run: >-
           sudo apt-get update && sudo apt-get install -y
           libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
-          librsvg2-dev libclang-dev libfuse2 file
+          librsvg2-dev libclang-dev
       - run: cargo install tauri-cli --version 2.12.6 --locked
-      - name: Fetch the AppImage tools, checked against appimage-tools.sha256
-        run: |
-          dir=~/.cache/tauri && mkdir -p "$dir"
-          while read -r sum name url; do
-            curl -fsSL -o "$dir/$name" "$url"
-            echo "$sum  $dir/$name" | sha256sum -c
-            chmod +x "$dir/$name"
-          done < <(grep -v '^#' ../appimage-tools.sha256)
-      - run: cargo tauri build --ci --bundles appimage -- --locked
-      - name: Check Tauri fetched no tool beyond the checked ones
-        run: |
-          # The two .sh plugins are embedded in tauri-bundler, not downloaded.
-          for f in ~/.cache/tauri/*; do
-            n=$(basename "$f")
-            case "$n" in linuxdeploy-plugin-gtk.sh|linuxdeploy-plugin-gstreamer.sh) continue ;; esac
-            grep -q "  $n  " ../appimage-tools.sha256 || { echo "Not in appimage-tools.sha256: $n"; exit 1; }
-          done
+      - run: cargo tauri build --ci --bundles deb -- --locked
       # Named after the commit it was built from: a PR's head, not the merge commit CI checks out.
-      - name: Collect the AppImage
+      - name: Collect the .deb
         env:
           COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           v=$(jq -r .version tauri.conf.json)
           mkdir -p dist
-          cp "target/release/bundle/appimage/Dove_${v}_amd64.AppImage" "dist/dove-$v-${COMMIT:0:7}-x86_64.AppImage"
+          cp "target/release/bundle/deb/Dove_${v}_amd64.deb" "dist/dove-$v-${COMMIT:0:7}-amd64.deb"
           (cd dist && sha256sum * | tee -a "$GITHUB_STEP_SUMMARY")
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dove-x86_64-AppImage
+          name: dove-amd64-deb
           path: companion/src-tauri/dist/*
           if-no-files-found: error
