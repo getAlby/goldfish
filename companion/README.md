@@ -11,8 +11,9 @@ Status: 0.2, in Tauri 2, tried on Linux: single-sig native segwit
 macOS and Windows builds; CI builds them, but nobody has scanned a QR with
 them on a real Mac or PC yet. The macOS one is signed with Alby's Developer
 ID and notarized by Apple; the Windows one isn't signed yet, so SmartScreen
-warns before the first start. Not for real funds; the guides still use
-Sparrow.
+warns before the first start. The first-use guide (`start/`) gives Dove's
+steps by default, with Sparrow's behind a toggle; its button and screen names
+must match `ui/`.
 
 ## Rules
 
