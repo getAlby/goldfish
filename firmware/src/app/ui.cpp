@@ -794,7 +794,8 @@ static void scan_tick(lv_timer_t *) {
         return;
     }
     if (cam_err) { scan_status("Camera is back", "Show the QR again", TEXT); cam_err = false; }
-    if (w != qr_w || h != qr_h) {
+    bool first_frame = w != qr_w || h != qr_h;
+    if (first_frame) {
         if (!qrscan_init(w, h)) { scan_status("Camera error", "Restart the device", RED); return; }
         qr_w = w; qr_h = h;
     }
@@ -802,6 +803,16 @@ static void scan_tick(lv_timer_t *) {
         for (int x = 0; x < PREV_W; x++)
             preview_buf[y * PREV_W + x] = frame[(y * h / PREV_H) * w + (x * w / PREV_W)];
     lv_obj_invalidate(preview_img);
+
+#ifdef __EMSCRIPTEN__
+    // The demo card is already in focus on the first frame. Let the visitor
+    // see it in the camera before the normal QR check takes them to the wallet.
+    if (scan_mode == SCAN_CONFIRM) {
+        static uint32_t preview_started;
+        if (first_frame) preview_started = lv_tick_get();
+        if (lv_tick_elaps(preview_started) < 3000) return;
+    }
+#endif
 
     static QrPayload p;   // static: 3KB is a lot of stack on the RP2350
     uint32_t t = lv_tick_get();
