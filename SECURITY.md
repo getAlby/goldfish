@@ -32,6 +32,10 @@ Only the latest release is fixed.
   loaded seed, an output counts as change only if the seed re-derives that
   exact script, and multisig scripts come from the confirmed descriptor, never
   the PSBT. See [`firmware/README.md`](firmware/README.md).
+- A multisig descriptor is only as trustworthy as the wallet app it came
+  from when you set the wallet up. The device checks that its own key is in
+  it, but the other keys' fingerprints are only labels. Check the first
+  address on another cosigner device too.
 - Signing shows what gets signed: you step through every output (full
   address, amount) and the fee before you can confirm.
 - New seeds come only from what you enter (dice rolls, coin flips or drawn
