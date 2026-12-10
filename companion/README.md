@@ -244,7 +244,7 @@ Sparrow.
   after that Dove keeps what it found (see Settings), so later syncs,
   after a restart too, check only blocks since the last one. No mempool:
   an incoming payment shows once it is in a block. Fee suggestions are
-  what the last three blocks paid on average. Each sync, broadcast and fee
+  what the last three blocks paid on average, at least 0.1 sat/vB. Each sync, broadcast and fee
   lookup runs only for as long as it needs.
 - Your own Bitcoin Core over its RPC (`src/node.rs`), pruned or not, with
   no Electrum, Esplora or Core wallet in between (nothing is imported, the

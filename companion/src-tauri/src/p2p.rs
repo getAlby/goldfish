@@ -827,7 +827,8 @@ impl P2p {
                 return Err("no fee estimates".into());
             }
             rates.sort_by(|a, b| a.partial_cmp(b).unwrap());
-            let round = |r: f64| (r.max(1.0) * 10.0).ceil() / 10.0;
+            // 0.1 sat/vB is what current nodes relay, as for your own Core
+            let round = |r: f64| (r.max(0.1) * 10.0).ceil() / 10.0;
             let (slow, normal, fast) = (rates[0], rates[rates.len() / 2], rates[rates.len() - 1]);
             Ok(FeeRates { fast: round(fast), normal: round(normal), slow: round(slow) })
         }))
