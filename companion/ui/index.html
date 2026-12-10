@@ -420,18 +420,21 @@
 
     <!-- Signed -->
     <section id="v-ready" class="status" hidden>
+      <header class="bar"><button class="back" aria-label="Close"><svg><use href="#i-back"/></svg></button></header>
       <div class="status-body">
         <div class="badge green"><svg><use href="#i-check"/></svg></div>
         <h1 class="display">Signed</h1>
-        <p class="para">Nothing is sent until you broadcast. <b>Later</b> keeps it here until you close the app.</p>
+        <p class="para">Nothing is sent until you broadcast.</p>
         <dl class="card kv"><dt>Transaction</dt><dd class="mono" id="ready-txid"></dd></dl>
+        <div class="row">
+          <button id="ready-copy" class="secondary"><svg><use href="#i-copy"/></svg><span>Copy signed transaction</span></button>
+        </div>
       </div>
       <div class="actions">
         <p class="hint" id="ready-sending" role="status" hidden></p>
         <button id="ready-send" class="primary wide">Broadcast</button>
         <button id="ready-server" class="link center-block" hidden>Send through your server instead</button>
         <button id="ready-direct" class="link center-block" hidden>Send directly instead (peers see your IP address)</button>
-        <button class="link center-block back">Later</button>
       </div>
     </section>
 
