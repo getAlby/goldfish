@@ -750,7 +750,8 @@ function settingsPage(page) {
     $("row-password").textContent = hasPassword ? "On" : "Off";
     $("set-backup").hidden = !current?.multisig;
   }
-  if (page === "find") {
+  // while a save runs, the form keeps what it is saving
+  if (page === "find" && !$("set-save").disabled) {
     $("set-url").value = modeOf(server) === "own" ? server.url : "";
     $("set-proxy").value = modeOf(server) === "own" && server.proxy !== "tor" ? server.proxy : "";
     $("set-tor").checked = torOf(server);
