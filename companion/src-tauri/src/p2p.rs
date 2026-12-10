@@ -26,7 +26,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use bdk_wallet::bitcoin::p2p::ServiceFlags;
-use bdk_wallet::bitcoin::{BlockHash, FeeRate, Network, Transaction, Txid};
+use bdk_wallet::bitcoin::{BlockHash, Network, Transaction, Txid};
 use bdk_wallet::Wallet;
 use bip157::chain::{BlockHeaderChanges, ChainState};
 use bip157::{tokio, Builder as NodeBuilder, Event, HashCheckpoint, Requester, Socks5Proxy, TrustedPeer};
@@ -254,12 +254,6 @@ const PROXY_RESPONSE_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// How long a broadcast waits for a peer to ask for the transaction.
 const SEND_TIMEOUT: Duration = Duration::from_secs(120);
-/// How long after the first peer connects its minimum fee (`feefilter`) is
-/// awaited before checking against it: it comes right after the handshake.
-const FEEFILTER_WAIT: Duration = Duration::from_secs(3);
-/// Above this a `feefilter` says the node takes nothing for now (one still
-/// syncing announces 21 million BTC), not what the network accepts.
-const FEEFILTER_CAP: FeeRate = FeeRate::from_sat_per_kwu(250_000); // 1000 sat/vB
 
 #[derive(Clone, Debug)]
 pub struct P2p {
@@ -910,14 +904,13 @@ pub fn broadcast_start(wallet: &Wallet) -> HashCheckpoint {
     }
 }
 
-/// Send `tx` to peers; done once one of them has asked for it. A peer asks
-/// for any transaction it hears of, but drops one that pays less than it
-/// accepts, so before anything goes out `fee_rate` (when the wallet knows
-/// it) is checked against the highest minimum the connected peers announced
-/// (`feefilter`): refused there, nothing was sent, so a new payment can't
-/// end up paying twice. A transaction no node accepts for another reason (a
-/// coin already spent) still counts as sent, and shows as pending until its
-/// fee is raised or it's replaced.
+/// Send `tx` to peers; done once one of them has asked for it, as most
+/// wallets count it. A peer asks for any transaction it hears of, so one
+/// that nodes drop (a fee below what some accept, a coin already spent)
+/// still counts as sent and shows as pending until it confirms or is
+/// replaced (Speed up). There's no reliable check before: peers don't say
+/// why they drop one, and kyoto gives only the highest minimum fee among
+/// them, which an older node (1 sat/vB) sets above what most relay.
 /// `proxy` is the built-in Tor's SOCKS5 address (every connection gets a
 /// circuit of its own); start from [`broadcast_start`]. `step` hears
 /// "peers" (looking for one to take it), then "taken" (one asked for it).
@@ -926,16 +919,15 @@ pub fn broadcast(
     start: HashCheckpoint,
     proxy: Option<SocketAddr>,
     tx: &Transaction,
-    fee_rate: Option<FeeRate>,
     step: impl Fn(&'static str) + Send + 'static,
 ) -> Res<Txid> {
     let tx = tx.clone();
     // on a thread of its own: the node's runtime can't start inside the
     // caller's (Tauri runs commands on a tokio runtime)
-    std::thread::spawn(move || send(network, start, proxy, tx, fee_rate, step)).join().map_err(|_| "the broadcast stopped unexpectedly".to_string())?
+    std::thread::spawn(move || send(network, start, proxy, tx, step)).join().map_err(|_| "the broadcast stopped unexpectedly".to_string())?
 }
 
-fn send(network: Network, start: HashCheckpoint, proxy: Option<SocketAddr>, tx: Transaction, fee_rate: Option<FeeRate>, step: impl Fn(&'static str)) -> Res<Txid> {
+fn send(network: Network, start: HashCheckpoint, proxy: Option<SocketAddr>, tx: Transaction, step: impl Fn(&'static str)) -> Res<Txid> {
     let txid = tx.compute_txid();
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().map_err(err)?;
     rt.block_on(async move {
@@ -958,27 +950,11 @@ fn send(network: Network, start: HashCheckpoint, proxy: Option<SocketAddr>, tx: 
         let running = tokio::spawn(node.run());
         let result = async {
             step("peers");
-            let deadline = tokio::time::Instant::now() + SEND_TIMEOUT;
-            let late = || "No peer took it in time. Try Broadcast again in a few minutes.".to_string();
-            if let Some(rate) = fee_rate {
-                // nothing is queued yet, so nothing goes out while waiting
-                while r.peer_info().await.map_err(err)?.is_empty() {
-                    if tokio::time::Instant::now() >= deadline {
-                        return Err(late());
-                    }
-                    tokio::time::sleep(Duration::from_millis(250)).await;
-                }
-                tokio::time::sleep(FEEFILTER_WAIT).await;
-                let min = r.broadcast_min_feerate().await.map_err(err)?;
-                if min <= FEEFILTER_CAP && rate < min {
-                    return Err(format!(
-                        "Peers accept at least {} sat/vB right now. Nothing was sent: make the payment again with a higher fee.",
-                        sat_per_vb(min)
-                    ));
-                }
-            }
             // queued until a peer is connected
-            tokio::time::timeout_at(deadline, r.submit_package(tx.clone())).await.map_err(|_| late())?.map_err(err)?;
+            tokio::time::timeout(SEND_TIMEOUT, r.submit_package(tx.clone()))
+                .await
+                .map_err(|_| "No peer took it in time. Try Broadcast again in a few minutes.".to_string())?
+                .map_err(err)?;
             step("taken");
             Ok(txid)
         }
@@ -987,11 +963,6 @@ fn send(network: Network, start: HashCheckpoint, proxy: Option<SocketAddr>, tx: 
         let _ = running.await;
         result
     })
-}
-
-/// A fee rate as people read it: sat/vB, one decimal, rounded up.
-fn sat_per_vb(r: FeeRate) -> f64 {
-    (r.to_sat_per_kwu() as f64 / 25.0).ceil() / 10.0
 }
 
 fn runtime() -> Res<tokio::runtime::Runtime> {
@@ -1331,11 +1302,6 @@ mod tests {
         assert!(tip_estimate(Network::Signet) > 194_932);
     }
 
-    /// A recent signet block, so the node fetches only a few headers.
-    fn signet_start() -> HashCheckpoint {
-        HashCheckpoint::try_from((194932, "0000014197afc2080256e22cb07ade59fbc1f9360a424ea97f55b38df43c7f08".to_string())).unwrap()
-    }
-
     /// Tauri runs commands on a tokio runtime; a broadcast from there must
     /// fail or succeed, not panic on starting its own. Regtest has no peers
     /// to find, so it ends in an error.
@@ -1344,37 +1310,7 @@ mod tests {
         use bdk_wallet::bitcoin::{absolute::LockTime, transaction::Version};
         let tx = Transaction { version: Version::TWO, lock_time: LockTime::ZERO, input: vec![], output: vec![] };
         let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
-        let r = rt.block_on(async { broadcast(Network::Regtest, HashCheckpoint::from_genesis(Network::Regtest), None, &tx, None, |_| {}) });
+        let r = rt.block_on(async { broadcast(Network::Regtest, HashCheckpoint::from_genesis(Network::Regtest), None, &tx, |_| {}) });
         assert!(r.is_err());
-    }
-
-    /// A transaction paying less than peers accept is refused before it
-    /// goes out, here over the built-in Tor (it spends a coin that doesn't
-    /// exist anyway):
-    /// `cargo test p2p_broadcast_low_fee -- --ignored --nocapture`.
-    #[test]
-    #[ignore]
-    fn p2p_broadcast_low_fee_signet() {
-        use bdk_wallet::bitcoin::{absolute::LockTime, hashes::Hash, transaction::Version, Amount, OutPoint, ScriptBuf, TxIn, TxOut};
-        let tx = Transaction {
-            version: Version::TWO,
-            lock_time: LockTime::ZERO,
-            input: vec![TxIn { previous_output: OutPoint::new(Txid::from_byte_array([7; 32]), 0), ..Default::default() }],
-            output: vec![TxOut { value: Amount::from_sat(10_000), script_pubkey: ScriptBuf::new_op_return([1u8; 8]) }],
-        };
-        crate::tor::set_dir(std::env::temp_dir().join("dove-tor-test"));
-        let t = std::time::Instant::now();
-        let proxy = crate::tor::proxy().unwrap();
-        eprintln!("tor up at {proxy} in {:?}", t.elapsed());
-        let t = std::time::Instant::now();
-        let e = broadcast(Network::Signet, signet_start(), Some(proxy), &tx, Some(FeeRate::ZERO), |s| eprintln!("step {s}")).unwrap_err();
-        eprintln!("{e} after {:?}", t.elapsed());
-        assert!(e.contains("Peers accept at least"), "{e}");
-    }
-
-    #[test]
-    fn fee_rates_read_as_sat_per_vb() {
-        assert_eq!(sat_per_vb(FeeRate::from_sat_per_vb_u32(1)), 1.0);
-        assert_eq!(sat_per_vb(FeeRate::from_sat_per_kwu(26)), 0.2); // 0.104, up
     }
 }
