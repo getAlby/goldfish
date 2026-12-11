@@ -845,7 +845,7 @@ show(0);
       onFirstFrame: () => {
         fig.classList.remove('booting');
         fig.classList.add('screen-ready');
-        powerStatus.textContent = "It's running: tap the screen. Demo only, never type a real seed here.";
+        powerStatus.textContent = 'Demo only, never type a real seed here.';
       },
       onReboot: () => { powerStatus.textContent = 'The device would now restart as a USB drive, to take new firmware.'; },
     }).then((s) => {
