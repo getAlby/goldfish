@@ -1362,9 +1362,127 @@ impl PsbtScanner {
     }
 }
 
+/// Just enough CBOR to read a `crypto-account`.
+enum Cbor {
+    Int(u64),
+    Bytes(Vec<u8>),
+    Bool(bool),
+    Array(Vec<Cbor>),
+    Map(Vec<(Cbor, Cbor)>),
+    Tag(u64, Box<Cbor>),
+    Other,
+}
+
+impl Cbor {
+    fn read(c: &mut &[u8], depth: usize) -> Res<Cbor> {
+        fn take<'a>(c: &mut &'a [u8], n: u64) -> Res<&'a [u8]> {
+            if (c.len() as u64) < n {
+                return Err("damaged CBOR".into());
+            }
+            let (head, rest) = c.split_at(n as usize);
+            *c = rest;
+            Ok(head)
+        }
+        let head = take(c, 1)?[0];
+        let arg = match head & 0x1f {
+            n @ 0..=23 => n as u64,
+            n @ 24..=27 => take(c, 1 << (n - 24))?.iter().fold(0, |a, &b| a << 8 | b as u64),
+            _ => return Err("damaged CBOR".into()),
+        };
+        if depth > 16 {
+            return Err("damaged CBOR".into());
+        }
+        let items = |n: u64, c: &mut &[u8]| (0..n).map(|_| Cbor::read(c, depth + 1)).collect::<Res<Vec<_>>>();
+        Ok(match head >> 5 {
+            0 => Cbor::Int(arg),
+            2 => Cbor::Bytes(take(c, arg)?.to_vec()),
+            3 => {
+                take(c, arg)?;
+                Cbor::Other
+            }
+            4 => Cbor::Array(items(arg, c)?),
+            5 => {
+                let mut map = Vec::new();
+                for _ in 0..arg {
+                    map.push((Cbor::read(c, depth + 1)?, Cbor::read(c, depth + 1)?));
+                }
+                Cbor::Map(map)
+            }
+            6 => Cbor::Tag(arg, Box::new(Cbor::read(c, depth + 1)?)),
+            7 if head == 0xf4 || head == 0xf5 => Cbor::Bool(head == 0xf5),
+            _ => Cbor::Other,
+        })
+    }
+
+    /// The value under a map's integer key.
+    fn get(&self, key: u64) -> Option<&Cbor> {
+        let Cbor::Map(map) = self else { return None };
+        map.iter().find(|(k, _)| matches!(k, Cbor::Int(n) if *n == key)).map(|(_, v)| v)
+    }
+
+    fn int(&self, key: u64) -> Option<u64> {
+        match self.get(key) {
+            Some(Cbor::Int(n)) => Some(*n),
+            _ => None,
+        }
+    }
+
+    /// What a tag wraps, if it is that tag.
+    fn tagged(&self, tag: u64) -> Option<&Cbor> {
+        match self {
+            Cbor::Tag(t, inner) if *t == tag => Some(inner),
+            _ => None,
+        }
+    }
+}
+
+/// The key in a `crypto-account`, the UR SeedSigner shows for Export Xpub,
+/// spelled `[fingerprint/path]xpub…`. An account may hold one key per script
+/// type: the native segwit multisig one (`wsh`) if there, else the first.
+fn account_key(cbor: &[u8]) -> Res<String> {
+    let bad = || "That QR isn't a key Dove can read.".to_string();
+    let account = Cbor::read(&mut &cbor[..], 0)?;
+    let Some(Cbor::Array(outputs)) = account.get(2) else { return Err(bad()) };
+    // an output is a crypto-hdkey (303) inside its script's tags: wsh alone is 401
+    let hdkey = |o: &'_ Cbor, tag| o.tagged(tag).and_then(|o| o.tagged(303)).is_some();
+    let output = outputs.iter().find(|o| hdkey(o, 401)).or(outputs.first()).ok_or_else(bad)?;
+    let mut key = output;
+    while let Cbor::Tag(_, inner) = key {
+        key = inner;
+    }
+    let (Some(Cbor::Bytes(public)), Some(Cbor::Bytes(chain_code))) = (key.get(3), key.get(4)) else { return Err(bad()) };
+    if public.len() != 33 || chain_code.len() != 32 {
+        return Err(bad());
+    }
+    // crypto-coininfo (305): network 1 is testnet
+    let testnet = key.get(5).and_then(|i| i.tagged(305)).and_then(|i| i.int(2)) == Some(1);
+    // crypto-keypath (304): the path as index, hardened pairs, and the key it starts from
+    let origin = key.get(6).and_then(|o| o.tagged(304)).ok_or_else(bad)?;
+    let Some(Cbor::Array(steps)) = origin.get(1) else { return Err(bad()) };
+    let path = steps
+        .chunks(2)
+        .map(|s| match s {
+            [Cbor::Int(i), Cbor::Bool(hardened)] if *i < 1 << 31 => Ok((*i as u32, *hardened)),
+            _ => Err(bad()),
+        })
+        .collect::<Res<Vec<_>>>()?;
+    let fingerprint = origin.int(2).or(account.int(1)).ok_or_else(bad)? as u32;
+    let &(child, hardened) = path.last().ok_or_else(bad)?;
+    let mut raw = Vec::with_capacity(78);
+    raw.extend(if testnet { TPUB } else { XPUB });
+    raw.push(origin.int(3).unwrap_or(path.len() as u64) as u8);
+    raw.extend((key.int(8).unwrap_or(0) as u32).to_be_bytes());
+    raw.extend((child | (hardened as u32) << 31).to_be_bytes());
+    raw.extend(chain_code);
+    raw.extend(public);
+    let path: Vec<String> = path.iter().map(|(i, h)| format!("{i}{}", if *h { "h" } else { "" })).collect();
+    Ok(format!("[{fingerprint:08x}/{}]{}", path.join("/"), base58::encode_check(&raw)))
+}
+
 /// Collects a cosigner's key or a descriptor from what the camera reads: the
-/// text of one QR, or a `bytes` UR in parts, as the backup sheet prints the
-/// descriptor (scanned in any order).
+/// text of one QR, a `bytes` UR in parts, as the backup sheet prints the
+/// descriptor (scanned in any order), or SeedSigner's key, a `crypto-account`
+/// UR in parts, which comes out as `[fingerprint/path]xpub…`.
 #[derive(Default)]
 pub struct TextScanner {
     decoder: ur::Decoder,
@@ -1376,7 +1494,8 @@ impl TextScanner {
     pub fn receive(&mut self, text: &str) -> Res<Option<String>> {
         let t = text.trim();
         let lower = t.to_lowercase();
-        if !lower.starts_with("ur:bytes/") {
+        let account = lower.starts_with("ur:crypto-account/");
+        if !account && !lower.starts_with("ur:bytes/") {
             return Ok(Some(t.to_string()));
         }
         let cbor = match part_indices(&lower) {
@@ -1399,6 +1518,9 @@ impl TextScanner {
                 }
             }
         };
+        if account {
+            return account_key(&cbor).map(Some);
+        }
         String::from_utf8(cbor_unbytes(&cbor)?.to_vec()).map(Some).map_err(err)
     }
 }
@@ -1970,6 +2092,42 @@ mod tests {
             got = scanner.receive(part).unwrap();
         }
         assert_eq!(got.as_deref(), Some(long.as_str()));
+    }
+
+    #[test]
+    fn the_text_scanner_reads_seedsigners_key() {
+        use bdk_wallet::bitcoin::hex::FromHex;
+        // crypto-account CBOR made with urtypes the way SeedSigner's UrXpubQrEncoder
+        // does, for "abandon … about", and the same key as text from embit:
+        // a multisig key, one on testnet, and a single-sig one
+        let vectors = [
+            ("a2011a73c5da0a0281d90191d9012fa4035821021a3bf5fbf737d0f36993fd46dc4913093beb532d654fe0dfd98bd27585dc9f29045820bba0c7ca160a870efeb940ab90d0f4284fea1b5e0d2117677e823fc37e2d576306d90130a301881830f500f500f502f5021a73c5da0a0304081a1cf29716",
+             "[73c5da0a/48h/0h/0h/2h]xpub6DkFAXWQ2dHxq2vatrt9qyA3bXYU4ToWQwCHbf5XB2mSTexcHZCeKS1VZYcPoBd5X8yVcbXFHJR9R8UCVpt82VX1VhR28mCyxUFL4r6KFrf"),
+            ("a2011a73c5da0a0281d90191d9012fa503582103568ea1f36051916ed1b690c39e12a8e70603b280bd30ce5f281f2918a55363aa0458201d4fbebdd967e1af714c0997d38fcf670b5ce9d301c0440bbcc3b6a20eb7721c05d90131a1020106d90130a301881830f501f500f502f5021a73c5da0a0304081abac14839",
+             "[73c5da0a/48h/1h/0h/2h]tpubDFH9dgzveyD8zTbPUFuLrGmCydNvxehyNdUXKJAQN8x4aZ4j6UZqGfnqFrD4NqyaTVGKbvEW54tsvPTK2UoSbCC1PJY8iCNiwTL3RWZEheQ"),
+            ("a2011a73c5da0a0281d90194d9012fa403582102707a62fdacc26ea9b63b1c197906f56ee0180d0bcf1966e1a2da34f5f3a09a9b0458204a53a0ab21b9dc95869c4e92a161194e03c0ef3ff5014ac692f433c4765490fc06d90130a301861854f500f500f5021a73c5da0a0303081a7ef32bdb",
+             "[73c5da0a/84h/0h/0h]xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V"),
+        ];
+        for (cbor, key) in vectors {
+            let cbor = Vec::<u8>::from_hex(cbor).unwrap();
+            // in parts as small as SeedSigner's (4 for the first), upper case as its QR has them
+            let mut encoder = ur::Encoder::new(&cbor, 30, "crypto-account").unwrap();
+            assert!(encoder.fragment_count() >= 4);
+            let mut scanner = TextScanner::default();
+            let mut got = None;
+            for _ in 0..encoder.fragment_count() {
+                assert_eq!(got, None);
+                got = scanner.receive(&encoder.next_part().unwrap().to_uppercase()).unwrap();
+            }
+            assert_eq!(got.as_deref(), Some(key));
+            // cut short, it is an error, not a key
+            assert!(account_key(&cbor[..100]).is_err());
+        }
+        // the key takes its place next to Goldfish's in a wallet
+        let account = multisig_from_keys(2, &[vectors[1].1, &three_cosigners()[0].1]).unwrap();
+        assert!(account.fingerprints.contains(&"73c5da0a".to_string()));
+        // the single-sig key says what it is
+        assert!(multisig_from_keys(2, &[vectors[2].1, vectors[0].1]).unwrap_err().contains("isn't a multisig key"));
     }
 
     #[test]
