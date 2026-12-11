@@ -13,11 +13,12 @@ Written once per release, not per PR: draft the section from
 (`changelog/index.html`), keep only what a user would notice, and merge it in a
 small release PR before pushing the tag.
 
-## v0.5.0 · 11 December 2026
+## v0.5.1 · 11 December 2026
 
-A safer multisig setup, no payments to addresses nobody can own yet, the
-kit's camera the right way up, and big transactions that go back to your
-wallet faster.
+A safer multisig setup, no payments to addresses nobody can own yet, the kit's
+camera the right way up, and big transactions that go back to your wallet
+faster. These are the changes meant for v0.5.0, whose release build failed, so
+it was never published.
 
 - **Multisig**: loading a wallet shows how each cosigner's key ends and asks
   you to check its first address on another cosigner too, so you'd notice if a
