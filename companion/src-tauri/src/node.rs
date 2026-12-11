@@ -3336,7 +3336,11 @@ mod tests {
         let magic = Magic::from(Network::Regtest);
         let hashes: Vec<BlockHash> = (0..2 * RANGE as u32).map(|i| BlockHash::hash(&i.to_le_bytes())).collect();
         let claims = vec![vec![FilterHash::hash(&[0u8])]; hashes.len()];
-        let (fast, silent) = (fake_filter_peer(magic, hashes.clone(), false), fake_filter_peer(magic, hashes.clone(), true));
+        // the fast one takes a moment per range: unpaced, it could bring both
+        // before the silent one's thread (slow to start on a busy Windows
+        // runner) takes one, and none would be slow
+        let fast = fake_filter_peer_paced(magic, hashes.clone(), false, Duration::from_millis(200));
+        let silent = fake_filter_peer(magic, hashes.clone(), true);
         let mut conns = vec![("fast".to_string(), TcpStream::connect(fast).unwrap()), ("silent".to_string(), TcpStream::connect(silent).unwrap())];
         let mut got = Got::new(hashes.len(), RANGE);
         let scripts = [ScriptBuf::from_bytes(vec![0x51])];
