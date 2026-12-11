@@ -57,7 +57,10 @@ jobs:
             curl -fsSL -o "$file" "$url"
             echo "$sum  $file" | sha256sum -c
           done < <(grep -v '^#' toolchain.sha256)
-      - run: pio run && pio run -e camdump
+      # One pio run for both: each run first wipes .pio/build when the list of
+      # source files changed, and version.py adds include/version.h during the
+      # first build, so a second run would delete the signer's firmware.uf2.
+      - run: pio run -e rp2350_touch_lcd_2 -e camdump
       - name: Check every package fetched by URL was one checked above
         run: |
           for f in ~/.platformio/packages/*/.piopm .pio/libdeps/*/*/.piopm; do
