@@ -13,6 +13,36 @@ Written once per release, not per PR: draft the section from
 (`changelog/index.html`), keep only what a user would notice, and merge it in a
 small release PR before pushing the tag.
 
+## v0.5.0 · 11 December 2026
+
+A safer multisig setup, no payments to addresses nobody can own yet, the
+kit's camera the right way up, and big transactions that go back to your
+wallet faster.
+
+- **Multisig**: loading a wallet shows how each cosigner's key ends and asks
+  you to check its first address on another cosigner too, so you'd notice if a
+  wallet app slipped in a key of its own.
+- **Review** refuses a payment to a kind of address bitcoin doesn't use yet
+  (a segwit version with no spending rules), since coins sent there could be
+  lost.
+- **Camera**: the camera in Waveshare's kit shows its picture the right way
+  up. If another camera shows it upside down, tap the rotate button on the
+  scan screen.
+- **Review** names your own addresses as your wallet app does (Receive
+  address #5, Change address #2), and when it can't sign several coins it
+  says what the wallet app left out.
+- **Wallet options** are grouped by what each row works on, with the ones you
+  need most first. Network is a plain choice of mainnet or testnet (which also
+  serves signet).
+- **Connect wallet and Multisig's Show public key** say "Tap for extra
+  details", and a tap anywhere on the screen shows the fingerprint, path and
+  whole key.
+- **Signed**: a big transaction goes back to your wallet app in fewer QR
+  frames.
+- **Scan seed** takes a Compact SeedQR only from a QR in byte mode, as
+  SeedSigner does, so a short QR of numbers or capital letters is no longer
+  mistaken for a seed.
+
 ## v0.4.0 · 3 December 2026
 
 Sign with a child seed, plus stricter checks in Review and Verify address.
