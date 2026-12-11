@@ -43,7 +43,7 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
    on a screen sharp; after a second without a read it may stay open as long
    as Scan seed's (up to 40 ms), which paper in room light needs, until the
    next read
-4. Connect wallet (the Watch-only wallet screen): shows the native segwit xpub as
+4. Connect wallet (titled Your public key): shows the native segwit xpub as
    `[fingerprint/84h/0h/0h]zpub…`, the same static format SeedSigner exports,
    readable by Sparrow, with the start and end of the key under the QR and the
    line "Tap for extra details". A tap anywhere under the top bar shows

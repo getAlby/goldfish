@@ -1447,7 +1447,7 @@ static void build_key(const char *bar, lv_event_cb_t back, const char *xpub) {
 // options. A multisig key is on the Multisig screen.
 static void build_export_xpub() {
     if (!wallet_export_xpub(xpub, sizeof(xpub))) xpub[0] = 0;
-    build_key("Watch-only wallet", to_menu_cb, xpub);
+    build_key("Your public key", to_menu_cb, xpub);
 }
 
 // ---------------------------------------------------------------- multisig screen
