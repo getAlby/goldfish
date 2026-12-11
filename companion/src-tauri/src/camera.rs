@@ -534,6 +534,22 @@ static KNOWN_FOCUS: std::sync::Mutex<Option<i64>> = std::sync::Mutex::new(None);
 #[cfg(target_os = "linux")]
 struct Saved(Vec<Control>);
 
+/// The range of one control, or None if the camera hasn't it. Asked one id
+/// at a time: v4l's `query_controls` panics on a control type it doesn't
+/// know, such as the region-of-interest rectangle (0x107) newer kernels
+/// list for many laptop cameras.
+#[cfg(target_os = "linux")]
+fn range(dev: &Device, id: u32) -> Option<(i64, i64, u64)> {
+    use v4l::v4l_sys::v4l2_query_ext_ctrl;
+    // SAFETY: a zeroed v4l2_query_ext_ctrl is valid; the ioctl fills it.
+    let mut q: v4l2_query_ext_ctrl = unsafe { std::mem::zeroed() };
+    q.id = id;
+    let fd = dev.handle().fd();
+    unsafe { v4l::v4l2::ioctl(fd, v4l::v4l2::vidioc::VIDIOC_QUERY_EXT_CTRL, &mut q as *mut _ as *mut std::os::raw::c_void) }
+        .ok()?;
+    Some((q.minimum, q.maximum, q.step))
+}
+
 #[cfg(target_os = "linux")]
 fn get(dev: &Device, id: u32) -> Option<Value> {
     dev.control(id).ok().map(|c| c.value)
@@ -550,23 +566,17 @@ fn set(dev: &Device, id: u32, value: Value) -> bool {
 /// call: a focus sent along with autofocus off is refused.
 #[cfg(target_os = "linux")]
 fn screen_settings(dev: &Device) -> Option<(Saved, FocusRange)> {
-    let controls = dev.query_controls().ok()?;
-    let focus = controls.iter().find(|c| c.id == FOCUS_ABSOLUTE)?;
-    let range = FocusRange { min: focus.minimum, max: focus.maximum, step: focus.step.max(1) as i64 };
+    let (min, max, step) = range(dev, FOCUS_ABSOLUTE)?;
+    let focus = FocusRange { min, max, step: step.max(1) as i64 };
     let ids = [FOCUS_AUTO, EXPOSURE_AUTO, EXPOSURE_AUTO_PRIORITY, FOCUS_ABSOLUTE, EXPOSURE_ABSOLUTE];
-    let saved = Saved(
-        ids.iter()
-            .filter(|id| controls.iter().any(|c| c.id == **id))
-            .filter_map(|&id| Some(Control { id, value: get(dev, id)? }))
-            .collect(),
-    );
+    let saved = Saved(ids.iter().filter_map(|&id| Some(Control { id, value: get(dev, id)? })).collect());
     set(dev, FOCUS_AUTO, Value::Boolean(false));
-    if let Some(e) = controls.iter().find(|c| c.id == EXPOSURE_ABSOLUTE) {
+    if let Some((min, max, _)) = range(dev, EXPOSURE_ABSOLUTE) {
         set(dev, EXPOSURE_AUTO, Value::Integer(EXPOSURE_MANUAL));
         set(dev, EXPOSURE_AUTO_PRIORITY, Value::Boolean(false));
-        set(dev, EXPOSURE_ABSOLUTE, Value::Integer(SCREEN_EXPOSURE.clamp(e.minimum, e.maximum)));
+        set(dev, EXPOSURE_ABSOLUTE, Value::Integer(SCREEN_EXPOSURE.clamp(min, max)));
     }
-    Some((saved, range))
+    Some((saved, focus))
 }
 
 /// Sets the focus and says whether the camera took it.
