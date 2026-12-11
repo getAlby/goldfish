@@ -814,14 +814,15 @@ fn take_signed(app: &mut App, signed: Psbt) -> ScanEvent {
         }
         Ok((sigs, None)) => {
             // Not enough yet: from now on show the PSBT with the signatures
-            // so far, for the next cosigner.
+            // so far, for the next cosigner. They are kept either way, so
+            // the list shows them even if that QR can't be made.
+            app.sigs = sigs.clone();
             if let Some(psbt) = &app.unsigned {
                 match psbt_encoder(psbt) {
                     Ok(enc) => app.encoder = Some(enc),
-                    Err(e) => return ScanEvent { error: Some(e), rejected: true, ..Default::default() },
+                    Err(e) => return ScanEvent { error: Some(e), rejected: true, sigs: Some(sigs), ..Default::default() },
                 }
             }
-            app.sigs = sigs.clone();
             ScanEvent { percent: 100, sigs: Some(sigs), ..Default::default() }
         }
         Err(e) => ScanEvent { error: Some(e), rejected: true, ..Default::default() },
@@ -1180,5 +1181,23 @@ mod tests {
         let psbt = BASE64_STANDARD.encode(Psbt::from_unsigned_tx(tx).unwrap().serialize());
         let refused = feed(&mut app, &psbt);
         assert!(refused.error.is_some() && refused.rejected);
+    }
+
+    #[test]
+    fn another_transaction_is_refused_and_this_one_kept() {
+        use bdk_wallet::bitcoin::{base64::prelude::*, bip32::Xpriv, NetworkKind};
+        let root = Xpriv::new_master(NetworkKind::Test, &[7u8; 32]).unwrap();
+        let mut w = Wallet::create(format!("wpkh({root}/84h/1h/0h/0/*)"), format!("wpkh({root}/84h/1h/0h/1/*)"))
+            .network(bdk_wallet::bitcoin::Network::Signet)
+            .create_wallet_no_persist()
+            .unwrap();
+        fund_for_demo(&mut w, 100_000);
+        let to = w.peek_address(KeychainKind::External, 1).address.to_string();
+        let ours = build_psbt(&mut w, &to, 30_000, 2.0).unwrap();
+        let other = build_psbt(&mut w, &to, 40_000, 2.0).unwrap();
+        let mut app = App { wallet: Some(w), unsigned: Some(ours.clone()), ..Default::default() };
+        let ev = feed(&mut app, &BASE64_STANDARD.encode(other.serialize()));
+        assert!(ev.rejected && ev.error.unwrap().contains("different transaction"));
+        assert_eq!(app.unsigned.unwrap().unsigned_tx.compute_txid(), ours.unsigned_tx.compute_txid());
     }
 }

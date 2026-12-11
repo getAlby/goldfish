@@ -1311,6 +1311,7 @@ function onScan(ev) {
     // and the reason stays up until the next scan
     if (scanning) scanDone();
     $("sign-progress").hidden = true;
+    if (ev.sigs) renderSigs(ev.sigs); // signatures kept, though their QR couldn't be made
     error(ev.error);
     return;
   }
@@ -1336,7 +1337,12 @@ $("sign-scan").onclick = async () => {
   if (await startScan("psbt")) button($("sign-scan"), "Reading the QR…", true);
 };
 $("sign-use").onclick = async () => {
-  for (const line of $("sign-text").value.split(/\s+/).filter(Boolean)) onScan(await call("scan_text", { text: line }));
+  for (const line of $("sign-text").value.split(/\s+/).filter(Boolean)) {
+    const ev = await call("scan_text", { text: line });
+    onScan(ev);
+    // a whole PSBT is in: the next line's call would clear what it said
+    if (ev.rejected || ev.sigs) break;
+  }
 };
 listen("scan", (e) => onScan(e.payload));
 
