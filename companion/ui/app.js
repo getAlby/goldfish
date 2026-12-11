@@ -115,8 +115,12 @@ async function call(cmd, args) {
 }
 
 // Amounts as Goldfish shows them: BIP177 ₿ (whole sats), BTC underneath.
-const btc = (sat) => "₿" + Math.abs(sat).toLocaleString("en-US");
-const inBtc = (sat) => (sat / 1e8).toFixed(8) + " BTC";
+// Numbers and dates as the system's regional settings write them. The
+// webview's own locale covers dates; the number format can be set apart.
+let numberLocale; // undefined: the webview's
+const num = (n, places = 0) => n.toLocaleString(numberLocale, { minimumFractionDigits: places, maximumFractionDigits: places });
+const btc = (sat) => "₿" + num(Math.abs(sat));
+const inBtc = (sat) => num(sat / 1e8, 8) + " BTC";
 const fingerprint = (fp) => fp.slice(0, 4) + " " + fp.slice(4);
 const groups = (a) => a.match(/.{1,4}/g).join(" ");
 // "14:02" today, "26 Nov" this year, "26 Nov 2025" before
@@ -124,8 +128,8 @@ function when(t) {
   if (!t) return "";
   const d = new Date(t * 1000);
   const now = new Date();
-  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
 }
 // "4/11" padded to " 4/11" with a figure space, so the caption keeps its width
 const partOf = (f) => String(f.part).padStart(String(f.total).length, "\u2007") + "/" + f.total;
@@ -255,7 +259,7 @@ function renderOverview(o) {
       li.querySelector(".what small").textContent = [
         shortId(t.txid),
         when(t.time),
-        !incoming && t.fee_rate ? `${t.fee_rate.toFixed(1)} sat/vB` : "",
+        !incoming && t.fee_rate ? `${num(t.fee_rate, 1)} sat/vB` : "",
       ].filter(Boolean).join(" · ");
       li.querySelector(".amt").textContent = (incoming ? "+" : "−") + btc(t.net_sat);
       return li;
@@ -316,7 +320,7 @@ function viaNote(p) {
     return `Your node has pruned these blocks, so other peers send them ${how}${server.decoys ? ", each mixed with random other blocks" : ""}.`;
   return "";
 }
-const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const DATE = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 // What the sync is doing, in plain words, under the one bar for the whole sync.
 const PLAIN = {
   connecting: () => "Connecting to the network",
@@ -353,7 +357,7 @@ function updateSync(root) {
   const bar = k("bar");
   bar.classList.toggle("busy", !measured);
   bar.firstElementChild.style.width = `${measured ? Math.max(p.overall, 2) : 100}%`;
-  set("pct", measured ? `${p.overall}%` : p.percent === null ? `Block ${p.height.toLocaleString("en-US")}` : "");
+  set("pct", measured ? `${p.overall}%` : p.percent === null ? `Block ${num(p.height)}` : "");
   set("left", timeLeft());
   // the first scan, with a creation date set: the date, and a way to change it
   k("date-row").hidden = !(p.first && birthday);
@@ -855,12 +859,12 @@ $("bd-form").onsubmit = async (ev) => {
     const r = await call("set_birthday", { date });
     birthday = date;
     $("bd-clear").hidden = !birthday;
-    const from = !date ? "2017" : r.height ? `block ${r.height.toLocaleString("en-US")}` : "";
+    const from = !date ? "2017" : r.height ? `block ${num(r.height)}` : "";
     $("bd-ok").textContent = !scanned
       ? !date
         ? "Saved. The first sync looks at every block since 2017."
         : r.height
-          ? `Saved. The first sync looks from block ${r.height.toLocaleString("en-US")} on.`
+          ? `Saved. The first sync looks from block ${num(r.height)} on.`
           : "Saved. Test networks are short, so Dove still looks from their first block."
       : date === was
         ? "Saved."
@@ -925,7 +929,7 @@ async function loadRates(chips, input) {
   if (ask !== ratesAsked) return;
   for (const b of $(chips).querySelectorAll("button")) {
     const r = rates[b.dataset.rate];
-    b.querySelector("span").textContent = `${r} sat/vB`;
+    b.querySelector("span").textContent = `${r.toLocaleString(numberLocale)} sat/vB`;
     b.onclick = () => pick(chips, input, b, r);
     b.setAttribute("aria-pressed", "false");
   }
@@ -951,7 +955,7 @@ async function openBump(t) {
   bumping = t;
   show("bump");
   $("b-txid").textContent = shortId(t.txid);
-  $("b-now").textContent = t.fee_rate ? `${t.fee_rate.toFixed(1)} sat/vB` : "unknown";
+  $("b-now").textContent = t.fee_rate ? `${num(t.fee_rate, 1)} sat/vB` : "unknown";
   $("b-fee").value = t.fee_rate ? Math.ceil(t.fee_rate + 1) : "";
   const rates = await loadRates("b-rates", "b-fee");
   if (rates && !$("b-fee").dataset.edited && t.fee_rate && rates.fast > t.fee_rate) pick("b-rates", "b-fee", $("b-rates").querySelector('[data-rate="fast"]'), rates.fast);
@@ -1029,7 +1033,7 @@ $("set-form").onsubmit = async (ev) => {
     server = next;
     renderConn();
     $("set-ok").textContent = r.rates
-      ? `Connected and saved. Fees now ${r.rates.fast} / ${r.rates.normal} / ${r.rates.slow} sat/vB.${r.about ? " " + r.about : ""}`
+      ? `Connected and saved. Fees now ${[r.rates.fast, r.rates.normal, r.rates.slow].map((x) => x.toLocaleString(numberLocale)).join(" / ")} sat/vB.${r.about ? " " + r.about : ""}`
       : r.about
         ? `Connected and saved. ${r.about}`
         : "Saved. Dove now finds your payments on the Bitcoin network.";
@@ -1635,7 +1639,9 @@ for (const b of document.querySelectorAll("button[data-backup]")) {
 }
 
 // ---- start: reopen the saved wallet, if any
-invoke("startup")
+invoke("number_locale")
+  .then((l) => (numberLocale = l ?? undefined))
+  .then(() => invoke("startup"))
   .then(started)
   .catch((e) => {
     show("link");

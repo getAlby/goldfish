@@ -1082,7 +1082,46 @@ fn firmware_install(state: State<Shared>) -> Res<()> {
     firmware::write(&drive, &uf2)
 }
 
+/// The locale a category ("LC_TIME", "LC_NUMERIC") is set to, by libc's
+/// precedence. Unset on macOS and Windows apps, whose webviews follow the
+/// system's region on their own.
+fn locale_of(category: &str, env: impl Fn(&str) -> Option<String>) -> Option<String> {
+    ["LC_ALL", category, "LANG"].iter().find_map(|k| env(k).filter(|v| !v.is_empty()))
+}
+
+/// "pl_PL.UTF-8" as the tag JavaScript takes, "pl-PL"; none for "C".
+fn locale_tag(locale: &str) -> Option<String> {
+    let name = locale.split(['.', '@']).next()?;
+    let (language, region) = name.split_once('_').unwrap_or((name, ""));
+    let letters = |s: &str| s.chars().all(|c| c.is_ascii_alphabetic());
+    if !(2..=3).contains(&language.len()) || !letters(language) || !(region.is_empty() || region.len() == 2 && letters(region)) {
+        return None;
+    }
+    Some(if region.is_empty() { language.into() } else { format!("{language}-{region}") })
+}
+
+/// The locale the page writes numbers in: the system's number format.
+#[tauri::command]
+fn number_locale() -> Option<String> {
+    locale_of("LC_NUMERIC", |k| std::env::var(k).ok()).and_then(|l| locale_tag(&l))
+}
+
+/// WebKitGTK writes dates, the date field's included, as LC_CTYPE says and
+/// ignores LC_TIME, where the desktop's regional format is: point the one at
+/// the other. Only to a UTF-8 locale, as LC_CTYPE is also the character set.
+#[cfg(target_os = "linux")]
+fn dates_by_region() {
+    if let Some(l) = locale_of("LC_TIME", |k| std::env::var(k).ok()) {
+        if locale_tag(&l).is_some() && l.to_ascii_lowercase().replace('-', "").contains("utf8") {
+            std::env::set_var("LC_CTYPE", l);
+        }
+    }
+}
+
 fn main() {
+    // before GTK reads the locale, and before there are other threads
+    #[cfg(target_os = "linux")]
+    dates_by_region();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -1104,6 +1143,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            number_locale,
             startup,
             unlock,
             start_over,
@@ -1153,6 +1193,21 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn locales_follow_libc_precedence() {
+        let env = |k: &str| match k {
+            "LANG" => Some("en_US.UTF-8".to_string()),
+            "LC_NUMERIC" => Some("pl_PL.UTF-8".to_string()),
+            "LC_ALL" => Some(String::new()),
+            _ => None,
+        };
+        assert_eq!(super::locale_of("LC_NUMERIC", env).and_then(|l| super::locale_tag(&l)).as_deref(), Some("pl-PL"));
+        assert_eq!(super::locale_of("LC_TIME", env).as_deref(), Some("en_US.UTF-8"));
+        assert_eq!(super::locale_tag("sr_RS@latin").as_deref(), Some("sr-RS"));
+        assert_eq!(super::locale_tag("C.UTF-8"), None);
+        assert_eq!(super::locale_tag("POSIX"), None);
+    }
+
     use super::*;
 
     #[test]
