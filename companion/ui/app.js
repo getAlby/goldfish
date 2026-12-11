@@ -141,9 +141,14 @@ function button(el, label, busy) {
 // a while to open (macOS's permission prompt) while the person moved on, or
 // after a code was already read, is not shown.
 let scanId = 0;
+// "key" and "psbt" come off the signer's screen, "text" may be paper.
+let scanMode = "";
 // True once the camera runs for this scan.
 async function startScan(mode) {
   const id = ++scanId;
+  scanMode = mode;
+  darkSince = 0;
+  screenSeen = false;
   // scanning from here on, so leaving this screen while the last camera
   // stops or this one opens stops it
   const was = scanning;
@@ -177,7 +182,26 @@ function scanDone() {
 }
 
 // ---- camera preview
+let darkSince = 0;
+let screenSeen = false;
+// The hint's QR: a 9x9 code of the marks' modules (9 on a 10 pitch, rx 2),
+// its finders a ring and a centre like the Goldfish eye.
+{
+  const rows = ["...1.1...", "....1....", "...11....", "1.1..11.1", ".11.1..1.", "1..11.1.1", "....1.11.", "...1..1.1", "....11.1."];
+  let mods = "";
+  rows.forEach((r, y) => [...r].forEach((c, x) => {
+    if (c === "1") mods += `<rect class="mod" style="--row:${y}" x="${x * 10}" y="${y * 10}" width="9" height="9" rx="2"/>`;
+  }));
+  for (const [x, y] of [[0, 0], [60, 0], [0, 60]])
+    mods += `<rect class="mod" style="--row:${y / 10}" x="${x + 1.5}" y="${y + 1.5}" width="26" height="26" rx="5" fill="none" stroke-width="3"/>`
+      + `<rect class="mod" style="--row:${y / 10 + 1}" x="${x + 10}" y="${y + 10}" width="9" height="9" rx="2"/>`;
+  const corners = ["M-14 2v-16h16", "M87 -14h16v16", "M103 87v16h-16", "M2 103h-16v-16"]
+    .map((d) => `<path class="corner" d="${d}"/>`).join("");
+  for (const svg of document.querySelectorAll(".cam-qr"))
+    svg.innerHTML = corners + `<g class="code">${mods}</g><rect class="line" x="-10" y="-3" width="109" height="3" rx="1.5"/>`;
+}
 function camera(on) {
+  for (const h of document.querySelectorAll(".cam-hint")) h.hidden = true;
   // only the camera box of the screen in front: Link and Review each have one
   for (const c of document.querySelectorAll(".cam, .cam-cancel, .cam-msg")) c.hidden = true;
   if (on) for (const c of $("v-" + currentView).querySelectorAll(".cam, .cam-cancel")) c.hidden = false;
@@ -199,12 +223,22 @@ listen("preview", ({ payload: p }) => {
   const ctx = canvas.getContext("2d");
   const grey = atob(p.grey);
   const img = ctx.createImageData(p.width, p.height);
+  let lit = 0;
   for (let i = 0; i < grey.length; i++) {
     const v = grey.charCodeAt(i);
+    if (v > 90) lit++;
     img.data[4 * i] = img.data[4 * i + 1] = img.data[4 * i + 2] = v;
     img.data[4 * i + 3] = 255;
   }
   ctx.putImageData(img, 0, 0);
+  // A screen scan's short exposure leaves the room near black: until a lit
+  // screen or a code first comes in, show how to hold the QR. Once one has,
+  // the preview stays for the rest of the scan, dark moments and all.
+  if (p.codes.length || lit >= grey.length * 0.01) screenSeen = true;
+  const hint = scanMode !== "text" && !screenSeen;
+  if (!hint) darkSince = 0;
+  else if (!darkSince) darkSince = Date.now();
+  canvas.parentElement.querySelector(".cam-hint").hidden = !darkSince || Date.now() - darkSince < 600;
   ctx.lineWidth = 3;
   ctx.lineJoin = "round";
   for (const code of p.codes) {

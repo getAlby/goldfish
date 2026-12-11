@@ -171,6 +171,41 @@ progress::-webkit-progress-value { background: var(--accent); }
 /* camera preview, mirrored like a selfie view so a code is easy to aim */
 .cam { background: var(--text); border-radius: var(--radius); overflow: hidden; margin: 16px 0 12px; aspect-ratio: 4 / 3; }
 .cam canvas { display: block; width: 100%; height: 100%; transform: scaleX(-1); }
+/* a screen scan sees almost nothing but a lit screen (the exposure is set
+   for one), so until a code is in view Dove shows itself reading one: a QR
+   of the marks' modules lights up under a scan line, then turns green */
+.cam { position: relative; }
+.cam-hint { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: var(--text); color: #fff; animation: hint-in .4s ease both; }
+.cam-hint[hidden] { display: none; }
+.cam-hint p { font-size: 14px; font-weight: 500; opacity: .9; }
+.cam-qr { width: 104px; height: 104px; overflow: visible; }
+.cam-qr .corner { fill: none; stroke: var(--accent); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+/* rows light up under the line one after another; the whole code turns green at once */
+.cam-qr .code { fill: #fff; stroke: #fff; animation: read-ok 3.2s ease-in-out infinite; }
+.cam-qr .mod { stroke: none; opacity: .14; animation: read 3.2s ease-in-out infinite; animation-delay: calc(var(--row) * 110ms); }
+.cam-qr .mod[fill="none"] { stroke: inherit; }
+.cam-qr .line { fill: var(--accent); filter: drop-shadow(0 0 5px var(--accent)); animation: sweep-down 3.2s linear infinite; }
+@keyframes read {
+  0%, 3% { opacity: .14; }
+  9%, 88% { opacity: 1; }
+  100% { opacity: .14; }
+}
+@keyframes read-ok {
+  0%, 50% { fill: #fff; stroke: #fff; }
+  56%, 88% { fill: #3BB36A; stroke: #3BB36A; }
+  100% { fill: #fff; stroke: #fff; }
+}
+@keyframes sweep-down {
+  0% { transform: translateY(0); opacity: 0; }
+  4% { opacity: 1; }
+  32% { transform: translateY(92px); opacity: 1; }
+  36%, 100% { transform: translateY(92px); opacity: 0; }
+}
+@keyframes hint-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .cam-qr .mod, .cam-qr .code { animation: none; opacity: 1; }
+  .cam-qr .line { display: none; }
+}
 
 /* settings, fee chips, speed up */
 .top-right { display: flex; align-items: center; gap: 4px; }
