@@ -1599,6 +1599,7 @@ static void build_network() {
         if (!on) continue;
         lv_obj_t *dot = lv_obj_create(ring);
         lv_obj_remove_style_all(dot);
+        lv_obj_remove_flag(dot, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_set_size(dot, 10, 10);
         lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
         lv_obj_set_style_bg_color(dot, ACCENT, 0);
@@ -1815,7 +1816,7 @@ static void build_new_seed() {
     lv_obj_t *scr = screen();
     topbar(scr, "New seed", to_home_cb);
 
-    lv_obj_t *c = card(scr, CW, 3 * 62 + 2);
+    lv_obj_t *c = card(scr, CW, 3 * 62 + 2 + 2);
     lv_obj_set_style_pad_all(c, 0, 0);
     lv_obj_set_style_clip_corner(c, true, 0);
     lv_obj_align(c, LV_ALIGN_TOP_MID, 0, BAR + 4);
