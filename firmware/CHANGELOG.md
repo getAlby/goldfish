@@ -13,6 +13,14 @@ Written once per release, not per PR: draft the section from
 (`changelog/index.html`), keep only what a user would notice, and merge it in a
 small release PR before pushing the tag.
 
+## v0.5.2 · 12 December 2026
+
+Dove can update Goldfish again. The firmware is the same as v0.5.1.
+
+- **Update Goldfish in Dove** works again. v0.5.1 also shipped a test
+  firmware next to Goldfish, and Dove refused a release with two firmware
+  files. Releases now hold only Goldfish.
+
 ## v0.5.1 · 11 December 2026
 
 A safer multisig setup, no payments to addresses nobody can own yet, the kit's
