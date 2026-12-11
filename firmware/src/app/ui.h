@@ -96,6 +96,7 @@ void ui_goto(UiScreen s);
 // Brightness panel (drag down from the top edge on any screen): open or close it.
 void ui_brightness_panel(bool open);
 UiScreen ui_current();
+bool ui_scanning_multisig();   // the wallet scanner was opened to load a descriptor
 // Screensaver (a minute untouched on Home or Wallet): the goldfish swims about, now and then a thought. Any tap closes it.
 void ui_screensaver(bool open);
 

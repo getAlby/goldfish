@@ -15,7 +15,7 @@ use bdk_electrum::electrum_client::{self, ElectrumApi};
 use bdk_electrum::BdkElectrumClient;
 use bdk_esplora::{esplora_client, EsploraExt};
 use bdk_wallet::bitcoin::{
-    absolute, base58, bip32::Xpub, transaction, Address, Amount, BlockHash, FeeRate, Network,
+    absolute, base58, bip32::Xpub, transaction, Address, AddressType, Amount, BlockHash, FeeRate, Network,
     OutPoint, Psbt, ScriptBuf, Transaction, TxIn, TxOut, Txid,
 };
 use bdk_wallet::chain::spk_client::{FullScanRequest, FullScanResponse};
@@ -891,6 +891,16 @@ fn fee_rate(sat_per_vb: f64) -> Res<FeeRate> {
 pub fn build_bump(wallet: &mut Wallet, txid: &str, sat_per_vb: f64) -> Res<Psbt> {
     let txid: Txid = txid.parse().map_err(err)?;
     let rate = fee_rate(sat_per_vb)?;
+    // A send made with another app may pay a kind of address Goldfish won't
+    // sign for: say so here rather than after the scan.
+    let network = wallet.network();
+    if wallet.get_tx(txid).is_some_and(|t| {
+        t.tx_node.tx.output.iter().any(|o| {
+            o.value.to_sat() > 0 && Address::from_script(&o.script_pubkey, network).is_ok_and(|a| !address_in_use(&a))
+        })
+    }) {
+        return Err(UNUSED_ADDRESS_KIND.into());
+    }
     // Coins merged into one of your own addresses have no change to pay the
     // higher fee from, and nobody else to shortchange: the fee can come out
     // of that output. A payment to someone else keeps its amount.
@@ -967,6 +977,16 @@ pub fn build_psbt(wallet: &mut Wallet, to: &str, amount_sat: u64, sat_per_vb: f6
     build_spend(wallet, to, Some(amount_sat), sat_per_vb, &[])
 }
 
+// Other segwit versions and lengths parse as addresses (BIP350), but have
+// no spending rules yet: coins there are any miner's to take. Goldfish
+// refuses to sign them too.
+fn address_in_use(address: &Address) -> bool {
+    use AddressType::*;
+    matches!(address.address_type(), Some(P2pkh | P2sh | P2wpkh | P2wsh | P2tr))
+}
+
+const UNUSED_ADDRESS_KIND: &str = "That's a kind of address bitcoin doesn't use yet. Coins sent there could be lost.";
+
 /// A payment of `amount_sat` to `to`, or with `None` everything less the fee.
 /// `coins` (txid:vout) are the only ones it spends; empty lets the wallet
 /// choose. Everything from a few coins to one of your own addresses is how
@@ -978,6 +998,9 @@ pub fn build_spend(wallet: &mut Wallet, to: &str, amount_sat: Option<u64>, sat_p
         .map_err(err)?
         .require_network(wallet.network())
         .map_err(err)?;
+    if !address_in_use(&address) {
+        return Err(UNUSED_ADDRESS_KIND.into());
+    }
     // Nodes don't relay outputs below the dust limit: say so before building.
     let min = address.script_pubkey().minimal_non_dust().to_sat();
     if amount_sat.is_some_and(|a| a < min) {
@@ -2025,6 +2048,48 @@ mod tests {
         assert!(build_psbt(&mut w, &to, 200_000, 1.0).unwrap_err().starts_with("Not enough bitcoin"));
     }
 
+
+    #[test]
+    fn only_address_kinds_in_use_are_paid() {
+        let mut w = abandon_account().wallet().unwrap();
+        fund_for_demo(&mut w, 100_000);
+        let net = w.network();
+        let segwit = |version: u8, len: usize| {
+            let mut s = vec![if version == 0 { 0 } else { 0x50 + version }, len as u8];
+            s.extend(vec![0x4e; len]);
+            Address::from_script(&ScriptBuf::from_bytes(s), net).unwrap().to_string()
+        };
+        // version 2 and 16, version 1 that isn't taproot's 32 bytes, pay-to-anchor
+        let anchor = Address::from_script(&ScriptBuf::from_bytes(vec![0x51, 2, 0x4e, 0x73]), net).unwrap().to_string();
+        for to in [segwit(2, 32), segwit(16, 2), segwit(1, 20), anchor] {
+            assert!(build_psbt(&mut w, &to, 10_000, 1.0).unwrap_err().contains("doesn't use yet"), "{to}");
+            assert!(build_spend(&mut w, &to, None, 1.0, &[]).unwrap_err().contains("doesn't use yet"), "{to}");
+        }
+        let p2pkh = Address::from_script(&ScriptBuf::from_bytes([&[0x76, 0xa9, 20][..], &[0x44; 20], &[0x88, 0xac]].concat()), net).unwrap().to_string();
+        let p2sh = Address::from_script(&ScriptBuf::from_bytes([&[0xa9, 20][..], &[0x55; 20], &[0x87]].concat()), net).unwrap().to_string();
+        for to in [segwit(0, 20), segwit(0, 32), segwit(1, 32), p2pkh, p2sh] {
+            assert!(build_psbt(&mut w, &to, 10_000, 1.0).is_ok(), "{to}");
+        }
+    }
+
+    #[test]
+    fn a_pending_send_to_an_unused_address_kind_isnt_sped_up() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        let to = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl"; // someone else
+        // as another app on the same wallet might have sent it: to version 2
+        let mut psbt = build_psbt(&mut w, to, 30_000, 1.5).unwrap();
+        let paid = to.parse::<Address<_>>().unwrap().assume_checked().script_pubkey();
+        let out = psbt.unsigned_tx.output.iter_mut().find(|o| o.script_pubkey == paid).unwrap();
+        out.script_pubkey = ScriptBuf::from_bytes([&[0x52, 32][..], &[0x4e; 32]].concat());
+        #[allow(deprecated)]
+        let signed = w.sign(&mut psbt, SignOptions { trust_witness_utxo: true, ..Default::default() }).unwrap();
+        assert!(signed);
+        let tx = psbt.extract_tx().unwrap();
+        let txid = tx.compute_txid();
+        w.apply_unconfirmed_txs([(tx, 2)]);
+        assert!(build_bump(&mut w, &txid.to_string(), 5.0).unwrap_err().contains("doesn't use yet"));
+    }
 
     #[test]
     fn a_bad_signature_is_refused() {

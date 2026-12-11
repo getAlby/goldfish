@@ -567,6 +567,7 @@ def test_child_seed_leaves_the_multisig_wallet(dev):
     dev.back()
     assert dev.screen == "WALLET" and "2 OF 3" in dev.text(), dev.text()
     dev.tap("Wallet options")
+    dev.scroll_down()
     dev.tap("Child seed")
     dev.tap("3")
     dev.tap("OK")

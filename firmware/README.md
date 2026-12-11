@@ -48,21 +48,21 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
    readable by Sparrow, with the start and end of the key under the QR and the
    line "Tap for extra details". A tap anywhere under the top bar shows
    everything in the QR: fingerprint, path and the whole key in groups of four. Network in Wallet options switches it to testnet
-   (`[fingerprint/84h/1h/0h]vpub…`), which also serves signet and
-   Mutinynet. The choice is kept in RAM, so every boot starts on mainnet. Signing and
+   (`[fingerprint/84h/1h/0h]vpub…`), which also serves signet.
+   The choice is kept in RAM, so every boot starts on mainnet. Signing and
    Verify address don't use it: they read the network from the PSBT or the address.
    Switching the network asks first: to a wallet app it is another wallet.
    Connect wallet is for a single-key wallet only; a multisig key is on the
    Multisig screen
-5. Verify address: Scan QR on a receive address (plain or `bitcoin:` URI) from your
-   wallet app; the device checks the first 500 receive and 100 change
+5. Verify address: tap Scan QR and show it a receive
+   address (plain or `bitcoin:` URI) from your wallet app; the device checks the first 500 receive and 100 change
    addresses of this seed and says which one it is, or that it isn't yours;
    the amount a URI asks for (`amount=`) is shown too, or flagged if it isn't valid.
    With a multisig wallet loaded (or held for this seed without the passphrase
    now set), this seed's own single-key address isn't shown
    as verified but as "Single-key address": money sent there has no cosigners
-6. Sign transaction: Scan QR on a PSBT (animated UR `crypto-psbt`, or a single
-   base64 frame), review the amount, fee and change, check each output's
+6. Sign transaction: tap Scan QR and show it a PSBT
+   (animated UR `crypto-psbt`, or a single base64 frame), review the amount, fee and change, check each output's
    address, slide to sign, then show the signed PSBT as an animated UR: 30-byte
    fragments (SeedSigner's size) in alphanumeric mode at ECC low, so each frame
    is a 33-module QR at 5 px a module, a new one every 250 or 350 ms in turn (a
@@ -334,7 +334,11 @@ refused too, since review couldn't show them all, and so is a sighash other
 than ALL, which would leave outputs or inputs out of the signature. So is a
 payment to a script with no address (bare multisig, P2PK, coins burnt to
 `OP_RETURN`): the screen couldn't show where it goes. An `OP_RETURN` of zero
-moves nothing and is still signed, shown as a non-standard output. When no key path of an input
+moves nothing and is still signed, shown as a non-standard output. A payment
+to an address that isn't P2PKH, P2SH, P2WPKH, P2WSH or P2TR is refused as
+well: other segwit versions and lengths (`bc1z…`, a `bc1p…` that isn't 32
+bytes) have an address but no spending rules yet, so coins sent there are any
+miner's to take. When no key path of an input
 is ours, the screen tells two causes apart: another seed's ("for a different
 wallet"), or our key with fingerprint `00000000` (its path derives our key) or
 no fingerprint or key path at all, which is what wallet apps write when they
@@ -696,9 +700,13 @@ camera and secure boot only show up on the real board.
 
 The same `src/app`, compiled to WebAssembly with Emscripten, with `src/web`
 in place of `src/sim`: the screen is a `<canvas>`, the pointer is the touch
-screen, and the camera sees a picture the page hands it (one of a few
-`sim/samples`: a filled-in word card of the demo seed, `handwritten_page_demo.png`, which the
-firmware reads 12 of 12, and a transaction for it). It runs on the website's hero device
+screen. Scan shows the camera a handwritten card with the 12 demo words, and
+the wallet's Scan QR shows it a matching sample transaction (only while the
+demo seed is loaded, without a passphrase: any other wallet would refuse it,
+so the camera sees an empty desk). Load multisig shows a 2-of-2 descriptor of
+the demo seed. When checking a QR backup, the camera sees a copy of the code
+the device just generated.
+The simulator runs on the website's hero device
 after "Plug it in" ([`web/sim.js`](web/sim.js)); Unplug stops it and zeroes its
 memory. Needs `emcc` (emsdk 4.0.10).
 

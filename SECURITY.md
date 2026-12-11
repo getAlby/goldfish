@@ -31,7 +31,9 @@ Only the latest release is fixed.
 - PSBT review follows SeedSigner's rules: every input must belong to the
   loaded seed, an output counts as change only if the seed re-derives that
   exact script, and multisig scripts come from the confirmed descriptor, never
-  the PSBT. See [`firmware/README.md`](firmware/README.md).
+  the PSBT. A payment to a script with no address, or to an address that
+  isn't P2PKH, P2SH, P2WPKH, P2WSH or P2TR (a segwit version or length with no
+  spending rules yet), is refused. See [`firmware/README.md`](firmware/README.md).
 - A multisig descriptor is only as trustworthy as the wallet app it came
   from when you set the wallet up. The device checks that its own key is in
   it, but the other keys' fingerprints are only labels. Check the first

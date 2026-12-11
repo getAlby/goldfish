@@ -220,6 +220,18 @@ def test_payment_without_address_is_refused(dev):
     assert "Can't sign this" in dev.text() and "no address" in dev.text()
 
 
+def test_payment_to_undefined_segwit_version_is_refused(dev):
+    """Segwit version 2 has an address but no spending rules yet: coins sent
+    there are any miner's to take. Refused, not signed."""
+    wallet = linked_wallet(dev)
+    psbt = wallet.create_psbt([wallet.fund(0, 90_000)], [(stranger_address(), 10_000)], fee=500)
+    psbt.outputs[0].script_pubkey = Script(b"\x52\x20" + bytes(32))   # OP_2 <32 bytes>
+    dev.tap("Scan QR")
+    dev.scan_animated(psbt_parts(psbt))
+    assert dev.screen == "PSBT_ERROR", dev.text()
+    assert "Can't sign this" in dev.text() and "doesn't use yet" in dev.text()
+
+
 def test_fake_change_blocks_signing(dev):
     """Change that claims to be ours but pays another script: the classic
     attack by a compromised wallet app. The signer must refuse."""
@@ -557,6 +569,7 @@ def test_child_seed_from_the_keypad(dev):
     Use it to sign with the child: no words shown, nothing to write down."""
     load_by_words(dev, MNEMONIC)
     dev.tap("Wallet options")
+    dev.scroll_down()
     dev.tap("Child seed")
     assert dev.screen == "CHILD_INDEX", dev.text()
     dev.tap("3")
@@ -589,6 +602,7 @@ def test_child_seed_export(dev):
     Words leads on to the New seed flow, whose Seed ready still offers Use it."""
     load_by_words(dev, MNEMONIC)
     dev.tap("Wallet options")
+    dev.scroll_down()
     dev.tap("Child seed")
     dev.tap("3")
     dev.tap("OK")
