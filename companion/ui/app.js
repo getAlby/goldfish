@@ -955,12 +955,19 @@ window.__TAURI__.app.getVersion().then((v) => { $("set-version").textContent = `
 let ratesAsked = 0; // the newest request; an older answer belongs to a form that's gone
 async function loadRates(chips, input) {
   const ask = ++ratesAsked;
-  $(chips).hidden = true;
   $(input).dataset.edited = "";
+  // the chips hold their place while the estimates load, so the form doesn't jump
+  for (const b of $(chips).querySelectorAll("button")) {
+    b.querySelector("span").textContent = "…";
+    b.disabled = true;
+    b.setAttribute("aria-pressed", "false");
+  }
+  $(chips).hidden = false;
   let rates;
   try {
     rates = await invoke("fee_rates");
   } catch (_) {
+    if (ask === ratesAsked) $(chips).hidden = true;
     return; // no estimates: the field keeps what it has
   }
   if (ask !== ratesAsked) return;
@@ -968,9 +975,8 @@ async function loadRates(chips, input) {
     const r = rates[b.dataset.rate];
     b.querySelector("span").textContent = `${r} sat/vB`;
     b.onclick = () => pick(chips, input, b, r);
-    b.setAttribute("aria-pressed", "false");
+    b.disabled = false;
   }
-  $(chips).hidden = false;
   const normal = $(chips).querySelector('[data-rate="normal"]');
   if (input === "s-fee" && !$(input).dataset.edited) pick(chips, input, normal, rates.normal); // a rate typed while waiting stays
   return rates;
