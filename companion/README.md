@@ -374,6 +374,12 @@ must match `ui/`.
   the mark's feet; and
   Goldfish's own tokens and fonts otherwise.
 
+Dates and numbers are written as the system's regional format says, the UI
+text stays English. On Linux Dove points `LC_CTYPE` at `LC_TIME` when it
+starts (WebKitGTK formats dates by it) and takes the number format from
+`LC_NUMERIC`; a changed system setting needs a new login. macOS and Windows
+get the webview's own locale (not tried).
+
 ## Layout
 
 | Part | Where |
