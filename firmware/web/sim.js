@@ -1,13 +1,13 @@
 // The firmware in the browser, on a canvas: the landing page's hero ("Plug it in").
 //
-//   goldfishSim(canvas, { base, onReboot }) -> Promise<{ unplug() }>
+//   goldfishSim(canvas, { base, onReboot, onFirstFrame }) -> Promise<{ unplug() }>
 //
 // base is where signer.js, signer.wasm and samples/ live ('sim/' from the landing
 // page). The scanner chooses its picture when it opens. The pictures and
 // signer.js load when the demo is plugged in.
 // unplug() stops the firmware and zeroes all of its memory, as pulling the cable
 // does on the board; call goldfishSim again for a fresh start.
-window.goldfishSim = (canvas, { base = '', onReboot = () => {} } = {}) => {
+window.goldfishSim = (canvas, { base = '', onReboot = () => {}, onFirstFrame } = {}) => {
   const ctx = canvas.getContext('2d');
   const img = ctx.createImageData(240, 320);
   let M;
@@ -24,6 +24,10 @@ window.goldfishSim = (canvas, { base = '', onReboot = () => {} } = {}) => {
       px[j + 3] = 255;
     }
     ctx.putImageData(img, 0, 0);
+    if (onFirstFrame) {
+      onFirstFrame();
+      onFirstFrame = undefined;
+    }
   }
 
   // ---- touch: pointer on the canvas, in screen pixels
