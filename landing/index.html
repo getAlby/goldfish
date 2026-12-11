@@ -28,6 +28,8 @@
   :root {
     --bg: #FFFFFF; --raised: #EDF2F4; --line: #D9E2E6;
     --text: #14222B; --muted: #5A6B75; --faint: #75858E;
+    --ease-out: cubic-bezier(.23, 1, .32, 1);
+    --cable-time: 220ms;
     --accent: #C2501A; --fish: #FF7A2F; --amber: #A16207; --amber-dim: #F5E6C4;
     --case: var(--case-orange); --paper: #EDF2F4;
     --sans: "Rethink Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -99,11 +101,11 @@
   .turn:active { cursor: grabbing; }
   .turn img { width: 100%; height: 100%; pointer-events: none; }
   .turn.ready img { visibility: hidden; }
-  .hero-fig .notes text, .hero-fig .notes path { transition: opacity .25s; }
+  .hero-fig .notes text, .hero-fig .notes path { transition: opacity 160ms var(--ease-out); }
   .hero-fig.away .notes .front { opacity: 0; }
   /* Plugged in and booted: the notes about the hardware make way for one saying it's live */
   .hero-fig .notes .live, .hero-fig.on .notes .idle { opacity: 0; }
-  .hero-fig.on:not(.booting) .notes .live { opacity: 1; }
+  .hero-fig.screen-ready .notes .live { opacity: 1; }
   /* Plugged in: "power via USB" points at the cable */
   .hero-fig:not(.on) .notes .wired { opacity: 0; }
   .swatches { display: flex; align-items: center; justify-content: center; gap: 10px; height: 22px; margin-bottom: 20px; font-size: 14px; color: var(--faint); }
@@ -113,9 +115,9 @@
   /* Turned on: the firmware itself (sim/sim.js) on a canvas over the front frame's screen */
   .turn canvas {
     position: absolute; left: 12.57%; top: 17.69%; width: 74.86%; height: 63.05%; border-radius: 2%;
-    display: none; background: var(--paper); touch-action: none; cursor: pointer;
+    display: none; touch-action: none; cursor: pointer;
   }
-  .hero-fig.on.front .turn canvas { display: block; }
+  .hero-fig.screen-ready.front .turn canvas { display: block; }
   /* Unplugged and facing you: a tap on the dark screen plugs it in (see up() below) */
   .screen-hit { position: absolute; left: 12.57%; top: 17.69%; width: 74.86%; height: 63.05%; display: none; cursor: pointer; }
   .hero-fig.front:not(.on) .screen-hit { display: flex; }
@@ -131,14 +133,15 @@
   .boot {
     position: absolute; left: 12.57%; top: 17.69%; width: 74.86%; height: 63.05%;
     display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
-    pointer-events: none; color: var(--muted); font-size: 13px; font-weight: 600;
-    background: var(--paper); border-radius: 2%;   /* the frames' screen is off (dark): light it up */
+    pointer-events: none; color: #fff; font-size: 13px; font-weight: 600;
+    animation: boot-indicator 120ms ease-out 200ms backwards;
   }
   .boot::before {
     content: ""; width: 30px; height: 30px; border-radius: 50%;
-    border: 3px solid rgba(20, 34, 43, .12); border-top-color: var(--accent);
+    border: 3px solid rgba(255, 255, 255, .25); border-top-color: var(--fish);
     animation: boot-spin .8s linear infinite;
   }
+  @keyframes boot-indicator { from { opacity: 0; } to { opacity: 1; } }
   @keyframes boot-spin { to { rotate: 1turn; } }
   .hero-fig.on.front.booting .boot { display: flex; }
   /* The way in is the pill on the dark screen; this button stays for keyboards and screen readers only */
@@ -153,7 +156,8 @@
      plugged in the device faces you and doesn't turn, as a plugged-in one sits still. */
   .plug {
     position: absolute; left: calc(50% - 19.5px); top: calc(95.6% - 8px); width: 39px; height: 102px;   /* the tip is in the port: the body meets the case */
-    pointer-events: none; opacity: 0; translate: 0 40px; transition: translate .6s cubic-bezier(.2, .8, .3, 1), opacity .3s;
+    pointer-events: none; opacity: 0; translate: 0 28px;
+    transition: translate var(--cable-time) var(--ease-out), opacity 160ms var(--ease-out);
   }
   .hero-fig.on .plug { opacity: 1; translate: 0 0; }
   .hero-fig.on .turn { cursor: default; }
@@ -197,26 +201,35 @@
     padding: 14px 16px; border: 0; border-radius: 14px; background: none; color: var(--faint); font: inherit; cursor: pointer;
   }
   .steps button::before {
-    counter-increment: step; content: counter(step); grid-row: span 2; width: 28px; height: 28px; border-radius: 50%;
+    counter-increment: step; content: counter(step); width: 28px; height: 28px; border-radius: 50%;
     display: grid; place-items: center; font-size: 14px; font-weight: 600; background: var(--raised); color: var(--muted);
   }
   .steps button strong { font-weight: 600; font-size: 18px; color: var(--muted); }
-  .steps button span { grid-column: 2; font-size: 15px; display: none; max-width: 40ch; }
-  .steps button:hover strong { color: var(--text); }
-  .steps button[aria-current=step] { background: var(--raised); }
+  @media (hover: hover) and (pointer: fine) {
+    .steps button:hover strong { color: var(--text); }
+  }
+  .steps li { border-radius: 14px; }
+  .steps li:has([aria-current=step]) { background: var(--raised); }
   .steps button[aria-current=step]::before { background: var(--accent); color: #fff; }
   .steps button[aria-current=step] strong { color: var(--text); }
-  .steps button[aria-current=step] span { display: block; color: var(--muted); margin-top: 2px; }
-  .stage { display: flex; flex-direction: column; align-items: center; width: 330px; }
+  .step-detail {
+    display: grid; grid-template-rows: 1fr; opacity: 1;
+    transition: grid-template-rows 160ms var(--ease-out), opacity 160ms var(--ease-out);
+  }
+  .step-detail[inert] { grid-template-rows: 0fr; opacity: 0; }
+  .step-detail > div { overflow: hidden; min-height: 0; }
+  .step-detail p { margin: 0 16px 16px 58px; max-width: 44ch; color: var(--text); font-size: 18px; line-height: 1.5; }
+  .demo:has(:focus-visible) .step-detail { transition: none; }
+  .stage { display: flex; flex-direction: column; align-items: center; width: min(330px, 100%); }
   .stage .device { --w: 240px; cursor: pointer; border: 0; font: inherit; display: block; background: none; padding-left: 0; padding-right: 0; padding-top: 0; }
-  .stage .device img { transition: opacity .25s; }
+  .stage .device img { transition: opacity 160ms var(--ease-out); }
   .stage.off .device img { opacity: 0; }
   /* plugged in, the plug's tip sits in the socket (so the socket itself is hidden);
      unplugged, the cable drops away and the empty socket shows */
-  .cable { width: 46px; height: 120px; margin-top: -12px; position: relative; z-index: 2; transition: translate .5s cubic-bezier(.3, 0, .2, 1), opacity .5s; }
-  .stage .device::after { opacity: 0; transition: opacity .3s; }
+  .cable { width: 46px; height: 120px; margin-top: -12px; position: relative; z-index: 2; transition: translate var(--cable-time) var(--ease-out), opacity var(--cable-time) var(--ease-out); }
+  .stage .device::after { opacity: 0; transition: opacity 160ms var(--ease-out); }
   .stage.off .device::after { opacity: 1; }
-  .stage.off .cable { translate: 0 46px; opacity: .45; }
+  .stage.off .cable { translate: 0 28px; opacity: .45; }
   .hint { color: var(--faint); font-size: 14px; margin-top: 4px; min-height: 1.5em; }
   .tryit { color: var(--muted); margin-top: 40px; }
   .tryit a { color: var(--accent); font-weight: 600; text-underline-offset: 3px; }
@@ -279,6 +292,19 @@
   .faq summary::-webkit-details-marker { display: none; }
   .faq summary::after { content: "+"; flex: none; color: var(--accent); font-size: 24px; font-weight: 500; line-height: 1; }
   .faq details[open] summary::after { content: "−"; }
+  /* Let the native disclosure handle focus, keyboard input and deep links. */
+  @supports selector(details::details-content) {
+    @media (prefers-reduced-motion: no-preference) {
+      .faq details { display: grid; grid-template-rows: auto 0fr; transition: grid-template-rows 160ms var(--ease-out); }
+      .faq details[open] { grid-template-rows: auto 1fr; }
+      .faq details::details-content {
+        min-height: 0; overflow: clip; opacity: 0;
+        transition: opacity 160ms var(--ease-out), content-visibility 160ms allow-discrete;
+      }
+      .faq details[open]::details-content { opacity: 1; }
+      .faq details:has(summary:focus-visible), .faq details:has(summary:focus-visible)::details-content { transition: none; }
+    }
+  }
   .faq summary:hover { color: var(--accent); }
   .faq details p { color: var(--muted); font-size: 16px; max-width: 64ch; padding-bottom: 20px; }
   .faq details p a { color: var(--accent); text-underline-offset: 3px; }
@@ -307,8 +333,9 @@
   .school { position: relative; aspect-ratio: 520 / 340; }
   .school .air { position: absolute; inset: 0; width: 100%; height: 100%; fill: #fff; opacity: .12; }
   .school .swim { position: absolute; left: var(--x); top: var(--y); width: var(--w);
-                  animation: drift var(--d, 9s) ease-in-out var(--delay, 0s) infinite alternate; will-change: translate; }
-  .school .bob { animation: bob var(--b, 3.4s) ease-in-out var(--delay, 0s) infinite alternate; will-change: transform; }
+                  animation: drift var(--d, 9s) ease-in-out var(--delay, 0s) infinite alternate paused; }
+  .school .bob { animation: bob var(--b, 3.4s) ease-in-out var(--delay, 0s) infinite alternate paused; }
+  .school.in-view :is(.swim, .bob) { animation-play-state: running; }
   .school .bob svg { display: block; width: 100%; height: auto; }
   /* the plain box the changelog's fish thinks in */
   .school .say { position: absolute; left: 50%; bottom: calc(100% + 12px); translate: -50% 0; white-space: nowrap; text-align: center;
@@ -347,9 +374,11 @@
   }
   @media (prefers-reduced-motion: reduce) {
     html { scroll-behavior: auto; }
-    .cable, .stage .device img, .cta { transition: none; }
+    .plug, .cable, .stage .device img, .stage .device::after { transition-property: opacity; }
+    .cta:active { transform: none; }
+    .step-detail { transition-property: opacity; }
     .school .swim, .school .bob { animation: none; }
-    .boot::before { animation-duration: 2.4s; }
+    .boot::before { animation: none; }
   }
 </style>
 </head>
@@ -433,13 +462,34 @@
       <p class="lede">Everything goes in through the camera and out through the screen. Tap through it.</p>
       <div class="demo">
         <ol class="steps" id="steps">
-          <li><button data-shot="2_scan.webp"><strong>Scan your seed</strong><span>Hold your written words up to the camera, then check them. Or type them in.</span></button></li>
-          <li><button data-shot="3_seed_loaded.png"><strong>Match the fingerprint</strong><span>The device shows which seed it loaded, so you can check it against your wallet app.</span></button></li>
-          <li><button data-shot="7_psbt_overview.png"><strong>Scan the transaction</strong><span>Your wallet app shows it as a QR. The device reads the amount, the fee and the change.</span></button></li>
-          <li><button data-shot="8_psbt_output_1.png"><strong>Check every address</strong><span>One screen per recipient. Change only counts as change if your seed really owns it.</span></button></li>
-          <li><button data-shot="10_psbt_sign.png"><strong>Slide to sign</strong><span>The device only signs. Your wallet app sends.</span></button></li>
-          <li><button data-shot="11_psbt_signed.png"><strong>Scan it back</strong><span>The signed transaction comes out as a QR for your wallet app.</span></button></li>
-          <li><button data-shot=""><strong>Unplug</strong><span>The seed was only in memory. Now it's gone.</span></button></li>
+          <li>
+            <button data-shot="2_scan.webp" aria-controls="desc-seed" aria-expanded="true" aria-current="step"><strong>Scan your seed</strong></button>
+            <div class="step-detail" id="desc-seed"><div><p>Hold your written words up to the camera, then check them. Or type them in.</p></div></div>
+          </li>
+          <li>
+            <button data-shot="3_seed_loaded.png" aria-controls="desc-fingerprint" aria-expanded="false"><strong>Match the fingerprint</strong></button>
+            <div class="step-detail" id="desc-fingerprint" inert><div><p>The device shows which seed it loaded, so you can check it against your wallet app.</p></div></div>
+          </li>
+          <li>
+            <button data-shot="7_psbt_overview.png" aria-controls="desc-transaction" aria-expanded="false"><strong>Scan the transaction</strong></button>
+            <div class="step-detail" id="desc-transaction" inert><div><p>Your wallet app shows it as a QR. The device reads the amount, the fee and the change.</p></div></div>
+          </li>
+          <li>
+            <button data-shot="8_psbt_output_1.png" aria-controls="desc-address" aria-expanded="false"><strong>Check every address</strong></button>
+            <div class="step-detail" id="desc-address" inert><div><p>One screen per recipient. Change only counts as change if your seed really owns it.</p></div></div>
+          </li>
+          <li>
+            <button data-shot="10_psbt_sign.png" aria-controls="desc-sign" aria-expanded="false"><strong>Slide to sign</strong></button>
+            <div class="step-detail" id="desc-sign" inert><div><p>The device only signs. Your wallet app sends.</p></div></div>
+          </li>
+          <li>
+            <button data-shot="11_psbt_signed.png" aria-controls="desc-scan-back" aria-expanded="false"><strong>Scan it back</strong></button>
+            <div class="step-detail" id="desc-scan-back" inert><div><p>The signed transaction comes out as a QR for your wallet app.</p></div></div>
+          </li>
+          <li>
+            <button data-shot="" aria-controls="desc-unplug" aria-expanded="false"><strong>Unplug</strong></button>
+            <div class="step-detail" id="desc-unplug" inert><div><p>The seed was only in memory. Now it's gone.</p></div></div>
+          </li>
         </ol>
         <div class="stage" id="stage">
           <button class="device" id="demo-device" aria-label="Next step">
@@ -631,6 +681,14 @@ Start your answer with a plain yes or no: did you find a way I could lose money,
 <script src="assemble/demo-loader.js" defer></script>
 <script src="sim/sim.js"></script>
 <script>
+// Run the decorative swim loops only while the school is visible.
+if ('IntersectionObserver' in window) {
+  const school = document.querySelector('.school');
+  new IntersectionObserver(([entry]) => {
+    school.classList.toggle('in-view', entry.isIntersecting);
+  }).observe(school);
+}
+
 // The audit question: links to #verify open it; its button copies the prompt
 {
   const verify = document.getElementById('verify');
@@ -659,7 +717,13 @@ let at = 0;
 
 function show(i) {
   at = i;
-  buttons.forEach((b, n) => n === i ? b.setAttribute('aria-current', 'step') : b.removeAttribute('aria-current'));
+  buttons.forEach((button, n) => {
+    const active = n === i;
+    button.setAttribute('aria-expanded', String(active));
+    if (active) button.setAttribute('aria-current', 'step');
+    else button.removeAttribute('aria-current');
+    document.getElementById(button.getAttribute('aria-controls')).inert = !active;
+  });
   const name = buttons[i].dataset.shot;
   stage.classList.toggle('off', !name);
   if (name) shot.src = 'img/screens/' + name;
@@ -679,7 +743,7 @@ show(0);
   const swatches = [...document.querySelectorAll('.swatches button')];
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   const sheets = {};
-  let colour = 'orange', frame = 0, anim = 0;
+  let colour = 'orange', frame = 0, lastDrawn = -1, anim = 0;
 
   function load(c) {
     return sheets[c] ||= new Promise((ok, fail) => {
@@ -690,47 +754,51 @@ show(0);
   }
   function draw() {
     const f = ((Math.round(frame) % FRAMES) + FRAMES) % FRAMES;
+    if (f === lastDrawn) return;
+    lastDrawn = f;
     turn.style.backgroundPosition = `${(f % COLS) / (COLS - 1) * 100}% ${Math.floor(f / COLS) / (ROWS - 1) * 100}%`;
     fig.classList.toggle('away', f > 2 && f < FRAMES - 2);
     fig.classList.toggle('front', f === 0);
   }
   async function use(c) {
-    const src = await load(c);
     colour = c;
+    const src = await load(c);
+    if (colour !== c) return;
     turn.style.backgroundImage = `url(${src})`;
     turn.classList.add('ready');
     swatches.forEach((b) => b.setAttribute('aria-pressed', b.dataset.c === c));
     draw();
   }
-  function spinTo(target, ms = 650, ease = (k) => 1 - Math.pow(1 - k, 3)) {   // frame by frame
+  function spinTo(target, ms = 360, ease = (k) => 1 - Math.pow(1 - k, 3)) {   // frame by frame
     cancelAnimationFrame(anim);
-    if (still.matches) { frame = target; draw(); return; }
+    if (still.matches || ms === 0 || target === frame) { frame = target; draw(); return; }
     const from = frame, t0 = performance.now();
     const step = (t) => {
-      const k = Math.min((t - t0) / ms, 1), e = ease(k);
+      const k = still.matches ? 1 : Math.min((t - t0) / ms, 1), e = ease(k);
       frame = from + (target - from) * e; draw();
       if (k < 1) anim = requestAnimationFrame(step);
     };
     anim = requestAnimationFrame(step);
   }
-  function flip() {
+  function flip(instant = false) {
     const f = ((Math.round(frame) % FRAMES) + FRAMES) % FRAMES;
     const back = f > FRAMES / 4 && f < FRAMES * 3 / 4;
-    spinTo(frame + (back ? FRAMES - f : FRAMES / 2 - f));
+    spinTo(Math.round(frame) + (back ? FRAMES - f : FRAMES / 2 - f), instant ? 0 : 360);
   }
 
   let down = null, touched = false;
   const plugged = () => fig.classList.contains('on');   // plugged in: it stays facing you
   turn.addEventListener('pointerdown', (e) => {
-    if (!turn.classList.contains('ready') || plugged()) return;
+    if (!e.isPrimary || e.button !== 0 || !turn.classList.contains('ready') || plugged()) return;
     cancelAnimationFrame(anim); touched = true;
-    down = { x: e.clientX, frame, moved: false };
+    down = { id: e.pointerId, x: e.clientX, frame, moved: false };
     turn.setPointerCapture(e.pointerId);
   });
   turn.addEventListener('pointermove', (e) => {
-    if (!down) return;
+    if (e.pointerId !== down?.id) return;
     const dx = e.clientX - down.x;
-    if (Math.abs(dx) > 4) down.moved = true;
+    if (!down.moved && Math.abs(dx) <= 4) return;
+    down.moved = true;
     frame = down.frame + dx / PX_PER_FRAME; draw();
   });
   const onScreen = (e) => {   // the dark screen, while it faces you unplugged
@@ -738,19 +806,24 @@ show(0);
     return r.width && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
   };
   const up = (e) => {
-    if (down && !down.moved) { if (onScreen(e)) powerOn.click(); else flip(); }
+    if (e.pointerId !== down?.id) return;
+    if (!down.moved) { if (onScreen(e)) powerOn.click(); else flip(); }
     down = null;
   };
   turn.addEventListener('pointerup', up);
-  turn.addEventListener('pointercancel', () => { down = null; });
+  turn.addEventListener('lostpointercapture', (e) => { if (down?.id === e.pointerId) down = null; });
   turn.addEventListener('keydown', (e) => {
     if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !plugged()) {
-      e.preventDefault(); cancelAnimationFrame(anim);
+      e.preventDefault(); touched = true; cancelAnimationFrame(anim);
       frame += e.key === 'ArrowRight' ? 1 : -1; draw();
     }
   });
-  turn.addEventListener('click', (e) => { if (e.detail === 0 && !plugged()) flip(); });   // Enter / Space
-  swatches.forEach((b) => b.addEventListener('click', () => use(b.dataset.c)));
+  turn.addEventListener('click', (e) => { if (e.detail === 0 && !plugged()) { touched = true; flip(true); } });   // Enter / Space
+  swatches.forEach((b) => b.addEventListener('click', () => {
+    touched = true;
+    cancelAnimationFrame(anim);
+    use(b.dataset.c);
+  }));
 
   // Plug it in: signer.js and its wasm load now, not with the page. The screen shows
   // while the device faces you, and it doesn't turn while plugged in.
@@ -769,12 +842,19 @@ show(0);
     powerStatus.textContent = 'Loading the firmware…';
     booting = goldfishSim(canvas, {
       base: 'sim/',
+      onFirstFrame: () => {
+        fig.classList.remove('booting');
+        fig.classList.add('screen-ready');
+        powerStatus.textContent = "It's running: tap the screen. Demo only, never type a real seed here.";
+      },
       onReboot: () => { powerStatus.textContent = 'The device would now restart as a USB drive, to take new firmware.'; },
     }).then((s) => {
       sim = s;
-      powerStatus.textContent = 'It\'s running: tap the screen. Demo only, never type a real seed here.';
-    }).catch(() => { powerStatus.textContent = 'This browser could not start the firmware.'; booting = null; })
-      .finally(() => fig.classList.remove('booting'));
+    }).catch(() => {
+      fig.classList.remove('booting', 'screen-ready');
+      powerStatus.textContent = 'This browser could not start the firmware.';
+      booting = null;
+    });
   });
   // Links to #plug (the nav's Try it, other pages) plug it in
   function plugFromLink() {
@@ -787,13 +867,14 @@ show(0);
     await booting;
     if (sim) sim.unplug();
     sim = null; booting = null;
-    fig.classList.remove('on');
+    fig.classList.remove('on', 'booting', 'screen-ready');
   });
 
   addEventListener('load', () => {
     // once loaded, a full turn to show it's 3D (unless someone got there first)
     use(colour).then(() => {
-      if (!touched) spinTo(frame + FRAMES, 2200, (k) => k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
+      const bounds = turn.getBoundingClientRect();
+      if (!touched && !location.hash && bounds.bottom > 0 && bounds.top < innerHeight) spinTo(frame + FRAMES, 1400, (k) => k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
     }).catch(() => {});
     swatches.forEach((b) => { if (b.dataset.c !== colour) load(b.dataset.c).catch(() => {}); });
   });
