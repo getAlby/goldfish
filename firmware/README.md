@@ -54,15 +54,15 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
    Switching the network asks first: to a wallet app it is another wallet.
    Connect wallet is for a single-key wallet only; a multisig key is on the
    Multisig screen
-5. Verify address: Scan QR on a receive address (plain or `bitcoin:` URI) from your
-   wallet app; the device checks the first 500 receive and 100 change
+5. Verify address: tap Scan QR and show it a receive
+   address (plain or `bitcoin:` URI) from your wallet app; the device checks the first 500 receive and 100 change
    addresses of this seed and says which one it is, or that it isn't yours;
    the amount a URI asks for (`amount=`) is shown too, or flagged if it isn't valid.
    With a multisig wallet loaded (or held for this seed without the passphrase
    now set), this seed's own single-key address isn't shown
    as verified but as "Single-key address": money sent there has no cosigners
-6. Sign transaction: Scan QR on a PSBT (animated UR `crypto-psbt`, or a single
-   base64 frame), review the amount, fee and change, check each output's
+6. Sign transaction: tap Scan QR and show it a PSBT
+   (animated UR `crypto-psbt`, or a single base64 frame), review the amount, fee and change, check each output's
    address, slide to sign, then show the signed PSBT as an animated UR: 30-byte
    fragments (SeedSigner's size) in alphanumeric mode at ECC low, so each frame
    is a 33-module QR at 5 px a module, a new one every 250 or 350 ms in turn (a
