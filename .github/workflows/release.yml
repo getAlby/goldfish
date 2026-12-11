@@ -20,6 +20,9 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    # Waits until a second person approves the run: the release environment's
+    # required reviewers, with self-review off (Settings > Environments).
+    environment: release
     permissions:
       contents: write       # create the release
       id-token: write       # sign the attestation
