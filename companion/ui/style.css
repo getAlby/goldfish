@@ -228,8 +228,9 @@ button.icon { width: 40px; height: 40px; padding: 0; background: none; color: va
 .ok { color: var(--green); font-size: 14px; text-align: center; margin-top: 10px; }
 .hint.left { text-align: left; margin-top: 0; }
 button.danger { color: var(--red); }
-.list .bump { height: 30px; padding: 0 10px; font-size: 13px; gap: 6px; background: var(--accent-dim); color: var(--accent); border-radius: 999px; margin-top: 6px; align-self: flex-start; }
-.list .bump svg { width: 14px; height: 14px; }
+.list .bump { height: auto; padding: 2px 0; font-size: 13px; font-weight: 500; gap: 4px; background: none; color: var(--accent); margin-top: 4px; }
+.list .bump:hover { text-decoration: underline; }
+.list .bump svg { width: 12px; height: 12px; }
 .list .right { display: flex; flex-direction: column; align-items: flex-end; }
 
 /* multisig */
