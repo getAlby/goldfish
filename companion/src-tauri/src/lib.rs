@@ -15,7 +15,7 @@ use bdk_electrum::electrum_client::{self, ElectrumApi};
 use bdk_electrum::BdkElectrumClient;
 use bdk_esplora::{esplora_client, EsploraExt};
 use bdk_wallet::bitcoin::{
-    absolute, base58, bip32::Xpub, transaction, Address, Amount, BlockHash, FeeRate, Network,
+    absolute, base58, bip32::Xpub, transaction, Address, AddressType, Amount, BlockHash, FeeRate, Network,
     OutPoint, Psbt, ScriptBuf, Transaction, TxIn, TxOut, Txid,
 };
 use bdk_wallet::chain::spk_client::{FullScanRequest, FullScanResponse};
@@ -978,6 +978,13 @@ pub fn build_spend(wallet: &mut Wallet, to: &str, amount_sat: Option<u64>, sat_p
         .map_err(err)?
         .require_network(wallet.network())
         .map_err(err)?;
+    // Other segwit versions and lengths parse as addresses (BIP350), but have
+    // no spending rules yet: coins there are any miner's to take. Goldfish
+    // refuses to sign them too.
+    use AddressType::*;
+    if !matches!(address.address_type(), Some(P2pkh | P2sh | P2wpkh | P2wsh | P2tr)) {
+        return Err("That's a kind of address bitcoin doesn't use yet. Coins sent there could be lost.".into());
+    }
     // Nodes don't relay outputs below the dust limit: say so before building.
     let min = address.script_pubkey().minimal_non_dust().to_sat();
     if amount_sat.is_some_and(|a| a < min) {
@@ -2025,6 +2032,29 @@ mod tests {
         assert!(build_psbt(&mut w, &to, 200_000, 1.0).unwrap_err().starts_with("Not enough bitcoin"));
     }
 
+
+    #[test]
+    fn only_address_kinds_in_use_are_paid() {
+        let mut w = abandon_account().wallet().unwrap();
+        fund_for_demo(&mut w, 100_000);
+        let net = w.network();
+        let segwit = |version: u8, len: usize| {
+            let mut s = vec![if version == 0 { 0 } else { 0x50 + version }, len as u8];
+            s.extend(vec![0x4e; len]);
+            Address::from_script(&ScriptBuf::from_bytes(s), net).unwrap().to_string()
+        };
+        // version 2 and 16, version 1 that isn't taproot's 32 bytes, pay-to-anchor
+        let anchor = Address::from_script(&ScriptBuf::from_bytes(vec![0x51, 2, 0x4e, 0x73]), net).unwrap().to_string();
+        for to in [segwit(2, 32), segwit(16, 2), segwit(1, 20), anchor] {
+            assert!(build_psbt(&mut w, &to, 10_000, 1.0).unwrap_err().contains("doesn't use yet"), "{to}");
+            assert!(build_spend(&mut w, &to, None, 1.0, &[]).unwrap_err().contains("doesn't use yet"), "{to}");
+        }
+        let p2pkh = Address::from_script(&ScriptBuf::from_bytes([&[0x76, 0xa9, 20][..], &[0x44; 20], &[0x88, 0xac]].concat()), net).unwrap().to_string();
+        let p2sh = Address::from_script(&ScriptBuf::from_bytes([&[0xa9, 20][..], &[0x55; 20], &[0x87]].concat()), net).unwrap().to_string();
+        for to in [segwit(0, 20), segwit(0, 32), segwit(1, 32), p2pkh, p2sh] {
+            assert!(build_psbt(&mut w, &to, 10_000, 1.0).is_ok(), "{to}");
+        }
+    }
 
     #[test]
     fn a_bad_signature_is_refused() {

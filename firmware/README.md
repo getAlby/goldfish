@@ -334,7 +334,11 @@ refused too, since review couldn't show them all, and so is a sighash other
 than ALL, which would leave outputs or inputs out of the signature. So is a
 payment to a script with no address (bare multisig, P2PK, coins burnt to
 `OP_RETURN`): the screen couldn't show where it goes. An `OP_RETURN` of zero
-moves nothing and is still signed, shown as a non-standard output. When no key path of an input
+moves nothing and is still signed, shown as a non-standard output. A payment
+to an address that isn't P2PKH, P2SH, P2WPKH, P2WSH or P2TR is refused as
+well: other segwit versions and lengths (`bc1z…`, a `bc1p…` that isn't 32
+bytes) have an address but no spending rules yet, so coins sent there are any
+miner's to take. When no key path of an input
 is ours, the screen tells two causes apart: another seed's ("for a different
 wallet"), or our key with fingerprint `00000000` (its path derives our key) or
 no fingerprint or key path at all, which is what wallet apps write when they

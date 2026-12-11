@@ -972,6 +972,23 @@ void test_output_without_address_rejected() {
         TEST_ASSERT_EQUAL(1, psbt_sign());
     }
 
+    // Segwit versions and lengths without spending rules yet have an address,
+    // but coins there are any miner's: version 2 and 16, and version 1 that
+    // isn't taproot's 32 bytes (pay-to-anchor among them).
+    uint8_t v2[34] = {0x52, 32}, v16[4] = {0x60, 2, 0x77, 0x77}, v1_short[22] = {0x51, 20};
+    const uint8_t anchor[] = {0x51, 2, 0x4e, 0x73};
+    memset(v2 + 2, 0x66, 32);
+    memset(v1_short + 2, 0x88, 20);
+    const struct { const uint8_t *s; size_t n; const char *prefix; } unknown[] = {
+        {v2, sizeof(v2), "tb1z"}, {v16, sizeof(v16), "tb1s"}, {v1_short, sizeof(v1_short), "tb1p"},
+        {anchor, sizeof(anchor), "tb1p"},
+    };
+    for (const auto &x : unknown) {
+        TEST_ASSERT_EQUAL(PSBT_UNKNOWN_ADDRESS, pay_to(x.s, x.n, &r));
+        TEST_ASSERT_EQUAL(0, strncmp(r.outputs[0].address, x.prefix, strlen(x.prefix)));
+        TEST_ASSERT_EQUAL(0, psbt_sign());
+    }
+
     // A data-only OP_RETURN moves nothing: still signed.
     setUp();
     edit_psbt([](struct wally_psbt *p) {
@@ -987,7 +1004,7 @@ void test_output_without_address_rejected() {
 
 // Every error has its own text: none falls through to an empty screen.
 void test_error_texts() {
-    for (int e = PSBT_PARSE_FAILED; e <= PSBT_NO_ADDRESS; e++)
+    for (int e = PSBT_PARSE_FAILED; e <= PSBT_UNKNOWN_ADDRESS; e++)
         TEST_ASSERT_GREATER_THAN(20, strlen(psbt_error_text(PsbtError(e))));
 }
 
