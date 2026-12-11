@@ -13,6 +13,30 @@ Written once per release, not per PR: draft the section from
 (`changelog/index.html`), keep only what a user would notice, and merge it in a
 small release PR before pushing the tag.
 
+## 0.3.0 · 11 December 2026
+
+Private sync over Bitcoin's own network or your own node, coin picking, and
+easier scanning, with first builds for macOS and Windows.
+
+- **Finding your payments** is private by default: Dove asks Bitcoin's own
+  network over its built-in Tor, so no server learns your addresses. You can
+  also sync from your own Bitcoin Core node (a pruned one works), or from an
+  Electrum or Esplora server.
+- **Sending** lets you pick which coins to spend, or send all of them. It
+  refuses a kind of address bitcoin doesn't use yet, since coins sent there
+  could be lost.
+- **Broadcast** shows each step, and offers other ways to send if it's still
+  waiting after 30 seconds.
+- **Scanning Goldfish's screen** works from further away and a little out of
+  focus. Big signed transactions come back in fewer frames. The camera no
+  longer goes black on some Linux laptops, and quitting a scan gives the webcam
+  its own settings back.
+- **Settings** are a list, each with its own page. Updating Goldfish goes over
+  Tor in Private mode.
+- **macOS and Windows** builds come with each release (the macOS one signed and
+  notarized), but nobody has tried them on a real Mac or PC yet. On Linux the
+  release is a `.deb`; there's no AppImage any more.
+
 ## 0.2.0 · 1 December 2026
 
 The first release.
