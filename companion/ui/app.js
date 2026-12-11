@@ -1306,6 +1306,14 @@ function showProgress(ev) {
     ev.total > 1 ? `${ev.parts} of ${ev.total} parts` : `${ev.percent}%`;
 }
 function onScan(ev) {
+  if (ev.rejected) {
+    // a whole signed PSBT, refused: the scan ends (Dove stopped the camera)
+    // and the reason stays up until the next scan
+    if (scanning) scanDone();
+    $("sign-progress").hidden = true;
+    error(ev.error);
+    return;
+  }
   if (ev.error) scanning ? camMsg(ev.error) : error(ev.error);
   else if (ev.percent) camMsg("");
   if (ev.total > 1 || ev.percent) showProgress(ev);
