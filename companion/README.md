@@ -412,16 +412,15 @@ from the main checkout rather than a worktree).
 A `dove-v*` tag (`dove-v0.2.0`) runs `.github/workflows/companion-release.yml`:
 it checks the tag against the version in `Cargo.toml` and `tauri.conf.json`
 (bump both, and `Cargo.lock`, first) and takes the release notes from that
-version's section in [`CHANGELOG.md`](CHANGELOG.md), refusing a tag without one, runs the tests, builds the `.deb` and
-the AppImage with `cargo tauri build` (the tools Tauri downloads for the
-AppImage are fetched first and checked against `appimage-tools.sha256`), and
+version's section in [`CHANGELOG.md`](CHANGELOG.md), refusing a tag without one, runs the tests, builds the `.deb`,
+the `.dmg` and the setup `.exe` with `cargo tauri build`, and
 publishes them with `SHA256SUMS` and a build provenance attestation per file. The release is never marked
 latest: Dove's Update Goldfish and the website take the latest release as
 Goldfish's, whose tags are `v*`. These builds aren't reproducible, unlike the
 firmware.
 
 ```bash
-gh attestation verify dove-0.2.0-x86_64.AppImage --repo getAlby/goldfish \
+gh attestation verify dove-0.2.0-amd64.deb --repo getAlby/goldfish \
   --signer-workflow getAlby/goldfish/.github/workflows/companion-release.yml --source-ref refs/tags/dove-v0.2.0
 ```
 

@@ -128,7 +128,6 @@
     <p class="alt dl-for"><span id="dove-for">For</span>
       <a data-dove="dmg" href="https://github.com/getAlby/goldfish/releases?q=dove&amp;expanded=true">macOS</a>
       <a data-dove="exe" href="https://github.com/getAlby/goldfish/releases?q=dove&amp;expanded=true">Windows x64</a>
-      <a data-dove="appimage" href="https://github.com/getAlby/goldfish/releases?q=dove&amp;expanded=true">Linux AppImage</a>
       <a data-dove="deb" href="https://github.com/getAlby/goldfish/releases?q=dove&amp;expanded=true">Linux .deb</a>
       · or <a href="https://github.com/getAlby/goldfish/tree/master/companion#run">build it from source</a></p>
     <p class="alt" id="dove-win" hidden>Windows warns the first time, as Dove isn't signed for it yet: choose More info, then Run anyway.</p>
@@ -199,12 +198,12 @@
     const ua = navigator.userAgent;
     const platform = navigator.userAgentData?.platform || navigator.platform || ua;
     const mobile = navigator.userAgentData?.mobile ?? (/Android|iPhone|iPad|iPod/.test(ua) || (/Mac/.test(platform) && navigator.maxTouchPoints > 1));
-    const os = mobile ? null : /Mac/i.test(platform) ? "dmg" : /Win/i.test(platform) ? "exe" : /Linux|X11/i.test(platform) && !/arm|aarch64/i.test(platform) ? "appimage" : null;
+    const os = mobile ? null : /Mac/i.test(platform) ? "dmg" : /Win/i.test(platform) ? "exe" : /Linux|X11/i.test(platform) && !/arm|aarch64/i.test(platform) ? "deb" : null;
     const link = os && document.querySelector(`[data-dove="${os}"]:not([hidden])`);
     if (!link) return;
     const cta = document.getElementById("dove-dl");
     cta.href = link.href;
-    cta.querySelector("span").textContent = "Download for " + { dmg: "macOS", exe: "Windows", appimage: "Linux" }[os];
+    cta.querySelector("span").textContent = "Download for " + { dmg: "macOS", exe: "Windows", deb: "Linux (.deb)" }[os];
     link.hidden = true;
     document.getElementById("dove-for").textContent = "Also for";
     document.getElementById("dove-win").hidden = os !== "exe";

@@ -249,7 +249,7 @@ jobs:
           if [ -n "$companion" ]; then
             v=${companion#dove-v}
             assets=$(gh release view "$companion" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name')
-            for pair in "dmg dove-$v-macos.dmg" "exe dove-$v-windows-x64-setup.exe" "appimage dove-$v-x86_64.AppImage" "deb dove-$v-amd64.deb"; do
+            for pair in "dmg dove-$v-macos.dmg" "exe dove-$v-windows-x64-setup.exe" "deb dove-$v-amd64.deb"; do
               set -- $pair
               if grep -qxF "$2" <<<"$assets"; then
                 sed -i -E "s#data-dove=\"$1\" href=\"[^\"]*\"#data-dove=\"$1\" href=\"https://github.com/$GITHUB_REPOSITORY/releases/download/$companion/$2\"#" site/wallet/index.html
