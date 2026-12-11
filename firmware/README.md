@@ -48,7 +48,7 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
    readable by Sparrow, with the start and end of the key under the QR and the
    line "Tap for extra details". A tap anywhere under the top bar shows
    everything in the QR: fingerprint, path and the whole key in groups of four. Network in Wallet options switches it to testnet
-   (`[fingerprint/84h/1h/0h]vpub…`, shown in amber), which also serves signet and
+   (`[fingerprint/84h/1h/0h]vpub…`), which also serves signet and
    Mutinynet. The choice is kept in RAM, so every boot starts on mainnet. Signing and
    Verify address don't use it: they read the network from the PSBT or the address.
    Switching the network asks first: to a wallet app it is another wallet.
@@ -362,13 +362,13 @@ can name any cosigner keys next to ours:
   cosigner. With no multisig wallet loaded it has three rows:
   - Passphrase: the same setting as in Wallet options, first because the key
     shown and the wallet loaded both depend on it
-  - Show my key: this seed's key to add to a new wallet in the wallet app,
+  - Show public key: this seed's key to add to a new wallet in the wallet app,
     `[fingerprint/48h/0h/0h/2h]Zpub…` (BIP-48, native segwit; `48h/1h/0h/2h`
     and `Vpub…` on testnet, from the Network setting). Only the standard path
   - Load multisig: the scanner, for the finished wallet's descriptor. Scan QR on
     the Wallet screen takes it too
   With a wallet in use it shows that wallet: M of N, every key's fingerprint
-  with "This seed" marked, and the first address; Show my key, now the key at
+  with "This seed" marked, and the first address; Show public key, now the key at
   the path the descriptor gives for this seed (not the standard one, and not
   from the Network setting); and Leave multisig
 - Show the descriptor QR to the scanner: as
@@ -603,7 +603,7 @@ before finalizing the transaction. Coins are made up; nothing is broadcast.
   Compact SeedQRs read off the screen give embit's child, Cancel on the warning
   goes back to the list, and Words shows the same words; the largest
   transactions the heap signs (60 inputs; 16 outputs), and 70 inputs refused as too big while signing
-- Multisig: the four keys of Connect wallet and Show my key (single-sig and
+- Multisig: the four keys of Connect wallet and Show public key (single-sig and
   multisig, mainnet and testnet) against embit; a 2-of-3 around the linked multisig key, refused until its descriptor is
   scanned and confirmed, then signed and finalized with a cosigner; every
   spelling of the descriptor at both scanners; a 3-of-5 after a cosigner has
@@ -615,7 +615,7 @@ before finalizing the transaction. Coins are made up; nothing is broadcast.
   another passphrase the wallet unused, the screen saying so, and another
   descriptor refused); Load multisig shown a multisig transaction first, then
   back to the scanner for it;
-  Show my key at the descriptor's path, not the standard one; a second
+  Show public key at the descriptor's path, not the standard one; a second
   descriptor refused while one is in use; the passphrase question, through
   Passphrase back to the scanner;
   a 15-input transaction through a camera that reads each frame twice and

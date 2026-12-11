@@ -1370,7 +1370,7 @@ void ui_key_details() {
 }
 static void key_details_cb(lv_event_t *) { ui_key_details(); }
 
-static void build_key(const char *bar, lv_event_cb_t back, const char *xpub, const char *title, bool tn) {
+static void build_key(const char *bar, lv_event_cb_t back, const char *xpub) {
     lv_obj_t *scr = screen();
     // In the details, Back returns to the QR.
     topbar(scr, bar, key_details ? key_details_cb : back);
@@ -1434,15 +1434,12 @@ static void build_key(const char *bar, lv_event_cb_t back, const char *xpub, con
     lv_obj_add_flag(qc, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(qc, key_details_cb, LV_EVENT_CLICKED, nullptr);
 
-    // What the QR is, then the start and end of the key, then a line that says
-    // a tap shows all of it.
-    // Testnet says so in amber, so it isn't mistaken for the real thing.
-    lv_obj_align(text(scr, title, &inter_17_semi, tn ? AMBER : TEXT), LV_ALIGN_TOP_MID, 0, BAR + 2 + QR_CARD + 8);
+    // The start and end of the key, then a line that says a tap shows all of it.
     char shortkey[24] = "";
     if (n && strlen(key) >= 12) snprintf(shortkey, sizeof(shortkey), "%.8s\xE2\x80\xA6%s", key, key + strlen(key) - 4);
     lv_obj_t *sk = text(scr, shortkey, &mono_16, TEXT_2);
-    lv_obj_align(sk, LV_ALIGN_TOP_MID, 0, BAR + 2 + QR_CARD + 32);
-    lv_obj_align(text(scr, "Tap for extra details", &inter_13, TEXT_3), LV_ALIGN_BOTTOM_MID, 0, -16);
+    lv_obj_align(sk, LV_ALIGN_TOP_MID, 0, BAR + 2 + QR_CARD + 12);
+    lv_obj_align_to(text(scr, "Tap for extra details", &inter_13, TEXT_3), sk, LV_ALIGN_OUT_BOTTOM_MID, 0, 4);
     show(scr);
 }
 
@@ -1450,8 +1447,7 @@ static void build_key(const char *bar, lv_event_cb_t back, const char *xpub, con
 // options. A multisig key is on the Multisig screen.
 static void build_export_xpub() {
     if (!wallet_export_xpub(xpub, sizeof(xpub))) xpub[0] = 0;
-    bool tn = wallet_testnet();
-    build_key("Watch-only wallet", to_menu_cb, xpub, tn ? "Your testnet key" : "Your public key", tn);
+    build_key("Watch-only wallet", to_menu_cb, xpub);
 }
 
 // ---------------------------------------------------------------- multisig screen
@@ -1482,12 +1478,11 @@ static void build_multisig_key() {
     const MsInfo *ms = multisig_info();
     if (ms) {
         if (!multisig_export_key(xpub, sizeof(xpub))) xpub[0] = 0;
-        build_key("Your key", go_cb_multisig, xpub, "Your key in this wallet", ms->testnet);
+        build_key("Your public key", go_cb_multisig, xpub);
         return;
     }
     if (!wallet_export_xpub(xpub, sizeof(xpub), true)) xpub[0] = 0;
-    bool tn = wallet_testnet();
-    build_key("Your key", go_cb_multisig, xpub, tn ? "Testnet multisig key" : "Your multisig key", tn);
+    build_key("Your public key", go_cb_multisig, xpub);
 }
 
 // Fingerprints with "This seed" marked, and the first receive address: the
@@ -1507,7 +1502,7 @@ static void build_multisig_options() {
         const Row rows[] = {
             held ? Row{ICON_USERS, "Leave multisig", "Forget this wallet", ms_leave_cb, nullptr}
                  : Row{ICON_CAMERA, "Load multisig", "Scan descriptor QR", ms_scan_cb, nullptr},
-            {ICON_QR, "Show my key", "To add to a new wallet", go_cb, GO(UI_MULTISIG_KEY)},
+            {ICON_QR, "Show public key", "To add to a new wallet", go_cb, GO(UI_MULTISIG_KEY)},
         };
         const int n = 2;
         lv_obj_t *c = card(scr, CW, n * RH + n - 1);
@@ -1535,7 +1530,7 @@ static void build_multisig_options() {
     lv_obj_set_style_pad_bottom(area, M, 0);
     int y = ms_details(area, 0) + 8;
     const Row rows[] = {
-        {ICON_QR, "Show my key", "Your key in this wallet", go_cb, GO(UI_MULTISIG_KEY)},
+        {ICON_QR, "Show public key", "Your key in this wallet", go_cb, GO(UI_MULTISIG_KEY)},
         {ICON_USERS, "Leave multisig", "Forget this wallet", ms_leave_cb, nullptr},
     };
     lv_obj_t *c = card(area, CW, 2 * RH + 1);
