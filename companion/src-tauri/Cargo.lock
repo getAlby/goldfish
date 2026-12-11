@@ -3150,7 +3150,7 @@ dependencies = [
 
 [[package]]
 name = "goldfish-companion"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "age",
  "arti-client",

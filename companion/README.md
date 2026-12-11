@@ -6,7 +6,7 @@ transactions as PSBTs, shows them to Goldfish as QR codes, reads the signed
 PSBT back from Goldfish's screen and broadcasts it. Draft brand name **Dove**
 (`marketing/companion/`).
 
-Status: 0.2, in Tauri 2, tried on Linux: single-sig native segwit
+Status: 0.3, in Tauri 2, tried on Linux: single-sig native segwit
 (`84h`) or `wsh(sortedmulti)` multisig, signet or mainnet. Releases also have
 macOS and Windows builds; CI builds them, but nobody has scanned a QR with
 them on a real Mac or PC yet. The macOS one is signed with Alby's Developer
@@ -424,7 +424,7 @@ Goldfish's, whose tags are `v*`. These builds aren't reproducible, unlike the
 firmware.
 
 ```bash
-gh attestation verify dove-0.2.0-amd64.deb --repo getAlby/goldfish \
+gh attestation verify dove-0.3.0-amd64.deb --repo getAlby/goldfish \
   --signer-workflow getAlby/goldfish/.github/workflows/companion-release.yml --source-ref refs/tags/dove-v0.2.0
 ```
 
