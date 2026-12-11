@@ -9,6 +9,10 @@ modules on a 9 × 5 grid, with a QR finder pattern for an eye. The SVGs in
 - `goldfish-mark.svg`: orange fish, ink eye, for light grounds (the device
   logo is rasterized from it with `firmware/src/app/images/svg2c.py`)
 - `goldfish-icon.svg` / `goldfish-icon-dark.svg`: app tiles on orange and on ink
+- `goldfish-lockup.svg` / `goldfish-lockup-dark.svg`: the mark and the name on one line, for
+  light and for dark grounds; the name is outlines, in the site header's proportions.
+  `goldfish-lockup-white.png`, `-ink.png` and `-orange.png` are the same on a ground with
+  padding, for places that take no SVG. `make_lockup.py` makes all five
 
 Colours: fish orange `#FF7A2F` (the mark and the orange case), orange text `#C2501A`, ink
 `#14222B`, grey text `#5A6B75`, paper `#EDF2F4`, border `#D9E2E6`, white.
