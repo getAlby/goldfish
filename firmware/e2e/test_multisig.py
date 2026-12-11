@@ -123,7 +123,7 @@ def test_connect_wallet_shows_either_key(dev):
         set_network(dev, network)
         if kind == "Multisig":
             dev.tap("Multisig")
-            dev.tap("Show my key")
+            dev.tap("Show public key")
         else:
             dev.tap("Connect wallet")
         assert "Tap for extra details" in dev.texts()
@@ -131,8 +131,7 @@ def test_connect_wallet_shows_either_key(dev):
         seen[kind, network] = shown
         key = shown.split("]")[1]
         assert "%s\u2026%s" % (key[:8], key[-4:]) in dev.texts()
-        title = [t for t in dev.texts() if "key" in t][-1]
-        for line in ("Tap for extra details", title, "120 140", "20 300"):   # two lines, the QR, the empty corner
+        for line in ("Tap for extra details", "120 140", "20 300"):   # the line, the QR, the empty corner
             dev.cmd("tap " + line) if line[0].isdigit() else dev.tap(line)
             assert SIGNER.fingerprint[:4] in dev.text()
             dev.back()   # to the QR
@@ -437,7 +436,7 @@ def test_load_multisig_then_a_transaction(dev):
 
 
 def test_my_key_is_the_one_in_the_wallet(dev):
-    """Show my key: the standard BIP-48 key on the Network setting's network
+    """Show public key: the standard BIP-48 key on the Network setting's network
     with no wallet loaded; with one in use, the key at the path its
     descriptor gives for this seed, whatever the Network setting says."""
     path = "48h/1h/7h/2h"   # testnet, account 7: not the standard key
@@ -445,15 +444,15 @@ def test_my_key_is_the_one_in_the_wallet(dev):
     loaded(dev)
     dev.tap("Wallet options")
     dev.tap("Multisig")
-    dev.tap("Show my key")
+    dev.tap("Show public key")
     assert parse_key_export(dev.read_qr()) == (SIGNER.fingerprint, "48h/0h/0h/2h", SIGNER.key("48h/0h/0h/2h"))
     dev.back()
     dev.tap("Load multisig")
     scan_descriptor(dev, wallet.descriptor(), wallet)
     dev.tap("Use wallet")
     dev.scroll_down()
-    dev.tap("Show my key")
-    assert "Your key in this wallet" in dev.texts() and "Tap for extra details" in dev.texts()
+    dev.tap("Show public key")
+    assert "Tap for extra details" in dev.texts()
     assert parse_key_export(dev.read_qr()) == (SIGNER.fingerprint, path, SIGNER.key(path))
     dev.back()
     assert dev.screen == "MULTISIG_OPTIONS"
