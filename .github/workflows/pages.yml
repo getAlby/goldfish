@@ -20,8 +20,8 @@ name: Website
 # The flasher offers the latest GitHub release's firmware.uf2 (release.yml),
 # checked here against its SHA256SUMS and build attestation, and again right
 # before upload; until the first release exists it offers the commit being
-# deployed. camdump.uf2 on /contribute/ the same way (a release from before
-# it has none: then this commit's). The release tag's own code (its screens) runs in a job of its own.
+# deployed. camdump.uf2 on /contribute/ is this commit's, except from v0.5.1,
+# the one release that carried it (releases now hold only the signer). The release tag's own code (its screens) runs in a job of its own.
 # Runs on pushes to master that touch the site and after each Release run.
 # Needs, once, in the repo settings: Pages > Source: GitHub Actions, and
 # Custom domain: goldfish.getalby.com (DNS: CNAME goldfish -> getalby.github.io).
