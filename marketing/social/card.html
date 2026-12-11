@@ -53,9 +53,9 @@
 
   const PAGES = {
     // the hero render, as on the landing page
-    landing: { title: "Sign and forget.", line: "A Bitcoin signer you build yourself. Nothing is saved.", bg: "#CDCBC8",
+    landing: { title: "Sign and forget.", line: "Most hardware wallets remember your keys. Goldfish forgets them.", bg: "#F6F0E6",
       art: `<img src="${RENDERS}07_hero_home.png" style="left:420px;top:-15px;height:660px">
-            <div style="inset:0;background:linear-gradient(90deg,#CDCBC8 0,#CDCBC8 520px,rgba(205,203,200,0) 700px)"></div>` },
+            <div style="inset:0;background:linear-gradient(90deg,#F6F0E6 0,#F6F0E6 520px,rgba(246,240,230,0) 700px)"></div>` },
     // the page's own big mark with its orange glow, and the week chip
     changelog: { title: "What's new", line: "Recent changes to Goldfish and Dove, week by week.", bg: "#fff",
       art: `<div style="left:520px;top:-120px;width:820px;height:820px;border-radius:50%;background:radial-gradient(circle,rgba(255,122,47,.32),rgba(255,122,47,0) 62%)"></div>
@@ -72,17 +72,16 @@
               <img src="${RENDERS}02_back.png" style="width:580px;margin-top:-100px"></div>
             ${["Buy", "Buy", "Print"].map((t, i) => `<div style="left:${[578, 898, 578][i]}px;top:${[78, 78, 348][i]}px;padding:6px 14px;border-radius:999px;background:#FFF1E8;color:#C2501A;font-size:20px;font-weight:700">${t}</div>`).join("")}` },
     // the board with the camera's ribbon plugged in, and the printed case it presses into
-    assemble: { title: "Assemble", line: "Connect the camera and press it into the case.", bg: "#CDCBC8",
+    assemble: { title: "Assemble", line: "Connect the camera and press it into the case.", bg: "#F6F0E6",
       art: `<img src="${RENDERS}04_edge.png" style="left:370px;top:-40px;height:720px">
-            <div style="inset:0;background:linear-gradient(90deg,#CDCBC8 0,#CDCBC8 520px,rgba(205,203,200,0) 680px)"></div>
-            <img src="../../assemble/img/camera-after.png" style="left:362px;top:350px;width:300px;mix-blend-mode:multiply">` },
+            <div style="inset:0;background:linear-gradient(90deg,#F6F0E6 0,#F6F0E6 520px,rgba(246,240,230,0) 680px)"></div>` },
     // three real screens: a seed, a wallet, a signature
     start: { title: "First use", line: "Set up a seed, connect a wallet, sign.", bg: "#F3F0EA",
       art: screen("1_home.png", 552, 190, -5, 1) + screen("5_export_xpub.png", 760, 160, 0, 2) + screen("10_psbt_sign.png", 966, 190, 5, 3) },
     // the washers and their box, without the device
-    metal: { title: "Steel backup", line: "Stamp your 12 words into washers on a bolt.", bg: "#CDCBC8",
+    metal: { title: "Steel backup", line: "Stamp your 12 words into washers on a bolt.", bg: "#F6F0E6",
       art: `<img src="${RENDERS}15_metal_stack.png" style="left:170px;top:-40px;height:720px">
-            <div style="inset:0;background:linear-gradient(90deg,#CDCBC8 0,#CDCBC8 540px,rgba(205,203,200,0) 700px)"></div>` },
+            <div style="inset:0;background:linear-gradient(90deg,#F6F0E6 0,#F6F0E6 540px,rgba(246,240,230,0) 700px)"></div>` },
     // the real word card and QR card: cards/index.html's own markup, copied in below once it has loaded
     cards: { title: "Backup cards", line: "Print blank cards for your 12 words and SeedQR.", bg: "#FFF1E8",
       art: `<iframe id="cards" src="../../cards/index.html" style="visibility:hidden;width:1200px;height:900px;border:0"></iframe>
