@@ -172,7 +172,8 @@ progress::-webkit-progress-value { background: var(--accent); }
 .cam { background: var(--text); border-radius: var(--radius); overflow: hidden; margin: 16px 0 12px; aspect-ratio: 4 / 3; }
 .cam canvas { display: block; width: 100%; height: 100%; transform: scaleX(-1); }
 /* a screen scan sees almost nothing but a lit screen (the exposure is set
-   for one), so until a code is in view Dove shows itself reading one: a QR
+   for one), so until a lit screen or a code first comes into view Dove
+   shows itself reading one: a QR
    of the marks' modules lights up under a scan line, then turns green */
 .cam { position: relative; }
 .cam-hint { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: var(--text); color: #fff; animation: hint-in .4s ease both; }

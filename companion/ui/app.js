@@ -146,9 +146,6 @@ let scanMode = "";
 // True once the camera runs for this scan.
 async function startScan(mode) {
   const id = ++scanId;
-  scanMode = mode;
-  darkSince = 0;
-  screenSeen = false;
   // scanning from here on, so leaving this screen while the last camera
   // stops or this one opens stops it
   const was = scanning;
@@ -163,6 +160,11 @@ async function startScan(mode) {
     return false;
   }
   if (id !== scanId) return false;
+  // reset only now: until camera(true) shows the box, the preview listener
+  // drops frames, so none from the last camera counts for this one
+  scanMode = mode;
+  darkSince = firstPreview = 0;
+  screenSeen = false;
   camera(true);
   return true;
 }
@@ -183,6 +185,7 @@ function scanDone() {
 
 // ---- camera preview
 let darkSince = 0;
+let firstPreview = 0;
 let screenSeen = false;
 // The hint's QR: a 9x9 code of the marks' modules (9 on a 10 pitch, rx 2),
 // its finders a ring and a centre like the Goldfish eye.
@@ -233,8 +236,12 @@ listen("preview", ({ payload: p }) => {
   ctx.putImageData(img, 0, 0);
   // A screen scan's short exposure leaves the room near black: until a lit
   // screen or a code first comes in, show how to hold the QR. Once one has,
-  // the preview stays for the rest of the scan, dark moments and all.
-  if (p.codes.length || lit >= grey.length * 0.01) screenSeen = true;
+  // the preview stays for the rest of the scan, dark moments and all. The
+  // first frames can still be at the camera's own exposure (a bright room),
+  // so brightness counts only from 0.5 s in.
+  if (!firstPreview) firstPreview = Date.now();
+  const settled = Date.now() - firstPreview >= 500;
+  if (p.codes.length || (settled && lit >= grey.length * 0.01)) screenSeen = true;
   const hint = scanMode !== "text" && !screenSeen;
   if (!hint) darkSince = 0;
   else if (!darkSince) darkSince = Date.now();
