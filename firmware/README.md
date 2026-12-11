@@ -48,8 +48,8 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
    readable by Sparrow, with the start and end of the key under the QR and the
    line "Tap for extra details". A tap anywhere under the top bar shows
    everything in the QR: fingerprint, path and the whole key in groups of four. Network in Wallet options switches it to testnet
-   (`[fingerprint/84h/1h/0h]vpub…`, shown in amber), which also serves signet and
-   Mutinynet. The choice is kept in RAM, so every boot starts on mainnet. Signing and
+   (`[fingerprint/84h/1h/0h]vpub…`, shown in amber), which also serves signet.
+   The choice is kept in RAM, so every boot starts on mainnet. Signing and
    Verify address don't use it: they read the network from the PSBT or the address.
    Switching the network asks first: to a wallet app it is another wallet.
    Connect wallet is for a single-key wallet only; a multisig key is on the
