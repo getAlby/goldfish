@@ -13,14 +13,18 @@ Written once per release, not per PR: draft the section from
 (`changelog/index.html`), keep only what a user would notice, and merge it in a
 small release PR before pushing the tag.
 
-## v0.5.0 · 10 December 2026
+## v0.5.0 · 11 December 2026
 
-A safer multisig setup, the kit's camera the right way up, and big
-transactions that go back to your wallet faster.
+A safer multisig setup, no payments to addresses nobody can own yet, the
+kit's camera the right way up, and big transactions that go back to your
+wallet faster.
 
 - **Multisig**: loading a wallet shows how each cosigner's key ends and asks
   you to check its first address on another cosigner too, so you'd notice if a
   wallet app slipped in a key of its own.
+- **Review** refuses a payment to a kind of address bitcoin doesn't use yet
+  (a segwit version with no spending rules), since coins sent there could be
+  lost.
 - **Camera**: the camera in Waveshare's kit shows its picture the right way
   up. If another camera shows it upside down, tap the rotate button on the
   scan screen.
