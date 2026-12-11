@@ -46,11 +46,11 @@ window.goldfishSim = (canvas, { base = '', onReboot = () => {}, onFirstFrame } =
   canvas.addEventListener('pointerup', e => { pressed = false; touch(e, false); }, on);
   canvas.addEventListener('pointercancel', e => { pressed = false; touch(e, false); }, on);
 
-  // ---- camera: one grayscale picture at a time, at most 2000 px on its longer side
+  // ---- camera: one grayscale picture at a time, at most max px on its longer side
   const grab = document.createElement('canvas');
   const gctx = grab.getContext('2d', { willReadFrequently: true });
-  function feed(w, h, draw) {
-    const s = Math.min(1, 2000 / Math.max(w, h));
+  function feed(w, h, draw, max = 2000) {
+    const s = Math.min(1, max / Math.max(w, h));
     w = Math.round(w * s); h = Math.round(h * s);
     grab.width = w; grab.height = h;
     gctx.fillStyle = '#fff';
@@ -66,7 +66,8 @@ window.goldfishSim = (canvas, { base = '', onReboot = () => {}, onFirstFrame } =
   }
   // A sample slides in over the desk, as a hand brings a card, so the visitor
   // sees what the camera reads; cut off, it doesn't read yet. Its last frame
-  // is the sample alone.
+  // is the sample alone, at full size; the moving ones are small, which the
+  // 240x180 view doesn't miss and a phone can keep up with.
   const SLIDE_MS = 1800;
   let sliding = 0;
   function slide(im, desk) {
@@ -82,7 +83,7 @@ window.goldfishSim = (canvas, { base = '', onReboot = () => {}, onFirstFrame } =
             desk.naturalWidth * k, desk.naturalHeight * k);
         }
         gctx.drawImage(im, Math.round(w * (1 - e)), 0, w, h);
-      });
+      }, t < 1 ? 480 : 2000);
       if (t < 1) sliding = setTimeout(step, 40);
     };
     step();

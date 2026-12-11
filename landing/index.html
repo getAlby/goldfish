@@ -761,8 +761,10 @@ show(0);
     fig.classList.toggle('front', f === 0);
   }
   async function use(c) {
+    const before = colour;
     colour = c;
-    const src = await load(c);
+    let src;
+    try { src = await load(c); } catch (e) { if (colour === c) colour = before; throw e; }   // keep the one on show
     if (colour !== c) return;
     turn.style.backgroundImage = `url(${src})`;
     turn.classList.add('ready');
