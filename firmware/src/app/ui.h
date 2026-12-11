@@ -8,7 +8,7 @@
 //   Wallet -> Scan QR: one scanner for a transaction or an address
 //        transaction -> Review -> each output -> Swipe to sign -> Signed QR -> Wallet
 //        address -> searching -> verified / not from this seed
-//   Wallet -> Wallet options -> Connect wallet | Back up as QR | Passphrase | Multisig | Child seed |
+//   Wallet -> Wallet options -> Connect wallet | Passphrase | Multisig | Back up as QR | Child seed |
 //        Network | Wipe
 //   Passphrase (optional, BIP-39) -> keyboard -> confirm the text -> Wallet with the passphrase's fingerprint
 //   Connect wallet: the single-key key's QR; tap it for fingerprint, path and the whole key

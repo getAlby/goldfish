@@ -1295,9 +1295,12 @@ static void build_passphrase() {
 
 static void backup_existing_cb(lv_event_t *);
 
-// Groups by importance: what most people need once (Connect wallet, Back up),
-// then the advanced ones with grey icons, then Forget seed on its own. Every row says
-// what it does. The list scrolls, so more options can join it.
+// Groups by what a row works on and how often: the wallet (Connect wallet once
+// per wallet, Passphrase every time one is used, as nothing is saved), then
+// the seed itself (backed up once, so below the fold), then the rare ones:
+// Network and Forget seed. Only Connect wallet, the step every setup needs,
+// has an orange icon; the rest are grey. Every row says what it does. The list
+// scrolls, so more options can join it.
 static void build_wallet_options() {
     lv_obj_t *scr = screen();
     topbar(scr, "Options", to_wallet_cb);
@@ -1323,15 +1326,15 @@ static void build_wallet_options() {
     struct Row { const char *icon, *title, *sub; lv_event_cb_t cb; void *ud; };
     const Row rows[] = {
         {ICON_WALLET, "Connect wallet", "Set up watch-only", go_cb, GO(UI_EXPORT_XPUB)},
-        {ICON_QR, "Back up as QR", "Draw it on paper", backup_existing_cb, nullptr},
         {ICON_SHIELD, "Passphrase", wallet_has_passphrase() ? "On, tap to change" : "Optional extra word", go_cb,
          GO(UI_PASSPHRASE)},
         {ICON_USERS, "Multisig", ms_sub, go_cb, GO(UI_MULTISIG_OPTIONS)},
+        {ICON_QR, "Back up as QR", "Draw it on paper", backup_existing_cb, nullptr},
         {ICON_KEY, "Child seed", "Derived from this one", child_start_cb, nullptr},
         {ICON_COINS, "Network", wallet_testnet() ? "Testnet" : "Mainnet", go_cb, GO(UI_NETWORK)},
         {ICON_TRASH, "Forget seed", "Unplugging does it too", go_cb, GO(UI_WIPE_CONFIRM)},
     };
-    const int groups[] = {2, 4, 1};
+    const int groups[] = {3, 2, 2};
     int at = 0;
     for (int g = 0; g < 3; g++) {
         int n = groups[g];
@@ -1344,7 +1347,7 @@ static void build_wallet_options() {
             lv_obj_t *r = list_row(c, d.icon, d.title, d.sub, d.cb, d.ud);
             lv_obj_set_height(r, RH);
             lv_obj_align(r, LV_ALIGN_TOP_MID, 0, i * (RH + 1));
-            if (g) {   // past the first group: the icon in grey
+            if (at) {   // all but Connect wallet: the icon in grey
                 lv_obj_t *ic = lv_obj_get_child(r, 0);
                 lv_obj_set_style_bg_color(ic, SURFACE_2, 0);
                 lv_obj_set_style_text_color(lv_obj_get_child(ic, 0), TEXT_2, 0);
