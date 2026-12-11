@@ -346,6 +346,10 @@ must match `ui/`.
   choose. All sends everything in them (or the whole wallet) less the fee,
   with no change. To merge coins into one, tick them, pick All and send to
   your own receive address; Goldfish shows it as a send to yourself.
+- Send pays P2PKH, P2SH, P2WPKH, P2WSH and P2TR addresses only. Other segwit
+  versions and lengths (`bc1z…`, a `bc1p…` that isn't 32 bytes) parse as
+  addresses but have no spending rules yet, so coins sent there are any
+  miner's to take: Dove refuses them, and so does Goldfish.
 - Update Goldfish (Settings → Update Goldfish), a screen of its own in three
   steps. Check for update downloads the latest release's firmware (the one
   `.uf2` its `SHA256SUMS` lists, `firmware.uf2` so far) by
