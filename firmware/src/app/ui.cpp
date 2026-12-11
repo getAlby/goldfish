@@ -1317,7 +1317,7 @@ static void build_wallet_options() {
     lv_obj_set_style_bg_opa(list, LV_OPA_COVER, LV_PART_SCROLLBAR);
 
     // Same row shape everywhere, so titles and sublines line up.
-    const int RH = 58;
+    const int RH = 60;
     char ms_sub[24] = "Not in use";
     if (const MsInfo *ms = multisig_info()) snprintf(ms_sub, sizeof(ms_sub), "%d of %d in use", ms->m, ms->n);
     struct Row { const char *icon, *title, *sub; lv_event_cb_t cb; void *ud; };
@@ -1335,7 +1335,7 @@ static void build_wallet_options() {
     int at = 0;
     for (int g = 0; g < 3; g++) {
         int n = groups[g];
-        lv_obj_t *c = card(list, CW, n * RH + n - 1);
+        lv_obj_t *c = card(list, CW, n * RH + n - 1 + 2);
         lv_obj_set_style_pad_all(c, 0, 0);
         lv_obj_set_style_clip_corner(c, true, 0);
         for (int i = 0; i < n; i++, at++) {
@@ -1498,7 +1498,7 @@ static int ms_details(lv_obj_t *parent, int y);
 static void build_multisig_options() {
     lv_obj_t *scr = screen();
     const MsInfo *ms = multisig_info();
-    const int RH = 58;
+    const int RH = 60;
     struct Row { const char *icon, *title, *sub; lv_event_cb_t cb; void *ud; };
     if (!ms) {
         topbar(scr, "Multisig", to_menu_cb);
@@ -1511,7 +1511,7 @@ static void build_multisig_options() {
             {ICON_QR, "Show my key", "To add to a new wallet", go_cb, GO(UI_MULTISIG_KEY)},
         };
         const int n = 2;
-        lv_obj_t *c = card(scr, CW, n * RH + n - 1);
+        lv_obj_t *c = card(scr, CW, n * RH + n - 1 + 2);
         lv_obj_set_style_pad_all(c, 0, 0);
         lv_obj_set_style_clip_corner(c, true, 0);
         lv_obj_align(c, LV_ALIGN_TOP_MID, 0, BAR + 8);
@@ -1524,7 +1524,7 @@ static void build_multisig_options() {
         // A wallet loaded under another passphrase waits, unused, until it's back.
         if (held)
             lv_obj_align(para(scr, "A wallet is loaded for another passphrase.", &inter_13, TEXT_3), LV_ALIGN_TOP_MID, 0,
-                         BAR + 8 + n * RH + n - 1 + 16);
+                         BAR + 8 + n * RH + n - 1 + 2 + 16);
         show(scr);
         return;
     }
@@ -1539,7 +1539,7 @@ static void build_multisig_options() {
         {ICON_QR, "Show my key", "Your key in this wallet", go_cb, GO(UI_MULTISIG_KEY)},
         {ICON_USERS, "Leave multisig", "Forget this wallet", ms_leave_cb, nullptr},
     };
-    lv_obj_t *c = card(area, CW, 2 * RH + 1);
+    lv_obj_t *c = card(area, CW, 2 * RH + 1 + 2);
     lv_obj_set_style_pad_all(c, 0, 0);
     lv_obj_set_style_clip_corner(c, true, 0);
     lv_obj_align(c, LV_ALIGN_TOP_MID, 0, y);
@@ -1575,19 +1575,40 @@ static void build_network() {
     lv_obj_t *scr = screen();
     topbar(scr, "Network", to_menu_cb);
     bool tn = wallet_testnet();
-    lv_obj_t *c = card(scr, CW, 2 * 62 + 1);
+    lv_obj_t *c = card(scr, CW, 2 * 62 + 1 + 2);
     lv_obj_set_style_pad_all(c, 0, 0);
     lv_obj_set_style_clip_corner(c, true, 0);
     lv_obj_align(c, LV_ALIGN_TOP_MID, 0, BAR + 8);
     lv_obj_t *r1 = list_row(c, nullptr, "Mainnet", "Real bitcoin", network_cb, nullptr);
     lv_obj_align(r1, LV_ALIGN_TOP_MID, 0, 0);
     divider(c, 62);
-    lv_obj_t *r2 = list_row(c, nullptr, "Testnet", "Also signet and Mutinynet", network_cb, (void *)1);
+    lv_obj_t *r2 = list_row(c, nullptr, "Testnet", "Also signet", network_cb, (void *)1);
     lv_obj_align(r2, LV_ALIGN_TOP_MID, 0, 63);
-    lv_obj_align(text(tn ? r2 : r1, ICON_CHECK, &inter_17_semi, ACCENT), LV_ALIGN_RIGHT_MID, -16, 0);
+    // A radio on each row, so the two read as a choice.
+    lv_obj_t *rows[] = {r1, r2};
+    for (lv_obj_t *r : rows) {
+        const bool on = (r == r2) == tn;
+        lv_obj_t *ring = lv_obj_create(r);
+        lv_obj_remove_style_all(ring);
+        lv_obj_remove_flag(ring, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_size(ring, 20, 20);
+        lv_obj_set_style_radius(ring, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_border_width(ring, 2, 0);
+        lv_obj_set_style_border_color(ring, on ? ACCENT : TEXT_3, 0);
+        lv_obj_align(ring, LV_ALIGN_RIGHT_MID, -16, 0);
+        if (!on) continue;
+        lv_obj_t *dot = lv_obj_create(ring);
+        lv_obj_remove_style_all(dot);
+        lv_obj_remove_flag(dot, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_size(dot, 10, 10);
+        lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(dot, ACCENT, 0);
+        lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+        lv_obj_center(dot);
+    }
     lv_obj_align(para(scr, "For the watch-only key. Signing reads the network from the transaction.",
                       &inter_13, TEXT_3),
-                 LV_ALIGN_TOP_MID, 0, BAR + 8 + 125 + 16);
+                 LV_ALIGN_TOP_MID, 0, BAR + 8 + 127 + 16);
     show(scr);
 }
 
@@ -1795,7 +1816,7 @@ static void build_new_seed() {
     lv_obj_t *scr = screen();
     topbar(scr, "New seed", to_home_cb);
 
-    lv_obj_t *c = card(scr, CW, 3 * 62 + 2);
+    lv_obj_t *c = card(scr, CW, 3 * 62 + 2 + 2);
     lv_obj_set_style_pad_all(c, 0, 0);
     lv_obj_set_style_clip_corner(c, true, 0);
     lv_obj_align(c, LV_ALIGN_TOP_MID, 0, BAR + 4);
@@ -3311,14 +3332,14 @@ static void build_child_export() {
     snprintf(title, sizeof(title), "Export child #%s", child_num);
     if (lv_text_get_width(title, strlen(title), &inter_17_semi, 0) > W - 2 * 52) snprintf(title, sizeof(title), "Export child");
     topbar(scr, title, to_child_ready_cb);
-    const int RH = 58;
+    const int RH = 60;
     struct Row { const char *icon, *title, *sub; ChildExport how; };
     const Row rows[] = {
         {ICON_KEY, "Words", "Write them down", CHILD_WORDS},   // first: every wallet takes them
         {ICON_WALLET, "Phone wallet", "Standard SeedQR", CHILD_PHONE},
         {ICON_SIGN, "Signing device", "Compact SeedQR", CHILD_DEVICE},
     };
-    lv_obj_t *c = card(scr, CW, 3 * RH + 2);
+    lv_obj_t *c = card(scr, CW, 3 * RH + 2 + 2);
     lv_obj_set_style_pad_all(c, 0, 0);
     lv_obj_set_style_clip_corner(c, true, 0);
     lv_obj_align(c, LV_ALIGN_TOP_MID, 0, BAR + 2);

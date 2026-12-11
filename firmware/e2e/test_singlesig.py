@@ -569,6 +569,7 @@ def test_child_seed_from_the_keypad(dev):
     Use it to sign with the child: no words shown, nothing to write down."""
     load_by_words(dev, MNEMONIC)
     dev.tap("Wallet options")
+    dev.scroll_down()
     dev.tap("Child seed")
     assert dev.screen == "CHILD_INDEX", dev.text()
     dev.tap("3")
@@ -601,6 +602,7 @@ def test_child_seed_export(dev):
     Words leads on to the New seed flow, whose Seed ready still offers Use it."""
     load_by_words(dev, MNEMONIC)
     dev.tap("Wallet options")
+    dev.scroll_down()
     dev.tap("Child seed")
     dev.tap("3")
     dev.tap("OK")
