@@ -39,8 +39,7 @@
   footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
   footer .wrap > span a { color: inherit; }
   footer .wrap > span a:hover { color: #14222B; }
-  /* "Need help?", above the footer's line of links: the community, or paid support (not offered yet: its form
-     measures interest). Every property a page's own p, h2, input or button rules could change is set here. */
+  /* "Need help?", above the footer's line of links: the community, or paid support (its form measures interest). Every property a page's own p, h2, input or button rules could change is set here. */
   footer .help { flex: 0 0 100%; box-sizing: border-box; display: grid; grid-template-columns: 1fr auto; gap: 20px 40px;
                  align-items: center; margin: 0 0 24px; padding: 28px 32px; border-radius: 20px; background: #EDF2F4; }
   footer .help h2 { margin: 0 0 6px; font-size: 24px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; color: #14222B; }

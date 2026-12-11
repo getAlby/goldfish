@@ -1,7 +1,7 @@
 <footer>
   <div class="wrap">
-    <!-- Paid support isn't offered yet: the form sends one PostHog event, support_interest, as the kit card
-         on /parts/ sends kit_interest (analytics.html), and nothing else stores it. -->
+    <!-- Paid support measures interest: the form sends one PostHog event, support_interest, as the kit card
+         on /parts/ sends kit_interest (analytics.html), and nothing else stores it. Each request is answered by email. -->
     <section class="help" id="help" data-price="149">
       <div>
         <h2>Need help?</h2>
@@ -17,7 +17,7 @@
         <button class="help-btn paid" type="submit">Send request</button>
         <label class="help-check"><input type="checkbox" name="updates">Goldfish updates and bitcoin news from Alby, in my inbox</label>
       </form>
-      <p class="help-sent" hidden><b>Request received!</b> Paid support isn't open yet. One email when it is.</p>
+      <p class="help-sent" hidden><b>Request received!</b></p>
       <p class="help-fail" hidden>That didn't go through: a content blocker may have stopped it. Allow this page and try again.</p>
     </section>
     <span>{{note}}</span>
