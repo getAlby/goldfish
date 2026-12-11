@@ -52,11 +52,27 @@ jobs:
   build-linux:
     name: Companion builds on ubuntu-22.04
     runs-on: ubuntu-22.04
+    env:
+      TAURI_CLI_VERSION: 2.12.6
     defaults:
       run:
         working-directory: companion/src-tauri
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # tauri-cli takes minutes to compile and only changes with its version.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/cargo-tauri
+          key: tauri-cli-${{ runner.os }}-${{ env.TAURI_CLI_VERSION }}
+      # A release build, so its own cache next to the test jobs' debug ones.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            companion/src-tauri/target
+          key: cargo-deb-${{ hashFiles('companion/src-tauri/Cargo.lock') }}
+          restore-keys: cargo-deb-
       # Tauri on Linux needs WebKitGTK; the camera's V4L2 bindings need libclang.
       - run: >-
           sudo apt-get update && sudo apt-get install -y
@@ -64,7 +80,8 @@ jobs:
           librsvg2-dev libclang-dev
       - name: Package the .deb
         run: |
-          cargo install tauri-cli --version 2.12.6 --locked
+          cargo tauri --version | grep -qx "tauri-cli $TAURI_CLI_VERSION" ||
+            cargo install tauri-cli --version "$TAURI_CLI_VERSION" --locked --force
           cargo tauri build --ci --bundles deb -- --locked
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
