@@ -33,8 +33,8 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
    a chip for a passphrase or a multisig wallet). A fingerprint icon marks the
    fingerprint on every screen that shows one. Scan QR for everyday use, and
    Wallet options for the rest:
-   Connect wallet and Back up as QR, then Passphrase, Multisig, Child seed and
-   Network, then Forget seed on its own; the list scrolls
+   Connect wallet, Passphrase and Multisig, then Back up as QR and Child seed,
+   then Network and Forget seed; the list scrolls
 3. Scan QR: one scanner for a transaction to sign, an address to verify, or a
    multisig descriptor; the device tells them apart by their format. A tap on
    the picture (or the `1x` chip in its corner) zooms in 2x, for a code too

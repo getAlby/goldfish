@@ -107,6 +107,7 @@ def test_seedqr_card_is_copied_and_checked(dev):
     square onto a card, passes the card check. A wrong card doesn't."""
     load_by_words(dev, MNEMONIC)
     dev.tap("Wallet options")
+    dev.scroll_down()
     dev.tap("Back up as QR")
     dev.tap("I understand")
     card = dev.read_qr(raw=True)               # what ends up on the card
