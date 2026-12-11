@@ -3,6 +3,7 @@
 // fitted into w x h (each pixel the mean of the picture's pixels it covers),
 // grey around it. Both give the app the board's sizes: a 240x180 frame and
 // still, and the still's view at 480x360 for the sharper bands.
+#include "src/libs/qrcode/qrcodegen.h"
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
@@ -36,4 +37,16 @@ static inline void fit_still(const uint8_t *zoomed, uint8_t *still, int w, int h
                 for (int i = 0; i < zoom; i++) sum += zoomed[(y * zoom + j) * zw + x * zoom + i];
             still[y * w + x] = uint8_t(sum / (zoom * zoom));
         }
+}
+
+// A card copied from the device's QR, with a light margin for the scanner;
+// dx moves it right, part of it out of view.
+static inline void fit_qr(const uint8_t *qr, uint8_t *out, int dx = 0) {
+    int n = qrcodegen_getSize(qr), scale = (FIT_H - 8) / n;
+    if (scale < 1) scale = 1;
+    int side = n * scale, ox = (FIT_W - side) / 2 + dx, oy = (FIT_H - side) / 2;
+    memset(out, 235, FIT_W * FIT_H);
+    for (int y = 0; y < side; y++)
+        for (int x = 0; x < side && ox + x < FIT_W; x++)
+            out[(oy + y) * FIT_W + ox + x] = qrcodegen_getModule(qr, x / scale, y / scale) ? 20 : 235;
 }

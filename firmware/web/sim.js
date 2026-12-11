@@ -1,15 +1,13 @@
 // The firmware in the browser, on a canvas: the landing page's hero ("Plug it in").
 //
-//   goldfishSim(canvas, { base, onCameraStop, onReboot }) -> Promise<{ show(url), unplug() }>
+//   goldfishSim(canvas, { base, onReboot, onFirstFrame }) -> Promise<{ unplug() }>
 //
 // base is where signer.js, signer.wasm and samples/ live ('sim/' from the landing
-// page); signer.js is loaded on the first call, not before. show(url) puts a
-// picture in front of the camera; onCameraStop says the device took it away again.
-// With no picture picked, the camera sees img/camera_idle.jpg: a desk, out of focus,
-// so the view is live rather than a black box.
+// page). The scanner chooses its picture when it opens. The pictures and
+// signer.js load when the demo is plugged in.
 // unplug() stops the firmware and zeroes all of its memory, as pulling the cable
 // does on the board; call goldfishSim again for a fresh start.
-window.goldfishSim = (canvas, { base = '', onCameraStop = () => {}, onReboot = () => {} } = {}) => {
+window.goldfishSim = (canvas, { base = '', onReboot = () => {}, onFirstFrame } = {}) => {
   const ctx = canvas.getContext('2d');
   const img = ctx.createImageData(240, 320);
   let M;
@@ -26,6 +24,10 @@ window.goldfishSim = (canvas, { base = '', onCameraStop = () => {}, onReboot = (
       px[j + 3] = 255;
     }
     ctx.putImageData(img, 0, 0);
+    if (onFirstFrame) {
+      onFirstFrame();
+      onFirstFrame = undefined;
+    }
   }
 
   // ---- touch: pointer on the canvas, in screen pixels
@@ -44,16 +46,16 @@ window.goldfishSim = (canvas, { base = '', onCameraStop = () => {}, onReboot = (
   canvas.addEventListener('pointerup', e => { pressed = false; touch(e, false); }, on);
   canvas.addEventListener('pointercancel', e => { pressed = false; touch(e, false); }, on);
 
-  // ---- camera: one grayscale picture at a time, at most 2000 px on its longer side
+  // ---- camera: one grayscale picture at a time, at most max px on its longer side
   const grab = document.createElement('canvas');
   const gctx = grab.getContext('2d', { willReadFrequently: true });
-  function feed(source, w, h) {
-    const s = Math.min(1, 2000 / Math.max(w, h));
+  function feed(w, h, draw, max = 2000) {
+    const s = Math.min(1, max / Math.max(w, h));
     w = Math.round(w * s); h = Math.round(h * s);
     grab.width = w; grab.height = h;
     gctx.fillStyle = '#fff';
     gctx.fillRect(0, 0, w, h);
-    gctx.drawImage(source, 0, 0, w, h);
+    draw(w, h);
     const rgba = gctx.getImageData(0, 0, w, h).data;
     const p = M._web_camera_buffer(w, h);
     if (!p) return;
@@ -62,18 +64,40 @@ window.goldfishSim = (canvas, { base = '', onCameraStop = () => {}, onReboot = (
       gray[i] = (rgba[j] * 77 + rgba[j + 1] * 150 + rgba[j + 2] * 29) >> 8;
     M._web_camera_set(w, h);
   }
-  let picked = false;
-  async function load(url, idle) {
-    const im = new Image();
-    im.src = url;
-    try { await im.decode(); } catch { return; }
-    if (idle && picked) return;   // a pick came first
-    if (M) feed(im, im.naturalWidth, im.naturalHeight);
+  // A sample slides in over the desk, as a hand brings a card, so the visitor
+  // sees what the camera reads; cut off, it doesn't read yet. Its last frame
+  // is the sample alone, at full size; the moving ones are small, which the
+  // 240x180 view doesn't miss and a phone can keep up with.
+  const SLIDE_MS = 1800;
+  let sliding = 0;
+  function slide(im, desk) {
+    clearTimeout(sliding);
+    const start = performance.now();
+    const step = () => {
+      if (!M) return;
+      const t = Math.min(1, (performance.now() - start) / SLIDE_MS), e = 1 - (1 - t) ** 3;
+      feed(im.naturalWidth, im.naturalHeight, (w, h) => {
+        if (t < 1 && desk) {
+          const k = Math.max(w / desk.naturalWidth, h / desk.naturalHeight);
+          gctx.drawImage(desk, (w - desk.naturalWidth * k) / 2, (h - desk.naturalHeight * k) / 2,
+            desk.naturalWidth * k, desk.naturalHeight * k);
+        }
+        gctx.drawImage(im, Math.round(w * (1 - e)), 0, w, h);
+      }, t < 1 ? 480 : 2000);
+      if (t < 1) sliding = setTimeout(step, 40);
+    };
+    step();
   }
-  const show = (url) => { picked = true; return load(url, false); };
-  const idle = () => load(base + 'img/camera_idle.jpg', true);
+  // A picture that won't load leaves its scan without one, not the demo unstarted.
+  async function picture(path) {
+    const im = new Image();
+    im.src = base + path;
+    try { await im.decode(); } catch { return null; }
+    return im;
+  }
   function unplug() {
     off.abort();
+    clearTimeout(sliding);
     if (!M) return;
     M._web_unplug();
     M.HEAPU8.fill(0);
@@ -88,15 +112,26 @@ window.goldfishSim = (canvas, { base = '', onCameraStop = () => {}, onReboot = (
     s.onload = ok; s.onerror = fail;
     document.head.append(s);
   });
-  return script.then(() => {
+  return Promise.all([
+    script,
+    picture('samples/handwritten_page_demo.png'),
+    picture('samples/mainpsbt_happy_gold_fish_base64.png'),
+    picture('samples/multisig_happy_gold_fish_descriptor.png'),
+    picture('img/camera_idle.jpg'),
+  ]).then(([, seed, transaction, multisig, idle]) => {
     // The options object is the module itself: set M now, main() draws before the promise resolves.
     M = {
       onFlush,
       locateFile: (p) => base + p,
-      // The device is done looking: take the picture away, as you would a card.
-      onCameraStop: () => { M._web_camera_clear(); picked = false; idle(); onCameraStop(); },
+      showSample: (name) => {
+        const im = { seed, transaction, multisig, idle }[name];
+        if (!im) return;
+        if (im === idle) { clearTimeout(sliding); feed(im.naturalWidth, im.naturalHeight, (w, h) => gctx.drawImage(im, 0, 0, w, h)); }
+        else slide(im, idle);
+      },
+      stopSample: () => clearTimeout(sliding),
       onReboot,
     };
     return window.Signer(M);
-  }).then(() => { idle(); return { show, unplug }; });
+  }).then(() => ({ unplug })).catch(error => { off.abort(); throw error; });
 };

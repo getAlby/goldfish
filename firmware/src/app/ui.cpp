@@ -581,6 +581,7 @@ static void handle_seed_payload(QrPayload &p) {
 // time: while one is in use the scanner doesn't take another (Leave multisig first).
 static bool ms_confirmed;
 static bool ms_scan;          // the scanner was opened from the Multisig screen: back there
+bool ui_scanning_multisig() { return ms_scan; }
 static bool pass_from_scan;   // Passphrase was opened from the scanner: back there
 static bool pass_asked;       // the scanner asked about a passphrase already
 // Where Passphrase goes back to, applied or not.
