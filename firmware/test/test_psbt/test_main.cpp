@@ -1000,6 +1000,18 @@ void test_output_without_address_rejected() {
     TEST_ASSERT_EQUAL(PSBT_OK, psbt_load(raw, raw_len, &r));
     TEST_ASSERT_EQUAL(3, r.n_outputs);
     TEST_ASSERT_EQUAL(1, psbt_sign());
+
+    // So does a pay-to-anchor of zero, as TRUC transactions carry.
+    setUp();
+    edit_psbt([](struct wally_psbt *p) {
+        static const uint8_t anchor[] = {0x51, 2, 0x4e, 0x73};
+        struct wally_tx_output o;
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_tx_output_init(0, anchor, sizeof(anchor), &o));
+        TEST_ASSERT_EQUAL(WALLY_OK, wally_psbt_add_tx_output_at(p, uint32_t(p->num_outputs), 0, &o));
+    });
+    TEST_ASSERT_EQUAL(PSBT_OK, psbt_load(raw, raw_len, &r));
+    TEST_ASSERT_EQUAL(3, r.n_outputs);
+    TEST_ASSERT_EQUAL(1, psbt_sign());
 }
 
 // Every error has its own text: none falls through to an empty screen.
