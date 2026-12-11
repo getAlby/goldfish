@@ -37,5 +37,37 @@
   @media (max-width: 520px) { .thought { display: none; } .brand { margin-right: auto; } .menu a.new { display: block; } }
   footer { border-top: 1px solid #D9E2E6; padding: 32px 0 48px; color: #75858E; font-size: 14px; }
   footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
-  footer a { color: inherit; }
-  footer a:hover { color: #14222B; }
+  footer .wrap > span a { color: inherit; }
+  footer .wrap > span a:hover { color: #14222B; }
+  /* "Need help?", above the footer's line of links: the community, or paid support (not offered yet: its form
+     measures interest). Every property a page's own p, h2, input or button rules could change is set here. */
+  footer .help { flex: 0 0 100%; box-sizing: border-box; display: grid; grid-template-columns: 1fr auto; gap: 20px 40px;
+                 align-items: center; margin: 0 0 24px; padding: 28px 32px; border-radius: 20px; background: #EDF2F4; }
+  footer .help h2 { margin: 0 0 6px; font-size: 24px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; color: #14222B; }
+  footer .help p { margin: 0; max-width: 56ch; font-size: 16px; line-height: 1.5; color: #5A6B75; }
+  footer .help-go { display: flex; flex-wrap: wrap; gap: 12px; }
+  footer .help-btn { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 48px;
+                     margin: 0; padding: 0 22px; border: 0; border-radius: 12px; background: #14222B; color: #FFFFFF;
+                     font: inherit; font-size: 16px; font-weight: 600; text-decoration: none; white-space: nowrap; cursor: pointer; }
+  footer .help-btn:hover { opacity: .88; }
+  footer .help-btn.paid { background: #C2501A; }
+  footer .help-btn.paid:hover { background: #A94515; opacity: 1; }
+  footer .help form { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 360px) auto; gap: 12px;
+                      align-items: end; justify-content: start; margin: 0; }
+  footer .help [hidden] { display: none; }
+  footer .help-field { display: block; margin: 0; }
+  footer .help-field span { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 600; color: #14222B; }
+  footer .help-field input { box-sizing: border-box; width: 100%; height: 48px; margin: 0; padding: 0 12px; border: 1px solid #D9E2E6;
+                             border-radius: 12px; background: #FFFFFF; color: #14222B; font: inherit; font-size: 16px; }
+  footer .help-check { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; font-size: 14px; color: #5A6B75; cursor: pointer; }
+  footer .help-check input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: #C2501A; }
+  footer .help .help-sent, footer .help .help-fail { grid-column: 1 / -1; max-width: none; }
+  footer .help-sent { color: #14222B; }
+  footer .help p b { font-weight: 600; color: #14222B; }
+  footer .help .help-sent b { color: #C2501A; }
+  footer .help .help-fail { font-size: 15px; color: #C2501A; }
+  @media (max-width: 760px) {
+    footer .help { grid-template-columns: 1fr; padding: 24px 20px; }
+    footer .help form { grid-template-columns: 1fr; }
+    footer .help-go, footer .help-go .help-btn, footer .help form > .help-btn { width: 100%; }
+  }
