@@ -31,8 +31,12 @@ wallet faster.
 - **Review** names your own addresses as your wallet app does (Receive
   address #5, Change address #2), and when it can't sign several coins it
   says what the wallet app left out.
-- **Connect wallet and Show my key** say "Tap for extra details", and a tap
-  anywhere on the screen shows the fingerprint, path and whole key.
+- **Wallet options** are grouped by what each row works on, with the ones you
+  need most first. Network is a plain choice of mainnet or testnet (which also
+  serves signet).
+- **Connect wallet and Multisig's Show public key** say "Tap for extra
+  details", and a tap anywhere on the screen shows the fingerprint, path and
+  whole key.
 - **Signed**: a big transaction goes back to your wallet app in fewer QR
   frames.
 - **Scan seed** takes a Compact SeedQR only from a QR in byte mode, as
