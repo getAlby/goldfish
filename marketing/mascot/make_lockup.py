@@ -3,7 +3,7 @@
 
 Writes, next to this file:
   goldfish-lockup.svg, goldfish-lockup-dark.svg   transparent, for light and for dark grounds
-  goldfish-lockup-{white,ink,orange}.png          on a ground, with padding, for places that take no SVG
+  goldfish-lockup-{white,ink}.png                 on a ground, with padding, for places that take no SVG
 
 The mark's modules come from goldfish-mark.svg and the eyes from the icons, so nothing is
 redrawn here. The name is lowercase Rethink Sans 700 as outlines, in the site header's
@@ -30,7 +30,7 @@ from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
 
 HERE = Path(__file__).resolve().parent
-ORANGE, INK, WHITE = "#FF7A2F", "#14222B", "#FFFFFF"
+INK, WHITE = "#14222B", "#FFFFFF"
 
 # The site header, in the mark's units: its 94-unit viewBox is 40px wide there.
 U = 94 / 40
@@ -84,8 +84,6 @@ def main():
     mark = rects("goldfish-mark.svg")
     modules, eye = mark[:-3], mark[-3:]
     eye_on_ink = rects("goldfish-icon-dark.svg")[-3:]
-    eye_on_orange = rects("goldfish-icon.svg")[-3:]
-    white_modules = [m.replace(ORANGE, WHITE) for m in modules]
 
     # transparent, with the mark's own 2-unit margin
     y0 = min(-2, top - 2)
@@ -115,7 +113,6 @@ def main():
         for ground, colour, inner in (
             ("white", WHITE, art(modules, eye, INK, d)),
             ("ink", INK, art(modules, eye_on_ink, WHITE, d)),
-            ("orange", ORANGE, art(white_modules, eye_on_orange, WHITE, d)),  # the app tile's colours
         ):
             page = Path(tmp) / (ground + ".html")
             page.write_text(
