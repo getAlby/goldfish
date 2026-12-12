@@ -1091,15 +1091,21 @@ $("set-form").onsubmit = async (ev) => {
     button($("set-save"), "Save", false);
   }
 };
-// Each saved wallet, the open one first marked; another opens on a tap.
+// Each saved wallet: what kind, its signers' fingerprints, the network
+// when it isn't mainnet; a check on the open one, another opens on a tap.
 function renderWallets() {
   const rows = wallets.map((w, i) => {
     const b = document.createElement("button");
     b.type = "button";
-    b.className = "set-row";
-    b.innerHTML = w.active ? "<b></b><span>Open</span>" : '<b></b><svg><use href="#i-next"/></svg>';
-    b.querySelector("b").textContent = w.label;
-    if (!w.active) b.onclick = async () => opened(await call("switch_wallet", { index: i }));
+    b.className = "set-row wallet-row" + (w.active ? " on" : "");
+    b.innerHTML = `<span class="ic"><svg><use href="#${w.multisig ? "i-users" : "i-fingerprint"}"/></svg></span>
+      <span class="wr-text"><b></b><small class="mono"></small></span><span class="wr-net"></span>
+      <svg><use href="#${w.active ? "i-check" : "i-next"}"/></svg>`;
+    b.querySelector("b").textContent = w.kind.charAt(0).toUpperCase() + w.kind.slice(1);
+    b.querySelector("small").textContent = w.fingerprints.map(fingerprint).join(" · ");
+    b.querySelector(".wr-net").textContent = w.network === "bitcoin" ? "" : w.network.charAt(0).toUpperCase() + w.network.slice(1);
+    if (w.active) b.setAttribute("aria-current", "true");
+    else b.onclick = async () => opened(await call("switch_wallet", { index: i }));
     return b;
   });
   $("set-wallets").replaceChildren(...rows, $("set-add"));

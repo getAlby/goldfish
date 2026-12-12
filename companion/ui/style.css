@@ -469,6 +469,18 @@ html, body { overflow-x: clip; }
 .set-row span { color: var(--text-2); font-size: 14px; font-weight: 400; }
 .set-row svg { color: var(--text-3); width: 16px; height: 16px; }
 .set-row.danger b { color: var(--red); }
+.wallet-row .ic { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--surface-2); flex: none; }
+.wallet-row .ic svg { color: var(--text-2); width: 16px; height: 16px; }
+.wallet-row.on .ic { background: var(--accent-dim); }
+.wallet-row.on .ic svg, .wallet-row.on > svg { color: var(--accent); }
+.wallet-row.on { cursor: default; }
+.wallet-row.on:hover { background: none; }
+.wr-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.set-row .wr-text small { color: var(--text-2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.set-row .wr-net { color: var(--amber); font-size: 13px; font-weight: 600; }
+.set-row .wr-net:empty { display: none; }
+#set-add b { color: var(--accent); }
+#set-add .ic svg { color: var(--accent); }
 .set-page > form > .hint:first-child, #sp-backup > .hint { margin: 4px 0 14px; }
 #set-save { margin-top: 4px; }
 #set-form .ok { margin-top: 10px; }

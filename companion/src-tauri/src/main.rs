@@ -43,9 +43,6 @@ impl Settings {
 struct SavedWallet {
     /// the Connect wallet key, or the multisig descriptor
     key: String,
-    /// what the wallet list calls it: "Single-sig · 963ee9d9"
-    #[serde(default)]
-    label: String,
     /// what the wallet knew at the last sync: its transactions and the last
     /// block synced. Nothing the key doesn't already show anyone who has it.
     #[serde(default)]
@@ -92,14 +89,6 @@ fn parse_settings(bytes: &[u8]) -> Res<Settings> {
         }
     }
     serde_json::from_value(v).map_err(|e| e.to_string())
-}
-
-/// "Single-sig · 963ee9d9", "2 of 3 multisig · 963ee9d9, …", with the
-/// network when it isn't mainnet.
-fn label_of(a: &Account) -> String {
-    let cap = |s: String| s[..1].to_uppercase() + &s[1..];
-    let net = if a.network == bdk_wallet::bitcoin::Network::Bitcoin { String::new() } else { format!(" · {}", cap(a.network.to_string())) };
-    format!("{} · {}{net}", cap(a.kind()), a.fingerprints.join(", "))
 }
 
 fn settings_path(h: &AppHandle, ext: &str) -> Res<PathBuf> {
@@ -152,13 +141,7 @@ fn save_settings(h: &AppHandle) -> Res<()> {
 }
 
 /// Take `settings` and open the active wallet in them, if any.
-fn open_settings(app: &mut App, mut settings: Settings) {
-    // saved before wallets had labels
-    for s in settings.wallets.iter_mut().filter(|s| s.label.is_empty()) {
-        if let Ok(a) = parse_wallet(&s.key) {
-            s.label = label_of(&a);
-        }
-    }
+fn open_settings(app: &mut App, settings: Settings) {
     app.settings = settings;
     open_active(app);
 }
@@ -235,7 +218,6 @@ fn link_account(app: &mut App, account: Account) -> Res<Overview> {
     let wallet = account.wallet()?;
     let saved = account.saved.clone();
     let overview = overview(&account, &wallet);
-    let label = label_of(&account);
     (app.account, app.wallet) = (Some(account), Some(wallet));
     (app.unsigned, app.encoder, app.signed) = (None, None, None);
     app.scanner = PsbtScanner::default();
@@ -246,7 +228,7 @@ fn link_account(app: &mut App, account: Account) -> Res<Overview> {
     s.active = match s.wallets.iter().position(|w| w.key == saved) {
         Some(i) => i,
         None => {
-            s.wallets.push(SavedWallet { key: saved, label, ..Default::default() });
+            s.wallets.push(SavedWallet { key: saved, ..Default::default() });
             s.wallets.len() - 1
         }
     };
@@ -357,11 +339,24 @@ struct Startup {
     wallets: Vec<WalletRow>,
 }
 
+/// A saved wallet as the list shows it, from its key.
 #[derive(Serialize)]
 struct WalletRow {
-    label: String,
+    /// "single-sig", "2 of 3 multisig"; "unreadable" for a key this
+    /// version can't read
+    kind: String,
+    multisig: bool,
+    fingerprints: Vec<String>,
+    network: String,
     /// the one open now
     active: bool,
+}
+
+fn wallet_row(w: &SavedWallet, active: bool) -> WalletRow {
+    match parse_wallet(&w.key) {
+        Ok(a) => WalletRow { kind: a.kind(), multisig: a.is_multisig(), fingerprints: a.fingerprints, network: a.network.to_string(), active },
+        Err(_) => WalletRow { kind: "unreadable".into(), multisig: false, fingerprints: vec![], network: String::new(), active },
+    }
 }
 
 fn startup_of(app: &App) -> Startup {
@@ -382,7 +377,7 @@ fn startup_of(app: &App) -> Startup {
             .wallets
             .iter()
             .enumerate()
-            .map(|(i, w)| WalletRow { label: w.label.clone(), active: i == app.settings.active && app.account.is_some() })
+            .map(|(i, w)| wallet_row(w, i == app.settings.active && app.account.is_some()))
             .collect(),
     }
 }
@@ -1339,12 +1334,11 @@ mod tests {
             open_settings(&mut app, s);
             assert_eq!(app.wallet.as_ref().unwrap().balance().total().to_sat(), 50_000);
             assert_eq!(app.wallet.as_ref().unwrap().derivation_index(KeychainKind::External), Some(4));
-            let fp = &key[1..9];
-            assert_eq!(app.settings.wallets[0].label, format!("Single-sig · {fp} · Signet"));
+            let row = &startup_of(&app).wallets[0];
+            assert_eq!((row.kind.as_str(), row.fingerprints[0].as_str(), row.network.as_str(), row.active), ("single-sig", &key[1..9], "signet", true));
             // saved again in the new shape, it reads back the same
             let again = parse_settings(&serde_json::to_vec(&app.settings).unwrap()).unwrap();
             assert_eq!(serde_json::to_value(&again.wallets[0].chain).unwrap(), serde_json::to_value(Some(&chain)).unwrap());
-            assert_eq!(again.wallets[0].label, app.settings.wallets[0].label);
         }
         // nothing linked yet: no wallets
         let none = parse_settings(br#"{"key":null,"server":{"url":"","proxy":""}}"#).unwrap();
