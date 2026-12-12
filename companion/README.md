@@ -51,13 +51,21 @@ must match `ui/`.
   the app's data folder (`~/.local/share/dev.goldfish.companion/` on Linux),
   so the wallet reopens on start with its history. Settings → Forget this
   wallet removes the key and the history.
+- Several wallets (say, a single-sig and a multisig one): Settings → Wallets
+  lists the saved ones, each with its own key or descriptor, receive index,
+  creation date and sync history; tapping one opens it, which stops the open
+  wallet's sync and syncs the new one. Add a wallet runs the first-use steps
+  from "How many signers?" and adds it beside the others (linking one that's
+  already saved opens it). Forget this wallet removes only the open one; the
+  next saved wallet opens. A `settings.json` from before (one wallet) is read
+  as a list of one, plain or locked.
 - Optional password (offered in the first-use wizard after the server, or
   Settings → Password): the settings then go to
   `settings.age` instead, encrypted in the [age](https://age-encryption.org)
   format with a scrypt passphrase, and `settings.json` is deleted. Dove asks for the password on start and keeps it in memory
   while it runs, to encrypt again on each save. Forgot it? "Start over" on
-  the unlock screen deletes `settings.age`; link the wallet again from the
-  signer (a multisig wallet also needs its backup sheet or descriptor file,
+  the unlock screen deletes `settings.age` (every saved wallet in it); link
+  the wallets again from the signer (a multisig wallet also needs its backup sheet or descriptor file,
   which the prompt says). What the password protects is privacy (balance, addresses, history
   for anyone who gets the disk), not coins: the file only ever holds a
   watch-only key and what anyone with that key can look up. It does not hide anything from the server, which still sees

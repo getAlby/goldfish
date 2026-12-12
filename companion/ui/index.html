@@ -57,7 +57,7 @@
       </form>
       <div class="onboard-actions">
         <button id="unlock-go" form="unlock-form" class="primary wide"><span>Unlock</span></button>
-        <p class="hint" id="unlock-reset-hint" hidden>Dove forgets the wallet and server on this computer. Link it again from your signer; your coins stay where they are. A multisig wallet also needs its backup sheet, since the seeds alone can't bring it back.</p>
+        <p class="hint" id="unlock-reset-hint" hidden>Dove forgets the wallets and server on this computer. Link them again from your signer; your coins stay where they are. A multisig wallet also needs its backup sheet, since the seeds alone can't bring it back.</p>
         <button type="button" id="unlock-reset" class="link center-block">Forgot password?</button>
       </div>
     </section>
@@ -268,7 +268,11 @@
     <section id="v-settings" hidden>
       <header class="bar"><button class="back" aria-label="Back"><svg><use href="#i-back"/></svg></button><h2 id="set-title">Settings</h2></header>
       <div class="set-page" id="sp-list">
-        <p class="label">Wallet</p>
+        <p class="label">Wallets</p>
+        <div class="card set-rows" id="set-wallets">
+          <button type="button" class="set-row" id="set-add"><b>Add a wallet</b><svg><use href="#i-plus"/></svg></button>
+        </div>
+        <p class="label">This wallet</p>
         <div class="card set-rows">
           <button type="button" class="set-row" data-page="find"><b>Find payments</b><span id="row-find"></span><svg><use href="#i-next"/></svg></button>
           <button type="button" class="set-row" data-page="created"><b>Wallet created</b><span id="row-created"></span><svg><use href="#i-next"/></svg></button>
