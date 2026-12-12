@@ -89,7 +89,7 @@ Rules that follow from this:
 - Nothing is written to flash. Seed, passphrase-derived key, Connect wallet's network, and the multisig descriptor are all RAM-only and go on wipe or unplug.
 - PSBT review follows SeedSigner's rules: every input must belong to the loaded seed; an output counts as change only if the seed re-derives that exact output script; an output that claims our fingerprint but doesn't verify blocks signing. An output of ours where a wallet app wouldn't look is not passed off as ordinary change: past where a wallet app scans (`PSBT_FREE_INDEXES` and `PSBT_GAP_LIMIT` in `psbt_review.h`, counted from the inputs' indexes) it is shown with a warning and its path, and in another account than the inputs it is refused. With more than one input, every input needs its full previous transaction (amounts checked against it); otherwise false amounts over two signings could hide a fee. A lone input may come without.
 - Multisig inputs and change are checked against scripts derived from the confirmed descriptor, never the PSBT's own witness scripts. The descriptor is bound to the root key it was checked with (other seed or other passphrase = not used).
-- Native segwit only (single-sig P2WPKH, `wsh(sortedmulti)`). The network comes from the PSBT's derivation paths, the address, or the descriptor's keys, not from the Connect wallet setting.
+- Native segwit (single-sig P2WPKH, `wsh(sortedmulti)`) and taproot single-sig (BIP-86, key path only: script trees and leaves refused, our change must be our key tweaked with no tree). All inputs of one kind. The network comes from the PSBT's derivation paths, the address, or the descriptor's keys, not from the Connect wallet setting.
 
 ### Libraries
 

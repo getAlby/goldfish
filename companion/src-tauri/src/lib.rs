@@ -32,8 +32,8 @@ fn err<E: std::fmt::Display>(e: E) -> String {
 // ------------------------------------------------------------ the account
 
 /// The wallet the companion watches, as a two-path descriptor (`/<0;1>/*`,
-/// with checksum): single-sig `wpkh` from Goldfish's Connect wallet key, or
-/// a `wsh(sortedmulti)` multisig that Goldfish is one cosigner of.
+/// with checksum): single-sig `wpkh` or `tr` (BIP-86) from Goldfish's Connect
+/// wallet key, or a `wsh(sortedmulti)` multisig that Goldfish is one cosigner of.
 #[derive(Clone, Debug)]
 pub struct Account {
     pub descriptor: String,
@@ -119,18 +119,21 @@ fn with_checksum(desc: &str) -> Res<String> {
 }
 
 /// Goldfish's single-sig Connect wallet key: `[fingerprint/84h/1h/0h]vpub…`
-/// (or zpub/xpub/tpub, `'` for `h`).
+/// (or zpub/xpub/tpub, `'` for `h`) for native segwit, or
+/// `[fingerprint/86h/1h/0h]tpub…` for taproot (BIP-86), each a wallet of its own.
 pub fn parse_key_export(text: &str) -> Res<Account> {
     let key = Key::parse(text)?;
     let parts: Vec<&str> = key.path.split('/').collect();
     if parts.len() == 4 && parts[0] == "48h" {
         return Err("that's a multisig key: link a multisig wallet and add the other cosigners' keys".into());
     }
-    if parts.len() != 3 || parts[0] != "84h" || parts[2] != "0h" {
-        return Err(format!("single-sig keys are native segwit, 84h/…/0h; got {}", key.path));
-    }
+    let kind = match (parts.len(), parts[0], parts.last().copied()) {
+        (3, "84h", Some("0h")) => "wpkh",
+        (3, "86h", Some("0h")) => "tr",
+        _ => return Err(format!("single-sig keys are native segwit, 84h/…/0h, or taproot, 86h/…/0h; got {}", key.path)),
+    };
     Ok(Account {
-        descriptor: with_checksum(&format!("wpkh({})", key.spelled()))?,
+        descriptor: with_checksum(&format!("{kind}({})", key.spelled()))?,
         network: key.network(),
         fingerprints: vec![key.fingerprint.clone()],
         threshold: 1,
@@ -209,8 +212,8 @@ pub fn parse_descriptor(text: &str) -> Res<Account> {
 /// Whatever the user links: a Goldfish key export, or a multisig descriptor.
 pub fn parse_wallet(text: &str) -> Res<Account> {
     let t = text.trim();
-    if t.starts_with("wsh(") || t.starts_with("wpkh(") || t.contains("multi(") {
-        if t.starts_with("wpkh(") {
+    if t.starts_with("wsh(") || t.starts_with("wpkh(") || t.starts_with("tr(") || t.contains("multi(") {
+        if t.starts_with("wpkh(") || t.starts_with("tr(") {
             return Err("for single-sig, scan or paste Goldfish's Connect wallet key".into());
         }
         return parse_descriptor(t);
@@ -1051,9 +1054,11 @@ pub fn build_spend(wallet: &mut Wallet, to: &str, amount_sat: Option<u64>, sat_p
 /// own input's amount, so with several inputs Goldfish refuses any whose
 /// whole previous transaction is missing: amounts given falsely over two
 /// signings could otherwise hide a fee. A single coin's amount is in its
-/// only signature, so it stays bare for a shorter QR.
+/// only signature, so it stays bare for a shorter QR. A taproot signature
+/// covers every input's amount, so taproot coins stay bare too.
 fn for_goldfish(wallet: &Wallet, psbt: Psbt) -> Psbt {
-    if psbt.inputs.len() > 1 { psbt_for_export(wallet, &psbt) } else { psbt }
+    let taproot = psbt.inputs.iter().all(|i| i.witness_utxo.as_ref().is_some_and(|o| o.script_pubkey.is_p2tr()));
+    if psbt.inputs.len() > 1 && !taproot { psbt_for_export(wallet, &psbt) } else { psbt }
 }
 
 /// BDK's errors in words: the two a person can act on.
@@ -1129,6 +1134,12 @@ fn verify_signatures(psbt: &Psbt) -> Res<()> {
     let secp = bdk_wallet::bitcoin::secp256k1::Secp256k1::verification_only();
     let mut cache = bdk_wallet::bitcoin::sighash::SighashCache::new(&psbt.unsigned_tx);
     for (i, input) in psbt.inputs.iter().enumerate() {
+        if let Some(sig) = input.tap_key_sig {
+            if !taproot_signature_ok(psbt, i, &sig, &mut cache)? {
+                let who = input_signers(input).into_iter().next().unwrap_or_else(|| "a signer".into());
+                return Err(format!("The signature from {who} doesn't check out. Sign again on that device."));
+            }
+        }
         if input.partial_sigs.is_empty() {
             continue;
         }
@@ -1141,6 +1152,37 @@ fn verify_signatures(psbt: &Psbt) -> Res<()> {
         }
     }
     Ok(())
+}
+
+/// A taproot key-path signature on input `i`: for the output key in the coin's
+/// own script, over BIP-341's hash of every input's coin.
+fn taproot_signature_ok(
+    psbt: &Psbt,
+    i: usize,
+    sig: &bdk_wallet::bitcoin::taproot::Signature,
+    cache: &mut bdk_wallet::bitcoin::sighash::SighashCache<&Transaction>,
+) -> Res<bool> {
+    use bdk_wallet::bitcoin::secp256k1::{Message, XOnlyPublicKey};
+    use bdk_wallet::bitcoin::sighash::Prevouts;
+    let coins: Vec<TxOut> =
+        psbt.inputs.iter().map(|i| i.witness_utxo.clone().ok_or("an input without its coin")).collect::<Result<_, _>>()?;
+    let script = coins[i].script_pubkey.as_bytes();
+    let Ok(key) = XOnlyPublicKey::from_slice(script.get(2..).unwrap_or_default()) else { return Ok(false) };
+    let hash = cache.taproot_key_spend_signature_hash(i, &Prevouts::All(&coins), sig.sighash_type).map_err(err)?;
+    let secp = bdk_wallet::bitcoin::secp256k1::Secp256k1::verification_only();
+    Ok(coins[i].script_pubkey.is_p2tr()
+        && secp.verify_schnorr(&sig.signature, &Message::from(hash), &key).is_ok())
+}
+
+/// The fingerprints that signed one input: by its partial signatures, or for
+/// a taproot key-path signature, its key's origin.
+fn input_signers(input: &bdk_wallet::bitcoin::psbt::Input) -> std::collections::BTreeSet<String> {
+    let mut who: std::collections::BTreeSet<String> =
+        input.partial_sigs.keys().filter_map(|pk| input.bip32_derivation.get(&pk.inner).map(|(fp, _)| fp.to_string())).collect();
+    if input.tap_key_sig.is_some() {
+        who.extend(input.tap_key_origins.values().map(|(_, (fp, _))| fp.to_string()));
+    }
+    who
 }
 
 /// Inputs another wallet already finalized (Sparrow, once it has enough
@@ -1156,6 +1198,16 @@ fn unfinalize(merged: &mut Psbt, ours: &Psbt) -> Res<()> {
     for (i, (input, our)) in merged.inputs.iter_mut().zip(&ours.inputs).enumerate() {
         let Some(witness) = input.final_script_witness.take() else { continue };
         input.final_script_sig = None;
+        // Taproot by its key path: the witness is the signature alone.
+        if our.witness_utxo.as_ref().is_some_and(|o| o.script_pubkey.is_p2tr()) {
+            let [sig] = witness.iter().collect::<Vec<_>>()[..] else { return Err(bad()) };
+            let sig = bdk_wallet::bitcoin::taproot::Signature::from_slice(sig).map_err(|_| bad())?;
+            if !taproot_signature_ok(ours, i, &sig, &mut cache)? {
+                return Err(bad());
+            }
+            input.tap_key_sig = Some(sig);
+            continue;
+        }
         let items: Vec<&[u8]> = witness.iter().collect();
         let (last, sigs) = items.split_last().ok_or_else(bad)?;
         let script_ok = match &our.witness_script {
@@ -1193,11 +1245,7 @@ pub fn add_signatures(wallet: &Wallet, psbt: &mut Psbt, mut signed: Psbt, needed
     unfinalize(&mut merged, psbt)?;
     verify_signatures(&merged)?;
     *psbt = merged;
-    let per_input: Vec<std::collections::BTreeSet<String>> = psbt
-        .inputs
-        .iter()
-        .map(|i| i.partial_sigs.keys().filter_map(|pk| i.bip32_derivation.get(&pk.inner).map(|(fp, _)| fp.to_string())).collect())
-        .collect();
+    let per_input: Vec<std::collections::BTreeSet<String>> = psbt.inputs.iter().map(input_signers).collect();
     let signers: Vec<String> = match per_input.split_first() {
         Some((first, rest)) => first.iter().filter(|fp| rest.iter().all(|s| s.contains(*fp))).cloned().collect(),
         None => vec![],
@@ -1548,6 +1596,81 @@ mod tests {
         let mut raw = Xpub::from_priv(&secp, &root.derive_priv(&secp, &path).unwrap()).encode();
         raw[..4].copy_from_slice(&ZPUB);
         format!("[73c5da0a/84h/0h/0h]{}", base58::encode_check(&raw))
+    }
+
+    /// BIP-86's test vector ("abandon … about"): Goldfish's taproot key export
+    /// makes a tr() wallet with its addresses. A tr() descriptor pasted in is
+    /// refused like a wpkh() one: single-sig comes from the key export.
+    #[test]
+    fn taproot_key_export_parses() {
+        let a = parse_key_export("[73c5da0a/86h/0h/0h]xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoGVky7D3UKDP9QyrLprQ3VCECoY49yfdDEHGCtMMj92pReUsQ").unwrap();
+        assert!(a.descriptor.starts_with("tr([73c5da0a/86h/0h/0h]xpub"));
+        let mut w = a.wallet().unwrap();
+        assert_eq!(
+            w.reveal_next_address(KeychainKind::External).address.to_string(),
+            "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr"
+        );
+        assert_eq!(
+            w.reveal_next_address(KeychainKind::Internal).address.to_string(),
+            "bc1p3qkhfews2uk44qtvauqyr2ttdsw7svhkl9nkm9s9c3x4ax5h60wqwruhk7"
+        );
+        assert!(parse_key_export("[73c5da0a/86h/0h/1h]xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoGVky7D3UKDP9QyrLprQ3VCECoY49yfdDEHGCtMMj92pReUsQ").is_err());
+        assert!(parse_wallet(&format!("tr({})", a.saved)).is_err());
+    }
+
+    /// A taproot spend of two coins: no previous transactions in Goldfish's
+    /// QR, the key-path signatures checked and counted, the transaction
+    /// finished; a signature over something else is refused; and an input
+    /// another wallet finalized counts once its signature checks out.
+    #[test]
+    fn taproot_spend_round_trip() {
+        let seed = bdk_wallet::bip39::Mnemonic::parse(
+            "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+        )
+        .unwrap()
+        .to_seed("");
+        let secp = Secp256k1::new();
+        let root = Xpriv::new_master(NetworkKind::Test, &seed).unwrap();
+        let path: DerivationPath = "m/86h/1h/0h".parse().unwrap();
+        let tpub = Xpub::from_priv(&secp, &root.derive_priv(&secp, &path).unwrap());
+        let account = parse_key_export(&format!("[73c5da0a/86h/1h/0h]{tpub}")).unwrap();
+        assert_eq!(account.network, Network::Signet);
+        let mut w = account.wallet().unwrap();
+        fund_for_demo(&mut w, 60_000);
+        fund_for_demo(&mut w, 50_000);
+        let unsigned = build_psbt(&mut w, "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl", 100_000, 2.0).unwrap();
+        assert_eq!(unsigned.inputs.len(), 2);
+        assert!(unsigned.inputs.iter().all(|i| i.non_witness_utxo.is_none()), "taproot needs no previous transactions");
+        assert!(unsigned.inputs.iter().all(|i| !i.tap_key_origins.is_empty()));
+
+        let signer = Wallet::create(format!("tr({root}/86h/1h/0h/0/*)"), format!("tr({root}/86h/1h/0h/1/*)"))
+            .network(Network::Signet)
+            .create_wallet_no_persist()
+            .unwrap();
+        let mut signed = unsigned.clone();
+        let opts = SignOptions { trust_witness_utxo: true, try_finalize: false, ..Default::default() };
+        signer.sign(&mut signed, opts).unwrap();
+        assert!(signed.inputs.iter().all(|i| i.tap_key_sig.is_some()));
+
+        // input 1's signature on input 0: refused, and nothing merged
+        let mut swapped = signed.clone();
+        swapped.inputs[0].tap_key_sig = swapped.inputs[1].tap_key_sig;
+        let mut psbt = unsigned.clone();
+        assert!(add_signatures(&w, &mut psbt, swapped, 1).unwrap_err().contains("73c5da0a"));
+        assert!(psbt.inputs[0].tap_key_sig.is_none());
+
+        let (sigs, tx) = add_signatures(&w, &mut psbt, signed.clone(), 1).unwrap();
+        assert_eq!(sigs.signers, vec!["73c5da0a".to_string()]);
+        assert_eq!(sigs.have, 1);
+        let tx = tx.expect("finished");
+        assert!(tx.input.iter().all(|i| i.witness.len() == 1));
+
+        // finalized by another wallet: back to a key-path signature, checked
+        let mut finished = signed;
+        assert!(w.finalize_psbt(&mut finished, SignOptions { trust_witness_utxo: true, ..Default::default() }).unwrap());
+        let (sigs, done) = add_signatures(&w, &mut unsigned.clone(), finished, 1).unwrap();
+        assert_eq!(sigs.have, 1);
+        assert_eq!(done.unwrap().compute_wtxid(), tx.compute_wtxid());
     }
 
     #[test]

@@ -4,9 +4,10 @@
 
 // Check that a receive address shown by a wallet app really belongs to the
 // loaded seed, by deriving our own addresses and comparing (issue #1).
-// Native SegWit only: single-sig m/84'/0'/0' (bc1q...) or m/84'/1'/0' (tb1q...),
-// and, with its descriptor loaded (multisig.h), the multisig wallet's P2WSH
-// addresses (bc1q/tb1q, 62 characters).
+// Single-sig native SegWit m/84'/0'/0' (bc1q...) or m/84'/1'/0' (tb1q...),
+// single-sig Taproot m/86'/coin'/0' (bc1p.../tb1p..., BIP-86), and, with its
+// descriptor loaded (multisig.h), the multisig wallet's P2WSH addresses
+// (bc1q/tb1q, 62 characters).
 
 #define VERIFY_RECEIVE_LIMIT 500
 #define VERIFY_CHANGE_LIMIT 100
@@ -21,7 +22,7 @@ enum VerifyStatus {
 enum AddressParse {
     ADDR_OK,
     ADDR_NOT_ADDRESS,     // not a Bitcoin address at all
-    ADDR_UNSUPPORTED,     // a Bitcoin address, but not native SegWit (bc1q/tb1q)
+    ADDR_UNSUPPORTED,     // a Bitcoin address, but not native SegWit (bc1q/tb1q) or Taproot (bc1p/tb1p)
     ADDR_NEEDS_DESCRIPTOR,// a P2WSH address, and no multisig descriptor is loaded
 };
 
@@ -29,6 +30,7 @@ struct AddressCheck {
     char address[96];     // lower-case, without "bitcoin:" or parameters
     bool testnet;
     bool multisig;        // P2WSH: checked against the loaded multisig descriptor
+    bool taproot;         // P2TR: checked against this seed's BIP-86 addresses
     VerifyStatus status;
     int chain;            // 0 receive, 1 change (when found)
     int index;
@@ -45,5 +47,6 @@ AddressParse address_parse(const uint8_t *data, size_t len, AddressCheck *out);
 bool address_verify_step(AddressCheck *c, int budget);
 // Forget the keys cached for the last check. wallet_wipe() calls this.
 void address_verify_forget();
-// Our address at m/84'/coin'/0'/chain/index. Returns length, 0 on error.
-size_t address_at(bool testnet, int chain, int index, char *out, size_t cap);
+// Our address at m/84'/coin'/0'/chain/index, or with `taproot` m/86'/... (BIP-86).
+// Returns length, 0 on error.
+size_t address_at(bool testnet, int chain, int index, char *out, size_t cap, bool taproot = false);

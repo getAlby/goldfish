@@ -5,6 +5,8 @@
 #include <wally_core.h>
 #include <wally_address.h>
 #include <wally_bip32.h>
+#include <wally_crypto.h>
+#include <wally_script.h>
 #include "multisig.h"
 #include "wallet.h"
 
@@ -61,9 +63,11 @@ AddressParse address_parse(const uint8_t *data, size_t len, AddressCheck *out) {
     bool bech = strncmp(a, "bc1", 3) == 0 || strncmp(a, "tb1", 3) == 0;
     bool legacy = (a[0] == '1' || a[0] == '3' || a[0] == 'm' || a[0] == 'n' || a[0] == '2') && n >= 26 && n <= 35;
     if (!bech && !legacy) return ADDR_NOT_ADDRESS;
-    // P2WPKH: "bc1q" + 38 characters; P2WSH: "bc1q" + 58
-    if (!bech || a[3] != 'q' || (n != 42 && n != 62)) return ADDR_UNSUPPORTED;
-    out->multisig = n == 62;
+    // P2WPKH: "bc1q" + 38 characters; P2WSH: "bc1q" + 58; P2TR: "bc1p" + 58
+    const bool v0 = bech && a[3] == 'q' && (n == 42 || n == 62), v1 = bech && a[3] == 'p' && n == 62;
+    if (!v0 && !v1) return ADDR_UNSUPPORTED;
+    out->taproot = v1;
+    out->multisig = v0 && n == 62;
     if (out->multisig && !multisig_loaded()) return ADDR_NEEDS_DESCRIPTOR;
 
     out->testnet = a[0] == 't';
@@ -75,7 +79,7 @@ AddressParse address_parse(const uint8_t *data, size_t len, AddressCheck *out) {
 // Account chain keys (public only), cached for the address being checked.
 // Keyed by seed fingerprint, so loading a different seed never reuses them.
 static struct ext_key chains[2];
-static bool chains_testnet, chains_ready;
+static bool chains_testnet, chains_taproot, chains_ready;
 static uint8_t chains_fp[4];
 
 void address_verify_forget() {
@@ -83,14 +87,15 @@ void address_verify_forget() {
     chains_ready = false;
 }
 
-static bool ensure_chains(bool testnet) {
+static bool ensure_chains(bool testnet, bool taproot) {
     if (!wallet_has_seed()) return false;
     uint8_t fp[4];
     wallet_fingerprint(fp);
-    if (chains_ready && chains_testnet == testnet && memcmp(fp, chains_fp, 4) == 0) return true;
+    if (chains_ready && chains_testnet == testnet && chains_taproot == taproot && memcmp(fp, chains_fp, 4) == 0)
+        return true;
     chains_ready = false;
     const uint32_t H = BIP32_INITIAL_HARDENED_CHILD;
-    const uint32_t path[3] = {H | 84, H | (testnet ? 1u : 0u), H | 0};
+    const uint32_t path[3] = {H | (taproot ? 86u : 84u), H | (testnet ? 1u : 0u), H | 0};
     struct ext_key acct;
     bool ok = bip32_key_from_parent_path(wallet_root(), path, 3, BIP32_FLAG_KEY_PRIVATE, &acct) == WALLY_OK &&
               bip32_key_from_parent(&acct, 0, BIP32_FLAG_KEY_PUBLIC, &chains[0]) == WALLY_OK &&
@@ -98,18 +103,28 @@ static bool ensure_chains(bool testnet) {
     secure_zero(&acct, sizeof(acct));     // drop the account private key
     if (!ok) return false;
     chains_testnet = testnet;
+    chains_taproot = taproot;
     memcpy(chains_fp, fp, 4);
     chains_ready = true;
     return true;
 }
 
-size_t address_at(bool testnet, int chain, int index, char *out, size_t cap) {
-    if (chain < 0 || chain > 1 || index < 0 || !ensure_chains(testnet)) return 0;
+size_t address_at(bool testnet, int chain, int index, char *out, size_t cap, bool taproot) {
+    if (chain < 0 || chain > 1 || index < 0 || !ensure_chains(testnet, taproot)) return 0;
     struct ext_key k;
     char *addr = nullptr;
-    if (bip32_key_from_parent(&chains[chain], uint32_t(index), BIP32_FLAG_KEY_PUBLIC, &k) != WALLY_OK ||
-        wally_bip32_key_to_addr_segwit(&k, testnet ? "tb" : "bc", 0, &addr) != WALLY_OK)
+    if (bip32_key_from_parent(&chains[chain], uint32_t(index), BIP32_FLAG_KEY_PUBLIC, &k) != WALLY_OK) return 0;
+    if (taproot) {
+        // BIP-86: P2TR of the key tweaked with no script tree.
+        uint8_t tweaked[EC_PUBLIC_KEY_LEN], script[2 + EC_XONLY_PUBLIC_KEY_LEN] = {0x51, EC_XONLY_PUBLIC_KEY_LEN};
+        if (wally_ec_public_key_bip341_tweak(k.pub_key, EC_PUBLIC_KEY_LEN, nullptr, 0, 0, tweaked, sizeof(tweaked)) !=
+            WALLY_OK)
+            return 0;
+        memcpy(script + 2, tweaked + 1, EC_XONLY_PUBLIC_KEY_LEN);
+        if (wally_addr_segwit_from_bytes(script, sizeof(script), testnet ? "tb" : "bc", 0, &addr) != WALLY_OK) return 0;
+    } else if (wally_bip32_key_to_addr_segwit(&k, testnet ? "tb" : "bc", 0, &addr) != WALLY_OK) {
         return 0;
+    }
     size_t n = strlen(addr);
     if (n < cap) memcpy(out, addr, n + 1);
     wally_free_string(addr);
@@ -130,7 +145,7 @@ bool address_verify_step(AddressCheck *c, int budget) {
         else { chain = 0; idx = k - VERIFY_CHANGE_LIMIT; }
         c->checked++;
         size_t got = c->multisig ? multisig_address(chain, uint32_t(idx), buf, sizeof(buf))
-                                 : address_at(c->testnet, chain, idx, buf, sizeof(buf));
+                                 : address_at(c->testnet, chain, idx, buf, sizeof(buf), c->taproot);
         if (!got) { c->status = VERIFY_NOT_FOUND; return true; }
         if (strcmp(buf, c->address) == 0) {
             // With a multisig wallet loaded (or held for another passphrase), our

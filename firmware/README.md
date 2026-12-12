@@ -52,11 +52,16 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
    The choice is kept in RAM, so every boot starts on mainnet. Signing and
    Verify address don't use it: they read the network from the PSBT or the address.
    Switching the network asks first: to a wallet app it is another wallet.
+   Address type in Wallet options switches it to taproot (BIP-86):
+   `[fingerprint/86h/0h/0h]xpub…` (testnet `…/86h/1h/0h]tpub…`), plain xpub
+   and tpub, since SLIP-132 has none for taproot. Kept in RAM too, back to
+   native segwit on every boot, and switching asks first: the taproot wallet
+   is a wallet of its own, with its own bc1p addresses.
    Connect wallet is for a single-key wallet only; a multisig key is on the
    Multisig screen
 5. Verify address: tap Scan QR and show it a receive
    address (plain or `bitcoin:` URI) from your wallet app; the device checks the first 500 receive and 100 change
-   addresses of this seed and says which one it is, or that it isn't yours;
+   addresses of this seed (native segwit for a bc1q address, taproot for a bc1p one) and says which one it is, or that it isn't yours;
    the amount a URI asks for (`amount=`) is shown too, or flagged if it isn't valid.
    With a multisig wallet loaded (or held for this seed without the passphrase
    now set), this seed's own single-key address isn't shown
@@ -332,7 +337,8 @@ only its own input's amount, so otherwise a wallet app could ask twice for one
 payment, each time giving a different input's amount falsely, and combine the
 valid signature of each round into a transaction with a fee neither review
 showed. A lone input may come without: given falsely, its amount makes its
-only signature invalid. Sparrow's QR leaves previous transactions out for segwit wallets,
+only signature invalid. Taproot inputs never need them: a taproot signature
+covers every input's amount (BIP-341), so a false one makes it invalid. Sparrow's QR leaves previous transactions out for segwit wallets,
 except to Krux and Jade keystores when there is more than one input (2.5.7 does;
 2.5.2 never sent them). It doesn't list Goldfish, so add Goldfish's key in Sparrow as an
 airgapped hardware wallet, Krux, whose import reads Goldfish's key QR (Jade's doesn't).
@@ -364,8 +370,16 @@ asks, by share of the amount sent and by rate (the thresholds are ours).
 10% of the amount or 50 ₿/vB shows the fee in amber with a note on Confirm;
 50% or 500 ₿/vB turns the fee, total, card and slider red. Neither blocks
 signing, since sweeping dust can legitimately cost that much.
-Native segwit only, single-sig or multisig, mainnet or testnet (from the PSBT's
-derivation paths, or the multisig descriptor's keys). A PSBT whose inputs mix
+Native segwit single-sig or multisig, or taproot single-sig (BIP-86), mainnet
+or testnet (from the PSBT's derivation paths, or the multisig descriptor's
+keys). All inputs of a transaction are of one kind. Taproot is spent by its key
+path only: an input with a script tree, a leaf script or a leaf signature, or
+our key in a script leaf, is refused, and our taproot change is ours only if it
+pays to our key tweaked with no script tree. Native segwit change from a
+taproot spend (or the other way round) is refused like change in another
+account, since a wallet app keeps them as separate wallets. Schnorr signatures
+are deterministic, as BIP-340 allows without its optional random data: the
+firmware has no random number generator. A PSBT whose inputs mix
 mainnet and testnet paths (coin type `0'` and `1'`) is refused, since one network
 decides every address shown. BBQr input isn't supported yet.
 
@@ -432,7 +446,7 @@ can name any cosigner keys next to ours:
   wallet app has to add the keys again with their origin
 
 Not supported: `multi` (unsorted), `sh(wsh(...))` and `sh(...)` multisig,
-taproot, miniscript, keys without an origin, Specter's and Coldcard's wallet
+taproot multisig and script paths, miniscript, keys without an origin, Specter's and Coldcard's wallet
 file formats.
 
 ## Stack

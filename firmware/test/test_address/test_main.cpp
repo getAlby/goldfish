@@ -1,4 +1,4 @@
-// Verify address against the BIP84 test vectors ("abandon ... about"), and
+// Verify address against the BIP84 and BIP86 test vectors ("abandon ... about"), and
 // multisig addresses against SeedSigner's 2-of-3 test wallet.
 // Run: pio test -e test
 #include <unity.h>
@@ -45,6 +45,36 @@ void test_bip84_first_change() {
     char a[96];
     TEST_ASSERT_GREATER_THAN(0, address_at(false, 1, 0, a, sizeof(a)));
     TEST_ASSERT_EQUAL_STRING("bc1q8c6fshw2dlwun7ekn9qwf37cu2rn755upcp6el", a);
+}
+
+// BIP86's test vectors, same seed.
+void test_bip86_addresses() {
+    char a[96];
+    TEST_ASSERT_GREATER_THAN(0, address_at(false, 0, 0, a, sizeof(a), true));
+    TEST_ASSERT_EQUAL_STRING("bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr", a);
+    TEST_ASSERT_GREATER_THAN(0, address_at(false, 0, 1, a, sizeof(a), true));
+    TEST_ASSERT_EQUAL_STRING("bc1p4qhjn9zdvkux4e44uhx8tc55attvtyu358kutcqkudyccelu0was9fqzwh", a);
+    TEST_ASSERT_GREATER_THAN(0, address_at(false, 1, 0, a, sizeof(a), true));
+    TEST_ASSERT_EQUAL_STRING("bc1p3qkhfews2uk44qtvauqyr2ttdsw7svhkl9nkm9s9c3x4ax5h60wqwruhk7", a);
+    // The cache switches back: BIP84 again.
+    TEST_ASSERT_GREATER_THAN(0, address_at(false, 0, 0, a, sizeof(a)));
+    TEST_ASSERT_EQUAL_STRING("bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu", a);
+}
+
+void test_verify_taproot() {
+    AddressCheck c;
+    TEST_ASSERT_EQUAL(VERIFY_FOUND, run("bitcoin:BC1P3QKHFEWS2UK44QTVAUQYR2TTDSW7SVHKL9NKM9S9C3X4AX5H60WQWRUHK7", &c));
+    TEST_ASSERT_TRUE(c.taproot);
+    TEST_ASSERT_EQUAL(1, c.chain);
+    TEST_ASSERT_EQUAL(0, c.index);
+    char a[96];
+    TEST_ASSERT_GREATER_THAN(0, address_at(true, 0, 42, a, sizeof(a), true));
+    TEST_ASSERT_EQUAL_STRING_LEN("tb1p", a, 4);
+    TEST_ASSERT_EQUAL(VERIFY_FOUND, run(a, &c));
+    TEST_ASSERT_TRUE(c.testnet);
+    TEST_ASSERT_EQUAL(42, c.index);
+    // Someone else's taproot address (BIP-341's example) is searched for and not found.
+    TEST_ASSERT_EQUAL(VERIFY_NOT_FOUND, run("bc1p5d7rjq7g6rdk2yhzks9smlaqtedr4dekq08ge8ztwac72sfr9rusxg3297", &c));
 }
 
 void test_verify_receive_from_uri() {
@@ -99,8 +129,10 @@ void test_other_seed_not_reused() {
 
 void test_parse_rejects() {
     AddressCheck c;
-    const char *taproot = "bc1p5d7rjq7g6rdk2yhzks9smlaqtedr4dekq08ge8ztwac72sfr9rusxg3297";
-    TEST_ASSERT_EQUAL(ADDR_UNSUPPORTED, address_parse((const uint8_t *)taproot, strlen(taproot), &c));
+    const char *nested = "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy";
+    TEST_ASSERT_EQUAL(ADDR_UNSUPPORTED, address_parse((const uint8_t *)nested, strlen(nested), &c));
+    const char *short_v1 = "bc1pqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v";   // segwit v1, not 32 bytes
+    TEST_ASSERT_EQUAL(ADDR_UNSUPPORTED, address_parse((const uint8_t *)short_v1, strlen(short_v1), &c));
     const char *legacy = "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2";
     TEST_ASSERT_EQUAL(ADDR_UNSUPPORTED, address_parse((const uint8_t *)legacy, strlen(legacy), &c));
     const char *junk = "hello world";
@@ -165,6 +197,16 @@ void test_multisig_receive_and_change() {
 // With a descriptor loaded, the seed's own single-key address is found but not
 // passed as verified: it isn't the multisig wallet (#247). A P2WSH address from
 // elsewhere is not found at all.
+// A taproot address of this seed while a multisig wallet is loaded is no
+// more that wallet's than a native SegWit one.
+void test_multisig_flags_single_key_taproot() {
+    load_multisig_wallet();
+    char a[96];
+    TEST_ASSERT_GREATER_THAN(0, address_at(true, 0, 3, a, sizeof(a), true));
+    AddressCheck c;
+    TEST_ASSERT_EQUAL(VERIFY_SINGLE_KEY, run(a, &c));
+}
+
 void test_multisig_flags_single_key_address() {
     load_multisig_wallet();
     AddressCheck c;
@@ -197,6 +239,8 @@ int main() {
     RUN_TEST(test_bip84_first_receive);
     RUN_TEST(test_bip84_second_receive);
     RUN_TEST(test_bip84_first_change);
+    RUN_TEST(test_bip86_addresses);
+    RUN_TEST(test_verify_taproot);
     RUN_TEST(test_verify_receive_from_uri);
     RUN_TEST(test_verify_deeper_receive);
     RUN_TEST(test_verify_change);
@@ -208,6 +252,7 @@ int main() {
     RUN_TEST(test_multisig_address_needs_descriptor);
     RUN_TEST(test_multisig_receive_and_change);
     RUN_TEST(test_multisig_flags_single_key_address);
+    RUN_TEST(test_multisig_flags_single_key_taproot);
     RUN_TEST(test_multisig_other_key_flags_single_key_address);
     return UNITY_END();
 }

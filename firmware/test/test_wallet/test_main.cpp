@@ -48,6 +48,29 @@ void test_vpub() {
         out);
 }
 
+// Taproot single-sig: BIP-86's test vector, account 0, as a plain xpub with
+// its origin. The multisig key stays BIP-48 whatever the address type.
+void test_taproot_xpub() {
+    TEST_ASSERT_TRUE(wallet_load(zero_entropy_12()));
+    wallet_set_taproot(true);
+    char out[200], ms[200];
+    size_t n = wallet_export_xpub(out, sizeof(out));
+    size_t m = wallet_export_xpub(ms, sizeof(ms), true);
+    wallet_set_testnet(true);
+    char tn[200];
+    size_t t = wallet_export_xpub(tn, sizeof(tn));
+    wallet_set_testnet(false);
+    wallet_set_taproot(false);
+    TEST_ASSERT_GREATER_THAN(0, n);
+    TEST_ASSERT_EQUAL_STRING(
+        "[73c5da0a/86h/0h/0h]xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoGVky7D3UKDP9QyrLprQ3VCECoY49yfdDEHGCtMMj92pReUsQ",
+        out);
+    TEST_ASSERT_GREATER_THAN(0, m);
+    TEST_ASSERT_EQUAL_STRING_LEN("[73c5da0a/48h/0h/0h/2h]Zpub", ms, 27);
+    TEST_ASSERT_GREATER_THAN(0, t);
+    TEST_ASSERT_EQUAL_STRING_LEN("[73c5da0a/86h/1h/0h]tpub", tn, 24);
+}
+
 // The key for a multisig wallet: BIP-48 account 0, script type 2 (P2WSH),
 // with SLIP-132's Zpub / Vpub. Expected values worked out by embit.
 void test_multisig_keys() {
@@ -190,6 +213,7 @@ int main() {
     RUN_TEST(test_fingerprint);
     RUN_TEST(test_zpub);
     RUN_TEST(test_vpub);
+    RUN_TEST(test_taproot_xpub);
     RUN_TEST(test_multisig_keys);
     RUN_TEST(test_wipe);
     RUN_TEST(test_passphrase);

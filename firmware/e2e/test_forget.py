@@ -60,6 +60,7 @@ def quirc_code(dev):
 def forget(dev):
     dev.tap("Wallet options")
     dev.scroll_down()
+    dev.scroll_down()   # Forget seed is the list's last row
     dev.tap("Forget seed")
     dev.tap("Forget")
     assert dev.screen == "HOME"

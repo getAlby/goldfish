@@ -8,6 +8,8 @@ Run from companion/:
 """
 import itertools
 import subprocess
+
+import pytest
 import sys
 from pathlib import Path
 
@@ -15,7 +17,7 @@ COMPANION = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(COMPANION.parent / "firmware" / "e2e"))
 
 from device import BINARY, FIRMWARE, Device  # noqa: E402
-from flows import back_to, load_by_words, set_network  # noqa: E402
+from flows import back_to, load_by_words, set_address_type, set_network  # noqa: E402
 from hostwallet import Seed, Wallet  # noqa: E402
 
 MNEMONIC = "crew marble private differ race truly blush basket crater affair prepare unique"
@@ -30,7 +32,8 @@ def cli(*args, stdin=None):
     return dict(line.split(" ", 1) for line in out.stdout.splitlines()), out.stdout.splitlines()
 
 
-def test_companion_psbt_is_signed_by_goldfish(tmp_path):
+@pytest.mark.parametrize("kind", ["Native SegWit", "Taproot"])
+def test_companion_psbt_is_signed_by_goldfish(tmp_path, kind):
     subprocess.run(["pio", "run", "-e", "sim", "-s"], cwd=FIRMWARE, check=True)
     subprocess.run(["cargo", "build", "-q", "--features", "cli", "--bin", "companion-cli"], cwd=COMPANION / "src-tauri", check=True)
     assert BINARY.exists()
@@ -40,8 +43,10 @@ def test_companion_psbt_is_signed_by_goldfish(tmp_path):
         load_by_words(dev, MNEMONIC)
         dev.tap("Wallet options")
         set_network(dev, "Testnet")
+        set_address_type(dev, kind)
         dev.tap("Connect wallet")
         export = dev.read_qr()
+        assert ("/86h/1h/0h]tpub" if kind == "Taproot" else "/84h/1h/0h]vpub") in export
         dev.back()
         dev.back()
 
