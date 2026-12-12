@@ -10,9 +10,10 @@ on:
   pull_request:
     paths: [companion/**, .github/workflows/companion-build.yml]
 
+# PR runs cancel each other; master runs finish, so each saves its caches.
 concurrency:
   group: companion-build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -65,6 +66,8 @@ jobs:
           path: ~/.cargo/bin/cargo-tauri
           key: tauri-cli-${{ runner.os }}-${{ env.TAURI_CLI_VERSION }}
       # A release build, so its own cache next to the test jobs' debug ones.
+      # No restore-keys: building on an older cache would save its stale
+      # artifacts again and grow the cache with every Cargo.lock change.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -72,7 +75,6 @@ jobs:
             ~/.cargo/git
             companion/src-tauri/target
           key: cargo-deb-${{ hashFiles('companion/src-tauri/Cargo.lock') }}
-          restore-keys: cargo-deb-
       # Tauri on Linux needs WebKitGTK; the camera's V4L2 bindings need libclang.
       - run: >-
           sudo apt-get update && sudo apt-get install -y
