@@ -48,7 +48,8 @@ static const char *SINGLESIG_PREVIOUS_TX =
     "1472bb0f6877acae4b4ca26658d5d17d76c06f5ee48e751f00";
 static const char *SINGLESIG_MNEMONIC = "height demise useless trap grow lion found off key clown transfer enroll";
 // This seed's signature on the frame's input, made with embit 0.8.0 (RFC 6979
-// with low-R grinding, the scheme libwally and Bitcoin Core use): as it is, and
+// with grinding by a counter, as libwally and Bitcoin Core do; embit stops at a
+// DER length of 70, they at a low R, which agree here): as it is, and
 // with the locktime one higher, where RFC 6979's first nonce gives a high R
 // (33-byte r) and grinding has to pick another.
 static const char *SINGLESIG_SIG =
