@@ -1389,7 +1389,7 @@ impl Cbor {
 /// type: the native segwit multisig one (`wsh`) if there, else the first.
 fn account_key(cbor: &[u8]) -> Res<String> {
     let bad = || "That QR isn't a key Dove can read.".to_string();
-    let account = Cbor::read(&mut &cbor[..], 0)?;
+    let account = Cbor::read(&mut &cbor[..], 0).map_err(|_| bad())?;
     let Some(Cbor::Array(outputs)) = account.get(2) else { return Err(bad()) };
     // an output is a crypto-hdkey (303) inside its script's tags: wsh alone is 401
     let hdkey = |o: &'_ Cbor, tag| o.tagged(tag).and_then(|o| o.tagged(303)).is_some();
@@ -1399,7 +1399,12 @@ fn account_key(cbor: &[u8]) -> Res<String> {
         key = inner;
     }
     let (Some(Cbor::Bytes(public)), Some(Cbor::Bytes(chain_code))) = (key.get(3), key.get(4)) else { return Err(bad()) };
-    if public.len() != 33 || chain_code.len() != 32 {
+    // a public key, never a private one (is-private, 2, with 0x00 and the secret)
+    if key.get(2).is_some_and(|p| matches!(p, Cbor::Bool(true)))
+        || public.len() != 33
+        || !matches!(public[0], 2 | 3)
+        || chain_code.len() != 32
+    {
         return Err(bad());
     }
     // crypto-coininfo (305): network 1 is testnet
@@ -1414,12 +1419,12 @@ fn account_key(cbor: &[u8]) -> Res<String> {
             _ => Err(bad()),
         })
         .collect::<Res<Vec<_>>>()?;
-    let fingerprint = origin.int(2).or(account.int(1)).ok_or_else(bad)? as u32;
+    let fingerprint = u32::try_from(origin.int(2).or(account.int(1)).ok_or_else(bad)?).map_err(|_| bad())?;
     let &(child, hardened) = path.last().ok_or_else(bad)?;
     let mut raw = Vec::with_capacity(78);
     raw.extend(if testnet { TPUB } else { XPUB });
-    raw.push(origin.int(3).unwrap_or(path.len() as u64) as u8);
-    raw.extend((key.int(8).unwrap_or(0) as u32).to_be_bytes());
+    raw.push(u8::try_from(origin.int(3).unwrap_or(path.len() as u64)).map_err(|_| bad())?);
+    raw.extend(u32::try_from(key.int(8).unwrap_or(0)).map_err(|_| bad())?.to_be_bytes());
     raw.extend((child | (hardened as u32) << 31).to_be_bytes());
     raw.extend(chain_code);
     raw.extend(public);
@@ -1438,7 +1443,9 @@ pub struct TextScanner {
 }
 
 impl TextScanner {
-    /// Feed one decoded QR. Ok(Some) once the whole text is in.
+    /// Feed one decoded QR. Ok(Some) once the whole text is in; Ok(None) while
+    /// parts are missing or one was damaged (skipped, keeping what we have);
+    /// Err once a whole message isn't a key or text, to say so.
     pub fn receive(&mut self, text: &str) -> Res<Option<String>> {
         let t = text.trim();
         let lower = t.to_lowercase();
@@ -1447,7 +1454,10 @@ impl TextScanner {
             return Ok(Some(t.to_string()));
         }
         let cbor = match part_indices(&lower) {
-            None => ur::decode(&lower).map_err(err)?.1,
+            None => match ur::decode(&lower) {
+                Ok((_, cbor)) => cbor,
+                Err(_) => return Ok(None),
+            },
             Some((_, n)) => {
                 // parts of another text: start over with them
                 if self.total != n {
@@ -1457,19 +1467,30 @@ impl TextScanner {
                     // a part of another text with as many parts starts over
                     // with it; a damaged one is skipped, keeping what we have
                     let mut fresh = ur::Decoder::default();
-                    fresh.receive(&lower).map_err(err)?;
+                    if fresh.receive(&lower).is_err() {
+                        return Ok(None);
+                    }
                     *self = Self { decoder: fresh, total: n };
                 }
-                match self.decoder.message().map_err(err)? {
-                    Some(m) if self.decoder.complete() => m,
+                match self.decoder.message() {
+                    Ok(Some(m)) if self.decoder.complete() => m,
                     _ => return Ok(None),
                 }
             }
         };
-        if account {
-            return account_key(&cbor).map(Some);
+        let got = if account {
+            account_key(&cbor)
+        } else {
+            cbor_unbytes(&cbor)
+                .ok()
+                .and_then(|b| String::from_utf8(b.to_vec()).ok())
+                .ok_or_else(|| "That QR isn't a key or descriptor Dove can read.".to_string())
+        };
+        if got.is_err() {
+            // read whole and no good: the next parts start over
+            *self = Self::default();
         }
-        String::from_utf8(cbor_unbytes(&cbor)?.to_vec()).map(Some).map_err(err)
+        got.map(Some)
     }
 }
 
@@ -2035,7 +2056,7 @@ mod tests {
         let mut damaged = parts[1].clone();
         let at = damaged.len() - 3;
         damaged.replace_range(at..at + 1, if &damaged[at..at + 1] == "a" { "b" } else { "a" });
-        assert!(scanner.receive(&damaged).is_err());
+        assert_eq!(scanner.receive(&damaged).unwrap(), None);
         let mut got = None;
         for part in &parts[1..] {
             got = scanner.receive(part).unwrap();
@@ -2077,6 +2098,35 @@ mod tests {
         assert!(account.fingerprints.contains(&"73c5da0a".to_string()));
         // the single-sig key says what it is
         assert!(multisig_from_keys(2, &[vectors[2].1, vectors[0].1]).unwrap_err().contains("isn't a multisig key"));
+
+        // not a key Dove can read: said in plain words, never as a key
+        let single = vectors[2].0;
+        let unreadable = [
+            "a2011a73c5da0a0280".to_string(),                       // no outputs
+            single.replace("d9012fa403", "d9012fa502f503"),         // is-private
+            single.replace("0358210270", "0358210070"),             // 0x00 key data: a secret
+            single.replace("f5021a73c5da0a", "f5021b0000000173c5da0a"), // fingerprint past 32 bits
+            single[..100].to_string(),                              // cut short
+        ];
+        for hex in &unreadable {
+            let cbor = Vec::<u8>::from_hex(hex).unwrap();
+            assert_eq!(account_key(&cbor).unwrap_err(), "That QR isn't a key Dove can read.", "{hex}");
+        }
+        // read whole through the scanner, it says so, then starts over for the next one
+        let cbor = Vec::<u8>::from_hex(&unreadable[1]).unwrap();
+        let mut encoder = ur::Encoder::new(&cbor, 30, "crypto-account").unwrap();
+        let mut scanner = TextScanner::default();
+        for _ in 1..encoder.fragment_count() {
+            assert_eq!(scanner.receive(&encoder.next_part().unwrap()).unwrap(), None);
+        }
+        assert!(scanner.receive(&encoder.next_part().unwrap()).is_err());
+        let cbor = Vec::<u8>::from_hex(single).unwrap();
+        let mut encoder = ur::Encoder::new(&cbor, 30, "crypto-account").unwrap();
+        let mut got = None;
+        for _ in 0..encoder.fragment_count() {
+            got = scanner.receive(&encoder.next_part().unwrap()).unwrap();
+        }
+        assert_eq!(got.as_deref(), Some(vectors[2].1));
     }
 
     #[test]

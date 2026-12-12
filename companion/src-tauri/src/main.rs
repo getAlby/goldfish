@@ -676,7 +676,14 @@ fn scan_start(mode: String, handle: AppHandle, state: State<Shared>) -> Res<()> 
                     }
                     true
                 }
-                Ok(None) | Err(_) => false,   // more parts to come, or a damaged one: keep looking
+                Ok(None) => false, // more parts to come, or a damaged one: keep looking
+                Err(e) => {
+                    // read whole, but not a key or descriptor: say so and keep looking
+                    if shared.lock().unwrap().scan_gen == gen {
+                        let _ = h.emit("scan", ScanEvent { error: Some(e), ..Default::default() });
+                    }
+                    false
+                }
             };
         }
         if mode == "key" {
