@@ -1175,12 +1175,14 @@ fn taproot_signature_ok(
 }
 
 /// The fingerprints that signed one input: by its partial signatures, or for
-/// a taproot key-path signature, its key's origin.
+/// a taproot key-path signature, the origin of the wallet's own internal key.
+/// Other origins a returned PSBT adds are not signers.
 fn input_signers(input: &bdk_wallet::bitcoin::psbt::Input) -> std::collections::BTreeSet<String> {
     let mut who: std::collections::BTreeSet<String> =
         input.partial_sigs.keys().filter_map(|pk| input.bip32_derivation.get(&pk.inner).map(|(fp, _)| fp.to_string())).collect();
     if input.tap_key_sig.is_some() {
-        who.extend(input.tap_key_origins.values().map(|(_, (fp, _))| fp.to_string()));
+        let ours = input.tap_internal_key.and_then(|k| input.tap_key_origins.get(&k));
+        who.extend(ours.map(|(_, (fp, _))| fp.to_string()));
     }
     who
 }
@@ -1659,7 +1661,14 @@ mod tests {
         assert!(add_signatures(&w, &mut psbt, swapped, 1).unwrap_err().contains("73c5da0a"));
         assert!(psbt.inputs[0].tap_key_sig.is_none());
 
-        let (sigs, tx) = add_signatures(&w, &mut psbt, signed.clone(), 1).unwrap();
+        // an origin the returned PSBT adds for some other key isn't a signer
+        let mut extra = signed.clone();
+        let path: DerivationPath = "m/86h/1h/0h/0/9".parse().unwrap();   // a key not in this transaction
+        let other = root.derive_priv(&secp, &path).unwrap().to_keypair(&secp).x_only_public_key().0;
+        for input in &mut extra.inputs {
+            input.tap_key_origins.insert(other, (vec![], ("deadbeef".parse().unwrap(), path.clone())));
+        }
+        let (sigs, tx) = add_signatures(&w, &mut psbt, extra, 1).unwrap();
         assert_eq!(sigs.signers, vec!["73c5da0a".to_string()]);
         assert_eq!(sigs.have, 1);
         let tx = tx.expect("finished");

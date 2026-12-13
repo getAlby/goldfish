@@ -555,7 +555,8 @@ static bool signatures_match_review(int *err) {
                        in.sighash == WALLY_SIGHASH_ALL)) &&
                      utxo->script_len == 2 + EC_XONLY_PUBLIC_KEY_LEN &&
                      memcmp(utxo->script + 2, tweaked + 1, EC_XONLY_PUBLIC_KEY_LEN) == 0 &&
-                     wally_psbt_get_input_signature_hash(psbt, i, tx, nullptr, 0, 0, hash, sizeof(hash)) == WALLY_OK &&
+                     (*err = wally_psbt_get_input_signature_hash(psbt, i, tx, nullptr, 0, 0, hash, sizeof(hash))) ==
+                         WALLY_OK &&
                      wally_ec_sig_verify(tweaked, sizeof(tweaked), hash, sizeof(hash), EC_FLAG_SCHNORR, sig,
                                          EC_SIGNATURE_LEN) == WALLY_OK;
                 signed_here++;
