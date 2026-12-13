@@ -342,6 +342,9 @@ covers every input's amount (BIP-341), so a false one makes it invalid. Sparrow'
 except to Krux and Jade keystores when there is more than one input (2.5.7 does;
 2.5.2 never sent them). It doesn't list Goldfish, so add Goldfish's key in Sparrow as an
 airgapped hardware wallet, Krux, whose import reads Goldfish's key QR (Jade's doesn't).
+For a taproot wallet, set Script Type to Taproot (P2TR) first, then add the
+same way with Address type on Taproot; Sparrow sends taproot PSBTs without
+previous transactions, which Goldfish doesn't need for them.
 With a watch-only key instead, a payment that spends one coin signs, and one that
 spends several is refused, saying the wallet app must include previous transactions. Dove (`companion/`)
 sends previous transactions whenever several coins are spent. A transaction without outputs,

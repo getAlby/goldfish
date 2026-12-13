@@ -39,7 +39,8 @@ Only the latest release is fixed.
   as ours only if it pays to our key tweaked with no script tree. Its Schnorr
   signatures are deterministic: BIP-340's extra random data is optional, and
   the firmware has no random number generator. Taproot has been tested in the
-  simulator, against embit and Dove, not yet on a board or with Sparrow.
+  simulator, against embit, Dove and Sparrow (on signet, a Sparrow-built spend
+  signed and broadcast, its key and PSBTs passed as files), not yet on a board.
 - A multisig descriptor is only as trustworthy as the wallet app it came
   from when you set the wallet up. The device checks that its own key is in
   it, but the other keys' fingerprints are only labels. Check the first
