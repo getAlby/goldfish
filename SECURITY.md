@@ -34,6 +34,13 @@ Only the latest release is fixed.
   the PSBT. A payment to a script with no address, or to an address that
   isn't P2PKH, P2SH, P2WPKH, P2WSH or P2TR (a segwit version or length with no
   spending rules yet), is refused. See [`firmware/README.md`](firmware/README.md).
+- Taproot is single-sig (BIP-86) by the key path only: inputs with a script
+  tree, leaf scripts or leaf signatures are refused, and taproot change counts
+  as ours only if it pays to our key tweaked with no script tree. Its Schnorr
+  signatures are deterministic: BIP-340's extra random data is optional, and
+  the firmware has no random number generator. Taproot has been tested in the
+  simulator, against embit, Dove and Sparrow (on signet, a Sparrow-built spend
+  signed and broadcast, its key and PSBTs passed as files), not yet on a board.
 - A multisig descriptor is only as trustworthy as the wallet app it came
   from when you set the wallet up. The device checks that its own key is in
   it, but the other keys' fingerprints are only labels. Check the first

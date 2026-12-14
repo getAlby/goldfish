@@ -2,8 +2,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// Review and signing of a native segwit PSBT with the loaded seed, single-sig
-// or wsh(sortedmulti) multisig, following SeedSigner's checks: every input
+// Review and signing of a PSBT with the loaded seed: native segwit
+// single-sig (BIP-84), taproot single-sig (BIP-86, key path only) or
+// wsh(sortedmulti) multisig, following SeedSigner's checks: every input
 // must be ours, change is only "change" if the key at its claimed derivation
 // path really produces that output script, and anything claiming our
 // fingerprint that doesn't verify is flagged as suspicious.
@@ -36,7 +37,7 @@ struct PsbtOutput {
     bool suspicious;     // claims our fingerprint but doesn't verify
     bool far;            // ours, but at an index a wallet app may not scan: shown with a warning
     uint32_t index;      // its index on the chain, for ours
-    char path[48];       // our key's derivation path for ours, e.g. m/84h/0h/0h/1/3
+    char path[48];       // our key's derivation path for ours, e.g. m/84h/0h/0h/1/3 or m/86h/0h/0h/1/3
 };
 
 enum PsbtError {
@@ -44,7 +45,7 @@ enum PsbtError {
     PSBT_PARSE_FAILED,
     PSBT_NOT_OUR_SEED,      // inputs signed by a different fingerprint
     PSBT_NO_FINGERPRINT,    // inputs without key origin, or with fingerprint 00000000
-    PSBT_UNSUPPORTED,       // not native segwit single-sig or multisig
+    PSBT_UNSUPPORTED,       // not native segwit single-sig or multisig, nor a taproot key-path spend
     PSBT_SIGHASH,           // an input asks for a sighash other than ALL
     PSBT_TOO_MANY_OUTPUTS,  // more than PSBT_MAX_OUTPUTS outputs
     PSBT_TOO_BIG,           // past UR_MAX_MESSAGE (set by the scanner), or more than the heap holds
@@ -64,6 +65,7 @@ enum FeeLevel { FEE_OK = 0, FEE_HIGH, FEE_VERY_HIGH };
 struct PsbtReview {
     PsbtError error;
     bool testnet;
+    bool taproot;            // single-sig taproot inputs (BIP-86)
     int ms_m, ms_n;          // M of N for a multisig transaction, else 0
     int n_inputs;
     uint64_t input_total;
@@ -104,7 +106,8 @@ FeeLevel psbt_fee_level(uint64_t fee, uint64_t sent, uint32_t rate);
 // addresses, else to change (a consolidation into a change address).
 uint64_t psbt_fee_base(const PsbtReview &r);
 // Signed size of one input in vB: P2WPKH when m is 0, else wsh(sortedmulti)
-// m-of-n. Signatures are counted at 72 bytes, so the size errs a little high.
-uint32_t psbt_input_vsize(int m, int n);
+// m-of-n; with `taproot`, a BIP-86 key-path spend. Signatures are counted at
+// their longest (72 bytes, 65 for Schnorr), so the size errs a little high.
+uint32_t psbt_input_vsize(int m, int n, bool taproot = false);
 // Fee rate in ₿/vB for a transaction of `vsize` vB, rounded up.
 uint32_t psbt_fee_rate(uint64_t fee, uint64_t vsize);

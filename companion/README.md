@@ -19,7 +19,9 @@ must match `ui/`.
 
 - Watch-only. The companion never sees a seed, a passphrase or a private key;
   it gets the xpub or the multisig descriptor from Goldfish's screen.
-- Native segwit only, like the signer: single-sig P2WPKH and `wsh(sortedmulti)`.
+- What the signer signs: single-sig P2WPKH (`84h` key) or taproot (`86h` key,
+  BIP-86, a `tr()` wallet of its own), and `wsh(sortedmulti)`. A taproot
+  send goes to Goldfish without previous transactions, which it doesn't need.
 - The network comes from the descriptor's keys, never from a setting.
 - Code says `companion`, never `dove`: package names, identifiers, paths, CI
   jobs. "Dove" appears only in user-facing copy and icons, so a rename touches

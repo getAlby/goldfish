@@ -15,6 +15,7 @@
 
 #define MAX_PATH_LEN 10
 #define MAX_CLAIMS 4                     // keypath entries with our fingerprint per input/output
+#define TAP_MERKLE_ROOT 0x18              // PSBT_IN_TAP_MERKLE_ROOT (BIP-371)
 
 static struct wally_psbt *psbt;
 static bool reviewed_ok;                 // psbt_load returned PSBT_OK for it
@@ -33,7 +34,7 @@ const char *psbt_error_text(PsbtError e) {
         case PSBT_PARSE_FAILED: return "This isn't a valid transaction. Export it again from your wallet.";
         case PSBT_NOT_OUR_SEED: return "This transaction is for a different wallet. Scan the seed QR it belongs to.";
         case PSBT_NO_FINGERPRINT: return "Your wallet app has your key without its fingerprint. Add it again from Connect wallet.";
-        case PSBT_UNSUPPORTED: return "Only native SegWit wallets are supported for now, single-key or multisig.";
+        case PSBT_UNSUPPORTED: return "Only native SegWit wallets, single-key or multisig, and single-key Taproot wallets are supported.";
         case PSBT_SIGHASH: return "It asks for a sighash other than ALL. Use the default in your wallet app.";
         case PSBT_TOO_MANY_OUTPUTS: return "It has over 16 outputs, too many for this screen. Pay fewer addresses at once.";
         case PSBT_TOO_BIG: return "It's too big for this signer. Select fewer coins in your wallet app to split it into smaller ones.";
@@ -62,33 +63,53 @@ struct Claim {
 // MAX_CLAIMS go into `out`, the return value counts all of them. libwally
 // signs an input with the first one it can derive, so each one has to verify,
 // not just one. A path longer than MAX_PATH_LEN gets path_len 0, which never
-// verifies.
-static size_t find_claims(const struct wally_map *keypaths, const uint8_t fp[4], Claim out[MAX_CLAIMS]) {
+// verifies. `tap` are the taproot key paths (BIP-371: x-only keys), searched
+// after `keypaths`, and `tap_hashes` the script leaves each of those keys is
+// in: a key in any leaf is a script path, which this signer doesn't spend or
+// make, so it gets path_len 0 too.
+static size_t find_claims(const struct wally_map *keypaths, const struct wally_map *tap,
+                          const struct wally_map *tap_hashes, const uint8_t fp[4], Claim out[MAX_CLAIMS]) {
     size_t n = 0;
-    for (size_t k = 0; k < keypaths->num_items; k++) {
-        uint8_t their[4];
-        if (wally_map_keypath_get_item_fingerprint(keypaths, k, their, sizeof(their)) != WALLY_OK) continue;
-        if (memcmp(their, fp, 4) != 0) continue;
-        if (n < MAX_CLAIMS) {
-            Claim *c = &out[n];
-            c->pubkey = keypaths->items[k].key;
-            c->pubkey_len = keypaths->items[k].key_len;
-            if (wally_map_keypath_get_item_path(keypaths, k, c->path, MAX_PATH_LEN, &c->path_len) != WALLY_OK ||
-                c->path_len > MAX_PATH_LEN)
-                c->path_len = 0;
+    const struct wally_map *maps[2] = {keypaths, tap};
+    for (const struct wally_map *m : maps) {
+        for (size_t k = 0; k < m->num_items; k++) {
+            uint8_t their[4];
+            if (wally_map_keypath_get_item_fingerprint(m, k, their, sizeof(their)) != WALLY_OK) continue;
+            if (memcmp(their, fp, 4) != 0) continue;
+            if (n < MAX_CLAIMS) {
+                Claim *c = &out[n];
+                c->pubkey = m->items[k].key;
+                c->pubkey_len = m->items[k].key_len;
+                size_t leaf = 0;
+                if (wally_map_keypath_get_item_path(m, k, c->path, MAX_PATH_LEN, &c->path_len) != WALLY_OK ||
+                    c->path_len > MAX_PATH_LEN ||
+                    (m == tap && (wally_map_find(tap_hashes, c->pubkey, c->pubkey_len, &leaf) != WALLY_OK ||
+                                  (leaf && tap_hashes->items[leaf - 1].value_len))))
+                    c->path_len = 0;
+            }
+            n++;
         }
-        n++;
     }
     return n;
+}
+
+static size_t input_claims(const struct wally_psbt_input &in, const uint8_t fp[4], Claim out[MAX_CLAIMS]) {
+    return find_claims(&in.keypaths, &in.taproot_leaf_paths, &in.taproot_leaf_hashes, fp, out);
+}
+
+static size_t output_claims(const struct wally_psbt_output &o, const uint8_t fp[4], Claim out[MAX_CLAIMS]) {
+    return find_claims(&o.keypaths, &o.taproot_leaf_paths, &o.taproot_leaf_hashes, fp, out);
 }
 
 // Why an input has no claim of ours. A wallet app that has our key without its
 // origin (a bare xpub) leaves the key path out or writes fingerprint 00000000:
 // that is the cause when a zeroed entry's path derives our key, or when no
 // entry names any other seed. Otherwise the input is another seed's.
-static PsbtError why_not_ours(const struct wally_map *keypaths) {
+static PsbtError why_not_ours(const struct wally_psbt_input &in) {
     static const uint8_t none[4] = {0, 0, 0, 0};
     bool all_zero = true;
+    const struct wally_map *maps[2] = {&in.keypaths, &in.taproot_leaf_paths};
+    for (const struct wally_map *keypaths : maps)
     for (size_t k = 0; k < keypaths->num_items; k++) {
         uint8_t their[4];
         uint32_t path[MAX_PATH_LEN];
@@ -99,14 +120,16 @@ static PsbtError why_not_ours(const struct wally_map *keypaths) {
             continue;
         }
         const struct wally_map_item &item = keypaths->items[k];
-        if (item.key_len != EC_PUBLIC_KEY_LEN ||
+        // A taproot key path names the x-only key: the full key without its first byte.
+        const size_t skip = item.key_len == EC_XONLY_PUBLIC_KEY_LEN ? 1 : 0;
+        if (item.key_len != EC_PUBLIC_KEY_LEN - skip ||
             wally_map_keypath_get_item_path(keypaths, k, path, MAX_PATH_LEN, &path_len) != WALLY_OK ||
             path_len > MAX_PATH_LEN)
             continue;
         struct ext_key key;
         bool ours = bip32_key_from_parent_path(wallet_root(), path, path_len,
                                                BIP32_FLAG_KEY_PRIVATE | BIP32_FLAG_SKIP_HASH, &key) == WALLY_OK &&
-                    memcmp(key.pub_key, item.key, EC_PUBLIC_KEY_LEN) == 0;
+                    memcmp(key.pub_key + skip, item.key, item.key_len) == 0;
         secure_zero(&key, sizeof(key));
         if (ours) return PSBT_NO_FINGERPRINT;
     }
@@ -121,22 +144,36 @@ static void format_path(const Claim &c, char *out, size_t cap) {
     }
 }
 
-// True if the claim is a BIP84 address of ours that pays to exactly this
-// script: the path is m/84h/coin'/account'/{0,1}/n, the key there is the one
-// in the metadata, and the script is its P2WPKH (0x00 0x14 <hash160(pubkey)>).
+// True if the claim is a single-sig address of ours that pays to exactly
+// this script. BIP-84: the path is m/84h/coin'/account'/{0,1}/n, the key there
+// is the one in the metadata, and the script is its P2WPKH
+// (0x00 0x14 <hash160(pubkey)>). BIP-86: the path is m/86h/..., the metadata
+// names that key's x-only form, and the script is P2TR (0x51 0x20 <key>) of
+// the key tweaked with no script tree, so it has no other way to be spent.
 static bool claim_verifies(const Claim &c, const uint8_t *script, size_t script_len, bool testnet, int *chain) {
     const uint32_t H = BIP32_INITIAL_HARDENED_CHILD;
-    if (c.path_len != 5 || c.path[0] != H + 84 || c.path[1] != H + (testnet ? 1 : 0)) return false;
+    if (c.path_len != 5 || c.path[1] != H + (testnet ? 1 : 0)) return false;
     if (!(c.path[2] & H) || c.path[3] > 1 || (c.path[4] & H)) return false;
-    if (c.pubkey_len != EC_PUBLIC_KEY_LEN) return false;
+    const bool tr = c.path[0] == H + 86;
+    if (!tr && c.path[0] != H + 84) return false;
+    const size_t skip = tr ? 1 : 0;      // x-only: the key without its first byte
+    if (c.pubkey_len != EC_PUBLIC_KEY_LEN - skip) return false;
     struct ext_key k;
-    uint8_t h[HASH160_LEN];
     bool ok = bip32_key_from_parent_path(wallet_root(), c.path, c.path_len,
                                          BIP32_FLAG_KEY_PRIVATE | BIP32_FLAG_SKIP_HASH, &k) == WALLY_OK &&
-              memcmp(k.pub_key, c.pubkey, EC_PUBLIC_KEY_LEN) == 0 &&
-              wally_hash160(k.pub_key, EC_PUBLIC_KEY_LEN, h, sizeof(h)) == WALLY_OK &&
-              script_len == 2 + HASH160_LEN && script[0] == 0x00 && script[1] == HASH160_LEN &&
-              memcmp(script + 2, h, HASH160_LEN) == 0;
+              memcmp(k.pub_key + skip, c.pubkey, c.pubkey_len) == 0;
+    if (ok && tr) {
+        uint8_t tweaked[EC_PUBLIC_KEY_LEN];
+        ok = wally_ec_public_key_bip341_tweak(k.pub_key, EC_PUBLIC_KEY_LEN, nullptr, 0, 0, tweaked,
+                                              sizeof(tweaked)) == WALLY_OK &&
+             script_len == 2 + EC_XONLY_PUBLIC_KEY_LEN && script[0] == 0x51 && script[1] == EC_XONLY_PUBLIC_KEY_LEN &&
+             memcmp(script + 2, tweaked + 1, EC_XONLY_PUBLIC_KEY_LEN) == 0;
+    } else if (ok) {
+        uint8_t h[HASH160_LEN];
+        ok = wally_hash160(k.pub_key, EC_PUBLIC_KEY_LEN, h, sizeof(h)) == WALLY_OK &&
+             script_len == 2 + HASH160_LEN && script[0] == 0x00 && script[1] == HASH160_LEN &&
+             memcmp(script + 2, h, HASH160_LEN) == 0;
+    }
     secure_zero(&k, sizeof(k));
     *chain = int(c.path[3]);
     return ok;
@@ -161,14 +198,15 @@ static bool multisig_claim_verifies(const Claim &c, const uint8_t *script, size_
 }
 
 // Where a verified claim sits: its chain and index, and for single-sig its
-// account (m/84h/coin'/account'/chain/index). A multisig wallet has one
-// account, the descriptor's.
-static void claim_place(const Claim &c, bool multi, uint32_t *account, int *chain, uint32_t *index) {
+// account (m/purpose'/coin'/account'/chain/index). The purpose counts as part
+// of the account: BIP-84 and BIP-86 are separate wallets in a wallet app. A
+// multisig wallet has one account, the descriptor's.
+static void claim_place(const Claim &c, bool multi, uint64_t *account, int *chain, uint32_t *index) {
     *account = 0;
     *chain = 0;
     *index = 0;
     if (multi) { multisig_path(c.path, c.path_len, chain, index); return; }
-    *account = c.path[2];
+    *account = uint64_t(c.path[0]) << 32 | c.path[2];
     *chain = int(c.path[3]);
     *index = c.path[4];
 }
@@ -176,14 +214,15 @@ static void claim_place(const Claim &c, bool multi, uint32_t *account, int *chai
 // How far a wallet app's scan reaches in `account`, going by the inputs (all
 // verified by then): indexes below *reach, on either chain. False if no input
 // is from that account. See PSBT_FREE_INDEXES.
-static bool inputs_reach(bool multi, const uint8_t fp[4], uint32_t account, uint64_t *reach) {
+static bool inputs_reach(bool multi, const uint8_t fp[4], uint64_t account, uint64_t *reach) {
     bool same_account = false;
     *reach = PSBT_FREE_INDEXES;
     for (size_t i = 0; i < psbt->num_inputs; i++) {
         Claim claims[MAX_CLAIMS];
-        const size_t n_claims = find_claims(&psbt->inputs[i].keypaths, fp, claims);
+        const size_t n_claims = input_claims(psbt->inputs[i], fp, claims);
         for (size_t k = 0; k < n_claims && k < MAX_CLAIMS; k++) {
-            uint32_t a, index;
+            uint64_t a;
+            uint32_t index;
             int ch;
             claim_place(claims[k], multi, &a, &ch, &index);
             if (a != account) continue;
@@ -264,7 +303,8 @@ FeeLevel psbt_fee_level(uint64_t fee, uint64_t sent, uint32_t rate) {
     return FEE_OK;
 }
 
-uint32_t psbt_input_vsize(int m, int n) {
+uint32_t psbt_input_vsize(int m, int n, bool taproot) {
+    if (taproot) return 58;                              // 41 + (1 + 1 + 65) / 4
     if (!m) return 68;                                   // 41 + (1 + 73 + 34) / 4
     uint32_t script = 34 * uint32_t(n) + 3;              // OP_m <33-byte key>*n OP_n OP_CHECKMULTISIG
     uint32_t wu = 1 + 1 + 73 * uint32_t(m) + (script < 253 ? 1 : 3) + script;   // count, dummy, sigs, script
@@ -295,13 +335,14 @@ PsbtError psbt_load(const uint8_t *data, size_t len, PsbtReview *r) {
     // Inputs: all ours, native segwit, with amounts, and all of one kind:
     // single-sig, or the loaded multisig wallet.
     bool multi = false;
+    size_t kind = 0;                     // the inputs' script type
     r->n_inputs = int(psbt->num_inputs);
     if (r->n_inputs == 0) return r->error = PSBT_PARSE_FAILED;
     for (size_t i = 0; i < psbt->num_inputs; i++) {
         const struct wally_psbt_input &in = psbt->inputs[i];
         Claim claims[MAX_CLAIMS];
-        const size_t n_claims = find_claims(&in.keypaths, fp, claims);
-        if (n_claims == 0) return r->error = why_not_ours(&in.keypaths);
+        const size_t n_claims = input_claims(in, fp, claims);
+        if (n_claims == 0) return r->error = why_not_ours(in);
         if (n_claims > MAX_CLAIMS) return r->error = PSBT_PARSE_FAILED;
         // One network for the whole transaction: it decides every address and
         // label shown, so inputs from both coin types are refused, in any order.
@@ -324,6 +365,16 @@ PsbtError psbt_load(const uint8_t *data, size_t len, PsbtReview *r) {
         const struct wally_tx_output *utxo = nullptr;
         if (wally_psbt_get_input_best_utxo(psbt, i, &utxo) != WALLY_OK || !utxo || utxo->satoshi == 0)
             return r->error = PSBT_MISSING_AMOUNTS;
+        // All inputs of one kind: single-sig native segwit, single-sig
+        // taproot, or the loaded multisig wallet.
+        size_t type = 0;
+        if (wally_scriptpubkey_get_type(utxo->script, utxo->script_len, &type) != WALLY_OK ||
+            (type != WALLY_SCRIPT_TYPE_P2WPKH && type != WALLY_SCRIPT_TYPE_P2WSH && type != WALLY_SCRIPT_TYPE_P2TR))
+            return r->error = PSBT_UNSUPPORTED;
+        if (i && type != kind) return r->error = PSBT_UNSUPPORTED;
+        kind = type;
+        multi = type == WALLY_SCRIPT_TYPE_P2WSH;
+        r->taproot = type == WALLY_SCRIPT_TYPE_P2TR;
         // A segwit v0 signature commits to its own input's amount only. With
         // two inputs, a wallet app could ask twice for one payment, each time
         // giving a different input's amount falsely (and the other's previous
@@ -332,15 +383,18 @@ PsbtError psbt_load(const uint8_t *data, size_t len, PsbtReview *r) {
         // review showed. So with more than one input, every one must come with
         // the transaction that made its coin, to check its amount against. A
         // lone input may come without (Sparrow's QR leaves them out): given
-        // falsely, its amount makes its only signature invalid.
-        if (!in.utxo && psbt->num_inputs > 1) return r->error = PSBT_NO_PREVIOUS_TX;
+        // falsely, its amount makes its only signature invalid. A taproot
+        // signature commits to every input's amount and script (BIP-341), so
+        // any false one makes it invalid: taproot inputs need no previous
+        // transaction.
+        if (!in.utxo && psbt->num_inputs > 1 && !r->taproot) return r->error = PSBT_NO_PREVIOUS_TX;
         if (in.utxo && !utxo_matches_prevout(i, utxo)) return r->error = PSBT_PARSE_FAILED;
-        size_t type = 0;
-        if (wally_scriptpubkey_get_type(utxo->script, utxo->script_len, &type) != WALLY_OK ||
-            (type != WALLY_SCRIPT_TYPE_P2WPKH && type != WALLY_SCRIPT_TYPE_P2WSH))
+        // Taproot by its key path only: no script tree, leaf scripts or leaf
+        // signatures. libwally would tweak our key with a merkle root the PSBT
+        // gives, and the address review checks has none.
+        if (r->taproot && (wally_map_get_integer(&in.psbt_fields, TAP_MERKLE_ROOT) ||
+                           in.taproot_leaf_scripts.num_items || in.taproot_leaf_signatures.num_items))
             return r->error = PSBT_UNSUPPORTED;
-        if (i && multi != (type == WALLY_SCRIPT_TYPE_P2WSH)) return r->error = PSBT_UNSUPPORTED;
-        multi = type == WALLY_SCRIPT_TYPE_P2WSH;
         // Native segwit has no redeem script, and P2WPKH no witness script.
         // libwally would sign with them, so review and signing would disagree.
         size_t redeem_len = 0, witness_len = 0;
@@ -384,7 +438,7 @@ PsbtError psbt_load(const uint8_t *data, size_t len, PsbtReview *r) {
         const bool has_address = format_address(script, script_len, r->testnet, o.address, sizeof(o.address));
 
         Claim claims[MAX_CLAIMS];
-        const size_t n_claims = find_claims(&m.keypaths, fp, claims);
+        const size_t n_claims = output_claims(m, fp, claims);
         const bool claimed = n_claims > 0;
         // Ours only if every claim verifies, all for the same chain.
         bool verified = claimed && n_claims <= MAX_CLAIMS;
@@ -396,7 +450,7 @@ PsbtError psbt_load(const uint8_t *data, size_t len, PsbtReview *r) {
             if (k == 0) chain = ck;
             else verified = verified && ck == chain;
         }
-        uint32_t account = 0;
+        uint64_t account = 0;
         uint64_t reach = 0;
         if (verified) claim_place(claims[0], multi, &account, &chain, &o.index);
         if (verified && !inputs_reach(multi, fp, account, &reach)) {
@@ -425,7 +479,7 @@ PsbtError psbt_load(const uint8_t *data, size_t len, PsbtReview *r) {
     if (out_total > r->input_total) return r->error = PSBT_PARSE_FAILED;
     r->fee = r->input_total - out_total;
     reviewed_ok = r->error == PSBT_OK;
-    r->fee_rate = psbt_fee_rate(r->fee, 11 + uint64_t(r->n_inputs) * psbt_input_vsize(r->ms_m, r->ms_n) + out_vsize);
+    r->fee_rate = psbt_fee_rate(r->fee, 11 + uint64_t(r->n_inputs) * psbt_input_vsize(r->ms_m, r->ms_n, r->taproot) + out_vsize);
     r->fee_level = psbt_fee_level(r->fee, psbt_fee_base(*r), r->fee_rate);
     return r->error;
 }
@@ -438,9 +492,13 @@ static int inputs_signed_by_us() {
     int n = 0;
     for (size_t i = 0; i < psbt->num_inputs; i++) {
         Claim claims[MAX_CLAIMS];
-        size_t at = 0;
-        if (find_claims(&psbt->inputs[i].keypaths, fp, claims) &&
-            wally_map_find(&psbt->inputs[i].signatures, claims[0].pubkey, claims[0].pubkey_len, &at) == WALLY_OK && at)
+        size_t at = 0, tap_sig = 0;
+        if (!input_claims(psbt->inputs[i], fp, claims)) continue;
+        // A taproot key-path signature names no key: on a single-sig input, only ours can make it.
+        if (claims[0].pubkey_len == EC_XONLY_PUBLIC_KEY_LEN
+                ? wally_psbt_get_input_taproot_signature_len(psbt, i, &tap_sig) == WALLY_OK && tap_sig
+                : wally_map_find(&psbt->inputs[i].signatures, claims[0].pubkey, claims[0].pubkey_len, &at) == WALLY_OK &&
+                      at)
             n++;
     }
     return n;
@@ -449,7 +507,9 @@ static int inputs_signed_by_us() {
 // Every signature of ours on every input must verify, with SIGHASH_ALL, over
 // exactly what review checked: the amount of the input's UTXO and a script
 // code derived from our own key (single-sig) or the descriptor (multisig),
-// not from scripts the PSBT carries. This catches any way a PSBT can get
+// not from scripts the PSBT carries. A taproot signature is checked against
+// our key at the verified path, tweaked as review checked its address, over
+// the BIP-341 hash of every input's amount and script. This catches any way a PSBT can get
 // libwally to sign something other than what was shown, including ones review
 // doesn't know about. Called before the UTXOs and key paths are trimmed.
 // *err gets libwally's error when the check itself fails (WALLY_ENOMEM: out of memory).
@@ -472,11 +532,36 @@ static bool signatures_match_review(int *err) {
     for (size_t i = 0; ok && i < psbt->num_inputs; i++) {
         const struct wally_psbt_input &in = psbt->inputs[i];
         Claim claims[MAX_CLAIMS];
-        const size_t n_claims = find_claims(&in.keypaths, fp, claims);
+        const size_t n_claims = input_claims(in, fp, claims);
         const struct wally_tx_output *utxo = nullptr;
         ok = n_claims > 0 && n_claims <= MAX_CLAIMS && wally_psbt_get_input_best_utxo(psbt, i, &utxo) == WALLY_OK && utxo;
         size_t signed_here = 0;
         for (size_t k = 0; ok && k < n_claims; k++) {
+            if (claims[k].pubkey_len == EC_XONLY_PUBLIC_KEY_LEN) {
+                uint8_t sig[EC_SIGNATURE_LEN + 1], hash[SHA256_LEN], tweaked[EC_PUBLIC_KEY_LEN];
+                size_t sig_len = 0;
+                if (wally_psbt_get_input_taproot_signature(psbt, i, sig, sizeof(sig), &sig_len) != WALLY_OK || !sig_len)
+                    continue;
+                struct ext_key key;
+                ok = bip32_key_from_parent_path(wallet_root(), claims[k].path, claims[k].path_len,
+                                                BIP32_FLAG_KEY_PRIVATE | BIP32_FLAG_SKIP_HASH, &key) == WALLY_OK &&
+                     wally_ec_public_key_bip341_tweak(key.pub_key, EC_PUBLIC_KEY_LEN, nullptr, 0, 0, tweaked,
+                                                      sizeof(tweaked)) == WALLY_OK;
+                secure_zero(&key, sizeof(key));
+                // 64 bytes: SIGHASH_DEFAULT; 65: the last byte is the sighash, ALL only.
+                ok = ok &&
+                     ((sig_len == EC_SIGNATURE_LEN && in.sighash == 0) ||
+                      (sig_len == EC_SIGNATURE_LEN + 1 && sig[EC_SIGNATURE_LEN] == WALLY_SIGHASH_ALL &&
+                       in.sighash == WALLY_SIGHASH_ALL)) &&
+                     utxo->script_len == 2 + EC_XONLY_PUBLIC_KEY_LEN &&
+                     memcmp(utxo->script + 2, tweaked + 1, EC_XONLY_PUBLIC_KEY_LEN) == 0 &&
+                     (*err = wally_psbt_get_input_signature_hash(psbt, i, tx, nullptr, 0, 0, hash, sizeof(hash))) ==
+                         WALLY_OK &&
+                     wally_ec_sig_verify(tweaked, sizeof(tweaked), hash, sizeof(hash), EC_FLAG_SCHNORR, sig,
+                                         EC_SIGNATURE_LEN) == WALLY_OK;
+                signed_here++;
+                continue;
+            }
             size_t at = 0;
             if (wally_map_find(&in.signatures, claims[k].pubkey, claims[k].pubkey_len, &at) != WALLY_OK || !at) continue;
             const struct wally_map_item &sig = in.signatures.items[at - 1];
@@ -519,8 +604,14 @@ int psbt_sign() {
             wally_psbt_input_set_utxo(&psbt->inputs[i], nullptr);
             wally_psbt_input_set_witness_utxo(&psbt->inputs[i], nullptr);
             wally_map_clear(&psbt->inputs[i].keypaths);
+            wally_map_clear(&psbt->inputs[i].taproot_leaf_paths);
+            wally_map_clear(&psbt->inputs[i].taproot_leaf_hashes);
         }
-        for (size_t i = 0; i < psbt->num_outputs; i++) wally_map_clear(&psbt->outputs[i].keypaths);
+        for (size_t i = 0; i < psbt->num_outputs; i++) {
+            wally_map_clear(&psbt->outputs[i].keypaths);
+            wally_map_clear(&psbt->outputs[i].taproot_leaf_paths);
+            wally_map_clear(&psbt->outputs[i].taproot_leaf_hashes);
+        }
     }
     return signed_inputs = n;
 }

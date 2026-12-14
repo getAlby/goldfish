@@ -12,9 +12,12 @@ static int words;
 static SeedEntropy entropy;               // kept for the QR backup, wiped with the key
 static bool passphrase;                   // the root key was derived with one
 static bool testnet;
+static bool taproot;
 
 bool wallet_testnet() { return testnet; }
 void wallet_set_testnet(bool t) { testnet = t; }
+bool wallet_taproot() { return taproot; }
+void wallet_set_taproot(bool t) { taproot = t; }
 
 bool wallet_has_seed() { return loaded; }
 const struct ext_key *wallet_root() { return loaded ? &root : nullptr; }
@@ -102,9 +105,9 @@ size_t wallet_export_xpub(char *out, size_t cap, bool multisig) {
     wallet_fingerprint_hex(fp);
     const char *coin = testnet ? "1h" : "0h";
     const uint32_t H = BIP32_INITIAL_HARDENED_CHILD;
-    // BIP-84 account 0, or BIP-48 account 0 with script type 2 (P2WSH).
-    const bool ms = multisig;
-    const uint32_t path[4] = {H | (ms ? 48u : 84u), H | (testnet ? 1u : 0u), H | 0, H | 2};
+    // BIP-84 or BIP-86 account 0, or BIP-48 account 0 with script type 2 (P2WSH).
+    const bool ms = multisig, tr = !multisig && taproot;
+    const uint32_t path[4] = {H | (ms ? 48u : tr ? 86u : 84u), H | (testnet ? 1u : 0u), H | 0, H | 2};
     const size_t path_len = ms ? 4 : 3;
 
     struct ext_key acct;
@@ -115,11 +118,15 @@ size_t wallet_export_xpub(char *out, size_t cap, bool multisig) {
     if (!ok) return 0;
 
     // SLIP-132 version bytes for native segwit: zpub / vpub, multisig Zpub / Vpub.
-    const uint32_t ver = ms ? (testnet ? 0x02575483 : 0x02aa7ed3) : (testnet ? 0x045f1cf6 : 0x04b24746);
+    // Taproot keeps the plain xpub / tpub.
+    const uint32_t ver = ms   ? (testnet ? 0x02575483 : 0x02aa7ed3)
+                         : tr ? (testnet ? 0x043587cf : 0x0488b21e)
+                              : (testnet ? 0x045f1cf6 : 0x04b24746);
     ser[0] = ver >> 24; ser[1] = ver >> 16; ser[2] = ver >> 8; ser[3] = ver;
     char *key = nullptr;
     if (wally_base58_from_bytes(ser, sizeof(ser), BASE58_FLAG_CHECKSUM, &key) != WALLY_OK) return 0;
-    size_t n = snprintf(out, cap, ms ? "[%s/48h/%s/0h/2h]%s" : "[%s/84h/%s/0h]%s", fp, coin, key);
+    size_t n = snprintf(out, cap, ms ? "[%s/48h/%s/0h/2h]%s" : tr ? "[%s/86h/%s/0h]%s" : "[%s/84h/%s/0h]%s", fp,
+                        coin, key);
     wally_free_string(key);
     return n;
 }

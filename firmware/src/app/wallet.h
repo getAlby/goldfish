@@ -38,9 +38,19 @@ bool wallet_entropy(SeedEntropy *out);
 bool wallet_testnet();
 void wallet_set_testnet(bool testnet);
 
+// Address type for the single-sig xpub export: native segwit (BIP-84) or
+// taproot (BIP-86). RAM only like the network, back to native segwit on every
+// boot. Signing and Verify address don't use it; they go by the PSBT's paths
+// and scripts, or the address.
+bool wallet_taproot();
+void wallet_set_taproot(bool taproot);
+
 // The account key for a wallet app, as SeedSigner's static export (SLIP-132).
 // Native segwit single-sig (BIP-84):
 //   mainnet "[fingerprint/84h/0h/0h]zpub...", testnet "[fingerprint/84h/1h/0h]vpub...".
+// Taproot single-sig (BIP-86), with plain xpub/tpub: SLIP-132 has no version
+// bytes for taproot, and wallet apps go by the path:
+//   mainnet "[fingerprint/86h/0h/0h]xpub...", testnet "[fingerprint/86h/1h/0h]tpub...".
 // Native segwit multisig (BIP-48, script type 2), the key a wallet app puts
 // into a wsh(sortedmulti) wallet:
 //   mainnet "[fingerprint/48h/0h/0h/2h]Zpub...", testnet "[fingerprint/48h/1h/0h/2h]Vpub...".

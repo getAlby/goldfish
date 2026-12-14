@@ -364,6 +364,10 @@ static int run_shots(const char *dir) {
     ui_goto(UI_NETWORK);      pump(300); save(dir, "5b_network");
     ui_goto(UI_EXPORT_XPUB);  pump(300); save(dir, "5c_export_vpub");
     wallet_set_testnet(false);
+    wallet_set_taproot(true);
+    ui_goto(UI_ADDRESS_TYPE); pump(300); save(dir, "5h_address_type");
+    ui_goto(UI_EXPORT_XPUB);  pump(300); save(dir, "5i_export_taproot");
+    wallet_set_taproot(false);
     ui_goto(UI_MULTISIG_OPTIONS); pump(300); save(dir, "5g_multisig");
     ui_goto(UI_MULTISIG_KEY);  pump(300); save(dir, "5e_export_multisig");
     ui_goto(UI_WIPE_CONFIRM); pump(300); save(dir, "6_wipe_confirm");

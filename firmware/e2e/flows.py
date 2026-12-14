@@ -46,6 +46,17 @@ def set_network(dev, network):
         dev.scroll_up()
 
 
+def set_address_type(dev, kind):
+    """On Wallet options: pick "Native SegWit" or "Taproot" for the watch-only key."""
+    dev.scroll_down()
+    if kind not in dev.texts():      # the Address type row's subline names the current one
+        dev.tap("Address type")
+        dev.tap(kind)
+        dev.tap("Switch")            # back on Wallet options, at the top
+    else:
+        dev.scroll_up()
+
+
 def back_to(dev, screen, most=4):
     """Tap Back until `screen` shows, at most `most` times."""
     for _ in range(most):
@@ -55,13 +66,15 @@ def back_to(dev, screen, most=4):
     assert dev.screen == screen, dev.text()
 
 
-def connect_wallet(dev, multisig=False):
+def connect_wallet(dev, multisig=False, taproot=False):
     """Wallet -> Wallet options on testnet, then Connect wallet for a
-    single-sig wallet, or Multisig -> Show public key for a multisig one. Returns
+    single-sig wallet (native SegWit, or `taproot`), or Multisig -> Show
+    public key for a multisig one. Returns
     the key the wallet app reads from the signer's screen, and leaves the
     signer on Wallet."""
     dev.tap("Wallet options")
     set_network(dev, "Testnet")
+    set_address_type(dev, "Taproot" if taproot else "Native SegWit")
     if multisig:
         dev.tap("Multisig")
         dev.tap("Show public key")
@@ -75,7 +88,7 @@ def connect_wallet(dev, multisig=False):
 def address_on_screen(dev):
     """An address as displayed, in groups of four, put back together."""
     texts = dev.texts()
-    at = texts.index("ADDRESS") + 1 if "ADDRESS" in texts else next(i for i, t in enumerate(texts) if t in ("tb1q", "bc1q"))
+    at = texts.index("ADDRESS") + 1 if "ADDRESS" in texts else next(i for i, t in enumerate(texts) if t in ("tb1q", "bc1q", "tb1p", "bc1p"))
     chunks = []
     for t in texts[at:]:
         if not re.fullmatch(r"[a-z0-9]{1,4}", t):

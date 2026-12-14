@@ -698,7 +698,7 @@ static void handle_wallet_payload(QrPayload &p) {
         ui_goto(UI_VERIFY_RESULT);
         return;
     }
-    if (r == ADDR_UNSUPPORTED) { scan_status("Not supported yet", "Only bc1q addresses for now", AMBER); return; }
+    if (r == ADDR_UNSUPPORTED) { scan_status("Not supported yet", "Only bc1q and bc1p addresses for now", AMBER); return; }
     if (r == ADDR_NEEDS_DESCRIPTOR) { scan_status("Multisig address", "Scan the descriptor first", AMBER); return; }
 
     SeedEntropy e;
@@ -1337,9 +1337,10 @@ static void build_wallet_options() {
         {ICON_QR, "Back up as QR", "Draw it on paper", backup_existing_cb, nullptr},
         {ICON_KEY, "Child seed", "Derived from this one", child_start_cb, nullptr},
         {ICON_COINS, "Network", wallet_testnet() ? "Testnet" : "Mainnet", go_cb, GO(UI_NETWORK)},
+        {ICON_SIGN, "Address type", wallet_taproot() ? "Taproot" : "Native SegWit", go_cb, GO(UI_ADDRESS_TYPE)},
         {ICON_TRASH, "Forget seed", "Unplugging does it too", go_cb, GO(UI_WIPE_CONFIRM)},
     };
-    const int groups[] = {3, 2, 2};
+    const int groups[] = {3, 2, 3};
     int at = 0;
     for (int g = 0; g < 3; g++) {
         int n = groups[g];
@@ -1452,8 +1453,8 @@ static void build_key(const char *bar, lv_event_cb_t back, const char *xpub) {
     show(scr);
 }
 
-// Connect wallet: this seed's single-key wallet, on the network from Wallet
-// options. A multisig key is on the Multisig screen.
+// Connect wallet: this seed's single-key wallet, on the network and of the
+// address type from Wallet options. A multisig key is on the Multisig screen.
 static void build_export_xpub() {
     if (!wallet_export_xpub(xpub, sizeof(xpub))) xpub[0] = 0;
     build_key("Your public key", to_menu_cb, xpub);
@@ -1574,23 +1575,25 @@ static void network_cb(lv_event_t *e) {
             network_apply);
 }
 
-static void build_network() {
+// Two rows to pick one of, each with a radio, and a note under them: the
+// Network and Address type screens.
+static void build_choice(const char *bar, const char *a, const char *a_sub, const char *b, const char *b_sub,
+                         bool b_on, lv_event_cb_t cb, const char *note) {
     lv_obj_t *scr = screen();
-    topbar(scr, "Network", to_menu_cb);
-    bool tn = wallet_testnet();
+    topbar(scr, bar, to_menu_cb);
     lv_obj_t *c = card(scr, CW, 2 * 62 + 1 + 2);
     lv_obj_set_style_pad_all(c, 0, 0);
     lv_obj_set_style_clip_corner(c, true, 0);
     lv_obj_align(c, LV_ALIGN_TOP_MID, 0, BAR + 8);
-    lv_obj_t *r1 = list_row(c, nullptr, "Mainnet", "Real bitcoin", network_cb, nullptr);
+    lv_obj_t *r1 = list_row(c, nullptr, a, a_sub, cb, nullptr);
     lv_obj_align(r1, LV_ALIGN_TOP_MID, 0, 0);
     divider(c, 62);
-    lv_obj_t *r2 = list_row(c, nullptr, "Testnet", "Also signet", network_cb, (void *)1);
+    lv_obj_t *r2 = list_row(c, nullptr, b, b_sub, cb, (void *)1);
     lv_obj_align(r2, LV_ALIGN_TOP_MID, 0, 63);
     // A radio on each row, so the two read as a choice.
     lv_obj_t *rows[] = {r1, r2};
     for (lv_obj_t *r : rows) {
-        const bool on = (r == r2) == tn;
+        const bool on = (r == r2) == b_on;
         lv_obj_t *ring = lv_obj_create(r);
         lv_obj_remove_style_all(ring);
         lv_obj_remove_flag(ring, LV_OBJ_FLAG_CLICKABLE);
@@ -1609,10 +1612,35 @@ static void build_network() {
         lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
         lv_obj_center(dot);
     }
-    lv_obj_align(para(scr, "For the watch-only key. Signing reads the network from the transaction.",
-                      &inter_13, TEXT_3),
-                 LV_ALIGN_TOP_MID, 0, BAR + 8 + 127 + 16);
+    lv_obj_align(para(scr, note, &inter_13, TEXT_3), LV_ALIGN_TOP_MID, 0, BAR + 8 + 127 + 16);
     show(scr);
+}
+
+static void build_network() {
+    build_choice("Network", "Mainnet", "Real bitcoin", "Testnet", "Also signet", wallet_testnet(), network_cb,
+                 "For the watch-only key. Signing reads the network from the transaction.");
+}
+
+// ---------------------------------------------------------------- address type
+// Which kind of single-key wallet Connect wallet's key is for: native SegWit
+// (BIP-84) or Taproot (BIP-86). Each is a wallet of its own in a wallet app.
+// Signing and Verify address go by what they scan, not by this.
+static bool taproot_to;
+static void address_type_apply() {
+    wallet_set_taproot(taproot_to);
+    ui_goto(UI_WALLET_OPTIONS);
+}
+static void address_type_cb(lv_event_t *e) {
+    taproot_to = lv_event_get_user_data(e) != nullptr;
+    if (taproot_to == wallet_taproot()) { ui_goto(UI_WALLET_OPTIONS); return; }   // as it is
+    ask(taproot_to ? "Switch to Taproot?" : "Switch to SegWit?",
+        "Connect wallet will show another key: a wallet of its own, with its own addresses.", "Switch",
+        address_type_apply);
+}
+
+static void build_address_type() {
+    build_choice("Address type", "Native SegWit", "bc1q addresses", "Taproot", "bc1p addresses", wallet_taproot(),
+                 address_type_cb, "For the watch-only key. Signing reads the type from the transaction.");
 }
 
 static void wipe_cb(lv_event_t *) {
@@ -4535,6 +4563,7 @@ void ui_goto(UiScreen s) {
         case UI_VERIFY_RESULT: build_verify(); break;
         case UI_EXPORT_XPUB: build_export_xpub(); break;
         case UI_NETWORK: build_network(); break;
+        case UI_ADDRESS_TYPE: build_address_type(); break;
         case UI_WIPE_CONFIRM: build_wipe_confirm(); break;
         case UI_PSBT_ERROR: build_psbt_error(); break;
         case UI_PSBT_OVERVIEW: build_psbt_overview(); break;

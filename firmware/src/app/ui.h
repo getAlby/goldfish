@@ -9,12 +9,13 @@
 //        transaction -> Review -> each output -> Swipe to sign -> Signed QR -> Wallet
 //        address -> searching -> verified / not from this seed
 //   Wallet -> Wallet options -> Connect wallet | Passphrase | Multisig | Back up as QR | Child seed |
-//        Network | Wipe
+//        Network | Address type | Wipe
 //   Passphrase (optional, BIP-39) -> keyboard -> confirm the text -> Wallet with the passphrase's fingerprint
 //   Connect wallet: the single-key key's QR; tap it for fingerprint, path and the whole key
 //   Wallet options -> Network (Mainnet / Testnet) for that key, RAM only
+//   Wallet options -> Address type (Native SegWit BIP-84 / Taproot BIP-86) for that key, RAM only
 //   A confirmation over the screen comes before: a passphrase is applied or removed, the key
-//        switches network, the words entered so far are dropped, a multisig wallet is left
+//        switches network or address type, the words entered so far are dropped, a multisig wallet is left
 //   Wallet options -> Multisig (a screen, not a mode):
 //        none loaded: Load multisig (the scanner) | Show public key (BIP-48, the Network setting's network)
 //        one in use: its M of N, fingerprints and first address | Show public key (the one at the
@@ -55,6 +56,7 @@ enum UiScreen {
     UI_SCAN,             // a transaction to sign or an address to verify (or a descriptor)
     UI_EXPORT_XPUB,
     UI_NETWORK,          // network for Connect wallet's key, from Wallet options
+    UI_ADDRESS_TYPE,     // address type for Connect wallet's key (Native SegWit / Taproot), from Wallet options
     UI_WIPE_CONFIRM,
     UI_PSBT_ERROR,
     UI_PSBT_OVERVIEW,

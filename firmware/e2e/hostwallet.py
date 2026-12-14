@@ -17,7 +17,7 @@ from embit.descriptor import Descriptor
 from embit.descriptor.checksum import add_checksum
 from embit.networks import NETWORKS
 from embit.psbt import PSBT, DerivationPath
-from embit.transaction import Transaction, TransactionInput, TransactionOutput
+from embit.transaction import SIGHASH, Transaction, TransactionInput, TransactionOutput, Witness
 from urtypes.crypto import (SCRIPT_EXPRESSION_TAG_MAP, CoinInfo, HDKey, Keypath, MultiKey, Output,
                             PathComponent)
 from urtypes import Bytes
@@ -29,6 +29,7 @@ from ur.ur_decoder import URDecoder     # noqa: E402
 from ur.ur_encoder import UREncoder     # noqa: E402
 
 NET = NETWORKS["test"]
+TAP_KEY_SIG = b"\x13"   # PSBT_IN_TAP_KEY_SIG: embit 0.8 keeps it among the unknown fields
 
 
 # ---------------------------------------------------------------- keys
@@ -49,7 +50,8 @@ class Seed:
 
 
 def parse_key_export(text):
-    """The signer's Connect wallet QR: "[fingerprint/84h/1h/0h]vpub...", or
+    """The signer's Connect wallet QR: "[fingerprint/84h/1h/0h]vpub...",
+    "[fingerprint/86h/1h/0h]tpub..." for taproot, or
     "[fingerprint/48h/1h/0h/2h]Vpub..." for a multisig wallet.
     Returns (fingerprint, path, descriptor key with a plain tpub)."""
     m = re.fullmatch(r"\[([0-9a-f]{8})/([0-9h'/]+)\]([a-zA-Z0-9]+)", text)
@@ -114,6 +116,10 @@ class Wallet:
         return cls("wpkh(%s/<0;1>/*)" % key)
 
     @classmethod
+    def taproot(cls, key):
+        return cls("tr(%s/<0;1>/*)" % key)
+
+    @classmethod
     def multisig(cls, m, keys):
         return cls("wsh(sortedmulti(%d,%s))" % (m, ",".join(k + "/<0;1>/*" for k in keys)))
 
@@ -170,12 +176,18 @@ class Wallet:
         """Fill in what a signer needs to recognise an input or output as this wallet's."""
         d = self.desc.derive(index, branch_index=int(change))
         for k in d.keys:
-            scope.bip32_derivations[k.get_public_key()] = DerivationPath(k.origin.fingerprint, k.origin.derivation)
+            der = DerivationPath(k.origin.fingerprint, k.origin.derivation)
+            if self.desc.is_taproot:   # BIP-371: the x-only internal key, in no script leaf
+                scope.taproot_bip32_derivations[k.get_public_key()] = ([], der)
+            else:
+                scope.bip32_derivations[k.get_public_key()] = der
         if d.witness_script() is not None:
             scope.witness_script = d.witness_script()
 
-    def create_psbt(self, coins, payments, fee, change_index=0):
-        """Spend `coins` to `payments` [(address, amount)], the rest minus `fee` back to change."""
+    def create_psbt(self, coins, payments, fee, change_index=0, previous_tx=True):
+        """Spend `coins` to `payments` [(address, amount)], the rest minus `fee`
+        back to change. Without `previous_tx`, the inputs carry only the coin
+        they spend, as taproot wallets may send them."""
         total = sum(c["tx"].vout[c["vout"]].value for c in coins)
         change = total - fee - sum(a for _, a in payments)
         assert change >= 0
@@ -185,7 +197,8 @@ class Wallet:
             vout.append(TransactionOutput(change, self.desc.derive(change_index, branch_index=1).script_pubkey()))
         psbt = PSBT(Transaction(version=2, vin=vin, vout=vout))
         for scope, c in zip(psbt.inputs, coins):
-            scope.non_witness_utxo = c["tx"]
+            if previous_tx:
+                scope.non_witness_utxo = c["tx"]
             scope.witness_utxo = c["tx"].vout[c["vout"]]
             self._describe(scope, c["index"], c["change"])
         if change:
@@ -200,6 +213,9 @@ class Wallet:
         assert signed.tx.serialize() == psbt.tx.serialize(), "the signer signed a different transaction"
         for mine, theirs in zip(psbt.inputs, signed.inputs):
             mine.partial_sigs.update(theirs.partial_sigs)
+            if TAP_KEY_SIG in theirs.unknown:
+                # A new dict: embit's scopes made in Python share one default `unknown`.
+                mine.unknown = {**mine.unknown, TAP_KEY_SIG: theirs.unknown[TAP_KEY_SIG]}
         return psbt
 
     def signers(self, psbt):
@@ -209,6 +225,15 @@ class Wallet:
         for i, scope in enumerate(psbt.inputs):
             sighash = psbt.sighash(i)
             who = set()
+            sig = scope.unknown.get(TAP_KEY_SIG)
+            if sig:
+                # A key-path signature: for the output key in the coin's own
+                # script, over BIP-341's hash of every input's amount and script.
+                assert len(sig) == 64 or (len(sig) == 65 and sig[64] == 1), "not SIGHASH_DEFAULT or ALL"
+                sighash = psbt.sighash(i, sighash=SIGHASH.DEFAULT if len(sig) == 64 else SIGHASH.ALL)
+                output_key = ec.PublicKey.from_xonly(scope.utxo.script_pubkey.data[2:])
+                assert output_key.schnorr_verify(ec.SchnorrSig.parse(sig[:64]), sighash), "invalid signature on input %d" % i
+                who |= {der.fingerprint.hex() for _, der in scope.taproot_bip32_derivations.values()}
             for pub, sig in scope.partial_sigs.items():
                 assert sig[-1] == 1, "not SIGHASH_ALL"
                 assert pub.verify(ec.Signature.parse(sig[:-1]), sighash), "invalid signature on input %d" % i
@@ -218,9 +243,12 @@ class Wallet:
 
     def finalize(self, psbt):
         """The transaction, ready to broadcast. Fails if signatures are missing."""
+        for scope in psbt.inputs:
+            if TAP_KEY_SIG in scope.unknown:   # embit's finalizer doesn't do taproot
+                scope.final_scriptwitness = Witness([scope.unknown[TAP_KEY_SIG]])
         tx = finalizer.finalize_psbt(psbt)
         assert tx is not None, "not enough signatures to finalize"
         for vin in tx.vin:
-            assert vin.witness and len(vin.witness.items) >= 2
+            assert vin.witness and len(vin.witness.items) >= 1
         return tx
 
