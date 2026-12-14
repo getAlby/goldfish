@@ -189,10 +189,15 @@ time in front of the webcam, about half the fee, and room on Goldfish for five s
 
 <h2>Our take</h2>
 
-<p><b>Speed isn't the problem. Size is, in fees.</b> A $20 board makes a post-quantum signature in about 11 seconds, and
-Blockstream's numbers show the popular hardware wallets can too. What no device can avoid is a signature about 90 times
-bigger than today's. It costs more to send, and most of all when you spend many coins at once. The challenge shows
-the size can still come down.</p>
+<p><b>For SHRINCS as proposed, speed isn't the problem. Size is.</b> That comes from the scheme, not from the device
+that signs. A $20 board makes a post-quantum signature in about 11 seconds, and Blockstream's numbers show the popular
+hardware wallets can too. What no device can avoid is a signature about 90 times bigger than today's, and so higher
+fees. The challenge shows the size can still come down.</p>
+
+<p><b>Goldfish's hardware handles almost every case.</b> It makes the signature in about 11 seconds, and with 4-pixel
+squares hands it back by QR in about 18 seconds on a standard webcam. The exception is a large consolidation, many coins
+in one transaction. There, the board's microSD slot could carry the signed transaction in place of QR codes. Goldfish
+doesn't use the slot today.</p>
 
 <p><b>Plan for the big signature, not the small one.</b> Small stateful signatures need a counter that can never be lost or
 rolled back. The moment you restore a wallet from its seed words, it has to sign stateless, and most people will do that
@@ -201,9 +206,6 @@ at some point. So every wallet needs the 5,777-byte path to work well, whether o
 <p><b>How you hold your coins may matter more.</b> If every UTXO you spend carries a big signature, many small UTXOs
 get more expensive to spend than a few larger ones. How much that matters depends on rules that aren't settled yet, but
 it's worth keeping in mind when the time comes to move coins to post-quantum addresses.</p>
-
-<p><b>QR signers can keep up.</b> With 4-pixel squares, one signature comes back in about 18 seconds on a standard
-webcam. Handing back many big signatures from one transaction is the work ahead for Goldfish.</p>
 
 <p>The spec should be final by the end of January. We'll keep the code in step with it and write up what we learn along
 the way.</p>
