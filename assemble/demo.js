@@ -258,7 +258,7 @@ function buildCase() {
   const caps = mat.clone(); caps.polygonOffset = true; caps.polygonOffsetFactor = 2; caps.polygonOffsetUnits = 8;
   const add = (m) => { m.material = m.geometry.groups.length > 1 ? [caps, mat] : mat; g.add(m); return m; };
   const outer = () => rr(GW, CASE_H, GR);
-  const floor = outer(); const lensHole = new THREE.Path(); lensHole.absarc(0, CAM_Y, 3.4, 0, Math.PI * 2, true); floor.holes.push(lensHole);
+  const floor = outer(); const lensHole = new THREE.Path(); lensHole.absarc(0, CAM_Y, 2.5, 0, Math.PI * 2, true); floor.holes.push(lensHole);
   add(slab(floor, CASE_ZB, CASE_ZB + WALL, mat));
   const H = CASE_H / 2, h = H - WALL, USBW = 6.8;
   const ring = (iw) => { const s = outer(); s.holes.push(rr(iw, 2 * h, 1)); return s; };

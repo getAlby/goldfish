@@ -15,7 +15,7 @@ board's four M2 standoffs press into sockets in the posts, where crush ribs
 - `parts/case.gcad`: the case
 - `parts/board.gcad`: stand-in model of the board and camera, for fit checks
 - `stateless-signer.gasm`: case + board, with an interference check
-- `exports/`: STL for printing, STEP of the whole assembly
+- `exports/`: STL for printing, STEP of the whole assembly. `case-v1.stl`, the case the parts page offers while this one is tested, is `parts/case.gcad` as it was in 8948c6d with the lens hole narrowed to 5 mm (`lens=5`)
 - `renders/`: engineering views from gcad
 
 ```bash
@@ -86,9 +86,11 @@ the hole. Measured on an assembled board: centred
 side to side (`camx`), its far edge 35.1 mm from the front of the USB-C
 socket, and the front of the lens 15.05 mm behind the glass. Along the
 length, a print with the camera 5.5 mm from the centre showed the lens 1 mm
-toward the USB end, so `camy` is 4.5. That leaves the lens 1.35 mm above the case floor, looking through a 6.8 mm hole
-(`lens`) countersunk to 9.6 mm on the outside so the floor stays out of the
-picture. A square frame on the floor (`camw`, with crush ribs `rib`)
+toward the USB end, so `camy` is 4.5. That leaves the lens 1.35 mm above the case floor, looking through a 5 mm hole
+(`lens`) countersunk to 7.8 mm on the outside so the floor stays out of the
+picture. The hole is narrower than the Ø6 barrel, so from outside you see the
+lens and not the module around it; it still clears a 75° lens by about 6° (estimated, not yet printed)
+with the module ±0.25 mm off centre in its frame. A square frame on the floor (`camw`, with crush ribs `rib`)
 still surrounds the lens.
 
 Not checked: that the module in the Waveshare -C bundle (flex marked
