@@ -54,6 +54,7 @@
   footer .help-btn.paid:hover { background: #A94515; opacity: 1; }
   footer .help form { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 360px) auto; gap: 12px;
                       align-items: end; justify-content: start; margin: 0; }
+  footer .help form > p { grid-column: 1 / -1; }
   footer .help [hidden] { display: none; }
   footer .help-field { display: block; margin: 0; }
   footer .help-field span { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 600; color: #14222B; }
