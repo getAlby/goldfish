@@ -4,12 +4,13 @@ numbered lines), filled in by hand with a 12-word test seed and its
 fingerprint, lying tilted on a dark table. Same glyph sources as make_page.py;
 the card's print uses Liberation Sans Bold (--print-font).
 
-The browser simulator (the landing page) offers this card with the "height
-demise" test seed, so it signs the same transaction as the SeedQR. Run from
+The browser simulator (the landing page) offers this card with the project's
+demo seed "happy gold fish ... satoshi", so it signs the same transaction as
+the SeedQR. Run from
 firmware/handwriting:
   uv run --with-requirements requirements.txt python make_card.py --emnist <byclass npz> --fonts <dir> \
-      --mnemonic "height demise useless trap grow lion found off key clown transfer enroll" \
-      --fingerprint 8b218e81 --hand Handlee-Regular.ttf --angle -2 --seed 1 \
+      --mnemonic "happy gold fish swim round glass tank sign forget hello again satoshi" \
+      --fingerprint 963ee9d9 --hand Handlee-Regular.ttf --angle -2 --seed 2 \
       --out ../sim/samples/handwritten_page_demo.png
 The firmware reads it 12 of 12; after a reader or model change, check the e2e
 demo test and try other --seed or --hand values if it doesn't.

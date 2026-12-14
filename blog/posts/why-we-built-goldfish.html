@@ -1,0 +1,102 @@
+title: Why we built Goldfish
+date: 2026-12-03
+description: What brought Goldfish about: a year in which one piece of bad news after another made people ask whether their bitcoin is safe, and one question from first principles.
+image: 03_colorways.png
+image_alt: Four Goldfish signers in black, orange, blue and white cases, each showing a step of signing a transaction
+---
+<p>Hardware wallets exist so that you don't have to trust your computer. The last year was a reminder that you still have to
+trust the wallet: the people who wrote its software, and everyone who touched it before you did.</p>
+
+<p><b>July: the random numbers weren't random.</b> Coldcard, one of the most respected signers there is, turned out to have made
+its seeds since 2021 with a software generator instead of the chip's hardware one. The seeds were far weaker than they should
+have been, and thieves worked out how to guess them
+(<a href="https://wizardsardine.com/blog/coldcard-rng-vulnerability/">Wizardsardine's write-up</a>). Bitcoin Magazine
+<a href="https://bitcoinmagazine.com/business/coinkites-coldcard-bug-exposed-single-sig-risk-multi-vendor-multisig-is-the-new-bitcoin-custody-baseline">put the loss</a>
+at over 100 million dollars. The bug sat in open code for five years. One group of owners was safe: those who had rolled dice,
+at least fifty times, to make their own seed.</p>
+
+<p><b>August: AI joins in.</b> BitBox said it had found two severe flaws in its own firmware with the help of AI models, and fixed
+them before anyone used them (<a href="https://decrypt.co/375886/bitcoin-wallet-bitbox-ai-severe-flaws-firmware">Decrypt</a>).
+Good news for BitBox owners. But if AI finds in days what people missed for years, it finds it for attackers too.</p>
+
+<p><b>October: the box itself.</b> Hardware wallets sold by a reseller in Southeast Asia were reported to carry a hidden implant
+that sent the owner's recovery words to someone else
+(<a href="https://www.halborn.com/blog/post/explained-ledger-supply-chain-attack-october-2026">Halborn</a>,
+<a href="https://www.techtimes.com/articles/328907/20261013/ledger-hardware-wallet-supply-chain-attack-genuine-check-passes-implanted-devices.htm">TechTimes</a>).
+Weeks later Trezor <a href="https://trezor.io/blog/news/implant-reported-in-a-trezor-sold-by-cryptobilis">published a notice</a>
+about a report of the same kind in one of its devices from the same reseller, which it had not yet been able to examine.</p>
+
+<p>Along the way the advice changed too. The stolen coins were mostly in wallets with a single key, and people who think about
+this for a living began to say that one signer is no longer enough: use several, from different makers, so that one maker's
+mistake can't empty the wallet.</p>
+
+<p>Any one of these could be shrugged off. All of them in one year leave a lot of people with the same thought:
+<b>is my bitcoin safe?</b></p>
+
+<p>So we went back to first principles and asked one question:</p>
+
+<blockquote><p>If I can't trust the Bitcoin supply chain, and I still need a hardware wallet, what should I do?</p></blockquote>
+
+<h2>Starting with what was already on the shelf</h2>
+
+<p>The first answer was to skip the box, and use hardware that nobody makes for Bitcoin.</p>
+
+<p><b>An old phone, kept offline, with a wallet app on it.</b> This works. But a phone is a large thing to trust: radios, an operating
+system, an app store, and a long list of software that has nothing to do with signing a transaction. Keeping it offline is a
+promise you have to keep yourself, every time.</p>
+
+<p><b>A signer that boots from a USB stick.</b> It is still a PC, radios and all, and the stick is plugged into the same
+machine you were trying not to trust. Using it was no fun either: every signature meant a restart.</p>
+
+<h2>SeedSigner, and the barrier in front of it</h2>
+
+<p><a href="https://seedsigner.com/">SeedSigner</a> is a great answer. It is built from ordinary parts, it has no radio, and it
+forgets your seed when you unplug it.</p>
+
+<p>The barrier is getting to a working one. You buy several parts from different shops. The Raspberry Pi Zero 1.3 it wants, the
+one without Wi-Fi, is hard to find. Then its pins have to be attached, and working out how is a small project of its own. For
+someone who enjoys that, it is a good weekend. For most people it is where the idea ends.</p>
+
+<h2>A simple signer from commodity parts</h2>
+
+<p>That narrowed the question: <b>what is the simplest signer we could build from commodity parts?</b></p>
+
+<p>Talking it through, the list of what it had to be became short:</p>
+
+<ul>
+  <li><b>Hardware that has nothing to do with Bitcoin.</b> A board sold for hobby projects, by many shops. Nobody along the way
+      knows what it will be used for, so there is less reason to tamper with it.</li>
+  <li><b>Randomness you can check yourself.</b> You are the random number generator: dice, coins, or words you draw. The device
+      never makes up a secret for you.</li>
+  <li><b>No radio, and no PC.</b> No Wi-Fi or Bluetooth on the board, and it runs from a charger or a power bank. This one turned
+      out to be a must.</li>
+  <li><b>Little technical skill needed.</b> Otherwise the answer is simply: build a SeedSigner.</li>
+  <li><b>It forgets.</b> Nothing is saved, so there is nothing left to find.</li>
+</ul>
+
+<h2>Do not trust, verify</h2>
+
+<p>Somewhere along the way, this idea got lost. "Do not trust, verify" is what Bitcoin is built on, yet most hardware wallets
+ask for the opposite: trust the sealed box, trust the chip inside it, trust that the secret it made up for you is really random.
+Almost nobody can check any of that, so almost nobody does.</p>
+
+<p>We wanted to bring it back, in a way that is actually doable for an ordinary person. The place to start is the seed itself:
+<b>entropy you can reproduce.</b></p>
+
+<p>You roll a dice fifty times and enter the rolls. The seed words come from those rolls and from nothing else, by a method that
+is public and that other tools use too, <a href="https://seedsigner.com/">SeedSigner</a> and
+<a href="https://bitcoiner.guide/seed/">bitcoiner.guide/seed</a> among them. Enter the same rolls there and you get the same
+words. If the device had slipped in a secret of its own, the words would differ, and you would see it.</p>
+
+<figure><img src="{{renders}}09_new_seed_dice.png" alt="Goldfish showing its Dice rolls screen: 23 of 50 rolls entered">
+<figcaption>Fifty dice rolls make a seed, and the same rolls make the same seed anywhere.</figcaption></figure>
+
+<h2>Finding the board</h2>
+
+<p>We went looking for a single board with a screen and a camera already on it, and found one made by Waveshare: a small
+touch screen, a camera connector, no radio, about $20. We ordered it and began building.</p>
+
+<figure><img src="{{renders}}02_back.png" alt="The back of a Goldfish: a plain printed case with a round opening for the camera">
+<figcaption>What it became: one board in a printed case, the camera on the back.</figcaption></figure>
+
+<p>How the first version came together, and what changed along the way, is part 2.</p>

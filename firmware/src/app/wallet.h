@@ -31,17 +31,12 @@ int wallet_word_count();
 // Copy of the loaded seed's entropy, for making a QR backup. The caller wipes it.
 bool wallet_entropy(SeedEntropy *out);
 
-// Network for the xpub export. Testnet also covers signet and Mutinynet (same
-// coin type, xpub version and tb1 addresses). Kept in RAM like everything else:
+// Network for the xpub export. Testnet also covers signet (same coin type,
+// xpub version and tb1 addresses). Kept in RAM like everything else:
 // back to mainnet on every boot. Signing and Verify address don't use it; they
 // read the network from the PSBT's derivation paths or from the address.
 bool wallet_testnet();
 void wallet_set_testnet(bool testnet);
-
-// Which key Connect wallet shows: the single-sig account, or this seed's key
-// for a multisig wallet. RAM only, like the network: single-sig on every boot.
-bool wallet_export_multisig();
-void wallet_set_export_multisig(bool multisig);
 
 // The account key for a wallet app, as SeedSigner's static export (SLIP-132).
 // Native segwit single-sig (BIP-84):
@@ -50,4 +45,4 @@ void wallet_set_export_multisig(bool multisig);
 // into a wsh(sortedmulti) wallet:
 //   mainnet "[fingerprint/48h/0h/0h/2h]Zpub...", testnet "[fingerprint/48h/1h/0h/2h]Vpub...".
 // Returns length written.
-size_t wallet_export_xpub(char *out, size_t cap);
+size_t wallet_export_xpub(char *out, size_t cap, bool multisig = false);

@@ -1,6 +1,7 @@
 // camdump: a separate test firmware, never the signer. It sends the board
 // camera's pictures to a PC over USB serial, so the handwriting reader can be
-// tested on what the OV5640 really sees (handwriting/capture.py drives it).
+// tested on what the OV5640 really sees (handwriting/capture.py or the
+// website's contribute/ page drives it).
 // It links no app code: no seed, no wallet, no reader. Only src/board's
 // camera and display, unchanged, so the pictures are the signer's.
 //
@@ -8,6 +9,10 @@
 //   id <text>   shown under the preview (the card and light being shot)
 //   c           take a shot
 //   b           reboot to the BOOT drive (to flash the signer back)
+//   r           camera ID: "GFD id chip=<0x300A,0x300B> rev=<0x302A>\n", then
+//               "GFD otp" and the OTP bytes 0x3D00-0x3D1F as hex, 4 per group
+//               (to tell Waveshare's two OV5640 modules apart, issue #334);
+//               a byte that couldn't be read prints as ??, never 00
 //   e <lines>   longest exposure auto exposure may use, in lines of 46us,
 //               rounded to whole 10ms bands of 217 lines (1..4: 217, 434, 651,
 //               868 = 40ms, the most this frame timing allows). With the
@@ -16,8 +21,11 @@
 //   f <code>    lens position, 0..1023 (the signer: CAM_FOCUS in camera.cpp);
 //               camera.cpp sets its own on every capture start, so it's put
 //               back after each frame
+//   a <n>       frames to average per shot, 1..8: the still is the mean of n
+//               preview frames, each band of the zoom the mean of n frames of
+//               that band (the page holds still; noise falls by sqrt(n))
 // A shot (also on a tap of the screen) is sent as:
-//   GFD still 240 180 exp=<lines> gain=<x16>\n + 240*180 bytes  (what page_find sees)
+//   GFD still 240 180 exp=<lines> gain=<x16> ... frames=<n>\n + 240*180 bytes  (what page_find sees)
 //   GFD zoom 480 360\n + 480*360 bytes, in bands from later frames, as the app cuts strips
 //   GFD done\n
 #include <Arduino.h>
@@ -36,17 +44,32 @@ alignas(4) static uint8_t prev[W * H];
 // as the signer takes them, and only then sent (sending between bands took
 // seconds, and a hand that moved meanwhile tore the picture)
 alignas(4) static uint8_t zoom[W * CAM_ZOOM * H * CAM_ZOOM];
+// running sums for averaging one band of the zoom; a still's are kept in
+// zoom, idle until the bands are taken
+static uint16_t sum[W * CAM_ZOOM * BAND];
+static int frames = 1;
 static lv_image_dsc_t prev_dsc;
 static lv_obj_t *prev_img, *id_label, *info_label;
 static volatile bool tapped;
 static int shots;
 
-static uint8_t reg(uint16_t r) {   // camera.cpp has begun Wire1 by the time this runs
+static int reg_read(uint16_t r) {   // -1 if the read failed; camera.cpp has begun Wire1 by the time this runs
     Wire1.beginTransmission(0x3C);
     Wire1.write(r >> 8);
     Wire1.write(r & 0xFF);
-    if (Wire1.endTransmission() != 0 || Wire1.requestFrom(0x3C, 1) != 1) return 0;
+    if (Wire1.endTransmission() != 0 || Wire1.requestFrom(0x3C, 1) != 1) return -1;
     return Wire1.read();
+}
+
+static uint8_t reg(uint16_t r) {
+    int v = reg_read(r);
+    return v < 0 ? 0 : v;
+}
+
+static void print_reg(uint16_t r) {   // two hex digits, or ?? if the read failed (not a real 00)
+    int v = reg_read(r);
+    if (v < 0) Serial.print("??");
+    else Serial.printf("%02X", v);
 }
 
 static void set_reg(uint16_t r, uint8_t v) {
@@ -108,28 +131,54 @@ static void shot() {
         apply_focus();
         if (f) { memcpy(prev, f, sizeof(prev)); break; }
     }
+    // more preview frames, added up (the first is prev)
+    int got = 1;
+    uint16_t *ssum = (uint16_t *)zoom;
+    static_assert(sizeof(zoom) >= W * H * sizeof(uint16_t), "a still's sums fit in zoom");
+    if (frames > 1) {
+        for (int i = 0; i < W * H; i++) ssum[i] = prev[i];
+        for (uint32_t t0 = millis(); got < frames && millis() - t0 < 1500 * frames;) {
+            const uint8_t *f = platform_camera_frame(&w, &h);
+            apply_focus();
+            if (!f || w != W || h != H) continue;
+            for (int i = 0; i < W * H; i++) ssum[i] += f[i];
+            got++;
+        }
+    }
     uint8_t *still = platform_camera_still(&w, &h, &room);
+    if (still && got > 1)
+        for (int i = 0; i < W * H; i++) still[i] = uint8_t((ssum[i] + got / 2) / got);
     if (!still) {
         Serial.printf("GFD done error=%s\n", platform_camera_error() ? platform_camera_error() : "no picture");
         info("No picture");
         return;
     }
     info("Sending...");
-    Serial.printf("GFD still %d %d exp=%lu gain=%lu max_exp=%d focus=%d\n", w, h, (unsigned long)exp,
-                  (unsigned long)gain, max_exp ? max_exp : 217, focus);
+    Serial.printf("GFD still %d %d exp=%lu gain=%lu max_exp=%d focus=%d frames=%d\n", w, h, (unsigned long)exp,
+                  (unsigned long)gain, max_exp ? max_exp : 217, focus, got);
     if (!send(still, w * h)) {
         platform_camera_still_free();
-        info("Not sent: is capture.py running?");
+        info("Not sent: is the PC listening?");
         return;
     }
     Serial.printf("GFD zoom %d %d\n", w * CAM_ZOOM, h * CAM_ZOOM);
     bool ok = true;
     const int zw = w * CAM_ZOOM, zh = h * CAM_ZOOM;
-    for (int y0 = 0; ok && y0 < zh; y0 += BAND) ok = platform_camera_band(y0, BAND, zoom + y0 * zw);
+    for (int y0 = 0; ok && y0 < zh; y0 += BAND) {
+        uint8_t *b = zoom + y0 * zw;
+        ok = platform_camera_band(y0, BAND, b);
+        if (!ok || frames == 1) continue;
+        for (int i = 0; i < zw * BAND; i++) sum[i] = b[i];
+        for (int k = 1; ok && k < frames; k++) {
+            ok = platform_camera_band(y0, BAND, b);
+            for (int i = 0; ok && i < zw * BAND; i++) sum[i] += b[i];
+        }
+        for (int i = 0; ok && i < zw * BAND; i++) b[i] = uint8_t((sum[i] + frames / 2) / frames);
+    }
     if (!ok) memset(zoom, 0, sizeof(zoom));   // keep the byte count; the host sees the error line
     if (!send(zoom, sizeof(zoom))) {
         platform_camera_still_free();
-        info("Not sent: is capture.py running?");
+        info("Not sent: is the PC listening?");
         return;
     }
     Serial.printf(ok ? "GFD done\n" : "GFD done error=%s\n", platform_camera_error() ? platform_camera_error() : "zoom failed");
@@ -154,6 +203,23 @@ static void serial_in() {
         line_n = 0;
         if (!strcmp(line, "c")) shot();
         else if (!strcmp(line, "b")) rp2040.rebootToBootloader();
+        else if (!strcmp(line, "r")) {   // camera ID: chip id, revision, OTP 0x3D00-0x3D1F
+            Serial.print("GFD id chip=");
+            print_reg(0x300A);
+            print_reg(0x300B);
+            Serial.print(" rev=");
+            print_reg(0x302A);
+            Serial.println();
+            set_reg(0x3D21, 0x01);
+            delay(20);
+            Serial.print("GFD otp");
+            for (int r = 0x3D00; r < 0x3D20; r++) {
+                if (!(r & 3)) Serial.print(" ");
+                print_reg(r);
+            }
+            Serial.println();
+            set_reg(0x3D21, 0x00);
+        }
         else if (!strncmp(line, "id ", 3)) lv_label_set_text(id_label, line + 3);
         else if (!strncmp(line, "e ", 2)) {
             int v = atoi(line + 2);
@@ -162,6 +228,12 @@ static void serial_in() {
             apply_max_exp();
             char s[40];
             snprintf(s, sizeof(s), "Max exposure %d lines", max_exp);
+            info(s);
+        } else if (!strncmp(line, "a ", 2)) {
+            int v = atoi(line + 2);
+            frames = v < 1 ? 1 : v > 8 ? 8 : v;
+            char s[40];
+            snprintf(s, sizeof(s), "Averaging %d frames", frames);
             info(s);
         } else if (!strncmp(line, "f ", 2)) {
             int v = atoi(line + 2);
@@ -200,7 +272,7 @@ void setup() {
     lv_obj_set_pos(title, 6, H + 8);
     id_label = lv_label_create(scr);
     lv_obj_set_style_text_color(id_label, lv_color_hex(0xFFD24A), 0);
-    lv_label_set_text(id_label, "waiting for capture.py");
+    lv_label_set_text(id_label, "waiting for the PC");
     lv_obj_set_pos(id_label, 6, H + 34);
     info_label = lv_label_create(scr);
     lv_obj_set_style_text_color(info_label, lv_color_hex(0xA0A0A0), 0);

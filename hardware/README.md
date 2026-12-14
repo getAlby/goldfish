@@ -7,7 +7,7 @@ No custom PCB: everything is off the shelf.
 | Part | Notes |
 |---|---|
 | Waveshare RP2350-Touch-LCD-2-C (SKU 30718) | RP2350A, 16MB flash, 2" 240×320 IPS with capacitive touch (CST816D), microSD, LiPo charger. The -C bundle includes an OV5640 camera. [Product page](https://www.waveshare.com/rp2350-touch-lcd-2.htm?sku=30718) |
-| or: RP2350-Touch-LCD-2 (SKU 30711) + an OV5640 module | Base board without camera. The camera must use the 24-pin 0.5mm DVP connector (ESP32-CAM style). Check its pinout against the board's J1 before plugging in. A 60–75° lens suits QR scanning better than wide-angle ones |
+| or: RP2350-Touch-LCD-2 (SKU 30711) + an OV5640 module | Base board without camera. The camera must use the 24-pin 0.5mm DVP connector (ESP32-CAM style). Check its pinout against the board's J1 before plugging in. A 60–75° lens suits QR scanning better than wide-angle ones. Some modules show the picture upside down: the rotate button on the scan screens fixes it until unplugged |
 | Printed case | See [`../case`](../case). Glass sits on top; standoffs press-fit, no screws |
 | USB-C data cable | Power and flashing |
 
@@ -24,7 +24,7 @@ found in November 2026 (prices and stock change, check the listing):
 | Worldwide | [Waveshare](https://www.waveshare.com/rp2350-touch-lcd-2.htm?sku=30718) | -C and base | $19.99 with camera, $14.99 without |
 | US | [Amazon](https://www.amazon.com/Waveshare-Capacitive-Display-Development-Interface/dp/B0F38FP89S), [Newegg](https://www.newegg.com/p/3D0-006J-002N4) | -C and base | |
 | EU | [OpenELAB](https://openelab.io/products/waveshare-rp2350-2inch-capacitive-touch-display-dev-board-240x320) | base (30711) | ~€17, ships from Germany |
-| UK | [The Pi Hut](https://thepihut.com/products/rp2350-2-capacitive-touch-display-dev-board-with-6-axis-imu) | base (30711) | Sold out in Nov 2026 |
+| UK | [The Pi Hut](https://thepihut.com/products/rp2350-2-capacitive-touch-display-dev-board-with-6-axis-imu) | base (30711) | |
 | Australia | [Little Bird](https://littlebirdelectronics.com.au/products/rp2350-2-touchscreen-board-240x320-ips-camera-interface-ws-30711) | base (30711) | |
 | Japan | [Switch Science](https://www.switch-science.com/products/10387) | -C | ¥4,059 |
 

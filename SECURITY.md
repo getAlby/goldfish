@@ -1,12 +1,14 @@
 # Security
 
-Goldfish is early and not for real funds. The code hasn't been reviewed or
-audited.
+There has been no paid audit, and there won't be one. The code has been
+through several rounds of review by different AI models. Don't trust, verify:
+the website has [a prompt](https://goldfish.getalby.com/#verify) that has your own coding agent check the
+claims below against the code.
 
 ## Reporting a vulnerability
 
 Report it privately through
-[GitHub's private vulnerability reporting](https://github.com/reneaaron/goldfish/security/advisories/new),
+[GitHub's private vulnerability reporting](https://github.com/getAlby/goldfish/security/advisories/new),
 not in a public issue. That goes for anything that could leak a seed or key,
 sign something the screen didn't show, accept a PSBT output that isn't what it
 claims, or get a different file onto the web flasher than the release built.
@@ -29,7 +31,22 @@ Only the latest release is fixed.
 - PSBT review follows SeedSigner's rules: every input must belong to the
   loaded seed, an output counts as change only if the seed re-derives that
   exact script, and multisig scripts come from the confirmed descriptor, never
-  the PSBT. See [`firmware/README.md`](firmware/README.md).
+  the PSBT. A payment to a script with no address, or to an address that
+  isn't P2PKH, P2SH, P2WPKH, P2WSH or P2TR (a segwit version or length with no
+  spending rules yet), is refused. See [`firmware/README.md`](firmware/README.md).
+- A multisig descriptor is only as trustworthy as the wallet app it came
+  from when you set the wallet up. The device checks that its own key is in
+  it, but the other keys' fingerprints are only labels. Check the first
+  address on another cosigner device too.
+- Signing shows what gets signed: you step through every output (full
+  address, amount) and the fee before you can confirm.
+- New seeds come only from what you enter (dice rolls, coin flips or drawn
+  words). There is no random number generator in the firmware.
+- Forget clears the seed, the passphrase-derived key and the descriptor, and
+  zeroes the memory the screens and the camera used. The last transaction and
+  your xpub can stay in RAM until you unplug.
+- The toolchain, the libraries and the CI actions are pinned by commit or
+  hash.
 - The browser simulator (the website's hero, [`firmware/web/sim.js`](firmware/web/sim.js)) is a demo. Don't type a real seed into
   it.
 
@@ -40,8 +57,8 @@ Each `v*` tag gets a GitHub release built by
 `SHA256SUMS` and a build provenance attestation:
 
 ```bash
-gh attestation verify firmware.uf2 --repo reneaaron/goldfish \
-  --signer-workflow reneaaron/goldfish/.github/workflows/release.yml --source-ref refs/tags/v0.1.0
+gh attestation verify firmware.uf2 --repo getAlby/goldfish \
+  --signer-workflow getAlby/goldfish/.github/workflows/release.yml --source-ref refs/tags/v0.1.0
 ```
 
 The build is reproducible, so building the tag yourself gives the same hash

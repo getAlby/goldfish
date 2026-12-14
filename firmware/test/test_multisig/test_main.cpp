@@ -7,6 +7,9 @@
 #include <string>
 #include <wally_core.h>
 #include <wally_bip39.h>
+#include <wally_address.h>
+#include <wally_bip32.h>
+#include <wally_descriptor.h>
 #include "../../src/app/multisig.h"
 #include "../../src/app/ur.h"
 #include "../../src/app/wallet.h"
@@ -133,6 +136,19 @@ void test_unsupported() {
     TEST_ASSERT_FALSE(multisig_loaded());
 }
 
+// Nesting deeper than wsh(sortedmulti( is refused before libwally recurses
+// into it (#132); a real descriptor still loads.
+void test_too_deep() {
+    std::string s = "wsh(";
+    for (int i = 0; i < 190; i++) s += "sh(";
+    s += "0";
+    for (int i = 0; i < 190; i++) s += ")";
+    TEST_ASSERT_EQUAL(MS_BAD, load(s + ")"));
+    TEST_ASSERT_EQUAL(MS_BAD, load("wsh(sh(" + no_checksum().substr(4) + ")"));   // one level too deep
+    TEST_ASSERT_FALSE(multisig_loaded());
+    TEST_ASSERT_EQUAL(MS_OK, load(MS_DESCRIPTOR));
+}
+
 // Keys without [fingerprint/path]: refused, with their own reason. Ours with
 // fingerprint 00000000 can't be found; a cosigner's is no problem.
 void test_no_origin() {
@@ -164,11 +180,45 @@ void test_same_key_twice() {
     TEST_ASSERT_EQUAL(MS_BAD, load(s.substr(0, s.size() - 2) + "," + first + "))"));
 }
 
+// The same key and chain code with other metadata (parent fingerprint, depth or
+// child number) spells a different tpub but is the same key: libwally's parse
+// rejects it, since it compares the derived public keys, not the text.
+void test_same_key_other_metadata() {
+    static const char k2[] = "tpubDEPEYgTj1ddmZqDdpiq5Gjttx3CnNSFppSaUa5eHAUVNMD2FE1ihGA2EMP92mzmSUGJsTAgMhBTACd9xsRDB5K4GKJH8RzbRuFUrmVVLR15";
+    static const char k3[] = "tpubDFQDKbH2mDqNDPNaUVxM6R5mHhzC4u5F6mNnUkCf6gBMbcENMQ1ZGFLZc3QwgdEv2f34wkTvLMG5kD8AZEZRhat1HQDj42eVxQSxbcqxn31";
+    for (int change = 0; change < 3; change++) {
+        // Changed metadata alone is fine: key 3's own twin in its place loads.
+        for (const char *from : {k3, k2}) {
+            struct ext_key k;
+            TEST_ASSERT_EQUAL(WALLY_OK, bip32_key_from_base58(from, &k));
+            if (change == 0) k.parent160[0] ^= 0x01;
+            if (change == 1) k.depth += 1;
+            if (change == 2) k.child_num ^= 0x01;
+            char *twin = nullptr;
+            TEST_ASSERT_EQUAL(WALLY_OK, bip32_key_to_base58(&k, BIP32_FLAG_KEY_PUBLIC, &twin));
+            TEST_ASSERT_TRUE(strcmp(twin, from) != 0);
+            std::string s = replace_all(no_checksum(), k3, twin);
+            wally_free_string(twin);
+            multisig_clear();
+            if (from == k3) {
+                TEST_ASSERT_EQUAL(MS_OK, load(s));
+                continue;
+            }
+            struct wally_descriptor *d = nullptr;
+            TEST_ASSERT_EQUAL(WALLY_EINVAL, wally_descriptor_parse(s.c_str(), nullptr, WALLY_NETWORK_NONE, 0, &d));
+            TEST_ASSERT_EQUAL(MS_BAD, load(s));
+            TEST_ASSERT_FALSE(multisig_loaded());
+        }
+    }
+}
+
 // A descriptor belongs to the seed it was loaded with.
 void test_dropped_with_the_seed() {
     TEST_ASSERT_EQUAL(MS_OK, load(MS_DESCRIPTOR));
+    TEST_ASSERT_FALSE(multisig_other_key());
     TEST_ASSERT_TRUE(wallet_set_passphrase("x"));
     TEST_ASSERT_FALSE(multisig_loaded());
+    TEST_ASSERT_TRUE(multisig_other_key());
     char a[96];
     TEST_ASSERT_EQUAL(0, multisig_address(0, 0, a, sizeof(a)));
     TEST_ASSERT_TRUE(wallet_set_passphrase(""));
@@ -223,6 +273,41 @@ void test_ur_crypto_output_sparrow() {
     multisig_clear();
 }
 
+// One wallet at a time: with replace = false a loaded wallet stays, whatever is scanned.
+void test_no_replace() {
+    TEST_ASSERT_EQUAL(MS_OK, multisig_load(MS_DESCRIPTOR, strlen(MS_DESCRIPTOR), false));   // nothing loaded yet
+    std::string same = replace_all(no_checksum(), "<0;1>", "0");                             // another spelling
+    TEST_ASSERT_EQUAL(MS_SAME, multisig_load(same.c_str(), same.size(), false));
+    std::string other = replace_all(no_checksum(), "sortedmulti(2,", "sortedmulti(1,");      // a 1-of-3
+    TEST_ASSERT_EQUAL(MS_IN_USE, multisig_load(other.c_str(), other.size(), false));
+    TEST_ASSERT_EQUAL(2, multisig_info()->m);                                                // kept
+    std::string theirs = replace_all(no_checksum(), "0fb882ff", "0fb882fe");                 // not ours: says so first
+    TEST_ASSERT_EQUAL(MS_NOT_OURS, multisig_load(theirs.c_str(), theirs.size(), false));
+    TEST_ASSERT_EQUAL(MS_OK, load(other));                                                   // replace = true, as before
+    TEST_ASSERT_EQUAL(1, multisig_info()->m);
+    // Held for another key (another cosigner here, as for another passphrase): kept too.
+    load_seed(MS_MNEMONIC_2);
+    TEST_ASSERT_TRUE(multisig_other_key());
+    TEST_ASSERT_EQUAL(MS_IN_USE, multisig_load(MS_DESCRIPTOR, strlen(MS_DESCRIPTOR), false));
+    TEST_ASSERT_TRUE(multisig_other_key());
+    load_seed(MS_MNEMONIC);
+    TEST_ASSERT_EQUAL(1, multisig_info()->m);                                                // the 1-of-3 is back
+}
+
+// Our key in the wallet: the one at the descriptor's path, as Connect wallet's multisig key.
+void test_export_key() {
+    char out[200], want[200];
+    TEST_ASSERT_EQUAL(0, multisig_export_key(out, sizeof(out)));   // no wallet
+    TEST_ASSERT_EQUAL(MS_OK, load(MS_DESCRIPTOR));
+    TEST_ASSERT_GREATER_THAN(0, multisig_export_key(out, sizeof(out)));
+    wallet_set_testnet(true);
+    wallet_export_xpub(want, sizeof(want), true);
+    wallet_set_testnet(false);
+    TEST_ASSERT_EQUAL_STRING(want, out);
+    TEST_ASSERT_EQUAL_STRING_LEN("[0fb882ff/48h/1h/0h/2h]Vpub", out, 27);
+    TEST_ASSERT_EQUAL(0, multisig_export_key(out, 40));            // doesn't fit: nothing
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_load);
@@ -233,12 +318,16 @@ int main() {
     RUN_TEST(test_bad_checksum);
     RUN_TEST(test_not_descriptor);
     RUN_TEST(test_unsupported);
+    RUN_TEST(test_too_deep);
     RUN_TEST(test_no_origin);
     RUN_TEST(test_not_ours);
     RUN_TEST(test_our_fingerprint_on_another_key);
     RUN_TEST(test_same_key_twice);
+    RUN_TEST(test_same_key_other_metadata);
     RUN_TEST(test_dropped_with_the_seed);
     RUN_TEST(test_ur_crypto_output);
     RUN_TEST(test_ur_crypto_output_sparrow);
+    RUN_TEST(test_no_replace);
+    RUN_TEST(test_export_key);
     return UNITY_END();
 }

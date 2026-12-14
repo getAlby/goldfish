@@ -76,6 +76,32 @@ void test_too_big_message() {
     TEST_ASSERT_EQUAL(0, (int)dec.seq_len);
 }
 
+// A draw of 2^64 - 1024 or more turns into exactly 1.0, which picked one
+// past the last fragment: prob[seq_len] for the degree and, in the shuffle,
+// a memmove of size_t(-1). Every draw is forced to the top here.
+extern uint64_t ur_test_draw;
+void test_top_draw_stays_in_range() {
+    static uint8_t msg[128 * 10];
+    for (size_t i = 0; i < sizeof(msg); i++) msg[i] = uint8_t(i);
+    // with their CBOR heads: 10 and UR_MAX_FRAGMENTS fragments of 10 bytes
+    const struct { size_t len; uint32_t count; } cases[] = {{98, 10}, {1277, UR_MAX_FRAGMENTS}};
+    for (auto c : cases) {
+        size_t len = c.len;
+        uint32_t count = c.count;
+        TEST_ASSERT_EQUAL(count, ur_part_count(len, 10));
+        char part[1200];
+        ur_test_draw = UINT64_MAX;
+        size_t n = ur_encode_part(msg, len, 10, count + 1, part, sizeof(part));
+        const uint8_t *p; size_t pl;
+        ur_decoder_reset(&dec);
+        UrResult r = ur_decoder_add(&dec, part, n, &p, &pl);
+        ur_test_draw = 0;
+        TEST_ASSERT_GREATER_THAN(0, n);
+        TEST_ASSERT_EQUAL(UR_PROGRESS, r);
+        TEST_ASSERT_EQUAL(count, dec.seq_len);
+    }
+}
+
 void test_encode_roundtrip() {
     // decode the vector, re-encode with a different fragment size, decode again
     ur_decoder_reset(&dec);
@@ -100,6 +126,19 @@ void test_encode_roundtrip() {
     TEST_ASSERT_EQUAL(UR_COMPLETE, r);
     TEST_ASSERT_EQUAL(plen, pl2);
     TEST_ASSERT_EQUAL_MEMORY(psbt, p2, plen);
+}
+
+void test_encode_large_part() {
+    // The full-screen QR's 2 px size sends 690 bytes a part: more than we read
+    // ourselves (256), so only its shape is checked here; e2e reads it back.
+    static uint8_t msg[5777];
+    for (size_t i = 0; i < sizeof(msg); i++) msg[i] = uint8_t(i * 31 + 7);
+    static char big[1600];
+    TEST_ASSERT_EQUAL(9, ur_part_count(sizeof(msg), 690));
+    size_t n = ur_encode_part(msg, sizeof(msg), 690, 1, big, sizeof(big));
+    TEST_ASSERT_GREATER_THAN(2 * 690, n);
+    TEST_ASSERT_EQUAL_STRING_LEN("UR:CRYPTO-PSBT/1-9/", big, 19);
+    TEST_ASSERT_EQUAL(0, ur_encode_part(msg, sizeof(msg), UR_MAX_SEND_FRAGMENT + 1, 1, big, sizeof(big)));
 }
 
 void test_encode_fountain() {
@@ -139,7 +178,9 @@ int main() {
     RUN_TEST(test_not_ur);
     RUN_TEST(test_encode_roundtrip);
     RUN_TEST(test_encode_fountain);
+    RUN_TEST(test_encode_large_part);
     RUN_TEST(test_out_of_range_parts_rejected);
     RUN_TEST(test_too_big_message);
+    RUN_TEST(test_top_draw_stays_in_range);
     return UNITY_END();
 }

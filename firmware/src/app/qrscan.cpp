@@ -3,6 +3,9 @@
 #include <quirc.h>
 #include <quirc_internal.h>   // num_capstones: finder patterns seen
 
+static_assert(QR_MODE_NUMERIC == QUIRC_DATA_TYPE_NUMERIC && QR_MODE_ALPHA == QUIRC_DATA_TYPE_ALPHA &&
+              QR_MODE_BYTE == QUIRC_DATA_TYPE_BYTE && QR_MODE_KANJI == QUIRC_DATA_TYPE_KANJI, "quirc's modes");
+
 static struct quirc *q;
 static int qw, qh;
 static int finders;
@@ -32,11 +35,14 @@ bool qrscan_frame(const uint8_t *gray, QrPayload *out) {
         if (quirc_decode(&code, &data) == QUIRC_SUCCESS && size_t(data.payload_len) <= sizeof(out->data)) {
             memcpy(out->data, data.payload, data.payload_len);
             out->len = data.payload_len;
+            out->mode = data.data_type;
             found = true;
         }
-        // quirc_data can hold a seed: wipe it before it leaves the stack
+        // quirc_data can hold a seed, and quirc_code the QR's squares: wipe both
         volatile uint8_t *v = (volatile uint8_t *)&data;
         for (size_t k = 0; k < sizeof(data); k++) v[k] = 0;
+        v = (volatile uint8_t *)&code;
+        for (size_t k = 0; k < sizeof(code); k++) v[k] = 0;
     }
     // the frame buffer holds a picture of the QR; clear it too
     memset(img, 0, size_t(w) * h);

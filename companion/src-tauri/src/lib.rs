@@ -4,6 +4,7 @@
 
 pub mod camera;
 pub mod firmware;
+pub mod node;
 pub mod p2p;
 pub mod tor;
 
@@ -14,7 +15,7 @@ use bdk_electrum::electrum_client::{self, ElectrumApi};
 use bdk_electrum::BdkElectrumClient;
 use bdk_esplora::{esplora_client, EsploraExt};
 use bdk_wallet::bitcoin::{
-    absolute, base58, bip32::Xpub, transaction, Address, Amount, BlockHash, FeeRate, Network,
+    absolute, base58, bip32::Xpub, transaction, Address, AddressType, Amount, BlockHash, FeeRate, Network,
     OutPoint, Psbt, ScriptBuf, Transaction, TxIn, TxOut, Txid,
 };
 use bdk_wallet::chain::spk_client::{FullScanRequest, FullScanResponse};
@@ -138,7 +139,7 @@ pub fn parse_key_export(text: &str) -> Res<Account> {
 }
 
 /// A `threshold`-of-n `wsh(sortedmulti)` wallet from its cosigners' keys,
-/// each `[fingerprint/path]key` (Goldfish's multisig Connect wallet key is one).
+/// each `[fingerprint/path]key` (Goldfish's key from Multisig -> Show public key is one).
 pub fn multisig_from_keys(threshold: usize, keys: &[&str]) -> Res<Account> {
     let keys = keys.iter().filter(|k| !k.trim().is_empty()).map(|k| Key::parse(k)).collect::<Res<Vec<_>>>()?;
     let n = keys.len();
@@ -226,6 +227,23 @@ impl Account {
             .network(self.network)
             .create_wallet_no_persist()
             .map_err(err)
+    }
+
+    /// The wallet with what `saved` knew (transactions, addresses handed
+    /// out, the last block synced), so a sync only looks at what's new. A
+    /// changeset for other descriptors or another network is ignored.
+    pub fn wallet_from(&self, saved: Option<bdk_wallet::ChangeSet>) -> Res<Wallet> {
+        let fresh = self.wallet()?;
+        let same = |w: &Wallet| {
+            [KeychainKind::External, KeychainKind::Internal]
+                .iter()
+                .all(|k| w.public_descriptor(*k) == fresh.public_descriptor(*k))
+                && w.network() == fresh.network()
+        };
+        match saved.map(|cs| Wallet::load().load_wallet_no_persist(cs)) {
+            Some(Ok(Some(w))) if same(&w) => Ok(w),
+            _ => Ok(fresh),
+        }
     }
 
     pub fn is_multisig(&self) -> bool {
@@ -323,19 +341,31 @@ impl BackupSheet {
                     r#"<div class="signer"><span class="no">{no}</span>
   <div><span class="cap">Fingerprint</span><span class="mono fp">{fp}</span></div>
   <div><span class="cap">Path</span><span class="mono">{path}</span></div>
-  <div><span class="cap">Held by</span><span class="line"></span></div>
-  <div class="key"><span class="cap">Public key</span><span class="mono">{xpub}</span></div>
+  <div><span class="cap">Note</span><span class="line"></span></div>
 </div>
 "#,
                     no = i + 1,
                     fp = grouped(&c.fingerprint),
                     path = escape(&c.path),
-                    xpub = grouped(&c.xpub)
                 )
             })
             .collect();
-        // the descriptor's QR, to scan it back in; a very long one may not fit a code
-        let qr = qr_svg(&self.descriptor).map(|s| format!("<div class=\"qr\">{s}</div>")).unwrap_or_default();
+        // the descriptor to scan back in: each part of the `bytes` UR Dove
+        // animates, as a code of its own. One code with the whole descriptor
+        // is too dense for Goldfish's 240x180 camera view.
+        let mut encoder = text_encoder(&self.descriptor).ok();
+        let parts = encoder.as_ref().map_or(0, |e| e.fragment_count());
+        let codes: String = (1..=parts)
+            .filter_map(|i| {
+                let part = encoder.as_mut()?.next_part().ok()?;
+                qr_svg(&part).ok().map(|s| format!("<figure>{s}<figcaption>{i} of {parts}</figcaption></figure>"))
+            })
+            .collect();
+        let codes = if codes.is_empty() {
+            String::new()
+        } else {
+            format!("\n  <div><span class=\"cap\">Scan each code, in any order, with Dove or Goldfish</span><div class=\"codes\">{codes}</div></div>")
+        };
         let fewer = if m < n { format!(" With only {m} of the {n} seeds, you need this sheet too.") } else { String::new() };
         format!(
             r##"<!doctype html>
@@ -388,19 +418,23 @@ impl BackupSheet {
   .strip .wide {{ grid-column: 1 / -1; border-left: 0; border-top: .2mm solid var(--line); }}
   .line {{ display: block; height: 5mm; border-bottom: .2mm solid var(--line); }}
 
+  /* one row per signer: their public keys are in the descriptor, in full */
   .signers {{ display: flex; flex-direction: column; gap: 2mm; }}
   .signer {{ display: grid; grid-template-columns: 9mm 32mm 38mm 1fr; border: .3mm solid var(--line); border-radius: 2mm; break-inside: avoid; }}
   .signer > div {{ padding: 2mm 3.5mm 2.2mm; display: flex; flex-direction: column; gap: 1mm; border-left: .2mm solid var(--line); min-width: 0; }}
-  .signer .no {{ grid-row: 1 / 3; display: flex; align-items: center; justify-content: center; font-size: 3.2mm; font-weight: 600; }}
-  .signer .key {{ grid-column: 2 / -1; border-top: .2mm solid var(--line); }}
+  .signer .no {{ display: flex; align-items: center; justify-content: center; font-size: 3.2mm; font-weight: 600; }}
   .signer .fp {{ font-size: 3.6mm; font-weight: 600; }}
 
-  .desc {{ display: grid; grid-template-columns: 38mm 1fr; border: .3mm solid var(--line); border-radius: 2mm; break-inside: avoid; }}
+  .desc {{ border: .3mm solid var(--line); border-radius: 2mm; }}
   .desc > div {{ padding: 3mm 4mm; display: flex; flex-direction: column; gap: 1.2mm; min-width: 0; }}
-  .desc > div + div {{ border-left: .2mm solid var(--line); }}
-  .keep {{ display: flex; flex-direction: column; gap: 1.5mm; break-inside: avoid; }}
-  .keep .sec {{ margin: 0; }}
-  .qr svg {{ width: 30mm; height: auto; display: block; }}
+  .desc > div + div {{ border-top: .2mm solid var(--line); }}
+  .desc > div {{ break-inside: avoid; }}   /* the text, and all the codes, each on one page */
+  .codes {{ display: flex; flex-wrap: wrap; gap: 3mm 6mm; }}
+  .codes figure {{ margin: 0; text-align: center; font-size: 2.8mm; color: var(--grey); break-inside: avoid; }}
+  .codes svg {{ width: 52mm; height: auto; display: block; }}
+  /* the descriptor on a page of its own: text, first address and every code */
+  .keep {{ display: flex; flex-direction: column; gap: 1.5mm; break-before: page; }}
+  .keep .sec {{ margin: 0; break-after: avoid; }}
   .desc .mono {{ font-size: 2.7mm; line-height: 1.45; }}
 
   .steps {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 6mm; margin: 0; padding: 0; list-style: none;
@@ -410,7 +444,7 @@ impl BackupSheet {
                       border: .25mm solid var(--ink); color: var(--ink); font-size: 2.8mm; font-weight: 600;
                       display: flex; align-items: center; justify-content: center; }}
   .steps strong, .store strong {{ color: var(--ink); font-weight: 600; font-size: 3.1mm; }}
-  .store {{ margin-top: auto; padding-top: 3mm; border-top: .2mm solid var(--line); display: grid; grid-template-columns: repeat(3, 1fr);
+  .store {{ padding-top: 3mm; border-top: .2mm solid var(--line); display: grid; grid-template-columns: repeat(3, 1fr);
            gap: 2.5mm 6mm; font-size: 2.6mm; line-height: 1.4; color: var(--grey); break-inside: avoid; }}
   .store > .cap {{ grid-column: 1 / -1; color: var(--ink); font-weight: 600; }}
   .store > div {{ display: grid; grid-template-columns: 6mm 1fr; grid-template-rows: min-content 1fr; column-gap: 2.5mm; }}
@@ -431,23 +465,22 @@ impl BackupSheet {
 <span class="cap sec">Signers</span>
 <div class="signers">
 {signers}</div>
-<div class="keep"><span class="cap sec">Descriptor</span>
-<div class="desc">
-  <div>{qr}</div>
-  <div><span class="mono">{descriptor}</span>
-  <span class="cap" style="margin-top:2mm">First address</span><span class="mono">{address}</span></div>
-</div></div>
 <ol class="steps">
-  <li><strong>Add the wallet</strong><span>In a wallet app that takes a descriptor, such as Dove or Sparrow: scan the QR or type it in.</span></li>
-  <li><strong>Check the address</strong><span>The app's first receive address must match the one on this sheet.</span></li>
-  <li><strong>Sign with any {m}</strong><span>Any {m} of the {n} seeds sign a payment.{fewer}</span></li>
+  <li><strong>Add the wallet</strong><span>In Dove, scan the codes on page 2, in any order. In another wallet app, open the descriptor file or type it in.</span></li>
+  <li><strong>Check before funding</strong><span>The first address, and each seed's fingerprint with its passphrase if it has one, must match this sheet.</span></li>
+  <li><strong>Sign with any {m}</strong><span>Any {m} of the {n} seeds sign, with their passphrases if any.{fewer}</span></li>
 </ol>
 <div class="store">
   <span class="cap">Storing it</span>
-  <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20s-4.5-4.6-4.5-8.3a4.5 4.5 0 0 1 9 0C11.5 15.4 7 20 7 20z"/><circle cx="7" cy="11.7" r="1.5"/><path d="M17 15s-4.5-4.6-4.5-8.3a4.5 4.5 0 0 1 9 0C21.5 10.4 17 15 17 15z"/><circle cx="17" cy="6.7" r="1.5"/></svg><strong>One with each seed</strong><span>Then any {m} of the places hold all you need to get your coins back.</span></div>
+  <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20s-4.5-4.6-4.5-8.3a4.5 4.5 0 0 1 9 0C11.5 15.4 7 20 7 20z"/><circle cx="7" cy="11.7" r="1.5"/><path d="M17 15s-4.5-4.6-4.5-8.3a4.5 4.5 0 0 1 9 0C21.5 10.4 17 15 17 15z"/><circle cx="17" cy="6.7" r="1.5"/></svg><strong>One with each seed</strong><span>Then any {m} of the places, and any passphrases, hold all you need.</span></div>
   <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.5"/><path d="M4 20 20 4"/></svg><strong>Private, not secret</strong><span>It can't move coins, but it shows your balance and every payment.</span></div>
   <div><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9.5" r="2.5"/><path d="M15.5 14.4A5 5 0 0 1 21 19"/></svg><strong>Plan for heirs</strong><span>Someone you trust should know this sheet and the seeds exist, and where.</span></div>
 </div>
+<div class="keep"><span class="cap sec">Descriptor, {m} of {n}, {network}</span>
+<div class="desc">
+  <div><span class="mono">{descriptor}</span>
+  <span class="cap" style="margin-top:2mm">First address</span><span class="mono">{address}</span></div>{codes}
+</div></div>
 </main>
 </body></html>
 "##,
@@ -461,19 +494,42 @@ impl BackupSheet {
 
 // ------------------------------------------------------------ chain
 
-/// Where the wallet syncs, and broadcasts when it's your own server (else
-/// they go to peers over Tor, see [`p2p`]): an Esplora API (`https://…`) or an
-/// Electrum server (`ssl://host:port`, `tcp://host:port`), optionally through
-/// a proxy. Empty `url` means a public Electrum server for the key's network.
+/// Where the wallet syncs, and broadcasts on regtest or when you choose to
+/// (else they go to peers over Tor, see [`p2p`]): an Esplora API (`https://…`), an
+/// Electrum server (`ssl://host:port`, `tcp://host:port`), your own Bitcoin
+/// Core over its RPC (`bitcoind://`, see [`node`]), or Bitcoin's
+/// peer-to-peer network with compact block filters (`p2p://`, or
+/// `p2p://host:port` for your own node), optionally through a proxy. Proxy
+/// `tor` is the built-in Tor ([`tor`]): for `p2p://` and `bitcoind://` it's
+/// how other peers are reached. `bitcoind://` always reaches the node
+/// directly; `p2p://`, Electrum and Esplora do when it's at a local address
+/// ([`local_host`]), as a Tor exit can't reach that. Empty `url` is Private, the default:
+/// the peer-to-peer network through the built-in Tor, so no server learns
+/// the wallet's addresses. A public server is used only when picked by hand
+/// ([`PUBLIC`]), never as a fallback.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct ServerConfig {
     pub url: String,
     pub proxy: String,
+    /// Blocks fetched from other peers (`bitcoind://` pruned, `p2p://`) come
+    /// with [`node::DECOYS`] random ones each, so a peer can't tell which
+    /// are the wallet's, at three times the download. Off unless turned on.
+    #[serde(default)]
+    pub decoys: bool,
+    /// And one at a time, with random waits, so peers watching together
+    /// can't link them by when they come. Only through Tor or a proxy:
+    /// directly, the IP address links them anyway.
+    #[serde(default)]
+    pub waits: bool,
 }
+
 
 pub enum Backend {
     Esplora(esplora_client::BlockingClient),
     Electrum(BdkElectrumClient<electrum_client::Client>),
+    P2p(p2p::P2p),
+    /// your own Bitcoin Core, pruned or not
+    Node(node::Node),
 }
 
 const TIMEOUT_S: u64 = 30;
@@ -491,33 +547,87 @@ pub fn default_server(network: Network) -> &'static str {
 /// A self-signed certificate is normal on your own node: on .onion, local
 /// and private addresses Electrum's TLS is not checked against a domain.
 fn own_host(host: &str) -> bool {
-    let host = host.trim_start_matches('[').trim_end_matches(']');
-    host.ends_with(".onion")
-        || host.ends_with(".local")
+    host.trim_start_matches('[').trim_end_matches(']').ends_with(".onion") || local_host(host)
+}
+
+/// A host on your own network, going by its address alone: a private,
+/// loopback or link-local IP, a shared-space one (100.64.0.0/10, as
+/// Tailscale gives out), a `.local` name or `localhost`. Dove reaches it
+/// directly even with Tor on, since a Tor exit can't. Other names (`.lan`,
+/// a bare name) aren't known to be local, so they go the way Tor says.
+pub(crate) fn local_host(host: &str) -> bool {
+    let host = host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
+    host.ends_with(".local")
         || host == "localhost"
         || match host.parse::<std::net::IpAddr>() {
-            Ok(std::net::IpAddr::V4(ip)) => ip.is_private() || ip.is_loopback() || ip.is_link_local(),
-            Ok(std::net::IpAddr::V6(ip)) => ip.is_loopback() || (ip.segments()[0] & 0xfe00) == 0xfc00,
+            Ok(std::net::IpAddr::V4(ip)) => {
+                let [a, b, ..] = ip.octets();
+                ip.is_private() || ip.is_loopback() || ip.is_link_local() || (a == 100 && b & 0xc0 == 64)
+            }
+            Ok(std::net::IpAddr::V6(ip)) => {
+                let s = ip.segments()[0];
+                ip.is_loopback() || (s & 0xfe00) == 0xfc00 || (s & 0xffc0) == 0xfe80
+            }
             Err(_) => false,
         }
 }
 
+/// The `url` that picks a public Electrum server for the key's network
+/// ([`default_server`]), which learns the wallet's addresses.
+pub const PUBLIC: &str = "public";
+
 impl ServerConfig {
-    /// Your own server (on .onion, .local or a private address): broadcasts
-    /// go to it, not over the built-in Tor, since it already knows the
-    /// wallet and it's how a regtest or local-only setup reaches its node.
-    pub fn own_server(&self) -> bool {
-        let url = self.url.trim();
-        let rest = ["ssl://", "tcp://", "https://", "http://"].iter().find_map(|p| url.strip_prefix(p)).unwrap_or("");
-        let authority = rest.split('/').next().unwrap_or("");
-        let host = authority.rsplit_once(':').filter(|(_, port)| port.chars().all(|c| c.is_ascii_digit())).map_or(authority, |(h, _)| h);
-        !host.is_empty() && own_host(host)
+    /// The server and proxy this setting connects to: see [`ServerConfig`].
+    pub fn resolve(&self, network: Network) -> (&str, &str) {
+        match self.url.trim() {
+            "" => ("p2p://", "tor"),
+            PUBLIC => (default_server(network), self.proxy.trim()),
+            url => (url, self.proxy.trim()),
+        }
+    }
+
+    /// Whether Tor is on: the built-in Tor reaches peers and servers.
+    pub fn tor(&self) -> bool {
+        self.url.trim().is_empty() || self.proxy.trim() == "tor"
     }
 
     pub fn connect(&self, network: Network) -> Res<Backend> {
-        let url = self.url.trim();
-        let url = if url.is_empty() { default_server(network) } else { url };
-        let proxy = self.proxy.trim();
+        let (url, proxy) = self.resolve(network);
+        let decoys = if self.decoys { node::DECOYS } else { 0 };
+        // bitcoind:// always reaches the node directly; other peers (for
+        // pruned blocks, or filters without an index) through the proxy, or
+        // the built-in Tor, started only once one is needed
+        if url.starts_with("bitcoind://") {
+            let mut n = node::Node::connect(url, proxy, network)?;
+            (n.decoys, n.pace) = (decoys, self.waits);
+            return Ok(Backend::Node(n));
+        }
+        // your own Electrum or Esplora at a local address: a Tor exit can't
+        // reach it. (A p2p:// node at one is dialed directly by the p2p
+        // client, which still reaches other peers over Tor.)
+        let local = ["ssl://", "tcp://", "https://", "http://"]
+            .iter()
+            .find_map(|p| url.strip_prefix(p))
+            .map(|rest| rest.split('/').next().unwrap_or(""))
+            .map(|a| a.rsplit_once(':').filter(|(_, p)| p.chars().all(|c| c.is_ascii_digit())).map_or(a, |(h, _)| h))
+            .is_some_and(local_host);
+        if proxy == "tor" && !local && (url.starts_with("https://") || url.starts_with("http://")) {
+            return Err("Esplora can't go through Dove's Tor. Use an Electrum server (ssl://…) or p2p:// with Tor, or turn Tor off and use an HTTP proxy.".into());
+        }
+        let builtin_tor;
+        let proxy = match proxy {
+            "tor" if local => "",
+            "tor" => {
+                builtin_tor = format!("socks5://{}", tor::proxy()?);
+                builtin_tor.as_str()
+            }
+            p => p,
+        };
+        if url == "p2p" || url.starts_with("p2p://") {
+            let mut p = p2p::P2p::new(network, url.trim_start_matches("p2p").trim_start_matches("://"), proxy)?;
+            (p.decoys, p.pace) = (decoys, self.waits);
+            return Ok(Backend::P2p(p));
+        }
         if let Some(rest) = url.strip_prefix("ssl://").or_else(|| url.strip_prefix("tcp://")) {
             let host = rest.rsplit_once(':').map(|(h, _)| h).ok_or("an Electrum server needs a port, like ssl://host:50002")?;
             let mut config = electrum_client::ConfigBuilder::new()
@@ -534,7 +644,7 @@ impl ServerConfig {
             return Ok(Backend::Electrum(BdkElectrumClient::new(client)));
         }
         if !(url.starts_with("https://") || url.starts_with("http://")) {
-            return Err("server: use https://… for Esplora, or ssl://host:port or tcp://host:port for Electrum".into());
+            return Err("server: use https://… for Esplora, ssl://host:port or tcp://host:port for Electrum, bitcoind://host:port for your own Bitcoin Core, or p2p:// for the peer-to-peer network".into());
         }
         let mut builder = esplora_client::Builder::new(url).timeout(TIMEOUT_S);
         if !proxy.is_empty() {
@@ -562,6 +672,8 @@ impl Backend {
         match self {
             Backend::Esplora(c) => c.full_scan(request, 20, 4).map_err(err),
             Backend::Electrum(c) => c.full_scan(request, 20, 10, true).map_err(err),
+            Backend::P2p(_) => Err("p2p syncs through p2p::P2p::sync".into()),
+            Backend::Node(_) => Err("a node syncs with Node::sync, not a full scan".into()),
         }
     }
 
@@ -573,6 +685,8 @@ impl Backend {
             Backend::Electrum(c) => {
                 c.transaction_broadcast(tx).map_err(err)?;
             }
+            Backend::P2p(p) => return p.broadcast(tx),
+            Backend::Node(n) => return n.broadcast(tx),
         }
         Ok(tx.compute_txid())
     }
@@ -581,6 +695,9 @@ impl Backend {
     /// a mainnet server shows a test wallet empty, and the other way round.
     pub fn check_network(&self, network: Network) -> Res<()> {
         let genesis = match self {
+            // peers on another network fail the handshake
+            Backend::P2p(_) => return Ok(()),
+            Backend::Node(n) => n.genesis()?,
             Backend::Esplora(c) => c.get_block_hash(0).map_err(err)?,
             Backend::Electrum(c) => c.inner.block_header(0).map_err(err)?.block_hash(),
         };
@@ -588,6 +705,11 @@ impl Backend {
     }
 
     pub fn fee_rates(&self) -> Res<FeeRates> {
+        match self {
+            Backend::P2p(p) => return p.fee_rates(),
+            Backend::Node(n) => return n.fee_rates(),
+            _ => {}
+        }
         let at = |target: u16| -> Res<f64> {
             match self {
                 Backend::Esplora(c) => {
@@ -604,6 +726,7 @@ impl Backend {
                     targets.sort_by_key(|(t, _)| *t);
                     targets.iter().find(|(t, _)| *t >= target).or(targets.last()).map(|(_, r)| *r).ok_or("no fee estimates".into())
                 }
+                Backend::P2p(_) | Backend::Node(_) => unreachable!(),
                 Backend::Electrum(c) => {
                     // BTC/kvB; -1 when the server has no estimate
                     let btc_kvb = c.inner.estimate_fee(target as usize, None).map_err(err)?;
@@ -767,6 +890,45 @@ fn fee_rate(sat_per_vb: f64) -> Res<FeeRate> {
 /// (RBF). Goldfish signs it like any other transaction.
 pub fn build_bump(wallet: &mut Wallet, txid: &str, sat_per_vb: f64) -> Res<Psbt> {
     let txid: Txid = txid.parse().map_err(err)?;
+    let rate = fee_rate(sat_per_vb)?;
+    // A send made with another app may pay a kind of address Goldfish won't
+    // sign for: say so here rather than after the scan.
+    let network = wallet.network();
+    if wallet.get_tx(txid).is_some_and(|t| {
+        t.tx_node.tx.output.iter().any(|o| {
+            o.value.to_sat() > 0 && Address::from_script(&o.script_pubkey, network).is_ok_and(|a| !address_in_use(&a))
+        })
+    }) {
+        return Err(UNUSED_ADDRESS_KIND.into());
+    }
+    // Coins merged into one of your own addresses have no change to pay the
+    // higher fee from, and nobody else to shortchange: the fee can come out
+    // of that output. A payment to someone else keeps its amount.
+    let lone = wallet
+        .get_tx(txid)
+        .filter(|t| t.tx_node.tx.output.len() == 1)
+        .map(|t| t.tx_node.tx.output[0].script_pubkey.clone())
+        .filter(|s| wallet.is_mine(s.clone()));
+    use bdk_wallet::error::CreateTxError::CoinSelection;
+    let psbt = match fee_bump(wallet, txid, rate, None)? {
+        Ok(psbt) => psbt,
+        // no other coins to add: the fee comes out of that output instead
+        Err(CoinSelection(_)) if lone.is_some() => fee_bump(wallet, txid, rate, lone)?.map_err(|e| match e {
+            CoinSelection(_) => "This one can't be sped up: what it sends can't cover a higher fee.".to_string(),
+            e => spend_error(e),
+        })?,
+        Err(e) => return Err(spend_error(e)),
+    };
+    Ok(for_goldfish(wallet, psbt))
+}
+
+/// `txid` again at `rate`; with `drain_to`, everything goes to that one script.
+fn fee_bump(
+    wallet: &mut Wallet,
+    txid: Txid,
+    rate: FeeRate,
+    drain_to: Option<ScriptBuf>,
+) -> Res<Result<Psbt, bdk_wallet::error::CreateTxError>> {
     use bdk_wallet::error::BuildFeeBumpError::*;
     let mut builder = wallet.build_fee_bump(txid).map_err(|e| match e {
         TransactionConfirmed(_) => "It's already confirmed, so there's nothing to speed up.".to_string(),
@@ -774,31 +936,124 @@ pub fn build_bump(wallet: &mut Wallet, txid: &str, sat_per_vb: f64) -> Res<Psbt>
         TransactionNotFound(_) => "That transaction isn't in this wallet any more. Refresh and try again.".to_string(),
         e => e.to_string(),
     })?;
-    builder.fee_rate(fee_rate(sat_per_vb)?).only_witness_utxo();
-    builder.finish().map_err(spend_error)
+    builder.fee_rate(rate).only_witness_utxo();
+    if let Some(script) = drain_to {
+        builder.set_recipients(vec![]).drain_to(script);
+    }
+    Ok(builder.finish())
+}
+
+/// A coin this wallet can spend.
+#[derive(Serialize, Clone)]
+pub struct Coin {
+    /// txid:vout, what build_spend takes to pick it
+    pub outpoint: String,
+    pub sat: u64,
+    pub address: String,
+    pub confirmed: bool,
+    /// came back as change from a send of ours
+    pub change: bool,
+}
+
+/// Unspent coins, confirmed first, biggest first.
+pub fn coins(wallet: &Wallet) -> Vec<Coin> {
+    let mut coins: Vec<Coin> = wallet
+        .list_unspent()
+        .map(|u| Coin {
+            outpoint: u.outpoint.to_string(),
+            sat: u.txout.value.to_sat(),
+            address: Address::from_script(&u.txout.script_pubkey, wallet.network())
+                .map(|a| a.to_string())
+                .unwrap_or_else(|_| u.txout.script_pubkey.to_hex_string()),
+            confirmed: u.chain_position.is_confirmed(),
+            change: u.keychain == KeychainKind::Internal,
+        })
+        .collect();
+    coins.sort_by_key(|c| (!c.confirmed, std::cmp::Reverse(c.sat)));
+    coins
 }
 
 pub fn build_psbt(wallet: &mut Wallet, to: &str, amount_sat: u64, sat_per_vb: f64) -> Res<Psbt> {
+    build_spend(wallet, to, Some(amount_sat), sat_per_vb, &[])
+}
+
+// Other segwit versions and lengths parse as addresses (BIP350), but have
+// no spending rules yet: coins there are any miner's to take. Goldfish
+// refuses to sign them too.
+fn address_in_use(address: &Address) -> bool {
+    use AddressType::*;
+    matches!(address.address_type(), Some(P2pkh | P2sh | P2wpkh | P2wsh | P2tr))
+}
+
+const UNUSED_ADDRESS_KIND: &str = "That's a kind of address bitcoin doesn't use yet. Coins sent there could be lost.";
+
+/// A payment of `amount_sat` to `to`, or with `None` everything less the fee.
+/// `coins` (txid:vout) are the only ones it spends; empty lets the wallet
+/// choose. Everything from a few coins to one of your own addresses is how
+/// they're consolidated.
+pub fn build_spend(wallet: &mut Wallet, to: &str, amount_sat: Option<u64>, sat_per_vb: f64, coins: &[String]) -> Res<Psbt> {
     let address = to
         .trim()
         .parse::<Address<_>>()
         .map_err(err)?
         .require_network(wallet.network())
         .map_err(err)?;
+    if !address_in_use(&address) {
+        return Err(UNUSED_ADDRESS_KIND.into());
+    }
     // Nodes don't relay outputs below the dust limit: say so before building.
     let min = address.script_pubkey().minimal_non_dust().to_sat();
-    if amount_sat < min {
+    if amount_sat.is_some_and(|a| a < min) {
         return Err(format!("That's too small to send. The minimum to this address is ₿{min}."));
     }
     let fee_rate = fee_rate(sat_per_vb)?;
+    let picked = coins
+        .iter()
+        .map(|c| c.parse::<OutPoint>().map_err(|_| format!("not a coin: {c}")))
+        .collect::<Res<Vec<_>>>()?;
     let mut builder = wallet.build_tx();
+    match amount_sat {
+        Some(a) => {
+            builder.add_recipient(address.script_pubkey(), Amount::from_sat(a));
+        }
+        None => {
+            builder.drain_to(address.script_pubkey());
+            if picked.is_empty() {
+                builder.drain_wallet();
+            }
+        }
+    }
+    if !picked.is_empty() {
+        builder
+            .add_utxos(&picked)
+            .map_err(|_| "A coin you picked is spent or gone. Refresh and pick again.".to_string())?
+            .manually_selected_only();
+    }
     builder
-        .add_recipient(address.script_pubkey(), Amount::from_sat(amount_sat))
         .fee_rate(fee_rate)
-        // Witness UTXOs only: a smaller PSBT, fewer QR frames. Goldfish
-        // checks the amount it signs for against the witness UTXO.
+        // Previous transactions are added by for_goldfish, only when needed.
         .only_witness_utxo();
-    builder.finish().map_err(spend_error)
+    let picked_any = !picked.is_empty();
+    let psbt = builder.finish().map_err(|e| match e {
+        // sending everything: what's short is only what's left after the fee
+        bdk_wallet::error::CreateTxError::CoinSelection(_) if amount_sat.is_none() => {
+            "That's too small to send once the fee is paid.".to_string()
+        }
+        e => {
+            let e = spend_error(e);
+            if picked_any { e.replace("the wallet has", "the coins you picked have") } else { e }
+        }
+    })?;
+    Ok(for_goldfish(wallet, psbt))
+}
+
+/// What Goldfish needs to check the fee. A segwit signature covers only its
+/// own input's amount, so with several inputs Goldfish refuses any whose
+/// whole previous transaction is missing: amounts given falsely over two
+/// signings could otherwise hide a fee. A single coin's amount is in its
+/// only signature, so it stays bare for a shorter QR.
+fn for_goldfish(wallet: &Wallet, psbt: Psbt) -> Psbt {
+    if psbt.inputs.len() > 1 { psbt_for_export(wallet, &psbt) } else { psbt }
 }
 
 /// BDK's errors in words: the two a person can act on.
@@ -969,7 +1224,7 @@ pub fn fund_for_demo(wallet: &mut Wallet, sat: u64) {
         input: vec![TxIn {
             previous_output: OutPoint::new(
                 "0707070707070707070707070707070707070707070707070707070707070707".parse().unwrap(),
-                0,
+                sat as u32, // another amount, another coin
             ),
             ..Default::default()
         }],
@@ -1079,6 +1334,10 @@ pub struct PsbtScanner {
 pub struct ScanProgress {
     pub percent: u8,
     pub done: bool,
+    /// of an animated QR: the parts of the message known so far, of `total`
+    /// (0 of 0 before the first part, or for a QR read in one go)
+    pub parts: usize,
+    pub total: usize,
 }
 
 impl PsbtScanner {
@@ -1120,9 +1379,50 @@ impl PsbtScanner {
     }
 
     pub fn progress(&self) -> ScanProgress {
-        let got = self.decoder.resolved_fragment_count().unwrap_or(0);
+        let got = self.decoder.resolved_fragment_count().unwrap_or(0).min(self.total);
         let percent = if self.total == 0 { 0 } else { (100 * got / self.total).min(99) as u8 };
-        ScanProgress { percent, done: false }
+        ScanProgress { percent, done: false, parts: got, total: self.total }
+    }
+}
+
+/// Collects a cosigner's key or a descriptor from what the camera reads: the
+/// text of one QR, or a `bytes` UR in parts, as the backup sheet prints the
+/// descriptor (scanned in any order).
+#[derive(Default)]
+pub struct TextScanner {
+    decoder: ur::Decoder,
+    total: usize,
+}
+
+impl TextScanner {
+    /// Feed one decoded QR. Ok(Some) once the whole text is in.
+    pub fn receive(&mut self, text: &str) -> Res<Option<String>> {
+        let t = text.trim();
+        let lower = t.to_lowercase();
+        if !lower.starts_with("ur:bytes/") {
+            return Ok(Some(t.to_string()));
+        }
+        let cbor = match part_indices(&lower) {
+            None => ur::decode(&lower).map_err(err)?.1,
+            Some((_, n)) => {
+                // parts of another text: start over with them
+                if self.total != n {
+                    *self = Self { total: n, ..Self::default() };
+                }
+                if self.decoder.receive(&lower).is_err() {
+                    // a part of another text with as many parts starts over
+                    // with it; a damaged one is skipped, keeping what we have
+                    let mut fresh = ur::Decoder::default();
+                    fresh.receive(&lower).map_err(err)?;
+                    *self = Self { decoder: fresh, total: n };
+                }
+                match self.decoder.message().map_err(err)? {
+                    Some(m) if self.decoder.complete() => m,
+                    _ => return Ok(None),
+                }
+            }
+        };
+        String::from_utf8(cbor_unbytes(&cbor)?.to_vec()).map(Some).map_err(err)
     }
 }
 
@@ -1136,7 +1436,8 @@ pub fn psbt_from_base64(s: &str) -> Res<Psbt> {
 
 /// `psbt` for a signer that isn't Goldfish (a .psbt file, or copied as
 /// text): with each input's whole previous transaction, which Trezor and
-/// Ledger ask for. Goldfish's QR leaves them out to stay small.
+/// Ledger ask for. Goldfish's QR has them only with several inputs
+/// (for_goldfish), to stay small.
 pub fn psbt_for_export(wallet: &Wallet, psbt: &Psbt) -> Psbt {
     let mut out = psbt.clone();
     for (input, txin) in out.inputs.iter_mut().zip(&psbt.unsigned_tx.input) {
@@ -1280,14 +1581,38 @@ mod tests {
         assert_eq!(got.unwrap(), psbt);
     }
     #[test]
-    fn own_server_broadcasts_itself() {
-        let own = |url: &str| ServerConfig { url: url.into(), proxy: String::new() }.own_server();
-        for u in ["ssl://abc.onion:50002", "tcp://192.168.1.20:50001", "http://umbrel.local:3002/api", "tcp://[::1]:60401", "https://[fd00::1]/api"] {
-            assert!(own(u), "{u}");
+    fn animated_psbt_reads_through_the_webcam_with_progress() {
+        // Goldfish's signed QR: 30-byte fragments, a part every 300 ms. Each
+        // part as a webcam sees it (2.5 pixels a module, a little turned and
+        // blurred), every third one missed as if the decoder were still busy:
+        // the fountain parts make up for it, and the part count only grows.
+        let a = parse_key_export(&abandon_export()).unwrap();
+        let mut w = a.wallet().unwrap();
+        fund_for_demo(&mut w, 100_000);
+        let to = w.peek_address(KeychainKind::External, 5).address.to_string();
+        let psbt = build_psbt(&mut w, &to, 30_000, 2.0).unwrap();
+        let mut enc = ur::Encoder::new(&cbor_bytes(&psbt.serialize()), 30, "crypto-psbt").unwrap();
+        let mut scan = PsbtScanner::default();
+        let (mut seen, mut parts, mut got) = (std::collections::HashSet::new(), 0, None);
+        for n in 0..300 {
+            let part = enc.next_part().unwrap().to_uppercase();
+            if n % 3 == 2 {
+                continue;
+            }
+            let frame = crate::camera::tests::shot(&[(&part, 260.0)], 2.5, 3.0);
+            let Some(text) = crate::camera::read_frame(&frame, 640, 480, &seen, false).0 else { continue };
+            assert_eq!(text, part);
+            seen.insert(text.clone());
+            if let Some(p) = scan.receive(&text).unwrap() {
+                got = Some(p);
+                break;
+            }
+            let p = scan.progress();
+            assert!(p.total > 1 && p.parts >= parts && p.parts < p.total, "{} of {}", p.parts, p.total);
+            parts = p.parts;
         }
-        for u in ["", "ssl://electrum.blockstream.info:50002", "https://mempool.space/api", "ssl://8.8.8.8:50002"] {
-            assert!(!own(u), "{u}");
-        }
+        assert_eq!(got.unwrap(), psbt);
+        assert!(parts > 0);
     }
 
     #[test]
@@ -1295,20 +1620,47 @@ mod tests {
         for h in ["abc.onion", "umbrel.local", "localhost", "192.168.1.20", "10.0.0.5", "127.0.0.1", "[::1]", "[fd00::1]"] {
             assert!(own_host(h), "{h}");
         }
-        for h in ["electrum.blockstream.info", "8.8.8.8", "[2001:db8::1]"] {
+        for h in ["electrum.blockstream.info", "8.8.8.8", "[2001:db8::1]", "umbrel.lan", "mynode"] {
             assert!(!own_host(h), "{h}");
         }
+        for h in ["umbrel.local", "Node.LOCAL", "localhost", "192.168.1.20", "172.16.0.9", "169.254.1.1", "100.101.102.103", "[::1]", "[fd00::1]", "[fe80::1]"] {
+            assert!(local_host(h), "{h}");
+        }
+        for h in ["abc.onion", "umbrel.lan", "node.home.arpa", "mynode", "100.128.0.1", "8.8.8.8", "[2001:db8::1]"] {
+            assert!(!local_host(h), "{h}");
+        }
+    }
+
+    /// No setting, and settings saved before Private was the default, sync
+    /// privately; a public server only when picked.
+    #[test]
+    fn private_unless_a_public_server_is_picked() {
+        for n in [Network::Bitcoin, Network::Signet, Network::Testnet4, Network::Regtest] {
+            assert_eq!(ServerConfig::default().resolve(n), ("p2p://", "tor"));
+            let old: ServerConfig = serde_json::from_str(r#"{"url":"","proxy":""}"#).unwrap();
+            assert_eq!(old.resolve(n), ("p2p://", "tor"));
+            let public = ServerConfig { url: PUBLIC.into(), proxy: String::new(), ..Default::default() };
+            assert_eq!(public.resolve(n), (default_server(n), ""));
+        }
+        let own = ServerConfig { url: "ssl://10.0.0.2:50002".into(), proxy: String::new(), ..Default::default() };
+        assert_eq!(own.resolve(Network::Bitcoin), ("ssl://10.0.0.2:50002", ""));
     }
 
     #[test]
     fn server_urls_are_checked() {
-        let bad = |url: &str, proxy: &str| ServerConfig { url: url.into(), proxy: proxy.into() }.connect(Network::Signet).err().unwrap();
+        let bad = |url: &str, proxy: &str| ServerConfig { url: url.into(), proxy: proxy.into(), ..Default::default() }.connect(Network::Signet).err().unwrap();
         assert!(bad("electrum.example.com:50002", "").contains("ssl://"));
         assert!(bad("ssl://electrum.example.com", "").contains("port"));
         assert!(bad("https://mempool.space/api", "socks5://127.0.0.1:9050").contains("HTTPTunnelPort"));
         assert!(bad("ssl://127.0.0.1:1", "http://127.0.0.1:8080").contains("SOCKS5"));
+        // checked before the built-in Tor starts
+        assert!(bad("https://esplora.example.com/api", "tor").contains("Electrum"));
+        // your Bitcoin Core with Tor on: connected without starting Tor (here
+        // it couldn't start: no folder for it), which only other peers need
+        let core = ServerConfig { url: "bitcoind://u:p@127.0.0.1:1".into(), proxy: "tor".into(), ..Default::default() };
+        assert!(matches!(core.connect(Network::Signet), Ok(Backend::Node(n)) if n.route() == p2p::Route::Tor));
         // building an Esplora client doesn't touch the network
-        let esplora = ServerConfig { url: "https://mempool.space/signet/api".into(), proxy: String::new() };
+        let esplora = ServerConfig { url: "https://mempool.space/signet/api".into(), proxy: String::new(), ..Default::default() };
         assert!(matches!(esplora.connect(Network::Signet), Ok(Backend::Esplora(_))));
     }
 
@@ -1459,6 +1811,27 @@ mod tests {
         (root, format!("[{}/48h/1h/0h/2h]{xpub}", root.fingerprint(&secp)))
     }
 
+    #[test]
+    fn a_saved_wallet_opens_with_its_history() {
+        let account = abandon_account();
+        let mut w = account.wallet().unwrap();
+        fund_for_demo(&mut w, 50_000);
+        // through JSON, the way settings.json keeps it
+        let json = serde_json::to_vec(&w.take_staged().unwrap()).unwrap();
+        let saved: bdk_wallet::ChangeSet = serde_json::from_slice(&json).unwrap();
+        let back = account.wallet_from(Some(saved.clone())).unwrap();
+        assert_eq!(back.balance().total(), Amount::from_sat(50_000));
+        assert_eq!(back.latest_checkpoint().block_id(), w.latest_checkpoint().block_id());
+        // another wallet's history isn't used
+        let other = parse_descriptor(&format!(
+            "wsh(sortedmulti(2,{}))",
+            three_cosigners().iter().map(|(_, k)| format!("{k}/<0;1>/*")).collect::<Vec<_>>().join(",")
+        ))
+        .unwrap();
+        let fresh = other.wallet_from(Some(saved)).unwrap();
+        assert_eq!(fresh.balance().total(), Amount::ZERO);
+    }
+
     fn three_cosigners() -> Vec<(Xpriv, String)> {
         [
             "crew marble private differ race truly blush basket crater affair prepare unique",
@@ -1541,6 +1914,9 @@ mod tests {
         assert!(plain.contains(&b.first_address) && html.contains("2026-11-28") && html.contains("Sign with any 2"));
         assert!(html.contains(&a.descriptor.replace('<', "&lt;").replace('>', "&gt;")) && !html.contains("<0;1>"));
         assert!(html.contains("No seed or private key") && html.contains("only 2 of the 3 seeds") && html.contains("<svg"));
+        // a seed with a passphrase needs it too, and the restored fingerprints are checked first
+        assert!(html.contains("Any 2 of the 3 seeds sign, with their passphrases if any.") && html.contains("and any passphrases, hold all you need"));
+        assert!(html.contains("each seed's fingerprint with its passphrase if it has one, must match this sheet"));
         assert!(html.contains(&format!("<i>{}</i><i>{}</i>", &b.cosigners[0].fingerprint[..4], &b.cosigners[0].fingerprint[4..])));
         assert!(!html.contains("tprv") && !html.contains("src=") && !html.contains("<link"));
 
@@ -1548,6 +1924,75 @@ mod tests {
         let all = backup_sheet(&multisig_from_keys(3, &keys).unwrap(), "2026-11-28").unwrap();
         assert!(!all.html().contains("only 3 of the 3"));
         assert!(backup_sheet(&abandon_account(), "2026-11-28").is_err());
+    }
+
+    #[test]
+    fn the_sheet_prints_the_descriptor_in_parts_goldfish_can_read() {
+        let mut c = three_cosigners();
+        c.push(cosigner("abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"));
+        c.push(cosigner("letter advice cage absurd amount doctor acoustic avoid letter advice cage above"));
+        let keys: Vec<&str> = c.iter().map(|(_, k)| k.as_str()).collect();
+        for (m, n) in [(2, 3), (3, 5)] {
+            // each part of the descriptor's bytes UR, a small code of its own,
+            // and together they give the descriptor back
+            let sheet = backup_sheet(&multisig_from_keys(m, &keys[..n]).unwrap(), "2026-12-01").unwrap();
+            let html = sheet.html();
+            let mut encoder = text_encoder(&sheet.descriptor).unwrap();
+            let parts = encoder.fragment_count();
+            assert!(parts > 1 && html.contains(&format!("1 of {parts}<")) && html.contains(&format!("{parts} of {parts}<")));
+            assert!(html.contains("Scan each code, in any order, with Dove or Goldfish") && html.matches("<figure>").count() == parts);
+            let mut decoder = ur::Decoder::default();
+            for part in (0..parts).map(|_| encoder.next_part().unwrap()).collect::<Vec<_>>().iter().rev() {
+                assert!(html.contains(&qr_svg(part).unwrap()));
+                // version 10 at most: the board reads it well short of filling its view
+                assert!(qrcode::QrCode::with_error_correction_level(part.to_uppercase(), qrcode::EcLevel::L).unwrap().width() <= 57);
+                decoder.receive(part).unwrap();
+            }
+            assert_eq!(cbor_unbytes(&decoder.message().unwrap().unwrap()).unwrap(), sheet.descriptor.as_bytes());
+            // Dove's own scanner reads them too, in any order, and the text links
+            let mut scanner = TextScanner::default();
+            let mut encoder = text_encoder(&sheet.descriptor).unwrap();
+            let mut parts: Vec<String> = (0..parts).map(|_| encoder.next_part().unwrap().to_uppercase()).collect();
+            parts.rotate_left(2);
+            let last = parts.pop().unwrap();
+            for part in &parts {
+                assert_eq!(scanner.receive(part).unwrap(), None);
+            }
+            let text = scanner.receive(&last).unwrap().unwrap();
+            assert_eq!(parse_wallet(&text).unwrap().descriptor, sheet.descriptor);
+        }
+    }
+
+    #[test]
+    fn the_text_scanner_passes_plain_text_and_starts_over_on_other_parts() {
+        let mut scanner = TextScanner::default();
+        assert_eq!(scanner.receive("  [d4ff2c22/48h/1h/0h/2h]tpubABC \n").unwrap().as_deref(), Some("[d4ff2c22/48h/1h/0h/2h]tpubABC"));
+        let long = "x".repeat(450);
+        let mut a = text_encoder(&long).unwrap();
+        let mut b = text_encoder(&"y".repeat(450)).unwrap();
+        assert_eq!(a.fragment_count(), b.fragment_count());
+        assert_eq!(scanner.receive(&a.next_part().unwrap()).unwrap(), None);
+        // a part of another text of the same length: that one from here on
+        let mut got = None;
+        for _ in 0..b.fragment_count() {
+            got = scanner.receive(&b.next_part().unwrap()).unwrap();
+        }
+        assert_eq!(got.as_deref(), Some("y".repeat(450).as_str()));
+
+        // a damaged part is skipped: the parts already read are kept
+        let mut scanner = TextScanner::default();
+        let mut c = text_encoder(&long).unwrap();
+        let parts: Vec<String> = (0..c.fragment_count()).map(|_| c.next_part().unwrap()).collect();
+        assert_eq!(scanner.receive(&parts[0]).unwrap(), None);
+        let mut damaged = parts[1].clone();
+        let at = damaged.len() - 3;
+        damaged.replace_range(at..at + 1, if &damaged[at..at + 1] == "a" { "b" } else { "a" });
+        assert!(scanner.receive(&damaged).is_err());
+        let mut got = None;
+        for part in &parts[1..] {
+            got = scanner.receive(part).unwrap();
+        }
+        assert_eq!(got.as_deref(), Some(long.as_str()));
     }
 
     #[test]
@@ -1605,6 +2050,48 @@ mod tests {
 
 
     #[test]
+    fn only_address_kinds_in_use_are_paid() {
+        let mut w = abandon_account().wallet().unwrap();
+        fund_for_demo(&mut w, 100_000);
+        let net = w.network();
+        let segwit = |version: u8, len: usize| {
+            let mut s = vec![if version == 0 { 0 } else { 0x50 + version }, len as u8];
+            s.extend(vec![0x4e; len]);
+            Address::from_script(&ScriptBuf::from_bytes(s), net).unwrap().to_string()
+        };
+        // version 2 and 16, version 1 that isn't taproot's 32 bytes, pay-to-anchor
+        let anchor = Address::from_script(&ScriptBuf::from_bytes(vec![0x51, 2, 0x4e, 0x73]), net).unwrap().to_string();
+        for to in [segwit(2, 32), segwit(16, 2), segwit(1, 20), anchor] {
+            assert!(build_psbt(&mut w, &to, 10_000, 1.0).unwrap_err().contains("doesn't use yet"), "{to}");
+            assert!(build_spend(&mut w, &to, None, 1.0, &[]).unwrap_err().contains("doesn't use yet"), "{to}");
+        }
+        let p2pkh = Address::from_script(&ScriptBuf::from_bytes([&[0x76, 0xa9, 20][..], &[0x44; 20], &[0x88, 0xac]].concat()), net).unwrap().to_string();
+        let p2sh = Address::from_script(&ScriptBuf::from_bytes([&[0xa9, 20][..], &[0x55; 20], &[0x87]].concat()), net).unwrap().to_string();
+        for to in [segwit(0, 20), segwit(0, 32), segwit(1, 32), p2pkh, p2sh] {
+            assert!(build_psbt(&mut w, &to, 10_000, 1.0).is_ok(), "{to}");
+        }
+    }
+
+    #[test]
+    fn a_pending_send_to_an_unused_address_kind_isnt_sped_up() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        let to = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl"; // someone else
+        // as another app on the same wallet might have sent it: to version 2
+        let mut psbt = build_psbt(&mut w, to, 30_000, 1.5).unwrap();
+        let paid = to.parse::<Address<_>>().unwrap().assume_checked().script_pubkey();
+        let out = psbt.unsigned_tx.output.iter_mut().find(|o| o.script_pubkey == paid).unwrap();
+        out.script_pubkey = ScriptBuf::from_bytes([&[0x52, 32][..], &[0x4e; 32]].concat());
+        #[allow(deprecated)]
+        let signed = w.sign(&mut psbt, SignOptions { trust_witness_utxo: true, ..Default::default() }).unwrap();
+        assert!(signed);
+        let tx = psbt.extract_tx().unwrap();
+        let txid = tx.compute_txid();
+        w.apply_unconfirmed_txs([(tx, 2)]);
+        assert!(build_bump(&mut w, &txid.to_string(), 5.0).unwrap_err().contains("doesn't use yet"));
+    }
+
+    #[test]
     fn a_bad_signature_is_refused() {
         let secp = Secp256k1::new();
         let c = three_cosigners();
@@ -1622,6 +2109,110 @@ mod tests {
         signed.inputs[0].partial_sigs.insert(bdk_wallet::bitcoin::PublicKey::new(other), sig);
         assert!(add_signatures(&w, &mut psbt, signed, 2).unwrap_err().contains("doesn't check out"));
         assert!(psbt.inputs[0].partial_sigs.is_empty(), "nothing merged");
+    }
+
+    #[test]
+    fn several_coins_carry_their_previous_transactions() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        fund_for_demo(&mut w, 50_000);
+        let to = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl";
+        // both coins: each input with the transaction that made its coin
+        let both = build_psbt(&mut w, to, 120_000, 1.0).unwrap();
+        assert_eq!(both.inputs.len(), 2);
+        for (input, txin) in both.inputs.iter().zip(&both.unsigned_tx.input) {
+            let prev = input.non_witness_utxo.as_ref().expect("Goldfish refuses several coins without them");
+            assert_eq!(prev.compute_txid(), txin.previous_output.txid);
+        }
+        // one coin: its amount is in its only signature, the QR stays small
+        let one = build_psbt(&mut w, to, 30_000, 1.0).unwrap();
+        assert_eq!(one.inputs.len(), 1);
+        assert!(one.inputs[0].non_witness_utxo.is_none());
+    }
+
+    #[test]
+    fn picked_coins_are_the_only_ones_spent() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        fund_for_demo(&mut w, 50_000);
+        let to = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl";
+        let c = coins(&w);
+        assert_eq!(c.iter().map(|c| c.sat).collect::<Vec<_>>(), [100_000, 50_000], "biggest first");
+        // left alone, the wallet would take the big one
+        let small = &c[1].outpoint;
+        let psbt = build_spend(&mut w, to, Some(30_000), 1.0, &[small.clone()]).unwrap();
+        assert_eq!(psbt.unsigned_tx.input.len(), 1);
+        assert_eq!(&psbt.unsigned_tx.input[0].previous_output.to_string(), small);
+        // and no more than them, even when they're not enough
+        let e = build_spend(&mut w, to, Some(80_000), 1.0, &[small.clone()]).unwrap_err();
+        assert!(e.contains("the coins you picked have ₿50000"), "{e}");
+        let gone = format!("{}:0", "00".repeat(32));
+        assert!(build_spend(&mut w, to, Some(10_000), 1.0, &[gone]).unwrap_err().contains("spent or gone"));
+    }
+
+    #[test]
+    fn consolidating_sends_everything_to_yourself() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        fund_for_demo(&mut w, 50_000);
+        fund_for_demo(&mut w, 20_000);
+        let own = receive_address(&mut w).address.to_string();
+        // all of them, nothing back as change
+        let all = build_spend(&mut w, &own, None, 1.0, &[]).unwrap();
+        assert_eq!((all.unsigned_tx.input.len(), all.unsigned_tx.output.len()), (3, 1));
+        let r = review(&w, &all, 1);
+        assert_eq!((r.recipients[0].yours, r.change_sat), (true, 0));
+        assert_eq!(r.recipients[0].sat + r.fee_sat, 170_000);
+        // just the two picked
+        let c = coins(&w);
+        let two = [c[1].outpoint.clone(), c[2].outpoint.clone()];
+        let some = build_spend(&mut w, &own, None, 1.0, &two).unwrap();
+        assert_eq!((some.unsigned_tx.input.len(), some.unsigned_tx.output.len()), (2, 1));
+        assert_eq!(some.unsigned_tx.output[0].value.to_sat() + some.fee().unwrap().to_sat(), 70_000);
+    }
+
+    #[test]
+    fn a_send_of_everything_can_be_sped_up() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        fund_for_demo(&mut w, 50_000);
+        let own = receive_address(&mut w).address.to_string();
+        let mut psbt = build_spend(&mut w, &own, None, 1.0, &[]).unwrap();
+        let sent = psbt.unsigned_tx.output[0].value.to_sat();
+        #[allow(deprecated)]
+        let signed = w.sign(&mut psbt, SignOptions { trust_witness_utxo: true, ..Default::default() }).unwrap();
+        assert!(signed);
+        let tx = psbt.extract_tx().unwrap();
+        let txid = tx.compute_txid();
+        w.apply_unconfirmed_txs([(tx, 1)]);
+        let bump = build_bump(&mut w, &txid.to_string(), 5.0).unwrap();
+        assert_eq!((bump.unsigned_tx.input.len(), bump.unsigned_tx.output.len()), (2, 1));
+        assert!(bump.unsigned_tx.output[0].value.to_sat() < sent, "the higher fee comes out of it");
+        assert!(build_bump(&mut w, &txid.to_string(), 5000.0).unwrap_err().contains("can't be sped up"));
+    }
+
+    #[test]
+    fn a_payment_without_change_keeps_its_amount_when_sped_up() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        let to = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx"; // BIP173's: not this wallet's
+        // all of it: one output, no change, like a payment whose change was dust
+        let mut psbt = build_spend(&mut w, to, None, 1.0, &[]).unwrap();
+        #[allow(deprecated)]
+        let signed = w.sign(&mut psbt, SignOptions { trust_witness_utxo: true, ..Default::default() }).unwrap();
+        assert!(signed);
+        let tx = psbt.extract_tx().unwrap();
+        let txid = tx.compute_txid();
+        w.apply_unconfirmed_txs([(tx, 1)]);
+        assert!(build_bump(&mut w, &txid.to_string(), 5.0).unwrap_err().starts_with("Not enough bitcoin"));
+    }
+
+    #[test]
+    fn all_of_too_little_says_so() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 500);
+        let to = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl";
+        assert_eq!(build_spend(&mut w, to, None, 5.0, &[]).unwrap_err(), "That's too small to send once the fee is paid.");
     }
 
     #[test]
@@ -1719,7 +2310,7 @@ mod tests {
         let single = c[0].1.replace("/48h/1h/0h/2h]", "/84h/1h/0h]");
         let keys = [single.as_str(), c[1].1.as_str(), c[2].1.as_str()];
         assert!(multisig_from_keys(2, &keys).unwrap_err().contains("isn't a multisig key"));
-        let bad = ServerConfig { url: "ssl://127.0.0.1:1".into(), proxy: "socks5h://127.0.0.1:1".into() };
+        let bad = ServerConfig { url: "ssl://127.0.0.1:1".into(), proxy: "socks5h://127.0.0.1:1".into(), ..Default::default() };
         assert!(!bad.connect(Network::Signet).err().unwrap_or_default().contains("SOCKS5 proxy, like"));
     }
 
@@ -1752,4 +2343,19 @@ mod tests {
         assert_eq!(std::fs::read(dir.join("settings.json")).unwrap(), plain);
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    #[test]
+    fn own_node_urls_need_a_login_or_cookie() {
+        let s = ServerConfig { url: "bitcoind://u:p@127.0.0.1:1".into(), proxy: "".into(), ..Default::default() };
+        assert!(matches!(s.connect(Network::Signet), Ok(Backend::Node(_))));
+        assert!(!s.tor());
+        let s = ServerConfig { url: "bitcoind://u:p@127.0.0.1:1".into(), proxy: "http://127.0.0.1:9080".into(), ..Default::default() };
+        assert!(s.connect(Network::Signet).err().unwrap().contains("SOCKS5"));
+        assert!(ServerConfig { url: "".into(), proxy: "".into(), ..Default::default() }.tor());
+        // saved before Advanced existed: no decoys, no waits
+        let old: ServerConfig = serde_json::from_str(r#"{"url":"p2p://","proxy":"tor"}"#).unwrap();
+        assert!(!old.decoys && !old.waits);
+        assert!(!ServerConfig { url: "p2p://".into(), proxy: "".into(), ..Default::default() }.tor());
+    }
+
 }

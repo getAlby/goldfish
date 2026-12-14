@@ -28,7 +28,6 @@ bg = world.node_tree.nodes["Background"]
 bg.inputs["Color"].default_value = (1, 1, 1, 1)
 bg.inputs["Strength"].default_value = 0.12   # low, so the black glass stays black
 scene.render.film_transparent = True
-# Standard, not the studio shots' AgX: AgX's curve washes the case's orange out
 scene.view_settings.view_transform = 'Standard'
 
 
