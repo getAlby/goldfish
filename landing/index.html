@@ -257,13 +257,6 @@
     width: calc(120px * 1.14); aspect-ratio: 137 / 197; flex: none; display: grid; place-items: center;
     border: 2px dashed var(--line); border-radius: 11px; font-size: 56px; font-weight: 600; color: var(--faint);
   }
-  /* post-quantum: a signature's size, today's as one tile of ninety */
-  .sizes { margin: 0; padding: 36px; border-radius: 20px; background: var(--raised); }
-  .sizes svg { display: block; width: 100%; max-width: 360px; margin: 0 auto; }
-  .sizes figcaption { display: grid; justify-content: center; gap: 8px; margin-top: 28px; font-size: 15px; color: var(--muted); }
-  .sizes figcaption span { display: flex; align-items: center; gap: 8px; }
-  .sizes figcaption b { color: var(--text); font-weight: 600; }
-  .sizes i { width: 12px; height: 12px; border-radius: 3px; flex: none; }
   .photo { border-radius: 20px; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
   .ways { list-style: none; padding: 0; margin: 24px 0 0; display: grid; gap: 14px; }
   .ways li { display: grid; grid-template-columns: 10px 1fr; gap: 14px; align-items: baseline; color: var(--muted); }
@@ -611,31 +604,6 @@
     </div>
   </section>
 
-  <section id="post-quantum">
-    <div class="wrap split">
-      <div>
-        <h2>Ready for post-quantum signing</h2>
-        <p class="lede">A large enough quantum computer could break the signatures bitcoin uses today. The answer being drafted is SHRINCS: signatures made from hashes only. They are big, 5,777 bytes in the draft where today's is 64, and already being shrunk to about 2,700.</p>
-        <p class="lede">Goldfish is ready for it. Signing with SHRINCS and handing the signature back by QR has been tested end to end, with signing and transfer in 10 seconds or less.</p>
-        <p class="tryit"><a href="blog/post-quantum-signatures-on-goldfish/">What post-quantum bitcoin means for a signer that forgets →</a></p>
-      </div>
-      <figure class="sizes">
-        <svg viewBox="0 0 200 180" role="img" aria-label="90 tiles: one for today's signature, 43 for a SHRINCS signature as it is being shrunk, all 90 for the draft's">
-          <defs><pattern id="tile" width="20" height="20" patternUnits="userSpaceOnUse"><rect x="2" y="2" width="16" height="16" rx="4" fill="#FF7A2F"/></pattern></defs>
-          <rect width="200" height="180" fill="url(#tile)" opacity=".3"/>
-          <rect width="200" height="80" fill="url(#tile)"/>
-          <rect y="80" width="60" height="20" fill="url(#tile)"/>
-          <rect x="2" y="2" width="16" height="16" rx="4" fill="#14222B"/>
-        </svg>
-        <figcaption>
-          <span><i style="background:#14222B"></i><b>64 bytes</b> today's signature</span>
-          <span><i style="background:#FF7A2F"></i><b>about 2,700 bytes</b> SHRINCS, being shrunk</span>
-          <span><i style="background:#FF7A2F;opacity:.3"></i><b>5,777 bytes</b> SHRINCS in the draft</span>
-        </figcaption>
-      </figure>
-    </div>
-  </section>
-
   <section>
     <div class="wrap">
       <h2>Also in there</h2>
@@ -689,6 +657,10 @@
         <details>
           <summary>Does the firmware use any randomness?</summary>
           <p>No, not for seeds and not for signing. A new seed is made only from your dice rolls, coin flips or drawn words. Signing is fully deterministic: the same seed and the same transaction give the same signature, byte for byte, every time.</p>
+        </details>
+        <details>
+          <summary>Is it ready for post-quantum signatures?</summary>
+          <p>Yes. A large enough quantum computer could break the signatures bitcoin uses today, and the answer being drafted is SHRINCS: signatures made from hashes only. They are big, 5,777 bytes in the draft where today's is 64, and already being shrunk to about 2,700. Signing with SHRINCS on Goldfish and handing the signature back by QR has been tested end to end, with signing and transfer in 10 seconds or less. <a href="blog/post-quantum-signatures-on-goldfish/">More in the blog</a>.</p>
         </details>
         <details>
           <summary>What stays in memory, and when is it gone?</summary>
