@@ -15,7 +15,7 @@ board's four M2 standoffs press into sockets in the posts, where crush ribs
 - `parts/case.gcad`: the case
 - `parts/board.gcad`: stand-in model of the board and camera, for fit checks
 - `stateless-signer.gasm`: case + board, with an interference check
-- `exports/`: STL for printing, STEP of the whole assembly. `case-v1.stl`, the case the parts page offers while this one is tested, is `parts/case.gcad` as it was in 8948c6d with the lens hole narrowed to 5 mm (`lens=5`) and the collar round it
+- `exports/`: STL for printing, STEP of the whole assembly.
 - `renders/`: engineering views from gcad
 
 ```bash
