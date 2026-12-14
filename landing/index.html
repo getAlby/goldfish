@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Goldfish: sign and forget</title>
-<meta name="description" content="Most hardware wallets remember your keys. Goldfish forgets them. It reads your paper backup, signs, and forgets everything when you unplug it.">
+<meta name="description" content="Goldfish is a minimalist $20 air-gapped signer from an off-the-shelf board. Unplug and it forgets everything.">
 <link rel="canonical" href="https://goldfish.getalby.com/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Goldfish">
 <meta property="og:title" content="Goldfish: sign and forget">
-<meta property="og:description" content="Most hardware wallets remember your keys. Goldfish forgets them. It reads your paper backup, signs, and forgets everything when you unplug it. Off-the-shelf parts, snapped into a case.">
+<meta property="og:description" content="Goldfish is a minimalist $20 air-gapped signer from an off-the-shelf board. Unplug and it forgets everything.">
 <meta property="og:url" content="https://goldfish.getalby.com/">
 <meta property="og:image" content="https://goldfish.getalby.com/img/social/landing.png">
 <meta property="og:image:width" content="1200">
@@ -249,6 +249,21 @@
   .trio .device:nth-child(1) { --case: var(--case-black); }
   .trio .device:nth-child(2) { translate: 0 -24px; z-index: 1; }
   .trio .device:nth-child(3) { --case: var(--case-white); }
+  /* multisig: Goldfish next to two signers of any other make */
+  .cosigners { display: flex; justify-content: center; align-items: center; gap: 14px; }
+  .cosigners .device { --w: 120px; }
+  .cosigners .plus { font-size: 28px; font-weight: 600; color: var(--faint); }
+  .cosigners .other {
+    width: calc(120px * 1.14); aspect-ratio: 137 / 197; flex: none; display: grid; place-items: center;
+    border: 2px dashed var(--line); border-radius: 11px; font-size: 56px; font-weight: 600; color: var(--faint);
+  }
+  /* post-quantum: a signature's size, today's as one tile of ninety */
+  .sizes { margin: 0; padding: 36px; border-radius: 20px; background: var(--raised); }
+  .sizes svg { display: block; width: 100%; max-width: 360px; margin: 0 auto; }
+  .sizes figcaption { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 28px; margin-top: 28px; font-size: 15px; color: var(--muted); }
+  .sizes figcaption span { display: flex; align-items: center; gap: 8px; }
+  .sizes figcaption b { color: var(--text); font-weight: 600; }
+  .sizes i { width: 12px; height: 12px; border-radius: 3px; flex: none; }
   .photo { border-radius: 20px; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
   .ways { list-style: none; padding: 0; margin: 24px 0 0; display: grid; gap: 14px; }
   .ways li { display: grid; grid-template-columns: 10px 1fr; gap: 14px; align-items: baseline; color: var(--muted); }
@@ -370,6 +385,10 @@
     .facts, .also, .build { grid-template-columns: 1fr; gap: 28px; }
     .build { gap: 12px; }
     .trio .device { --w: 112px; }
+    .cosigners { gap: 8px; }
+    .cosigners .device { --w: 76px; }
+    .cosigners .other { width: calc(76px * 1.14); border-radius: 7px; font-size: 36px; }
+    .cosigners .plus { font-size: 20px; }
     .trio .device + .device { margin-left: -30px; }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -441,8 +460,8 @@
       </div>
       <figcaption><ul class="notes-list"><li>2″ touch screen</li><li>no Wi-Fi, no Bluetooth</li><li>camera on the back</li><li>your seed is never saved</li><li>power via USB</li></ul></figcaption>
     </figure>
-    <h1>Sign and forget.</h1>
-    <p class="sub">Most hardware wallets remember your keys. Goldfish forgets them. It reads your paper backup, signs, and forgets everything when you unplug it. Off-the-shelf parts, snapped into a case.</p>
+    <h1>No randomness inside.</h1>
+    <p class="sub">Goldfish is a minimalist $20 air-gapped signer from an off-the-shelf board. Unplug and it forgets everything.</p>
     <a class="cta" href="#build">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
       Build one yourself
@@ -560,6 +579,60 @@
     </div>
   </section>
 
+  <section id="multisig">
+    <div class="wrap">
+      <div class="split">
+        <div>
+          <h2>One key in a multi-vendor multisig</h2>
+          <p class="lede">A multisig wallet with signers from different makers has no single maker to trust: a bug or a backdoor in one of them can't move your coins alone. At about $20, Goldfish is a cheap way to add a key of another kind.</p>
+        </div>
+        <div class="cosigners" role="img" aria-label="Goldfish plus two signers from other makers">
+          <div class="device"><div class="glass"><img src="img/screens/44_multisig_wallet.png" alt=""></div></div>
+          <span class="plus" aria-hidden="true">+</span>
+          <div class="other" aria-hidden="true">?</div>
+          <span class="plus" aria-hidden="true">+</span>
+          <div class="other" aria-hidden="true">?</div>
+        </div>
+      </div>
+      <div class="facts">
+        <div>
+          <h3>Another design</h3>
+          <p>Its own open firmware on a general-purpose board with a camera: not a second copy of a signer you already own.</p>
+        </div>
+        <div>
+          <h3>Your own randomness</h3>
+          <p>Its seed comes from your dice or coins, so a weak random number generator in another signer can't weaken this key.</p>
+        </div>
+        <div>
+          <h3>Standard formats</h3>
+          <p>Native segwit sorted multisig, up to 15 keys. Scan the wallet's descriptor, check it on the device, sign your part. Set up, signed and broadcast as a 2-of-3 with Sparrow.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="post-quantum">
+    <div class="wrap split">
+      <div>
+        <h2>Ready for post-quantum signing</h2>
+        <p class="lede">A large enough quantum computer could break the signatures bitcoin uses today. The answer being drafted is SHRINCS: signatures made from hashes only, about 90 times bigger than today's.</p>
+        <p class="lede">Goldfish is ready for it. Signing with SHRINCS and handing the signature back by QR has been tested end to end, with signing and transfer in 10 seconds or less.</p>
+        <p class="tryit"><a href="blog/post-quantum-signatures-on-goldfish/">What post-quantum bitcoin means for a signer that forgets →</a></p>
+      </div>
+      <figure class="sizes">
+        <svg viewBox="0 0 200 180" role="img" aria-label="90 tiles: one for today's signature, all 90 for a SHRINCS signature">
+          <defs><pattern id="tile" width="20" height="20" patternUnits="userSpaceOnUse"><rect x="2" y="2" width="16" height="16" rx="4" fill="#FF7A2F"/></pattern></defs>
+          <rect width="200" height="180" fill="url(#tile)"/>
+          <rect x="2" y="2" width="16" height="16" rx="4" fill="#14222B"/>
+        </svg>
+        <figcaption>
+          <span><i style="background:#14222B"></i><b>64 bytes</b> today's signature</span>
+          <span><i style="background:#FF7A2F"></i><b>5,777 bytes</b> a SHRINCS signature</span>
+        </figcaption>
+      </figure>
+    </div>
+  </section>
+
   <section>
     <div class="wrap">
       <h2>Also in there</h2>
@@ -585,7 +658,7 @@
         <h2>Build one</h2>
         <a class="cta" href="parts/">Start building →</a>
       </div>
-      <p class="lede">One off-the-shelf board with a touch screen and camera, one printed case. No soldering.</p>
+      <p class="lede">One board from one shop, with its touch screen and camera, and one printed case. No soldering, no headers to press in, no jig. A five-year-old could do it.</p>
       <div class="assembly" id="assembly" data-assembly-demo="short" hidden><span>Loading the assembly demo…</span></div>
       <div class="build">
         <div><h3>What it costs</h3><p>About $20 for the board with its camera, from Waveshare (ships worldwide), Amazon or Newegg in the US, or Switch Science in Japan. Plus printing the case.</p></div>
@@ -609,6 +682,10 @@
         <details>
           <summary>Does it have Wi-Fi or Bluetooth?</summary>
           <p>No. The board has no radio hardware at all, so there is nothing to remove or switch off.</p>
+        </details>
+        <details>
+          <summary>Does the firmware use any randomness?</summary>
+          <p>No, not for seeds and not for signing. A new seed is made only from your dice rolls, coin flips or drawn words. Signing is fully deterministic: the same seed and the same transaction give the same signature, byte for byte, every time.</p>
         </details>
         <details>
           <summary>What stays in memory, and when is it gone?</summary>
