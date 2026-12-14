@@ -190,11 +190,10 @@
   }
   .cta:active { transform: scale(.98); }
   .cta svg { width: 18px; height: 18px; }
-  /* the hero's button, with the open-source line beside it (under it on phones) */
-  .actions { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 16px 20px; margin-top: 32px; }
+  /* the hero's button, with the open-source line under it */
+  .actions { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-top: 32px; }
   .actions .cta { margin-top: 0; }
-  .actions p { color: var(--muted); font-size: 15px; }
-  @media (max-width: 760px) { .actions { flex-direction: column; } }
+  .actions p { color: var(--muted); font-size: 13px; }
 
   section { padding: 88px 0; border-top: 1px solid var(--line); }
 
@@ -614,7 +613,7 @@
       <div class="faq">
         <details>
           <summary>How easy is it to build?</summary>
-          <p>No soldering and no tools: it's basically an all-in-one board. The camera needs to be plugged in, and the <a href="assemble/">animated guide</a> shows it step by step. Building from start to end takes less than 2 minutes.</p>
+          <p>No soldering and no tools: it's basically an all-in-one board. The camera needs to be plugged in, and the <a href="assemble/">animated guide</a> shows it step by step. Once you have the parts, putting it together takes a couple of minutes.</p>
         </details>
         <details>
           <summary>Can data leak over the USB cable?</summary>
@@ -630,7 +629,7 @@
         </details>
         <details>
           <summary>Is the device ready for post-quantum signatures?</summary>
-          <p>There is no consensus yet on what will replace the signatures bitcoin uses today, so this is based on what is known today. One scheme being drafted is SHRINCS: signatures made from hashes only, 5,777 bytes each where today's is 64. Signing with unoptimized SHRINCS on Goldfish and transferring the signature by QR code have both been tested, and each takes 10 to 20 seconds. It is a test, not part of the released firmware. <a href="blog/post-quantum-signatures-on-goldfish/">More in the blog</a>.</p>
+          <p>There is no consensus yet on what will replace the signatures bitcoin uses today, so this is based on what is known today. One scheme being drafted is SHRINCS: signatures made from hashes only, 5,777 bytes each where today's is 64. In tests, signing with SHRINCS on Goldfish takes about 11 seconds, and sending the signature back by QR code takes 10 to 20 seconds. It is a test, not part of the released firmware. <a href="blog/post-quantum-signatures-on-goldfish/">More in the blog</a>.</p>
         </details>
         <details>
           <summary>What stays in memory, and when is it gone?</summary>
