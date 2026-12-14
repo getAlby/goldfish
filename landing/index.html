@@ -175,13 +175,12 @@
   .hero .sub { color: var(--muted); font-size: clamp(17px, 2.2vw, 20px); margin: 20px auto 0; max-width: 48ch; text-wrap: balance; }
   /* What isn't inside: an outline icon in a soft circle, struck through in orange */
   .absent { list-style: none; padding: 0; margin: 30px auto 8px; display: grid; grid-template-columns: repeat(4, 160px); justify-content: center; gap: 16px; }
-  .absent li { white-space: nowrap; display: grid; justify-items: center; align-content: start; gap: 12px; font-size: 14px; font-weight: 600; color: var(--text); line-height: 1.3; text-align: center; }
+  .absent li { white-space: nowrap; display: grid; justify-items: center; align-content: start; gap: 12px; font-size: 15px; color: var(--muted); line-height: 1.3; text-align: center; }
   .absent svg { width: 56px; height: 56px; padding: 14px; box-sizing: content-box; border-radius: 50%; background: var(--raised); color: var(--muted); }
   .absent .x { stroke: var(--fish); stroke-width: 3; }
   @media (max-width: 760px) {
     .hero .sub br { display: none; }
     .absent { grid-template-columns: repeat(2, 150px); gap: 20px 14px; }
-    .absent li { font-size: 13px; }
     .absent svg { width: 40px; height: 40px; padding: 12px; }
   }
   .cta {
@@ -191,14 +190,11 @@
   }
   .cta:active { transform: scale(.98); }
   .cta svg { width: 18px; height: 18px; }
-  .status {
-    display: inline-flex; gap: 10px; align-items: baseline; text-align: left; margin-top: 44px; padding: 10px 16px;
-    border: 1px solid var(--line); border-radius: 12px; color: var(--muted); font-size: 15px; max-width: 56ch;
-  }
-  .status b {                  /* the hero's small tag */
-    background: var(--raised); color: var(--text); font-size: 12px; font-weight: 600; letter-spacing: .08em;
-    text-transform: uppercase; padding: 2px 8px; border-radius: 6px; white-space: nowrap;
-  }
+  /* the hero's button, with the open-source line beside it (under it on phones) */
+  .actions { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 16px 20px; margin-top: 32px; }
+  .actions .cta { margin-top: 0; }
+  .actions p { color: var(--muted); font-size: 15px; }
+  @media (max-width: 760px) { .actions { flex-direction: column; } }
 
   section { padding: 88px 0; border-top: 1px solid var(--line); }
 
@@ -446,11 +442,13 @@
       <li><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18.5a21.5 21.5 0 0 1 30 0M12.5 24.5a13.5 13.5 0 0 1 19 0M18 30.5a5.5 5.5 0 0 1 8 0"/><path class="x" d="M8 38L36 6"/></svg><span>No Wi-Fi or Bluetooth</span></li>
       <li><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="12" y="12" width="20" height="20" rx="4"/><path d="M18 12V7m8 5V7M18 37v-5m8 5v-5M12 18H7m5 8H7m30-8h-5m5 8h-5"/><path class="x" d="M8 38L36 6"/></svg><span>No secret chip</span></li>
     </ul>
-    <a class="cta" href="parts/">
-      Get yours
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
-    </a>
-    <div><p class="status"><b>Open source</b><span>Don't trust, <a href="#verify">verify</a>.</span></p></div>
+    <div class="actions">
+      <a class="cta" href="parts/">
+        Get yours
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+      </a>
+      <p>Open source. Don't trust, <a href="#verify">verify</a>.</p>
+    </div>
   </div>
 
   <section id="how">
