@@ -198,6 +198,7 @@ def source():
             "Goldfish   /   Less to trust.\n\n"
             "Open marketing/film/exports/Goldfish-Studio.blend for the five 3D scenes.\n"
             "Use marketing/film/README.md to rebuild the motion graphics, mix and edits.\n"
+            "For quick text changes, open the separate Goldfish-Edit.zip timeline package.\n"
             "The public demo card must never be used for funds.\n"
             "This private production archive includes the two ElevenLabs music inputs for the edits.\n"
             "For sharing, use the finished videos instead.\n",

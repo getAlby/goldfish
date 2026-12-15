@@ -15,6 +15,8 @@ The first frame pairs the lit signer with “Less to trust.” As Goldfish turns
 | `Goldfish-Orbit-Alpha.webm` | Transparent VP9 loop for compatible web players |
 | `Goldfish-Cover.jpg`, `Goldfish-Portrait-Cover.jpg`, `Goldfish-On-Purpose-Cover.jpg` | Covers for the three edits |
 | `Goldfish-Device-Clean.jpg`, `Goldfish-Parts-Clean.jpg`, `Goldfish-Cases-Clean.jpg` | 4K stills without titles |
+| `Goldfish-Edit.zip` | Private Blender timelines, 57 editable titles and separate music and effects for all three cuts |
+| `Goldfish-Clean-4K.mov` | ProRes 422 HQ for recutting, with brand marks and effects only |
 | `Goldfish-Studio.blend` | Five editable 3D scenes with packed images, cameras and markers |
 | `Goldfish-Audio.zip` | Private 24-bit full mixes plus separate, synchronized music and effects for all three edits |
 | `Goldfish-Source.zip` | Private production files with Blender project, code and inputs |
@@ -23,7 +25,15 @@ The three edits use stereo AAC at 48 kHz. The titles carry the story when muted.
 
 The source ZIP contains the Blender project and the inputs for rebuilding the films. The final videos and the intermediate frame sequences are separate.
 
-### In Blender
+### Change a headline or recut the film
+
+Extract `Goldfish-Edit.zip` and open `Goldfish Edit.blend` in Blender 5.1.1. Choose a scene in the top bar. The three timelines use finished picture tracks, so changing a line or remixing the audio takes no 3D rendering. Each timeline starts at frame 1. Select the text strip above Picture, open the Strip tab and edit the Text field. Press N over the timeline if the sidebar is hidden. Render Animation outputs an MP4 under `Renders/`.
+
+The project keeps media paths relative. Keep `Media/` beside the Blender file when moving it. Each picture track includes the screens, brand marks and particle effects. The native titles closely match the master, with slight differences in letter spacing. Use the script-based finish below for exact tracking or the full 4K master.
+
+For other editors, the clean 4K movie has a synchronized 24-bit effects track. Add Music from the widescreen audio folder at the start of the clip to restore the score. Mute the movie audio if you use Full mix instead.
+
+### Change the 3D animation
 
 Open `exports/Goldfish-Studio.blend` in Blender 5.1.1. Switch scenes in the top bar and use the timeline markers to select a shot. The studio opens on the assembled device in camera view. One Blender unit equals 10 mm. The screen uses a padded atlas of simulator captures. The LCD shader adds a subtle 240 × 320 pixel grid in the close-up of the slider. All animation is keyed and runs without scripts.
 
@@ -89,7 +99,13 @@ python deliver.py social
 
 python build_studio.py
 python deliver.py source
+
+# Optional editorial files, using the rendered sequences and audio stems above
+python edit_media.py create
+python edit_media.py clean
 ```
+
+The `create` command makes the three clean HD plates, records the timing of each title and builds editable Blender strips with the fonts packed. To adjust the timeline construction without regenerating the picture tracks, edit `build_edit.py` and run `python edit_media.py assemble`. The `clean` command makes the 4K ProRes movie. Use `python edit_media.py clean --test` for a ten-frame codec check in `work/`.
 
 For title or score changes, rerun the matching finish and delivery steps with the existing plates. The scripts use zero-based frame numbers. `timeline.py` maps both edits, `finish.py` and `portrait.py` set type, and `score.py` conforms the beat and automates the drop at 28.64 s or 19.64 s.
 
