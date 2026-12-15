@@ -35,6 +35,30 @@ Copy rule until mainnet activation: say "SHRINCS support (signet)", never
 
   The accelerator output is byte-identical to software. It can't load a
   midstate, so each hash is 2 blocks.
+- **Same board, measured independently:** kdmukai's
+  [post-quantum-signature-benchmarks](https://github.com/kdmukAI-bot/post-quantum-signature-benchmarks)
+  (`6e4b4b9`, 2026-12-15; made by an AI agent for SeedSigner-class boards, not
+  independently reviewed) times SPHINCS+ 2^40, the same parameters as the
+  draft's stateless path, on the Waveshare RP2350-Touch-LCD-2 at 150 MHz.
+  Every faster build signs byte-identically to the plain one:
+
+  | Build | Sign | What it adds | RAM it costs |
+  |---|---|---|---|
+  | Portable C | 37.1 s | | |
+  | SDK accelerator driver | 10.3 s | ≈ our hook (11.3 s bare, 13.2 s in the module) | |
+  | Registers directly, hot code in SRAM, -O3 | 7.71 s | | ~39 KB SRAM for code |
+  | Optimized, one core | 2.93 s | keeps the 512 top-tree leaves (17% fewer hashes); drives the accelerator from the signing loops (~311 cycles per hash, floor ~290) | + 8 KB per key |
+  | Optimized, two cores | 2.61 s | core 1 hashes ~15% of the leaves in software | + ~22.5 KB static |
+
+  Their other findings that matter here: two cores both going through the
+  one accelerator are slower than one (it's shared); their stateless signing
+  peaks at 4,224 B of stack and 5,792 B of heap (ours: 2.1 KB stack after
+  sizing `slh_var.h`); keygen 1.06–1.24 s at level 3; verify 7.2 ms. For
+  comparison they cite COLDCARD at 4.55 s and portable-C builds on Jade Plus
+  (43.3 s) and Trezor Safe (53.5 s). The fast builds aren't reviewed for side
+  channels (their footnote lists known variable-time points), and the SRAM
+  figures are for code that our ~92 KB app heap and static data would have
+  to fit around.
 - **Deployment:** the draft puts SHRINCS in a new Tapscript leaf version 0xC2
   (CHECKSIGMUX) under P2TR or P2MR (BIP-360). Goldfish today signs only segwit v0.
 - **Live networks:** no Bitcoin signet runs SHRINCS or 0xC2. Bitcoin Inquisition
@@ -71,10 +95,24 @@ Copy rule until mainnet activation: say "SHRINCS support (signet)", never
       event callback. Measure the margin in the real UI
 - [ ] `sf_root`: WOTS+C keygen (SHRINCS/libshrincs, MIT, formally verified);
       measure the depth-0 stateful tree that only ever signs stateless
-- [ ] Hook overhead: 13.2 s against 11.3 s in the bare bench (per-call cost
-      around the accelerator); then the second core in software beside it, DMA,
-      a higher clock
-- [ ] Progress screen for a ~13 s signature per input (one plain sentence)
+- [ ] Speed, in the order the RP2350 benchmark above shows pays off (each
+      step checked byte for byte against the spec vectors, and kept only if
+      the RAM fits):
+      1. Hook overhead: 13.2 s against 11.3 s bare and 10.3 s through the SDK
+         driver; register-level access, the hash loop in SRAM (their level 3:
+         7.71 s). Move only the hot loop, not the 39 KB they did
+      2. Drive the accelerator from inside the signing loops instead of one
+         call per hash (their `harness/pico/sha256_rphw.h`,
+         `docs/knowledge/rp2350-sha256-accelerator-*.md`)
+      3. Keep the 512 top-tree leaves for the loaded key (8 KB, public values,
+         RAM only, gone on wipe): 17% fewer hashes
+      4. Core 1 hashing some leaves in software beside the accelerator only
+         if it's worth ~22.5 KB; never both cores on the accelerator
+      Target ~3 s per input (their 2.93 s on one core). A higher clock comes after
+- [ ] Side channels: read their list of variable-time points before taking
+      any of their optimized code
+- [ ] Progress screen for a signature per input (one plain sentence); its
+      length depends on the speed work above (13 s now, ~3 s possible)
 
 ### Firmware and Dove: Taproot (the long pole)
 
@@ -124,7 +162,7 @@ Copy rule until mainnet activation: say "SHRINCS support (signet)", never
 ### Optech event, Jan 26–27
 
 - [ ] Register
-- [ ] Bring the board demo (11 s stateless signature over QR)
+- [ ] Bring the board demo (a stateless signature over QR, as fast as the speed work above gets it)
 - [ ] Questions: seed derivation standard and structure for stateless-only
       signers; PSBT fields for 0xC2 and SHRINCS; watch-only key export; P2TR
       with NUMS or P2MR
@@ -141,6 +179,7 @@ Copy rule until mainnet activation: say "SHRINCS support (signet)", never
 - [PBJ: Bitcoin's Post-Quantum Future](https://podcasts.apple.com/us/podcast/bitcoins-post-quantum-future/id1804198027?i=1000805779059)
 - [SHRINCS/shrincs-bip](https://github.com/SHRINCS/shrincs-bip) (SHRINCS.md, leaf-version-0xC2.mediawiki)
 - [SHRINCS/libshrincs](https://github.com/SHRINCS/libshrincs)
+- [kdmukAI-bot/post-quantum-signature-benchmarks](https://github.com/kdmukAI-bot/post-quantum-signature-benchmarks) (report: [kdmukai-bot.github.io/post-quantum-signature-benchmarks](https://kdmukai-bot.github.io/post-quantum-signature-benchmarks/))
 - [pq-code-package/slhdsa-c](https://github.com/pq-code-package/slhdsa-c)
 - [Blockstream: hardware wallets and post-quantum signatures](https://blog.blockstream.com/hardware-wallets-post-quantum-signatures/)
 - [BlockstreamResearch/shrincs-simplicity-verifier](https://github.com/BlockstreamResearch/shrincs-simplicity-verifier)
