@@ -105,6 +105,14 @@ def posters():
         print(dest)
 
 
+def cover():
+    """Render a lightweight copy of the opening frame for the repository."""
+    dest = Path("out/Goldfish-Cover.jpg")
+    dest.parent.mkdir(exist_ok=True)
+    Image.fromarray(frame(0, "uhd", 1920)).save(dest, quality=92, optimize=True, subsampling=0)
+    print(dest)
+
+
 def vertical():
     img = Image.fromarray(portrait(0, "mobile", 1080))
     img.save(OUT / "Goldfish-Portrait-Cover.jpg", quality=96, subsampling=0, optimize=True)
@@ -176,6 +184,7 @@ def source():
         ROOT / "marketing/renders/assets/word_card.png",
         ROOT / "firmware/sim/samples/mainpsbt_happy_gold_fish_base64.png",
         HERE / "README.md",
+        HERE / "out/Goldfish-Cover.jpg",
         HERE / "requirements.txt",
         HERE / "work/music/Break.mp3",
         HERE / "work/music/Click.mp3",
@@ -214,6 +223,7 @@ if __name__ == "__main__":
     functions = {
         "hd": hd,
         "posters": posters,
+        "cover": cover,
         "vertical": vertical,
         "social": social,
         "audio": audio,

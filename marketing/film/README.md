@@ -1,8 +1,14 @@
 # Goldfish · Less to trust.
 
+![Goldfish with its screen on and the orange case visible beside the words “Less to trust.”](out/Goldfish-Cover.jpg)
+
+[Opening frame](out/Goldfish-Cover.jpg) · [English descriptions](descriptions/Goldfish.en.vtt)
+
 The first frame pairs the lit signer with “Less to trust.” As Goldfish turns, the view moves past its new lens collar to the board, camera and case. A die rolls out of frame as the handwritten backup slides in. The rear camera lines up with a transaction QR, then the screen turns towards us for review and signing. Unplugging cuts the music. Four case colours return on the downbeat and the Goldfish mark assembles from 22 moving pieces.
 
 ## Watch and edit
+
+The repository includes the Blender scene generators, simulator artwork, typography, sound effects, mix instructions and English video descriptions. The high-resolution frame sequences, private music inputs and editing packages stay outside Git. The table lists the files generated for production.
 
 | File in `exports/` | Use |
 | --- | --- |
@@ -86,7 +92,7 @@ Review `work/check-titles/`. For a full rebuild with music, render one sequence 
 python shoot.py --folder uhd --width 3840 --samples 24
 python mark.py --folder uhd --width 3840 --samples 24
 python finish.py --folder uhd --width 3840 --crf 15 --preset medium --output exports/Goldfish-4K.mp4
-python deliver.py hd posters
+python deliver.py hd posters cover
 
 python shoot.py --portrait --folder mobile --width 1080 --samples 24
 python mark.py --portrait --folder mobile --width 1080 --samples 24
