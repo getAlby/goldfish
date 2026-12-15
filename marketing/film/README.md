@@ -21,6 +21,8 @@ The first frame pairs the lit signer with “Less to trust.” As Goldfish turns
 | `Goldfish-Audio.zip` | Private 24-bit full mixes plus separate, synchronized music and effects for all three edits |
 | `Goldfish-Source.zip` | Private production files with Blender project, code and inputs |
 
+Use the 1080p film for a [regular X upload](https://help.x.com/en/using-x/x-videos). The HD encode limits video bursts and the verification step measures the busiest second with audio against 25 Mbps. Frame zero shows the lit device, logo and headline. The logo and both lines stay still for 2.4 seconds as the device moves, then fade out before the lens close-up. The platform may select another frame. Where a cover upload is available, choose the matching JPEG.
+
 The three edits use stereo AAC at 48 kHz. The titles carry the story when muted. The English WebVTT descriptions in `descriptions/` include the essential actions and sound cues. Use `Goldfish.en.vtt` with either widescreen size.
 
 The source ZIP contains the Blender project and the inputs for rebuilding the films. The final videos and the intermediate frame sequences are separate.
@@ -119,7 +121,7 @@ python qc.py exports/Goldfish-On-Purpose.mp4
 python qc.py exports/Goldfish-Orbit.mp4 exports/Goldfish-Orbit-Alpha.mov exports/Goldfish-Orbit-Alpha.webm
 ```
 
-The check decodes the edits, measures loudness and peaks, tests the unplug pause, looks for blank or stuck frames, and compares decoded QR bytes to the simulator input and eight primary output fragments. The 15-second spot joins at review, so it only tests the output fragments. It also checks the orbit join against neighbouring motion and decodes each transparent format’s alpha channel.
+The check decodes the edits, checks all 72 opening frames for title movement or flicker in the widescreen and portrait cuts, measures loudness and peaks, tests the unplug pause, looks for blank or stuck frames, and compares decoded QR bytes to the simulator input and eight primary output fragments. The 15-second spot joins at review, so it only tests the output fragments. It also checks the orbit join against neighbouring motion and decodes each transparent format’s alpha channel.
 
 ## Production notes
 

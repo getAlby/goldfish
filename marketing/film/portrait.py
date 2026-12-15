@@ -6,6 +6,7 @@ from math import cos, pi, sin
 from pathlib import Path
 
 import cv2 as cv
+import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 from finish import (
@@ -73,9 +74,19 @@ def headings(im, i, t):
         type_line(im, txt, y, size, color, t, start, end, **options)
 
     if i in (0, 1):
-        brand(im, "lockup-dark", 540, 190, 590, 1 - ease(2.46, 2.79, t))
-        line("Less to trust.", 365, 97, WHITE, -1, 2.75)
-        line("A bitcoin signer with no stored keys.", 445, 46, MIST, -1, 2.69, face=BODY, track=-0.027)
+        brand(im, "lockup-dark", 540, 190, 590, 1 - ease(2.39, 2.65, t))
+        line("Less to trust.", 365, 97, WHITE, -1, 2.65, rise=0)
+        line(
+            "A bitcoin signer with no stored keys.",
+            445,
+            46,
+            MIST,
+            -1,
+            2.61,
+            face=BODY,
+            track=-0.027,
+            rise=0,
+        )
     elif i == 3:
         line("Board and camera.", 240, 80, INK, 4.01, 5.91)
         line("About $20.", 330, 83, TANGERINE, 4.14, 5.91)
@@ -194,7 +205,10 @@ def portrait(n, source="mobile", width=1080):
         layer = Image.open(Path("work") / source / f"{n:04}.png").convert("RGBA")
         if layer.size != (width, h):
             layer = layer.resize((width, h), Image.Resampling.LANCZOS)
-        im = headings(composite(bg, layer, i, st, stream), i, t)
+        im = composite(bg, layer, i, st, stream)
+        if i in (0, 1):
+            return np.asarray(headings(Image.fromarray(grain(im, n)), i, t))
+        im = headings(im, i, t)
     else:
         im = closing(Image.fromarray(bg.clip(0, 255).astype("uint8")), t, source)
     return grain(im, n)

@@ -31,6 +31,24 @@ MONO = "jetbrains-mono-latin-500"
 BODY = "inter-latin-500"
 
 
+# Bound bursts in the 1080p upload even during the spin and the moving QR.
+# Leave headroom for audio and muxing under the 25 Mbps web upload limit.
+HD_UPLOAD = [
+    "-profile:v",
+    "high",
+    "-level:v",
+    "4.1",
+    "-refs",
+    "4",
+    "-bf",
+    "2",
+    "-maxrate:v",
+    "18M",
+    "-bufsize:v",
+    "5400k",
+]
+
+
 @lru_cache(maxsize=64)
 def font(size, family):
     return ImageFont.truetype(f"work/{family}.ttf", size)
@@ -286,22 +304,23 @@ def paired_line(im, t, words, accent, size, baseline, start, accent_in, end):
 
 def typography(im, idx, t):
     if idx in (0, 1):
-        offset = 14 * ease(0.0, 2.4, t) - 42 * ease(2.42, 2.86, t)
-        logo(im, "lockup-dark", 515 + offset, 394, 751, 1 - ease(2.44, 2.83, t))
-        tag(im, "Less to trust.", 138 + offset, 623, t, -1, 2.80, WHITE, size=124)
+        # Keep the entire cover locked to fixed coordinates through the opacity fade.
+        logo(im, "lockup-dark", 515, 394, 751, 1 - ease(2.39, 2.68, t))
+        label(im, "Less to trust.", 138, 623, 124, WHITE, -1, 2.66, t, rise=0, release=0.22)
         label(
             im,
             "A bitcoin signer with no stored keys.",
-            143 + offset,
+            143,
             732,
             46,
             MIST,
             -1,
-            2.72,
+            2.61,
             t,
             family=BODY,
             track=-0.029,
-            rise=21,
+            rise=0,
+            release=0.23,
         )
     elif idx == 3:
         # The price covers the board with its camera, without the case.
@@ -428,6 +447,9 @@ def frame(n, source="proxy", width=1920):
         if layers.width != width:
             layers = layers.resize((width, width * 9 // 16), Image.Resampling.LANCZOS)
         img = composite(bg, layers, idx, t)
+        if idx in (0, 1):
+            # Put grain only behind the locked artwork, including during the fade.
+            return np.asarray(typography(Image.fromarray(grain(img, n)), idx, t))
         img = typography(img, idx, t)
     else:
         img = Image.fromarray(bg.clip(0, 255).astype("uint8"))
@@ -494,6 +516,8 @@ def encode(args, render_frame=frame, length=LENGTH, height=None):
         "-threads",
         "6",
     ]
+    if (size, height) == (1920, 1080):
+        video.extend(HD_UPLOAD)
     meta = [
         "-metadata",
         "title=" + getattr(args, "title", "Goldfish | Less to trust."),

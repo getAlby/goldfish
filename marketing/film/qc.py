@@ -113,6 +113,68 @@ def qr_codes(path, mobile, spot=False):
     assert sequence[: len(expected)] == expected, "QR content or order changed"
 
 
+def check_upload(path):
+    """Measure worst rolling second including stereo audio in the 1080p sharing copy."""
+    data = subprocess.check_output(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_packets",
+            "-show_entries",
+            "packet=dts_time,size",
+            "-of",
+            "json",
+            path,
+        ]
+    )
+    packets = sorted((float(p["dts_time"]), int(p["size"])) for p in json.loads(data)["packets"])
+    first = total = peak = 0
+    for at, size in packets:
+        total += size
+        while packets[first][0] <= at - 1:
+            total -= packets[first][1]
+            first += 1
+        peak = max(peak, total)
+    print(f"Peak rolling second including audio  {peak * 8 / 1e6:.2f} Mbps")
+    assert peak * 8 < 25_000_000 and path.stat().st_size < 512_000_000
+
+
+def check_opening(path, mobile):
+    """The logo and both lines must stay put until the cover starts to fade."""
+    regions = (
+        [(210, 108, 870, 265), (255, 275, 825, 388), (130, 395, 950, 471)]
+        if mobile
+        else [(55, 148, 468, 248), (55, 250, 426, 329), (55, 334, 466, 390)]
+    )
+    cap = cv.VideoCapture(str(path))
+    samples = [[] for _ in regions]
+    refs = []
+    try:
+        for i in range(round(2.4 * FPS)):
+            ok, frame = cap.read()
+            assert ok
+            scale = frame.shape[1] / (1080 if mobile else 960)
+            for k, box in enumerate(regions):
+                l, t, r, b = [round(x * scale) for x in box]
+                band = cv.cvtColor(frame[t:b, l:r], cv.COLOR_BGR2GRAY)
+                center = band[3:-3, 3:-3]
+                if not i:
+                    ink = center > 140
+                    assert np.count_nonzero(ink) > center.size * 0.02, "missing opening artwork"
+                    refs.append((center.copy(), ink))
+                patch, ink = refs[k]
+                match = cv.matchTemplate(band, patch, cv.TM_CCOEFF_NORMED)
+                _, peak, _, location = cv.minMaxLoc(match)
+                assert location == (3, 3) and peak > 0.97, f"opening artwork {k} moved at frame {i}"
+                samples[k].append(float(center[ink].mean()))
+    finally:
+        cap.release()
+    spread = np.ptp(samples, axis=1)
+    print("Fixed opening logo and both lines,", len(samples[0]), "frames. Luma ranges", spread.round(2))
+    assert np.max(spread) < 5, "opening artwork flickered"
+
+
 def check_sound(path, mobile, spot=False):
     cmd = [
         "ffmpeg",
@@ -193,6 +255,10 @@ def inspect(path):
         sorted((int(i), round(float(changes[i]), 1)) for i in np.argsort(changes)[-12:]),
     )
     assert np.min(low) > 1, "possible blank frame"
+    if (w, h) == (1920, 1080):
+        check_upload(path)
+    if not is_spot:
+        check_opening(path, is_mobile)
     qr_codes(path, is_mobile, is_spot)
     check_sound(path, is_mobile, is_spot)
     meter = subprocess.run(

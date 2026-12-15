@@ -11,7 +11,7 @@ import numpy as np
 import soundfile as sf
 from PIL import Image
 
-from finish import background, composite, frame
+from finish import HD_UPLOAD, background, composite, frame
 from portrait import portrait
 from score import SR, master
 from spot import spot
@@ -68,6 +68,7 @@ def hd():
             "16",
             "-g",
             "60",
+            *HD_UPLOAD,
             "-color_primaries",
             "bt709",
             "-color_trc",

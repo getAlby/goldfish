@@ -147,25 +147,35 @@ def signed(t):
 
 
 def opening(t, vertical):
-    """The first frame doubles as the cover. Turn the lit signer over on the third beat."""
-    turn = ease5(2.06, 3.95, t)
+    """Start on the lit signer, rotate past its profile and push into the camera glass."""
+    turn = ease5(2.06, 3.32, t)
     glide = ease(0, 2.63, t)
-    dolly = ease5(2.76, 4.52, t)
-    tilt = -12 + 15 * glide + 10 * turn
-    heading = -34 + 32 * glide - 151 * turn
-    roll = -9 + 12 * glide + 14 * turn
+    travel = linear((t - 3.13) / 1.32)
+    push = ease5(2.63, 3.60, t)
+    tilt = mix(-12 + 15 * glide, 16 - 18 * travel, turn)
+    heading = mix(-34 + 32 * glide, -164 - 26 * travel, turn)
+    roll = mix(-9 + 12 * glide, 35 - 50 * travel, turn)
     if vertical:
-        look(11.25 + 0.53 * glide - 1.33 * dolly, 78, 1.19)
-        framed(hero, (0.50 + 0.035 * sin(1.55 * t), 0.575 - 0.075 * turn), (tilt, heading, roll))
-    else:
-        look(13.78 + 0.52 * glide + 0.37 * turn - 8.44 * dolly, 80, 1.17)
-        framed(
-            hero,
-            (0.738 - 0.246 * turn, 0.498 - 0.015 * sin(1.55 * t)),
-            (tilt, heading, roll),
-            (0, 0.70 * dolly, -0.75 * dolly),
+        far = 11.25 + 0.53 * glide
+        near = 1.42 + 0.59 * travel
+        xy = (
+            mix(0.50 + 0.035 * sin(1.55 * t), 0.552 - 0.122 * travel, turn),
+            mix(0.575, 0.488 + 0.04 * travel, turn),
         )
-    target(hero, (0, 0.15 + 0.33 * turn, 0.90 - 1.54 * turn))
+        aperture = mix(1.19, 0.61, push)
+        lens = mix(78, 92, push)
+    else:
+        far = 13.78 + 0.52 * glide
+        near = 1.49 + 0.58 * travel
+        xy = (
+            mix(0.738, 0.56 - 0.151 * travel, turn),
+            mix(0.498 - 0.015 * sin(1.55 * t), 0.48 + 0.096 * travel, turn),
+        )
+        aperture = mix(1.17, 0.59, push)
+        lens = mix(80, 92, push)
+    look(far * (near / far) ** push, lens, aperture)
+    framed(hero, xy, (tilt, heading, roll), (0, 0.48 * push, -0.602 * push))
+    target(hero, (0, mix(0.15, 0.48, turn), mix(0.90, -0.602, turn)))
     plug.location.y = 0
 
 
@@ -299,8 +309,12 @@ def camera(t, idx):
     if idx in (0, 1):
         opening(t, args.portrait)
         scr = "1_home"
-        a, b, c, d, e, f = 0.21, 0.49, 0.42, 0.65, 0.38, 0.095
-        ambient = 0.09
+        blend = ease(2.77, 3.43, t)
+        travel = linear((t - 3.13) / 1.32)
+        wide = (0.21, 0.49, 0.42, 0.65, 0.38, 0.095)
+        macro = (0.32, 0.12 + 0.31 * travel, 0.40, 0.32, 0.08, 0.40)
+        a, b, c, d, e, f = [mix(x, y, blend) for x, y in zip(wide, macro)]
+        ambient = mix(0.09, 0.095, blend)
     elif idx == 2:
         look(4.25 + 2.96 * v, 94, 0.48 + 0.32 * v)
         pose(shell, (26, 0, 0))
@@ -552,8 +566,8 @@ def lighting(f, idx, amb, ls, animate=False):
         lamp.data.energy = mult * base
     glint.data.energy = 0
     if idx in (0, 1):
-        u = f / 116
-        glint.data.energy = 31 * ease(0.53, 0.78, u) * (1 - ease(0.87, 1, u))
+        u = linear((f / FPS - 3.13) / 1.32)
+        glint.data.energy = 96 * ease(0, 0.21, u) * (1 - ease(0.68, 1, u))
         glint.location = (-3.7 + 7.7 * u, 1.1 - 0.7 * u, 4.0)
         glint.rotation_euler = (-glint.location).to_track_quat("-Z", "Y").to_euler()
         glint.rotation_euler.rotate_axis("Z", 0.43)
