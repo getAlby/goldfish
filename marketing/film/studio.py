@@ -158,8 +158,11 @@ def write_project(scene, path, name, start, end, hero):
         if not im.packed_file:
             im.pack()
         dest = "//textures/" + Path(im.filepath).name
+        # Clear the former absolute path from Blender's fixed-size filename fields.
         for packed in im.packed_files:
+            packed.filepath = "/" * len(packed.filepath.encode())
             packed.filepath = dest
+        im.filepath_raw = "/" * len(im.filepath_raw.encode())
         im.filepath_raw = dest
     path.parent.mkdir(parents=True, exist_ok=True)
     bpy.context.preferences.filepaths.save_version = 0

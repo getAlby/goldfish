@@ -16,6 +16,8 @@ stages = [
     ("Tall", "02   Portrait    •    9x16"),
     ("Feed", "03   On purpose    •    4x5"),
 ]
+if len(sys.argv) > 2:
+    stages = [(name, title) for name, title in stages if name in sys.argv[2:]]
 cues = {
     "Wide": [
         (0, "Less to trust"),
@@ -179,7 +181,8 @@ def make(meta, name, base, cal):
     pic.color_tag = "COLOR_05"
     pic.blend_type = "REPLACE"
     # Keep the picture as one continuous track. Split at markers to lift a single shot.
-    for index, title in enumerate(["Music", "Effects"]):
+    tracks = meta.get("tracks", ["Music", "Effects"])
+    for index, title in enumerate(tracks):
         audio = ed.strips.new_sound(
             title + "     /     " + meta["name"],
             str(media / (name + " " + title + ".wav")),
@@ -216,9 +219,10 @@ def make(meta, name, base, cal):
             s.transform.keyframe_insert("offset_y", frame=f)
             s.keyframe_insert("blend_alpha", frame=f)
     for j, caption in enumerate(
-        ["Music", "Effects", "Picture", "Titles 1", "Titles 2", "Titles 3", "Titles 4"]
+        [*tracks, *([""] * (2 - len(tracks))), "Picture", "Titles 1", "Titles 2", "Titles 3", "Titles 4"]
     ):
-        ed.channels[j + 1].name = caption
+        if caption:
+            ed.channels[j + 1].name = caption
     for n, title in cues[name]:
         base.timeline_markers.new(title, frame=n + 1)
     for s in ed.strips:
@@ -248,7 +252,7 @@ def make(meta, name, base, cal):
 scenes = []
 for name, title in stages:
     assert (ROOT / (name + ".json")).is_file(), (
-        "Run edit_media.py create to generate all three picture tracks first."
+        "Run edit_media.py create for the selected picture tracks first."
     )
     meta = json.loads((ROOT / (name + ".json")).read_text())
     scene = bpy.context.scene if not scenes else bpy.data.scenes.new(title)
@@ -278,12 +282,12 @@ for sc in scenes:
 memo = bpy.data.texts.new("Editing Goldfish")
 memo.write("""Goldfish   /   Less to trust.
 
-Choose the widescreen, portrait or feed edit in the scene menu.
+Use the timeline markers to jump between shots.
 Select a title in the timeline and edit the Text field in the Strip tab.
 If the sidebar is hidden, press N over the timeline.
 Its timing, movement, colour and font are already set.
 The picture includes the 3D motion, light, logo and particles.
-Music and effects are separate and start together at frame one.
+All audio tracks start at frame one.
 Use Render Animation to write a new cut to Renders. Keep the Media folder beside this file.
 These timelines use the public simulator. Never use the demo words with funds.
 The audio is included only for editing the Goldfish films.

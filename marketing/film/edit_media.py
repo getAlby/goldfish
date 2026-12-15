@@ -17,54 +17,95 @@ import portrait as v
 import spot
 from timeline import FPS, ease, out
 
-intro = """Goldfish   /   Less to trust.
-Editable video timelines
 
-Unzip this folder before opening Goldfish Edit.blend in Blender 5.1.1.
+def instructions(hd, separated):
+    selection = "01   Less to trust.    38 seconds    1920 × 1080"
+    if not hd:
+        selection += "\n02   Portrait          26 seconds    1080 × 1920"
+        selection += "\n03   On purpose.       15 seconds    1080 × 1350"
+    audio = (
+        "Music and Effects are separate tracks. Play them together at unity gain for the original mix."
+        if separated
+        else "The Mix track contains the complete stereo soundtrack from the release MP4."
+    )
+    return f"""Goldfish   /   Less to trust.
+Editable video project
+
+Extract the archive before opening Goldfish Edit.blend in Blender 5.1.1.
 Keep the Media folder beside the project. The fonts are packed.
 
-Choose a scene in the top bar
+{selection}
 
-01   Less to trust.    38 seconds    1920 × 1080
-02   Portrait          26 seconds    1080 × 1920
-03   On purpose.       15 seconds    1080 × 1350
-
-Each timeline starts at frame 1. Playback is 30 fps. Press Home over the
-timeline to see the full cut, then use the markers to find each beat.
+Playback is 30 fps from frame 1. Press Home over the timeline to see
+the full cut. Use the markers to jump to each beat.
 
 Change a line
 
 Select a text strip above Picture. Edit the Text field in the Strip tab.
-If the sidebar is hidden, press N over the timeline. Each line
-already has its font, colour, motion and fades. Check both ends of a
-longer replacement. Adjacent lines and the device stay where they are.
+If the sidebar is hidden, press N over the timeline. Each line already
+has its font, colour, motion and fades. Check both ends of a longer line.
+Native letter spacing can differ slightly from the final master.
 
 Recut or remix
 
-The Media folder contains three clean picture files in H.264. They include
-the 3D animation, product screens, lighting, particles and brand marks.
-The advertising headlines and web address are editable strips. Their
-spacing can differ slightly from the final master.
+The picture includes the 3D motion, screens, lighting, particles and brand marks.
+The advertising headlines and web address are editable strips.
+{audio}
+The sound starts at frame 1 and uses 48 kHz stereo, 24-bit PCM.
 
-The WAVs start in sync with their picture file. Music and Effects play
-together at unity gain for the final mix. Solo either one for a new edit.
-The sample rate is 48 kHz. Each file is stereo, 24-bit PCM.
-
-Use Save As to keep a copy of the project. Render Animation writes the
-selected scene to the Renders subfolder. To change the actual camera,
-case or other geometry, open the separate Goldfish-Studio.blend project.
+Use Save As to keep a copy. Render Animation writes the selected scene
+to the Renders subfolder. For changes to the camera or geometry, open
+the separate Goldfish-Studio.blend project.
 
 Source and use
 
-These are internal production assets. Use the finished films for sharing.
-The soundtrack was created with ElevenLabs Music v2.5 through BlockRun.
-The provider did not identify its underlying license tier.
+These files are for editing Goldfish. Share the finished video.
+The music was created with ElevenLabs Music v2.5 through BlockRun.
 https://elevenlabs.io/music-terms
 https://blockrun.ai/terms
 
 The recovery words and transaction come from the public Goldfish simulator.
 Never use the example seed to hold funds.
 """
+
+
+def audio_tracks(name, prefix, dest):
+    archive = Path("exports/Goldfish-Audio.zip")
+    if name == "Wide" and not archive.is_file():
+        # A fresh checkout contains the film with the complete mix, without private stems.
+        movie = Path("out/Goldfish-1080p.mp4")
+        if not movie.is_file():
+            raise FileNotFoundError(movie)
+        wav = dest / "Wide Mix.wav"
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-y",
+                "-i",
+                movie,
+                "-map",
+                "0:a:0",
+                "-t",
+                "38",
+                "-ar",
+                "48000",
+                "-ac",
+                "2",
+                "-c:a",
+                "pcm_s24le",
+                wav,
+            ],
+            check=True,
+        )
+        assert sf.info(wav).frames == 38 * 48000
+        return ["Mix"]
+    tracks = ["Music", "Effects"]
+    with ZipFile(archive) as audio:
+        for label in tracks:
+            (dest / f"{name} {label}.wav").write_bytes(audio.read(f"Goldfish-Audio/{prefix}/{label}.wav"))
+    return tracks
 
 
 def plate(name, root, wide, portrait, orbit, scale=1):
@@ -77,9 +118,7 @@ def plate(name, root, wide, portrait, orbit, scale=1):
     dest.mkdir(parents=True, exist_ok=True)
     file = dest / (name + ".mp4")
     temp = dest / ("." + file.name)
-    with ZipFile("exports/Goldfish-Audio.zip") as archive:
-        for label in ("Music", "Effects"):
-            (dest / f"{name} {label}.wav").write_bytes(archive.read(f"Goldfish-Audio/{prefix}/{label}.wav"))
+    tracks = audio_tracks(name, prefix, dest)
     titles = {}
     orig = w.label
 
@@ -197,7 +236,14 @@ def plate(name, root, wide, portrait, orbit, scale=1):
     for row in titles.values():
         ps = row["poses"]
         assert len(ps) == ps[-1][0] - ps[0][0] + 1, row["text"]
-    metadata = {"w": W, "h": H, "frames": N, "labels": list(titles.values()), "name": prefix}
+    metadata = {
+        "w": W,
+        "h": H,
+        "frames": N,
+        "labels": list(titles.values()),
+        "name": prefix,
+        "tracks": tracks,
+    }
     (root / (name + ".json")).write_text(json.dumps(metadata, ensure_ascii=False, indent=2))
     temp.replace(file)
     print(name, file.stat().st_size, len(titles), "headings", round(time.monotonic() - then, 2), "seconds")
@@ -312,13 +358,15 @@ def clean(folder, test=False):
     print(target, round(target.stat().st_size / 1e6, 1), "MB")
 
 
-def package(root, target):
+def package(root, target, cuts):
     """Keep the editor bundle separate from the three-dimensional scene sources."""
     temp = target.with_name("." + target.name)
     paths = [(root / "Goldfish Edit.blend", Path("Goldfish Edit.blend"))]
-    for n in ("Wide", "Tall", "Feed"):
-        for suffix in (".mp4", " Music.wav", " Effects.wav"):
-            relative = Path("Media") / (n + suffix)
+    for name in cuts:
+        meta = json.loads((root / (name + ".json")).read_text())
+        tracks = meta.get("tracks", ["Music", "Effects"])
+        for suffix in [".mp4", *(f" {label}.wav" for label in tracks)]:
+            relative = Path("Media") / (name + suffix)
             paths.append((root / relative, relative))
     for p in (
         Path("work/rethink-sans-latin-700.ttf"),
@@ -329,11 +377,11 @@ def package(root, target):
         paths.append((p, Path("Fonts") / p.name))
     prefix = Path("Goldfish Edit")
     with ZipFile(temp, "w", ZIP_DEFLATED, compresslevel=2) as out:
-        out.writestr(str(prefix / "Start here.txt"), intro)
+        out.writestr(str(prefix / "Start here.txt"), instructions(len(cuts) == 1, len(tracks) == 2))
         for source, dest in paths:
             out.write(source, prefix / dest)
     with ZipFile(temp) as z:
-        assert len(z.infolist()) == 15
+        assert len(z.infolist()) == 1 + len(paths)
         assert z.testzip() is None
     temp.replace(target)
     print(target, target.stat().st_size)
@@ -343,7 +391,8 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("action", choices=["create", "assemble", "clean"])
     p.add_argument("--root", type=Path)
-    p.add_argument("--wide", default="uhd")
+    p.add_argument("--wide")
+    p.add_argument("--hd", action="store_true", help="Build just the 38-second 1080p editing project.")
     p.add_argument("--portrait", default="mobile")
     p.add_argument("--orbit", default="orbit")
     p.add_argument(
@@ -352,13 +401,17 @@ if __name__ == "__main__":
         help="Use smaller source pictures for a draft edit, or ten frames for the ProRes encoding test.",
     )
     a = p.parse_args()
-    a.root = a.root or Path("work/edit-test" if a.test else "work/edit")
+    if a.action == "clean" and a.hd:
+        p.error("Use create --hd for the 1080p picture and timeline.")
+    a.wide = a.wide or ("wide-hd" if a.hd else "uhd")
+    a.root = a.root or Path("work/edit" + ("-hd" if a.hd else "") + ("-test" if a.test else ""))
+    cuts = ["Wide"] if a.hd else ["Wide", "Tall", "Feed"]
     Path("exports").mkdir(exist_ok=True)
     if a.action == "clean":
         clean(a.wide, a.test)
     else:
         if a.action == "create":
-            for key in ("Wide", "Tall", "Feed"):
+            for key in cuts:
                 plate(key, a.root, a.wide, a.portrait, a.orbit, 3 if a.test else 1)
-        subprocess.run([sys.executable, "build_edit.py", str(a.root)], check=True)
-        package(a.root, a.root / "Edit-test.zip" if a.test else Path("exports/Goldfish-Edit.zip"))
+        subprocess.run([sys.executable, "build_edit.py", str(a.root), *cuts], check=True)
+        package(a.root, a.root / "Edit-test.zip" if a.test else Path("exports/Goldfish-Edit.zip"), cuts)

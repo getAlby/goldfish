@@ -109,7 +109,8 @@ def cover():
     """Render a lightweight copy of the opening frame for the repository."""
     dest = Path("out/Goldfish-Cover.jpg")
     dest.parent.mkdir(exist_ok=True)
-    Image.fromarray(frame(0, "uhd", 1920)).save(dest, quality=92, optimize=True, subsampling=0)
+    folder = "uhd" if Path("work/uhd/0000.png").is_file() else "wide-hd"
+    Image.fromarray(frame(0, folder, 1920)).save(dest, quality=92, optimize=True, subsampling=0)
     print(dest)
 
 
@@ -195,6 +196,10 @@ def source():
         *sorted(HERE.glob("assets/*.webp")),
         *sorted(HERE.glob("assets/*.svg")),
     ]
+    for file in ("Goldfish-HD.blend", "Goldfish-1080p.mp4"):
+        release = HERE / "out" / file
+        if release.is_file():
+            items.append(release)
     fonts = ROOT / "companion/ui/fonts"
     for item in ("rethink-sans-latin-700", "inter-latin-500", "jetbrains-mono-latin-500"):
         items.append(fonts / (item + ".woff2"))

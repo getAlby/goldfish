@@ -3,3 +3,5 @@ exports/
 .DS_Store
 .venv/
 __pycache__/
+out/renders/
+out/textures/

@@ -492,8 +492,16 @@ def encode(args, render_frame=frame, length=LENGTH, height=None):
     ]
     if not track.is_file():
         raise FileNotFoundError(track)
+    if track.resolve() == dest.resolve():
+        raise ValueError("Choose a different output path from the source mix.")
     inputs += ["-i", str(track)]
-    opts = ["-c:a", "aac", "-b:a", "256k", "-ar", "48000"]
+    # An unchanged 38-second edit can reuse the finished MP4's AAC stream.
+    # Always take picture from the newly rendered frames, even in a small proof.
+    opts = ["-map", "0:v:0", "-map", "1:a:0"]
+    if track.suffix.lower() == ".mp4":
+        opts += ["-c:a", "copy"]
+    else:
+        opts += ["-c:a", "aac", "-b:a", "256k", "-ar", "48000"]
     video = [
         "-vf",
         "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=limited",
