@@ -39,7 +39,6 @@
   footer .wrap { display: flex; flex-wrap: wrap; gap: 40px 64px; justify-content: space-between; }
   footer .foot-brand { flex: 1 1 260px; max-width: 340px; }
   footer .foot-brand .brand { display: inline-flex; margin: 0 0 12px; }
-  footer .foot-tag { margin: 0 0 6px; font-size: 16px; font-weight: 600; line-height: 1.4; color: #14222B; }
   footer .foot-note { margin: 0; font-size: 14px; line-height: 1.5; color: #75858E; }
   footer .foot-cols { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 32px 64px; height: auto; }
   footer .foot-cols div { display: flex; flex-direction: column; gap: 10px; min-width: 120px; }
