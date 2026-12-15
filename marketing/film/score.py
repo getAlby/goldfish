@@ -65,10 +65,9 @@ def arrange_wide(src):
         src,
         LENGTH / FPS,
         [
-            (0, 14, 0),  # opening bass answer
-            (2, 8, 0.019),  # the lens turns into the front face
-            (4, 2, 0.025),  # drums alone for the board travelling past
-            (5.5, 6, 0.029),  # bass locks back in with the assembly
+            (0, 14.5, 0),  # start on the snare with the first frame
+            (2, 8.5, 0.019),
+            (4, 4.5, 0.025),  # keep the groove unbroken through the board and case
             (17.5, 16, 0.022),  # scan the unsigned QR
             (25.5, 24, 0.021),  # slide confirmed
             (31.5, 28, 0.011),  # four cases, cut to the final stab on the wordmark
@@ -77,10 +76,11 @@ def arrange_wide(src):
     low = shape(
         len(music),
         [
-            (0, 1),
-            (0.34, 0.91),
-            (0.82, 0.08),
-            (1.2, 0),
+            (0, 0.12),
+            (0.08, 0.38),
+            (0.30, 0.55),
+            (0.80, 0.03),
+            (1.20, 0),
             (23.31, 0),
             (23.58, 0.81),
             (24.8, 0.89),

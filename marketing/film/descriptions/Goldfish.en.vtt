@@ -1,16 +1,13 @@
 WEBVTT
 
-00:00:00.000 --> 00:00:02.700
-[Bass riff] Goldfish. Less to trust.
+00:00:00.000 --> 00:00:03.800
+[Funk beat] Goldfish. Less to trust.
 A bitcoin signer with no stored keys.
 
-00:00:02.700 --> 00:00:04.000
-The lens catches the light.
+00:00:03.800 --> 00:00:05.400
+From the lens to the board.
 
-00:00:04.000 --> 00:00:05.500
-A circuit board fills the shot.
-
-00:00:05.500 --> 00:00:07.500
+00:00:05.400 --> 00:00:07.500 line:4%
 Off-the-shelf board and camera.
 About $20.
 
@@ -23,7 +20,7 @@ USB-C power.
 
 00:00:10.500 --> 00:00:13.000
 [A die rattles.]
-New seed? Roll the dice.
+Create new keys with dice.
 
 00:00:13.000 --> 00:00:16.490
 Or scan your handwritten backup.
@@ -41,12 +38,12 @@ Check the amount and fee.
 00:00:21.460 --> 00:00:23.500
 Verify every address.
 
-00:00:23.500 --> 00:00:25.500
+00:00:23.500 --> 00:00:25.500 line:4%
 Slide to sign. [Click]
 
 00:00:25.500 --> 00:00:28.000
-Goldfish signs. Your wallet
-scans the QR and sends.
+Goldfish signs.
+The wallet scans the QR and sends.
 
 00:00:28.000 --> 00:00:29.480
 Unplug. [Music stops.]
@@ -58,6 +55,6 @@ It forgets. Your keys are never saved.
 [Beat returns.] Four cases spin.
 Open source.
 
-00:00:34.500 --> 00:00:38.000
+00:00:34.500 --> 00:00:38.000 line:4%
 Goldfish. Less to trust.
 goldfish.getalby.com · by Alby

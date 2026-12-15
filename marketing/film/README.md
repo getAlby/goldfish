@@ -1,77 +1,97 @@
 # Goldfish · Less to trust.
 
-![Goldfish with its screen on and the orange case visible beside the words “Less to trust.”](out/Goldfish-Cover.jpg)
+[![Goldfish with its screen on and the orange case visible beside the words “Less to trust.”](out/Goldfish-Cover.jpg)](out/Goldfish-1080p.mp4?raw=true)
 
-**[Download the HD Blender project](out/Goldfish-HD.blend?raw=true)** · [Opening frame](out/Goldfish-Cover.jpg) · [English descriptions](descriptions/Goldfish.en.vtt)
+**[Watch the 38-second launch film with music](out/Goldfish-1080p.mp4?raw=true)** · [Blender project](out/Goldfish-HD.blend?raw=true) · [Opening frame](out/Goldfish-Cover.jpg) · [English descriptions](descriptions/Goldfish.en.vtt)
 
-The first frame pairs the lit signer with “Less to trust.” As Goldfish turns, the view moves past its new lens collar to the board, camera and case. A die rolls out of frame as the handwritten backup slides in. The rear camera lines up with a transaction QR, then the screen turns towards us for review and signing. Unplugging cuts the music. Four case colours return on the downbeat and the Goldfish mark assembles from 22 moving pieces.
+The lit signer turns from its screen to its camera. The shot moves into the lens, cuts to the board and pulls back as the parts click together. A die rolls away as a handwritten backup slides in. Goldfish scans a transaction, displays the details for review and signs. Unplugging cuts the music. Four case colours return on the downbeat as the Goldfish mark assembles from 22 moving pieces.
 
-## Watch and edit
+## Share the film
 
-The repository includes the Blender scene generators, simulator artwork, typography, sound effects, mix instructions and English video descriptions. The high-resolution frame sequences, private music inputs and editing packages stay outside Git. The table lists the files generated for production.
+The finished [1080p MP4](out/Goldfish-1080p.mp4) is 1920 × 1080 at 30 fps, with stereo AAC at 48 kHz. The titles carry the story when muted. The [English WebVTT](descriptions/Goldfish.en.vtt) describes the action and key sounds.
 
-| File in `exports/` | Use |
-| --- | --- |
-| `Goldfish-4K.mp4` | 38-second master, 3840 × 2160 at 30 fps |
-| `Goldfish-1080p.mp4` | Full film for sharing, 1920 × 1080 |
-| `Goldfish-Portrait.mp4` | 26-second edit with its own camera framing, type and music, 1080 × 1920 |
-| `Goldfish-On-Purpose.mp4` | 15-second feed spot with a different ElevenLabs take, 1080 × 1350 |
-| `Goldfish-Orbit.mp4` | Eight-second silent loop, 1440 × 1440 |
-| `Goldfish-Orbit-Alpha.mov` | Transparent ProRes 4444 loop for editing |
-| `Goldfish-Orbit-Alpha.webm` | Transparent VP9 loop for compatible web players |
-| `Goldfish-Cover.jpg`, `Goldfish-Portrait-Cover.jpg`, `Goldfish-On-Purpose-Cover.jpg` | Covers for the three edits |
-| `Goldfish-Device-Clean.jpg`, `Goldfish-Parts-Clean.jpg`, `Goldfish-Cases-Clean.jpg` | 4K stills without titles |
-| `Goldfish-Edit.zip` | Private Blender timelines, 57 editable titles and separate music and effects for all three cuts |
-| `Goldfish-Clean-4K.mov` | ProRes 422 HQ for recutting, with brand marks and effects only |
-| `Goldfish-Studio.blend` | Five editable 3D scenes with packed images, cameras and markers |
-| `Goldfish-Audio.zip` | Private 24-bit full mixes plus separate, synchronized music and effects for all three edits |
-| `Goldfish-Source.zip` | Private production files with Blender project, code and inputs |
-
-Use the 1080p film for a [regular X upload](https://help.x.com/en/using-x/x-videos). The HD encode limits video bursts and the verification step measures the busiest second with audio against 25 Mbps. Frame zero shows the lit device, logo and headline. The logo and both lines stay still for 2.4 seconds as the device moves, then fade out before the lens close-up. The platform may select another frame. Where a cover upload is available, choose the matching JPEG.
-
-The three edits use stereo AAC at 48 kHz. The titles carry the story when muted. The English WebVTT descriptions in `descriptions/` include the essential actions and sound cues. Use `Goldfish.en.vtt` with either widescreen size.
-
-The source ZIP contains the Blender project and the inputs for rebuilding the films. The final videos and the intermediate frame sequences are separate.
-
-### Change a headline or recut the film
-
-Extract `Goldfish-Edit.zip` and open `Goldfish Edit.blend` in Blender 5.1.1. Choose a scene in the top bar. The three timelines use finished picture tracks, so changing a line or remixing the audio takes no 3D rendering. Each timeline starts at frame 1. Select the text strip above Picture, open the Strip tab and edit the Text field. Press N over the timeline if the sidebar is hidden. Render Animation outputs an MP4 under `Renders/`.
-
-The project keeps media paths relative. Keep `Media/` beside the Blender file when moving it. Each picture track includes the screens, brand marks and particle effects. The native titles closely match the master, with slight differences in letter spacing. Use the script-based finish below for exact tracking or the full 4K master.
-
-For other editors, the clean 4K movie has a synchronized 24-bit effects track. Add Music from the widescreen audio folder at the start of the clip to restore the score. Mute the movie audio if you use Full mix instead.
-
-### Change the 3D animation
-
-Open [Goldfish-HD.blend](out/Goldfish-HD.blend?raw=true) in Blender 5.1.1 for the two widescreen scenes. The extended studio generated by `python build_studio.py` also includes the optional portrait and orbit scenes. Switch scenes in the top bar and use the timeline markers to select a shot. The studio opens on the assembled device in camera view. One Blender unit equals 10 mm. The screen uses a padded atlas of simulator captures. The LCD shader adds a subtle 240 × 320 pixel grid in the close-up of the slider. All animation is keyed and runs without scripts.
-
-| Scene | Inclusive frames | Role |
-| --- | --- | --- |
-| 01 Widescreen | 0–1034 | Product and props |
-| 02 Widescreen logo | 1020–1068 | Overlapping 3D logo pass |
-| 03 Portrait | 0–674 | Reframed product shots |
-| 04 Portrait logo | 1035–1068 | Subtract 360 to place these in the portrait cut |
-| 05 Continuous orbit | 0–239 | Repeat at frame 0, with no duplicate frame |
-
-The studio renders transparent PNGs. The Python finish adds the studio backgrounds, shadows, lettering, particles, logo transition and score. For new shots, change `stage.py` and `shoot.py` or render your edited scene into a fresh frame folder. `build_studio.py` rebuilds the entire Blender file, so save manual edits under a different name.
+Frame zero shows the lit device, logo and headline. The logo and both lines stay fixed for 2.4 seconds as the device moves, then fade out before the lens close-up. The [regular X uploader](https://help.x.com/en/using-x/x-videos) may select another frame. Where a cover upload is available, choose the [matching JPEG](out/Goldfish-Cover.jpg).
 
 ## Rebuild locally
 
-From the checkout or extracted archive, work in `marketing/film`. The tested environment used Python 3.13, the Blender Python module, FFmpeg and ffprobe 8.0, and rsvg-convert from librsvg 2.61.3. FFmpeg needs the libx264 and libvpx encoders.
+From the checkout or extracted archive, work in `marketing/film`. The tested environment used Python 3.13, the Blender 5.1.1 Python module, FFmpeg and ffprobe 8.0, and rsvg-convert from librsvg 2.61.3. FFmpeg needs the libx264 encoder.
 
 ```sh
 python3.13 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 python prepare.py
-python foley.py
+python qc.py out/Goldfish-1080p.mp4
 ```
 
-This is enough to render the full 3D scenes, stills, orbit and any individual frame with titles. A code-only checkout also produces the synced hardware and interface sounds. To review a complete widescreen edit without the private music, add `--audio work/foley.wav` to the `finish.py` command and use a different output filename. The portrait equivalent is `--audio work/foley-portrait.wav`.
+The check decodes the film and tests the logo, headline and subtitle for movement and flicker in all 72 opening frames. It measures the busiest second with audio against the 25 Mbps limit, tests the unplug pause, looks for blank or stuck frames, and compares the QR data with the simulator transaction and all eight primary signed fragments.
 
-The private source ZIP includes both ElevenLabs instrumentals in `marketing/film/work/music/`. To rebuild the released mixes, use these files or specify their locations with `--take /path/to/Break.mp3` on the first command and `--take /path/to/Click.mp3` on the second.
+### Render the picture
+
+For a quick check, render individual frames and inspect `work/check-titles/`.
 
 ```sh
+python shoot.py --folder check --width 960 --samples 8 --frames 0,115,191,410,483,544,803,865,993
+python finish.py --folder check --width 960 --frames 0,115,191,410,483,544,803,865,993
+```
+
+To rebuild the 38-second film, render the product pass and logo into the same folder. Cycles uses a supported GPU when available. Add `--cpu` to the 3D commands for CPU rendering. The renderers skip completed frames. After changing a scene, choose a fresh folder or add `--force` for the frames to replace.
+
+```sh
+python shoot.py --folder wide-hd --width 1920 --samples 18
+python mark.py --folder wide-hd --width 1920 --samples 18
+python finish.py --folder wide-hd --width 1920 --crf 17 --preset slow --audio out/Goldfish-1080p.mp4 --output exports/Goldfish-1080p.mp4
+python qc.py exports/Goldfish-1080p.mp4
+```
+
+The finish step takes picture from the newly rendered frames and copies the original AAC stream from the release. Keep the 38-second timing to preserve sync. The scripts run offline and require no paid calls. For a review with only the hardware and interface sounds, run `python foley.py` and substitute `--audio work/foley.wav`. Run `python deliver.py cover` to refresh the repository JPEG if the opening changes.
+
+### Edit the headlines in Blender
+
+Once the HD frames and logo exist, build an editable 1080p timeline.
+
+```sh
+python edit_media.py create --hd
+```
+
+Extract `exports/Goldfish-Edit.zip` and open `Goldfish Edit.blend` in Blender 5.1.1. Keep the Media folder beside the project. Press Home over the timeline to see the full cut, then use the markers to jump to a shot. The fonts are packed.
+
+The picture track includes the screens, brand marks and particles. All 28 text strips can be edited without rendering the 3D animation again. Select a strip above Picture, open the Strip tab and edit the Text field. Press N over the timeline if the sidebar is hidden. Render Animation outputs an MP4 under `Renders/`. Native letter spacing can differ slightly from the master. For exact tracking, edit `finish.py` and run the finish step again.
+
+The repository build uses the finished stereo mix. If the private `exports/Goldfish-Audio.zip` is present, the timeline uses separate 24-bit Music and Effects tracks. Both start at frame 1. Play them together at unity gain for the original mix.
+
+### Edit the 3D scenes
+
+Open [Goldfish-HD.blend](out/Goldfish-HD.blend?raw=true) in Blender 5.1.1. The two HD scenes include the device, materials, moving camera, lighting, simulator screens and animated logo. The textures are packed. Choose a scene in the top bar and use the timeline markers to select a shot. The soundtrack and final titles are in the finished MP4.
+
+To regenerate the two scenes from code, run `python build_studio.py --hd` after the setup steps. The new file goes in `exports/`.
+
+One Blender unit equals 10 mm. The LCD uses an atlas of simulator captures and a 240 × 320 pixel grid in the close-up of the slider. The animated scenes are keyed and run without Python drivers. They render transparent PNGs. The Python finish adds the studio backgrounds, shadows, lettering, particles, logo transition and score.
+
+| Scene | Inclusive frames | Role |
+| --- | --- | --- |
+| 01 Widescreen | 0–1034 | Product and props, 1920 × 1080 |
+| 02 Widescreen logo | 1020–1068 | Overlapping 3D logo pass, 1920 × 1080 |
+
+The two HD scenes write PNG sequences to `renders/01/` and `renders/02/` beside the Blender file. To use them with the finish command, put the device frames in `work/wide-hd/` and the logo frames in `work/wide-hd-logo/`. The scripts use zero-based frame numbers. The editable video timeline starts at frame 1. The source of the camera motion is `shoot.py`, the geometry and lighting live in `stage.py` and `hardware.py`, and `timeline.py` sets the cut points.
+
+<details>
+<summary>Optional production formats and private audio workflow</summary>
+
+The release in this folder is the 1080p widescreen film. The following commands are for producing other formats or rebuilding the original audio stems. The music inputs and intermediate frames stay outside Git.
+
+Run `python build_studio.py` without the HD flag to generate the extended studio. It adds these scenes to the two listed above.
+
+| Scene | Inclusive frames | Role |
+| --- | --- | --- |
+| 03 Portrait | 0–674 | Optional tall camera |
+| 04 Portrait logo | 1035–1068 | Subtract 360 to place these in the tall edit |
+| 05 Continuous orbit | 0–239 | Repeat at frame 0, with no duplicate frame |
+
+The private source ZIP includes both ElevenLabs instrumentals in `marketing/film/work/music/`. To rebuild the mixes, use these files or specify their locations with `--take /path/to/Break.mp3` on the first command and `--take /path/to/Click.mp3` on the second.
+
+```sh
+python foley.py
 python score.py
 python spot.py --mix
 python deliver.py audio
@@ -79,20 +99,13 @@ python deliver.py audio
 
 The edits are specific to these performances. The scripts work offline and make no paid requests. The music edits and separate effects tracks appear in `work/` as 32-bit float WAVs. The finished mixes are `score.wav`, `score-portrait.wav` and `score-spot.wav` at 24-bit PCM. The video encoders also accept the corresponding `Full mix.wav` from the audio ZIP via `--audio`.
 
-For a quick widescreen review, render a few shots first.
-
-```sh
-python shoot.py --folder check --width 960 --samples 8 --frames 0,115,191,410,483,544,803,865,993
-python finish.py --folder check --width 960 --frames 0,115,191,410,483,544,803,865,993
-```
-
-Review `work/check-titles/`. For a full rebuild with music, render one sequence at a time. Cycles uses a supported GPU when available. Add `--cpu` to the 3D commands to use CPU rendering. The renderers skip completed frames. Choose a fresh folder after editing the scene, or use `--force` to replace the frames you selected. Use the same folder and width for a product pass and its logo.
+Run one sequence at a time. The transparent WebM loop requires libvpx.
 
 ```sh
 python shoot.py --folder uhd --width 3840 --samples 24
 python mark.py --folder uhd --width 3840 --samples 24
 python finish.py --folder uhd --width 3840 --crf 15 --preset medium --output exports/Goldfish-4K.mp4
-python deliver.py hd posters cover
+python deliver.py posters
 
 python shoot.py --portrait --folder mobile --width 1080 --samples 24
 python mark.py --portrait --folder mobile --width 1080 --samples 24
@@ -119,15 +132,7 @@ For title or score changes, rerun the matching finish and delivery steps with th
 
 The shorter spot, **On purpose**, uses the assembly take from the orbit followed by the review, signature, cable and logo from the tall camera. Run `spot.py` after rendering these two sets of shots. It uses its own title timing and music edit, with power dropping at 10.14 s.
 
-### Verify the exports
-
-```sh
-python qc.py exports/Goldfish-4K.mp4 exports/Goldfish-1080p.mp4 exports/Goldfish-Portrait.mp4
-python qc.py exports/Goldfish-On-Purpose.mp4
-python qc.py exports/Goldfish-Orbit.mp4 exports/Goldfish-Orbit-Alpha.mov exports/Goldfish-Orbit-Alpha.webm
-```
-
-The check decodes the edits, checks all 72 opening frames for title movement or flicker in the widescreen and portrait cuts, measures loudness and peaks, tests the unplug pause, looks for blank or stuck frames, and compares decoded QR bytes to the simulator input and eight primary output fragments. The 15-second spot joins at review, so it only tests the output fragments. It also checks the orbit join against neighbouring motion and decodes each transparent format’s alpha channel.
+</details>
 
 ## Production notes
 
@@ -135,5 +140,5 @@ The check decodes the edits, checks all 72 opening frames for title movement or 
 - The exterior follows the [current case with the 5 mm camera opening and collar](https://github.com/getAlby/goldfish/blob/f4dc4d4b72fcf05bc0ec9a5ebd2eb3093fc14372/case/exports/case.stl). The case with cover glass is 58.7 × 37.1 × 18 mm. Internals and assembly motion are visual approximations, including the ribbon and contact geometry. The case colours illustrate filament choices.
 - The LCD uses Goldfish v0.5.2 simulator images and captures, including the swipe and animated signature. Events are compressed for the edit. The word card and example transaction come from the public simulator. The coin is fictitious. Never use these public words for funds.
 - The power claim describes normal signing. USB data is used for firmware installation. The filmed transaction is a single-sig example.
-- Both instrumentals were made with ElevenLabs Music v2.5 through BlockRun, then recut to picture. The cable, housing, paper, die and interface accents are synthesized separately. The SHA-256 hashes are `00787251eaa18de02080e53d3d37890092df7ee6ab22c6398c00a8f161437ee2` for Break and `7c965913302ea89d2639362927ff5111a1596978ce562368757b9686a45cf063` for Click.
+- The soundtrack in the distributed MP4 is a final mix. The repository’s MIT software license does not grant separate rights to its music. Both instrumentals were made with ElevenLabs Music v2.5 through BlockRun, then recut to picture. The cable, housing, paper, die and interface accents are synthesized separately. The SHA-256 hashes are `00787251eaa18de02080e53d3d37890092df7ee6ab22c6398c00a8f161437ee2` for Break and `7c965913302ea89d2639362927ff5111a1596978ce562368757b9686a45cf063` for Click.
 - The production ZIP is for internal editing. Its music inputs are outside the project code license. The provider response identified the model without specifying the underlying plan. See the [ElevenLabs music terms](https://elevenlabs.io/music-terms) and [BlockRun terms](https://blockrun.ai/terms) for usage. The project license and font notices are in the archive.

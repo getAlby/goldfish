@@ -20,6 +20,7 @@ from timeline import FPS, ease, out
 
 def instructions(hd, separated):
     selection = "01   Less to trust.    38 seconds    1920 × 1080"
+    studio = "out/Goldfish-HD.blend" if hd else "exports/Goldfish-Studio.blend"
     if not hd:
         selection += "\n02   Portrait          26 seconds    1080 × 1920"
         selection += "\n03   On purpose.       15 seconds    1080 × 1350"
@@ -55,7 +56,7 @@ The sound starts at frame 1 and uses 48 kHz stereo, 24-bit PCM.
 
 Use Save As to keep a copy. Render Animation writes the selected scene
 to the Renders subfolder. For changes to the camera or geometry, open
-the separate Goldfish-Studio.blend project.
+marketing/film/{studio} in the main project.
 
 Source and use
 

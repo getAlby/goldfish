@@ -59,6 +59,15 @@ cues = {
 }
 bpy.ops.wm.read_factory_settings(app_template="Video_Editing")
 bpy.context.preferences.filepaths.save_version = 0
+# Keep the internal strip directories relative when Blender stores the project.
+os.chdir(ROOT)
+for screen in bpy.data.screens:
+    for area in screen.areas:
+        for space in area.spaces:
+            if space.type == "FILE_BROWSER" and space.params:
+                # The saved project includes the full directory buffer after its terminator.
+                space.params.directory = b"/" * len(space.params.directory)
+                space.params.directory = b"//"
 window = bpy.context.window
 fonts = {}
 
@@ -67,6 +76,7 @@ def face(key):
     if key not in fonts:
         face = bpy.data.fonts.load(str(BASE / "work" / f"{key}.ttf"))
         face.pack()
+        face.filepath = "/" * len(face.filepath.encode())
         face.filepath = "//Fonts/" + key + ".ttf"
         fonts[key] = face
     return fonts[key]
@@ -173,7 +183,7 @@ def make(meta, name, base, cal):
     ed = config(base, meta)
     window.scene = base
     base.use_fake_user = True
-    media = ROOT / "Media"
+    media = Path("Media")
     pic = ed.strips.new_movie(
         "Picture     /     " + meta["name"], str(media / (name + ".mp4")), channel=3, frame_start=1
     )

@@ -343,8 +343,8 @@ def typography(im, idx, t):
             rise=28,
         )
     elif idx == 5:
-        tag(im, "New seed?", 1390, 276, t, 10.51, 12.62, INK, "center", 110)
-        tag(im, "Roll the dice.", 1390, 397, t, 10.77, 12.62, TANGERINE, "center", 110)
+        tag(im, "Create new keys", 1390, 276, t, 10.51, 12.62, INK, "center", 102)
+        tag(im, "with dice.", 1390, 397, t, 10.77, 12.62, TANGERINE, "center", 108)
     elif idx in (6, 7):
         tag(im, "Or scan your", 111, 165, t, 13.82, 16.49, INK, size=92)
         tag(im, "handwritten backup.", 111, 260, t, 13.99, 16.49, TANGERINE, size=91)
