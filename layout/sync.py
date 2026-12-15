@@ -43,6 +43,7 @@ PAGES = {
     "compare/kern": dict(root="../../", here=None, note=NOTE),
     "compare/kiss": dict(root="../../", here=None, note=NOTE),
     "compare/jade-diy": dict(root="../../", here=None, note=NOTE),
+    "compare/picosigner": dict(root="../../", here=None, note=NOTE),
 }
 
 MARKERS = ["<!-- layout:header -->", "<!-- layout:footer -->", "/* layout:css */"]
