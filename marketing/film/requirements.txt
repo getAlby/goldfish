@@ -1,0 +1,9 @@
+bpy==5.1.1
+brotli==1.2.1
+fonttools==4.69.1
+numpy==2.5.5
+opencv-python-headless==5.1.0.95
+pillow==13.0.0
+scipy==1.18.1
+soundfile==0.14.0
+zxing-cpp==3.2.2
