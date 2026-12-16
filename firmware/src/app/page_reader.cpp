@@ -1290,7 +1290,14 @@ int page_fit_slots(const Page *page, const uint8_t *pieces, const bool *ok, int 
         can += w.apart || (!ok[i] && !w.guessed);
     }
     int extra = n - want;
-    if (extra <= 0 || can < extra) return n;
+    // more than 16 slots may be a 24-word page that was taken for 12 (few
+    // words found): its unread pieces are words, not extras
+    if (extra <= 0 || can < extra || (want == 12 && n > 16)) return n;
+    // what goes first: unread and set apart, unread, then read and set apart
+    auto rank = [&](int i) {
+        const PageWord &w = page->words[pieces[i]];
+        return ok[i] ? 2 : w.apart ? 0 : 1;
+    };
     for (; extra > 0; extra--) {
         int drop = -1;
         for (int i = 0; i < n; i++) {
@@ -1298,7 +1305,8 @@ int page_fit_slots(const Page *page, const uint8_t *pieces, const bool *ok, int 
             if (!keep[i] || (!w.apart && (ok[i] || w.guessed))) continue;
             if (drop < 0) { drop = i; continue; }
             const PageWord &d = page->words[pieces[drop]];
-            if (w.apart != d.apart ? w.apart : w.u1 - w.u0 < d.u1 - d.u0) drop = i;
+            int ri = rank(i), rd = rank(drop);
+            if (ri != rd ? ri < rd : w.u1 - w.u0 < d.u1 - d.u0) drop = i;
         }
         keep[drop] = false;
     }
