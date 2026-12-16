@@ -980,11 +980,11 @@ pub struct PaymentRequest {
     pub amount_sat: Option<u64>,
 }
 
-/// A QR scanned for Send's To: a plain address or a BIP21 `bitcoin:` link,
+/// A QR scanned or a link pasted into Send's To: a plain address or a BIP21 `bitcoin:` link,
 /// for `network`. Labels and messages are left out; a link that needs
 /// something Dove doesn't do (a `req-` parameter) is refused.
 pub fn parse_payment(text: &str, network: Network) -> Res<PaymentRequest> {
-    const NOT_AN_ADDRESS: &str = "That QR isn't a bitcoin address.";
+    const NOT_AN_ADDRESS: &str = "That isn't a bitcoin address or payment link.";
     let t = text.trim();
     let (addr, query) = match t.get(..8) {
         Some(scheme) if scheme.eq_ignore_ascii_case("bitcoin:") => t[8..].split_once('?').unwrap_or((&t[8..], "")),
@@ -994,7 +994,7 @@ pub fn parse_payment(text: &str, network: Network) -> Res<PaymentRequest> {
     for (key, value) in query.split('&').filter_map(|p| p.split_once('=')) {
         if key.eq_ignore_ascii_case("amount") {
             let amount = Amount::from_str_in(value, bdk_wallet::bitcoin::Denomination::Bitcoin)
-                .map_err(|_| "The amount in that QR isn't one Dove can read.".to_string())?;
+                .map_err(|_| "Dove can't read the amount in that payment link.".to_string())?;
             amount_sat = Some(amount.to_sat());
         } else if key.len() >= 4 && key[..4].eq_ignore_ascii_case("req-") {
             return Err("That payment link asks for something Dove can't do.".into());
