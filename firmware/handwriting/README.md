@@ -73,9 +73,7 @@ stands": the focus sweep (`*-f0000` to `*-f1023`, one card at eleven focus
 settings) is left out, an issue folder needs its `labels.json` from
 `capture.py --redraw`, and each folder mixes hand-written `F` cards with
 printed `P` cards, which the table scores apart (split a folder's
-`labels.json` by the file names' first letter). Shots too dark to read by
-eye are moved to `data/board/rejected/` and not scored: they measure the
-light, not the reader.
+`labels.json` by the file names' first letter).
 
 This runs the board's own steps (`board_cli`): the camera frames the labelled
 words with `--margin` (default 0.1) of their extent on each side, as held
