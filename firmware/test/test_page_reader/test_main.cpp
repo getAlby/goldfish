@@ -567,6 +567,41 @@ static void test_blank_page() {
     TEST_ASSERT_FALSE(page_find(gray, gw, gh, &page));
 }
 
+// The Check words list keeps a seed's words: extra pieces that can't be words
+// of it go (set apart first, then unread, narrowest first), read words and
+// guessed rows stay, and nothing goes when that isn't enough.
+static void test_fit_slots() {
+    static Page p;
+    memset(&p, 0, sizeof(p));
+    p.n = 15;
+    for (int i = 0; i < p.n; i++) { p.words[i].u0 = 0; p.words[i].u1 = 50; }
+    p.words[0].apart = true;               // a title, read as a word
+    p.words[5].u1 = 10;                    // unread, narrow
+    p.words[9].u1 = 30;                    // unread, wider
+    p.words[13].guessed = true;            // a row the reader guessed, unread
+    uint8_t pieces[15];
+    bool ok[15], keep[15];
+    for (int i = 0; i < 15; i++) { pieces[i] = uint8_t(i); ok[i] = i != 5 && i != 9 && i != 13 && i != 14; }
+    // 15 slots, 12 wanted: the title, then the two narrowest unread (5 and 9; the guessed row stays)
+    p.words[14].u1 = 40;
+    TEST_ASSERT_EQUAL(12, page_fit_slots(&p, pieces, ok, 15, 12, keep));
+    TEST_ASSERT_FALSE(keep[0]);
+    TEST_ASSERT_FALSE(keep[5]);
+    TEST_ASSERT_FALSE(keep[9]);
+    TEST_ASSERT_TRUE(keep[13]);
+    TEST_ASSERT_TRUE(keep[14]);
+    for (int i = 1; i < 15; i++)
+        if (ok[i]) TEST_ASSERT_TRUE(keep[i]);
+    // not enough that can go: all stay
+    p.words[0].apart = false;
+    ok[0] = true;
+    ok[14] = true;
+    TEST_ASSERT_EQUAL(15, page_fit_slots(&p, pieces, ok, 15, 12, keep));
+    for (int i = 0; i < 15; i++) TEST_ASSERT_TRUE(keep[i]);
+    // no more than wanted: all stay
+    TEST_ASSERT_EQUAL(12, page_fit_slots(&p, pieces, ok, 12, 12, keep));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_reads_page_in_order);
@@ -584,5 +619,6 @@ int main() {
     RUN_TEST(test_grain_lowers_letter_height);
     RUN_TEST(test_two_digit_numbers_apart);
     RUN_TEST(test_blank_page);
+    RUN_TEST(test_fit_slots);
     return UNITY_END();
 }

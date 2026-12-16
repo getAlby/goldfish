@@ -188,7 +188,11 @@ be read (a piece as narrow as a stray, kept for a short word that reaches up
 and down like "day", is listed only if read, unless it sits where a word is
 missing); such a word's screen still offers its best reading as a one-tap
 "Best guess, if it matches" (in poor light the reader is often right but not
-sure enough to fill it in itself). A word too faint to be found at all still gets its place: a column
+sure enough to fill it in itself). When more pieces are found than the seed has
+words, those that can't be words of it go first, so the words keep their
+places: a piece set apart from the columns (a title, a note), then unread
+pieces, the narrowest first. A word read in a column, or a row where a word is
+missing, always stays; if dropping the others isn't enough, nothing goes. A word too faint to be found at all still gets its place: a column
 whose rows skip one (or a shorter column next to longer ones) gets a "?" row
 there, with that part of the photo as its picture, when the page has fewer
 words than the backup. Tap a word to see its own picture from the photo and
