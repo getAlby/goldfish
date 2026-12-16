@@ -18,8 +18,7 @@ device; it needs Python with PyTorch (a GPU helps, a CPU works).
 | `make_card.py` | The landing page's demo backup `sim/samples/handwritten_page_demo.png`: the project's word card (`cards/`), filled in |
 | `board_cli.cpp`, `page_cli.cpp`, `build.sh` | The firmware's page + word reader, built natively: on the board's still and bands, or on one shrunk photo |
 | `eval_pages.py` | Scores the firmware end to end (photo in, words out) on labelled photos |
-| `evalset/labels.json` | 9 web photos of handwritten demo seeds (175 words), each showing one whole seed: source pages, image links, word boxes |
-| `fetch_evalset.py`, `fetch_fonts.sh` | Download those photos and the fonts into `data/` |
+| `fetch_fonts.sh` | Downloads the handwriting fonts into `data/` |
 | `page_strips.py` | Cuts training strips from labelled page photos (e.g. `data/gptimage2/train`), several crops per word |
 | `device_strips.py` | The same, but cut by the firmware's own page reader (`out/page_cli`), matched to the labelled boxes |
 | `make_sheets.py` | Printable test cards (`data/sheets/sheets.pdf` + `key.json`): test seeds in handwriting fonts, styles varied per card, and blank cards to fill in yourself |
@@ -41,7 +40,6 @@ CAP="systemd-run --user --scope -q -p MemoryMax=16G -p MemorySwapMax=0 -- nice -
 ```bash
 ./fetch_fonts.sh
 uv run --with-requirements requirements.txt python -c "import torchvision, numpy as np; ds = torchvision.datasets.EMNIST('data/emnist', split='byclass', train=True, download=True); np.savez_compressed('data/emnist_byclass_train.npz', x=ds.data.numpy().transpose(0, 2, 1), y=ds.targets.numpy())"
-uv run --with pillow python fetch_evalset.py
 ```
 
 The larger test set (3.4 GB download): each page's true word list, plus word
@@ -56,14 +54,14 @@ uv run python fetch_gptimage2.py
 
 ```bash
 $CAP uv run --with-requirements requirements.txt python gen_strips.py --emnist data/emnist_byclass_train.npz --fonts data/fonts --n 500000 --out data/strips
-$CAP uv run --with-requirements requirements.txt python train_words.py --data data/strips --out data/wordmodel --steps 20000 --init model/words.pt --eval data/seedimgs
-$CAP uv run --with-requirements requirements.txt python export_words.py --ckpt data/wordmodel/words.pt --data data/strips --eval data/seedimgs
+$CAP uv run --with-requirements requirements.txt python train_words.py --data data/strips --out data/wordmodel --steps 20000 --init model/words.pt --eval data/gptimage2/val
+$CAP uv run --with-requirements requirements.txt python export_words.py --ckpt data/wordmodel/words.pt --data data/strips --eval data/gptimage2/val
 ```
 
 Then from `firmware/`: `pio test -e test -f test_word_reader`, and the end-to-end score:
 
 ```bash
-handwriting/build.sh && python3 handwriting/eval_pages.py handwriting/data/seedimgs
+handwriting/build.sh && python3 handwriting/eval_pages.py handwriting/data/board/zoom/* handwriting/data/board/issues/*
 python3 handwriting/eval_pages.py handwriting/data/gptimage2/val
 ```
 
@@ -134,6 +132,23 @@ reads the shots again, redraws them and writes a `labels.json`, so
 
 ## Where it stands
 
+The number that counts is the board shots (`data/board/`, see `capture.py`
+above): 12-word test cards written by hand and shot with the board's own
+camera, read on the board's path. On current `master`, leaving out the focus
+sweep (one card at eleven focus settings), 80 cards and 960 words:
+
+| light | cards | words in their place | offered, not on the card | every word read |
+|---|---|---|---|---|
+| bright | 52 | 425 of 624 (68%) | 3 | 18 |
+| dim (five setups) | 24 | 77 of 288 (27%) | 0 | 0 |
+| issue shots (2026-11-29) | 4 | 41 of 48 (85%) | 1 | 2 |
+| all | 80 | 543 of 960 (57%) | 4 | 20 |
+
+The numbers below that say "real photos" were measured on 9 web photos of
+demo seeds (wallet tutorials and blog posts), which were dropped: they aren't
+what anyone holds a Goldfish over, and the word boxes of 6 of them were drawn
+on smaller copies of the photos, so the eval framed the wrong part.
+
 `model/words.pt` was fine-tuned in two runs of 20k steps from the
 synthetic-only model: 60% synthetic strips (run 2 adding the 402 Google
 handwriting fonts Haller lists, and whole-word script drawing) and 40% strips
@@ -175,7 +190,7 @@ earlier 18 photos (265 real, 1,565 `val`, against 257 of 384 and 1,533 then) but
 kept the same 4 wrong and added a confidently wrong word on `val`, so it
 wasn't kept.
 
-Test only on the real photos and on `data/gptimage2/val`: the other gptimage2
+Test only on the board shots and on `data/gptimage2/val`: the other gptimage2
 pages are training data.
 
 ## Board-like test pages (blank supports)
@@ -264,7 +279,7 @@ the firmware since the board's dim shots below; these pages haven't been
 measured with it, `val` and the real photos have (below).
 
 Like the generated `val` pages these are simulated: the ink is drawn, not
-photographed. Tune on them, but check against the real photos and a board.
+photographed. Tune on them, but check against the board shots.
 
 ## Dim shots from the board
 
