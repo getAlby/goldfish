@@ -614,7 +614,7 @@ $("ms-scan").onclick = async () => {
 listen("text", (e) => {
   if (!scanning) return; // read as its scan was stopped: not for this screen any more
   scanDone();
-  if (currentView === "send") return scannedPayment(e.payload);
+  if (currentView === "send") return fillPayment(e.payload);
   button($("ms-scan"), "Scan a key or descriptor", false);
   const text = e.payload.trim();
   $("ms-keys").value = text.includes("multi(") ? text : ($("ms-keys").value.trim() + "\n" + text).trim();
@@ -1193,12 +1193,18 @@ $("s-form").onsubmit = async (ev) => {
   );
 };
 
-// To from a QR: an address, or a bitcoin: link that may name the amount.
+// To from a QR or a pasted bitcoin: link, which may name the amount.
 // One that can't be paid here leaves the form as it was.
 $("s-scan").onclick = async () => {
   if (await startScan("text")) button($("s-scan"), "Looking…", true);
 };
-async function scannedPayment(text) {
+$("s-to").onpaste = (e) => {
+  const text = e.clipboardData.getData("text").trim();
+  if (!/^bitcoin:/i.test(text)) return; // a plain address pastes as it is
+  e.preventDefault();
+  fillPayment(text);
+};
+async function fillPayment(text) {
   const p = await call("payment_request", { text });
   $("s-to").value = p.address;
   if (p.amount_sat != null) {
