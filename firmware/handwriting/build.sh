@@ -5,8 +5,7 @@ cd "$(dirname "$0")"
 FW=..
 WALLY=$FW/.pio/libdeps/test/libwally-core
 [ -f "$WALLY/include/wally_core.h" ] || { echo "libwally missing: run 'pio pkg install -e test' in firmware/"; exit 1; }
-# board_cli takes the view's fitting from src/sim/fit.h, which includes LVGL's QR code header
-LVGL=$FW/.pio/libdeps/sim/lvgl
+LVGL=$FW/.pio/libdeps/sim/lvgl   # board_cli's fit.h (the simulator's camera) includes LVGL's qrcodegen.h
 [ -f "$LVGL/src/libs/qrcode/qrcodegen.h" ] || { echo "LVGL missing: run 'pio pkg install -e sim' in firmware/"; exit 1; }
 mkdir -p out/obj
 DEF="-DWALLY_ABI_NO_ELEMENTS"
