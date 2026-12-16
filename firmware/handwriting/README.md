@@ -61,9 +61,19 @@ $CAP uv run --with-requirements requirements.txt python export_words.py --ckpt d
 Then from `firmware/`: `pio test -e test -f test_word_reader`, and the end-to-end score:
 
 ```bash
-handwriting/build.sh && python3 handwriting/eval_pages.py handwriting/data/board/zoom/* handwriting/data/board/issues/*
+handwriting/build.sh
+B=handwriting/data/board
+python3 handwriting/eval_pages.py $B/zoom/bright $B/zoom/dim-exp868 $B/zoom/dim2-exp868-a4 $B/zoom/dim2-exp868-a8 \
+    $B/zoom/dim3-exp868-a4 $B/zoom/dim-lamp $B/zoom/dim-lamp-exp868 $B/issues/*
 python3 handwriting/eval_pages.py handwriting/data/gptimage2/val
 ```
+
+The board-shot folders above are the ones in the table under "Where it
+stands": the focus sweep (`*-f0000` to `*-f1023`, one card at eleven focus
+settings) is left out, an issue folder needs its `labels.json` from
+`capture.py --redraw`, and each folder mixes hand-written `F` cards with
+printed `P` cards, which the table scores apart (split a folder's
+`labels.json` by the file names' first letter).
 
 This runs the board's own steps (`board_cli`): the camera frames the labelled
 words with `--margin` (default 0.1) of their extent on each side, as held
@@ -143,14 +153,14 @@ eleven focus settings):
 |---|---|---|---|---|
 | by hand, bright: block capitals (F01, F02, F05, F06, F07) | 20 | 205 of 240 (85%) | 0 | 12 |
 | by hand, bright: joined-up lowercase (F03, F04) | 8 | 18 of 96 (19%) | 1 | 0 |
-| by hand, dim (five setups, capitals) | 20 | 77 of 240 (32%) | 0 | 0 |
+| by hand, dim (four setups, capitals) | 20 | 77 of 240 (32%) | 0 | 0 |
 | by hand, issue shots (2026-11-29, capitals) | 4 | 41 of 48 (85%) | 1 | 2 |
 | **by hand, all** | 52 | 341 of 624 (55%) | 2 | 14 |
 | printed font, bright | 24 | 202 of 288 (70%) | 2 | 6 |
 | printed font, dim | 4 | 0 of 48 | 0 | 0 |
 
 Most words lost on capitals are left blank or shifted by an extra slot (a
-heading or a stray piece read as a word), not misread. Seven hand-written
+heading or a stray piece read as a word), not misread. Eight hand-written
 cards is a thin set: more come through `/contribute/`.
 
 The numbers below that say "real photos" were measured on 9 web photos of
