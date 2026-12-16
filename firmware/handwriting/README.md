@@ -151,19 +151,21 @@ eleven focus settings):
 
 | | shots | words in their place | offered, not on the card | every word read |
 |---|---|---|---|---|
-| by hand, bright: block capitals (F01, F02, F05, F06, F07) | 20 | 205 of 240 (85%) | 0 | 12 |
-| by hand, bright: joined-up lowercase (F03, F04) | 8 | 18 of 96 (19%) | 1 | 0 |
+| by hand, bright: block capitals (F01, F02, F05, F06, F07) | 20 | 228 of 240 (95%) | 0 | 12 |
+| by hand, bright: joined-up lowercase (F03, F04) | 8 | 19 of 96 (20%) | 1 | 0 |
 | by hand, daylight: block capitals (F01, F02, F05, F06, F07) | 5 | 58 of 60 (97%) | 0 | 4 |
 | by hand, daylight: joined-up lowercase (F03, F04) | 2 | 7 of 24 (29%) | 0 | 0 |
 | by hand, daylight: `cards/` word cards (W01, W02, capitals) | 2 | 19 of 24 (79%) | 0 | 1 |
 | by hand, dim (four setups, capitals) | 19 | 77 of 228 (34%) | 0 | 0 |
 | by hand, issue shots (2026-11-29, capitals) | 4 | 41 of 48 (85%) | 1 | 2 |
-| **by hand, all** | 60 | 425 of 720 (59%) | 2 | 19 |
-| printed font, bright | 24 | 202 of 288 (70%) | 2 | 6 |
+| **by hand, all** | 60 | 449 of 720 (62%) | 2 | 19 |
+| printed font, bright | 24 | 214 of 288 (74%) | 2 | 6 |
 | printed font, dim | 2 | 0 of 24 | 0 | 0 |
 
-Most words lost on capitals are left blank or shifted by an extra slot (a
-heading or a stray piece read as a word), not misread. Nine hand-written
+Since extra pieces no longer push words out of their slots
+(`page_fit_slots`), the words lost on the `F` cards' capitals in bright light
+and daylight are left blank, not misread or moved; on the `W` word cards 4 of
+24 are moved, and in dim light 15 of 228. Nine hand-written
 cards is a thin set: more come through `/contribute/`.
 
 The numbers below that say "real photos" were measured on 9 web photos of
