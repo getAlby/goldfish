@@ -50,3 +50,15 @@ plane XY offset=lensz+1.19
 circle 6 at=camx,camy
 barrel: extrude -1.19
 color #444444
+let cz=-(dep+2.78-1) ce=18.8 ny0=11.7 ny1=12.9 nd=0.8
+body card
+plane XY offset=cz-1
+rect 11 10 at=-0.25,ce-5 r=0.5
+cardb: extrude 1
+plane XY offset=cz
+rect nd+0.5 ny1-ny0 at=5.25-nd+(nd+0.5)/2,(ny0+ny1)/2
+notch: cut 1
+plane XY offset=cz
+rect 1.8 10.2-8.3 at=5.25-1.3+0.9,(10.2+8.3)/2
+narrow: cut 1
+color #d8d8d8

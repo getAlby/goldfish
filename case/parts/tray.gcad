@@ -1,0 +1,106 @@
+let cx=-0.25 ct=-8.98 cb=-9.98 ce=18.8 cw=11 l=0.4 gc=0.15 gx=0.3 tw=16.8 gy=11.3 lb=17.3 ny0=11.7 ny1=12.9 sw=12 wo=29.35
+let th=ct-cb+2*gc+2*l
+plane XY offset=cb-gc-l
+poly cx-tw/2,gy cx+tw/2,gy cx+tw/2,ce+0.8 cx+sw/2,ce+0.8 cx+sw/2,wo-1.1 cx-sw/2,wo-1.1 cx-sw/2,ce+0.8 cx-tw/2,ce+0.8
+frame: extrude th
+plane XZ offset=-(gy-0.5)
+rect cw+2*gx ct-cb+2*gc at=cx,(ct+cb)/2
+groove: cut ce-gy+0.5
+plane XY offset=cb-gc+0.02
+rect cw+2*gx+0.4 lb-gy+0.5 at=cx,(lb+gy-0.5)/2
+botlip: cut l+0.1
+plane XY offset=ct+gc+l
+rect cw-1.2 ce-gy-1.2 at=cx,(ce+gy+1.2)/2
+window: cut th
+plane XY offset=cb-gc
+rect 0.95 ny1-ny0-0.3 at=cx+cw/2+gx-0.45,(ny0+ny1)/2
+tooth: extrude ct-cb+2*gc
+let p=6.754 lt=wo+1-0.05*p fy0=wo-2.66 tx=0 k=0.3 tz=ct+gc+l tt=2.8 pd=1.2 e=pd-0.05*p W0=1.5*p+e
+body tail
+plane XY offset=tz-tt
+pen 0.000000000,26.690000000
+line -10.993300000,26.690000000
+line -10.993300000,35.077800000
+arc -8.442500000,37.628600000 center=-8.442500000,35.077800000 turn=cw
+line -5.065500000,37.628600000
+arc -4.539945456,37.573871526 center=-5.065500000,35.077800000 turn=cw
+arc -4.184571526,37.929245456 center=-4.478134901,37.867434901 turn=ccw
+arc -4.239300000,38.454800000 center=-1.688500000,38.454800000 turn=cw
+line -4.239300000,41.831800000
+arc -4.184571526,42.357354544 center=-1.688500000,41.831800000 turn=cw
+arc -4.539945456,42.712728474 center=-4.478134901,42.419165099 turn=ccw
+arc -5.065500000,42.658000000 center=-5.065500000,45.208800000 turn=cw
+line -8.442500000,42.658000000
+arc -10.993300000,45.208800000 center=-8.442500000,45.208800000 turn=cw
+line -10.993300000,48.585800000
+arc -8.442500000,51.136600000 center=-8.442500000,48.585800000 turn=cw
+line -5.065500000,51.136600000
+arc -2.514700000,48.585800000 center=-5.065500000,48.585800000 turn=cw
+line -2.514700000,45.208800000
+arc -2.569428474,44.683245456 center=-5.065500000,45.208800000 turn=cw
+arc -2.214054544,44.327871526 center=-2.275865099,44.621434901 turn=ccw
+arc -1.688500000,44.382600000 center=-1.688500000,41.831800000 turn=cw
+line 0.000000000,44.382600000
+line 1.688500000,44.382600000
+arc 2.214054544,44.327871526 center=1.688500000,41.831800000 turn=cw
+arc 2.569428474,44.683245456 center=2.275865099,44.621434901 turn=ccw
+arc 2.514700000,45.208800000 center=5.065500000,45.208800000 turn=cw
+line 2.514700000,48.585800000
+arc 5.065500000,51.136600000 center=5.065500000,48.585800000 turn=cw
+line 8.442500000,51.136600000
+arc 10.993300000,48.585800000 center=8.442500000,48.585800000 turn=cw
+line 10.993300000,45.208800000
+arc 8.442500000,42.658000000 center=8.442500000,45.208800000 turn=cw
+line 5.065500000,42.658000000
+arc 4.539945456,42.712728474 center=5.065500000,45.208800000 turn=cw
+arc 4.184571526,42.357354544 center=4.478134901,42.419165099 turn=ccw
+arc 4.239300000,41.831800000 center=1.688500000,41.831800000 turn=cw
+line 4.239300000,38.454800000
+arc 4.184571526,37.929245456 center=1.688500000,38.454800000 turn=cw
+arc 4.539945456,37.573871526 center=4.478134901,37.867434901 turn=ccw
+arc 5.065500000,37.628600000 center=5.065500000,35.077800000 turn=cw
+line 8.442500000,37.628600000
+arc 10.993300000,35.077800000 center=8.442500000,35.077800000 turn=cw
+line 10.993300000,26.690000000
+close
+fin: extrude tt
+fillet 0.2 fin.end&fin.side
+fillet 0.2 fin.start&fin.side
+let u=p/10 ed=0.4 m=0.9*p gw=0.6
+plane fin.start
+rect m m at=tx+(10-24.5)*u+m/2,-(lt-3.5*p+(60-24.5)*u+m/2) r=0.2*p
+rect m-2*gw m-2*gw at=tx+(10-24.5)*u+m/2,-(lt-3.5*p+(60-24.5)*u+m/2) r=0.2*p-0.6
+pixel0: cut ed
+plane fin.start
+rect m m at=tx+(20-24.5)*u+m/2,-(lt-3.5*p+(60-24.5)*u+m/2) r=0.2*p
+rect m-2*gw m-2*gw at=tx+(20-24.5)*u+m/2,-(lt-3.5*p+(60-24.5)*u+m/2) r=0.2*p-0.6
+pixel1: cut ed
+plane fin.start
+rect m m at=tx+(30-24.5)*u+m/2,-(lt-3.5*p+(60-24.5)*u+m/2) r=0.2*p
+rect m-2*gw m-2*gw at=tx+(30-24.5)*u+m/2,-(lt-3.5*p+(60-24.5)*u+m/2) r=0.2*p-0.6
+pixel2: cut ed
+plane fin.start
+rect m m at=tx+(20-24.5)*u+m/2,-(lt-3.5*p+(70-24.5)*u+m/2) r=0.2*p
+rect m-2*gw m-2*gw at=tx+(20-24.5)*u+m/2,-(lt-3.5*p+(70-24.5)*u+m/2) r=0.2*p-0.6
+pixel3: cut ed
+plane fin.start
+rect m m at=tx+(10-24.5)*u+m/2,-(lt-3.5*p+(80-24.5)*u+m/2) r=0.2*p
+rect m-2*gw m-2*gw at=tx+(10-24.5)*u+m/2,-(lt-3.5*p+(80-24.5)*u+m/2) r=0.2*p-0.6
+pixel4: cut ed
+plane fin.start
+rect m m at=tx+(30-24.5)*u+m/2,-(lt-3.5*p+(80-24.5)*u+m/2) r=0.2*p
+rect m-2*gw m-2*gw at=tx+(30-24.5)*u+m/2,-(lt-3.5*p+(80-24.5)*u+m/2) r=0.2*p-0.6
+pixel5: cut ed
+body g1
+plane YZ offset=5.4
+circle 2.2 at=28,-12.03
+extrude 4.4
+combine tail g1 mode=cut
+body g2
+plane YZ offset=-9.8
+circle 2.2 at=28,-12.03
+extrude 4.4
+combine tail g2 mode=cut
+combine main tail
+color #e08a1e
+material petg
