@@ -708,7 +708,7 @@ fn list_coins(state: State<Shared>) -> Res<Vec<Coin>> {
     Ok(coins(w))
 }
 
-/// A QR scanned for Send's To: the address and any amount it asks for.
+/// A QR scanned or a link pasted into Send's To: the address and any amount it asks for.
 #[tauri::command]
 fn payment_request(text: String, state: State<Shared>) -> Res<PaymentRequest> {
     let mut app = state.lock().unwrap();

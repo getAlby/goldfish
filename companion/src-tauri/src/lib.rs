@@ -973,7 +973,7 @@ pub fn coins(wallet: &Wallet) -> Vec<Coin> {
     coins
 }
 
-/// Where a scanned QR asks to pay: the address, and the amount if it names one.
+/// Where a scanned QR or pasted link asks to pay: the address, and the amount if it names one.
 #[derive(Serialize, Debug, PartialEq)]
 pub struct PaymentRequest {
     pub address: String,
@@ -996,7 +996,7 @@ pub fn parse_payment(text: &str, network: Network) -> Res<PaymentRequest> {
             let amount = Amount::from_str_in(value, bdk_wallet::bitcoin::Denomination::Bitcoin)
                 .map_err(|_| "Dove can't read the amount in that payment link.".to_string())?;
             amount_sat = Some(amount.to_sat());
-        } else if key.len() >= 4 && key[..4].eq_ignore_ascii_case("req-") {
+        } else if key.get(..4).is_some_and(|k| k.eq_ignore_ascii_case("req-")) {
             return Err("That payment link asks for something Dove can't do.".into());
         }
     }
@@ -2412,6 +2412,8 @@ mod tests {
         assert!(r(&format!("bitcoin:{main}?amount=0.000000001")).is_err());
         assert!(r(&format!("bitcoin:{main}?amount=1,5")).is_err());
         assert!(r(&format!("bitcoin:{main}?req-pop=1")).is_err());
+        // a key not cut at a character boundary by its first 4 bytes
+        assert_eq!(r(&format!("bitcoin:{main}?abc\u{e9}=1")), to(None));
         assert!(r("bitcoin:?lightning=lnbc1").is_err());
         assert!(r("hello").is_err());
         assert!(r("ur:crypto-psbt/abc").is_err());
