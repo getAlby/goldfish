@@ -593,7 +593,7 @@ async function showDone() {
   const ms = !!current?.multisig;
   $("done-title").textContent = ms ? "Connect your signers" : "Make sure it's yours";
   $("done-hint").innerHTML = ms
-    ? "Scan this with each Goldfish, then tap <b>Use wallet</b> if the details match."
+    ? "Choose <b>Load multisig</b> to scan this with each Goldfish, then tap <b>Use wallet</b> if the details match."
     : "On Goldfish, tap <b>Scan QR</b> and scan this. It should say <b>Address verified</b>.";
   $("done-addr").hidden = ms;
   $("done-kv").hidden = !ms;

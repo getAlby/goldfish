@@ -1352,9 +1352,15 @@ pub fn psbt_encoder(psbt: &Psbt) -> Res<ur::Encoder<'static>> {
     ur::Encoder::new(&cbor_bytes(&psbt.serialize()), UR_FRAGMENT_LEN, "crypto-psbt").map_err(err)
 }
 
+/// Fragment length of the animated descriptor: smaller parts than the
+/// PSBT's (as SeedSigner's medium density), so each QR has 33 modules a
+/// side, not 45, and Goldfish reads it from further off; a 2-of-2's
+/// descriptor is then 11 parts.
+pub const TEXT_FRAGMENT_LEN: usize = 30;
+
 /// Text (a descriptor) as an animated `bytes` UR, which Goldfish reads.
 pub fn text_encoder(text: &str) -> Res<ur::Encoder<'static>> {
-    ur::Encoder::bytes(&cbor_bytes(text.as_bytes()), UR_FRAGMENT_LEN).map_err(err)
+    ur::Encoder::bytes(&cbor_bytes(text.as_bytes()), TEXT_FRAGMENT_LEN).map_err(err)
 }
 
 /// Parts in one cycle of the animation (the pure fragments).
@@ -2128,6 +2134,31 @@ mod tests {
     /// Two cosigners' keys, in either order, give the descriptor Sparrow shows
     /// for that wallet: Sparrow lists the keys by their first receive key
     /// (drongo's OutputDescriptor.sortExtendedPubKeys), and so does Dove.
+    /// Connect your signers' animation: small QRs, and the descriptor back from them.
+    #[test]
+    fn the_descriptor_plays_in_small_parts() {
+        let a = "[73c5da0a/48h/0h/0h/2h]xpub6DkFAXWQ2dHxq2vatrt9qyA3bXYU4ToWQwCHbf5XB2mSTexcHZCeKS1VZYcPoBd5X8yVcbXFHJR9R8UCVpt82VX1VhR28mCyxUFL4r6KFrf";
+        let b = "[88c196bf/48h/0h/0h/2h]xpub6EsLMYNeVSDhB771PHyPNagz2H3N7sFAHUiBVPEdhKCXp7anjDkPb4Te7iR4pwmJ2ogRKi6Sga6bbs58FX9dWCGw47v5qT1vvetPM1P2JR8";
+        let descriptor = multisig_from_keys(2, &[a, b]).unwrap().descriptor;
+        let mut encoder = text_encoder(&descriptor).unwrap();
+        let mut scanner = TextScanner::default();
+        let mut got = None;
+        let mut parts = 0;
+        while got.is_none() {
+            let part = encoder.next_part().unwrap().to_uppercase();
+            // as qr_svg draws it: 33 modules a side (version 4), where 100-byte parts took 45
+            let code = qrcode::QrCode::with_error_correction_level(&part, qrcode::EcLevel::L).unwrap();
+            assert_eq!(code.width(), 33);
+            got = scanner.receive(&part).unwrap();
+            parts += 1;
+        }
+        assert_eq!(got.unwrap(), descriptor);
+        assert_eq!(parts, 11);
+        // the PSBT's part size, which Dove used for it before
+        let big = ur::Encoder::bytes(&cbor_bytes(descriptor.as_bytes()), UR_FRAGMENT_LEN).unwrap().next_part().unwrap().to_uppercase();
+        assert_eq!(qrcode::QrCode::with_error_correction_level(&big, qrcode::EcLevel::L).unwrap().width(), 45);
+    }
+
     #[test]
     fn keys_make_the_descriptor_sparrow_shows() {
         let a = "[73c5da0a/48h/0h/0h/2h]xpub6DkFAXWQ2dHxq2vatrt9qyA3bXYU4ToWQwCHbf5XB2mSTexcHZCeKS1VZYcPoBd5X8yVcbXFHJR9R8UCVpt82VX1VhR28mCyxUFL4r6KFrf";
