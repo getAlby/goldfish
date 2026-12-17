@@ -317,8 +317,8 @@ must match `ui/`.
   the signatures needed; Goldfish's key from Multisig -> Show public key (`Vpub`) is
   one of them, and Scan a key or descriptor also reads a key the ways
   SeedSigner shows it for Export Xpub: a `crypto-account` UR, in parts or
-  as one QR (it lands in the list as `[fingerprint/path]xpub…`), the key's
-  text in one QR, or that text in `p1of3 …` pieces (Specter legacy). The
+  as one QR (it comes out as SeedSigner's own text for the key,
+  `[fingerprint/48'/0'/0'/2']Zpub…`), the key's text in one QR, or that text in `p1of3 …` pieces (Specter legacy). The
   single-sig Scan QR reads the same forms. Tested with what SeedSigner's own
   encoder makes for each (`src-tauri/tests/fixtures/seedsigner_keys.json`),
   not with a SeedSigner yet. "Connect your signers" shows the descriptor for Goldfish's Scan

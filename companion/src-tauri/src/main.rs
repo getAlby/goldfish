@@ -1269,6 +1269,8 @@ mod tests {
         let scans: Vec<serde_json::Value> =
             serde_json::from_str(include_str!("../tests/fixtures/seedsigner_keys.json")).unwrap();
         let mut seen = 0;
+        // what Dove keeps for the key: the same text however SeedSigner showed it
+        let mut kept = std::collections::BTreeSet::new();
         for scan in scans.iter().filter(|s| s["multisig"] == false) {
             let name = scan["name"].as_str().unwrap();
             let mut app = App::default();
@@ -1286,9 +1288,13 @@ mod tests {
             let coin = if scan["testnet"] == true { "1h" } else { "0h" };
             assert!(account.descriptor.starts_with(&format!("wpkh([73c5da0a/84h/{coin}/0h]")), "{name}: {}", account.descriptor);
             assert!(!account.is_multisig(), "{name}");
+            kept.insert(app.settings.key.clone().unwrap());
             seen += 1;
         }
         assert_eq!(seen, 18);
+        // one for mainnet, one for testnet
+        assert_eq!(kept.len(), 2, "{kept:?}");
+        assert!(kept.contains("[73c5da0a/84'/0'/0']zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs"));
         // a multisig key scanned there says what it is, once whole
         let scan = scans.iter().find(|s| s["multisig"] == true && s["name"].as_str().unwrap().starts_with("UrXpub")).unwrap();
         let (mut app, mut texts) = (App::default(), TextScanner::default());

@@ -1498,7 +1498,7 @@ impl Cbor {
 }
 
 /// The key in a `crypto-account`, the UR SeedSigner shows for Export Xpub,
-/// spelled `[fingerprint/path]xpub…`. An account may hold one key per script
+/// spelled as its one-QR text spells it, `[fingerprint/84'/0'/0']zpub…`. An account may hold one key per script
 /// type: the native segwit multisig one (`wsh`) if there, else the first.
 fn account_key(cbor: &[u8]) -> Res<String> {
     let bad = || "That QR isn't a key Dove can read.".to_string();
@@ -1535,13 +1535,20 @@ fn account_key(cbor: &[u8]) -> Res<String> {
     let fingerprint = u32::try_from(origin.int(2).or(account.int(1)).ok_or_else(bad)?).map_err(|_| bad())?;
     let &(child, hardened) = path.last().ok_or_else(bad)?;
     let mut raw = Vec::with_capacity(78);
-    raw.extend(if testnet { TPUB } else { XPUB });
+    // spelled as SeedSigner's one-QR text spells the same key: zpub or vpub
+    // for 84', Zpub or Vpub for 48'/…/2', and ' for hardened
+    let step = |i: usize| path.get(i).copied();
+    raw.extend(match (step(0), step(3), path.len()) {
+        (Some((84, true)), _, 3) => if testnet { VPUB } else { ZPUB },
+        (Some((48, true)), Some((2, true)), 4) => if testnet { VPUB_MS } else { ZPUB_MS },
+        _ => if testnet { TPUB } else { XPUB },
+    });
     raw.push(u8::try_from(origin.int(3).unwrap_or(path.len() as u64)).map_err(|_| bad())?);
     raw.extend(u32::try_from(key.int(8).unwrap_or(0)).map_err(|_| bad())?.to_be_bytes());
     raw.extend((child | (hardened as u32) << 31).to_be_bytes());
     raw.extend(chain_code);
     raw.extend(public);
-    let path: Vec<String> = path.iter().map(|(i, h)| format!("{i}{}", if *h { "h" } else { "" })).collect();
+    let path: Vec<String> = path.iter().map(|(i, h)| format!("{i}{}", if *h { "'" } else { "" })).collect();
     Ok(format!("[{fingerprint:08x}/{}]{}", path.join("/"), base58::encode_check(&raw)))
 }
 
@@ -1549,7 +1556,7 @@ fn account_key(cbor: &[u8]) -> Res<String> {
 /// text of one QR, a `bytes` UR in parts, as the backup sheet prints the
 /// descriptor (scanned in any order), or a key the way SeedSigner shows it:
 /// a `crypto-account` UR, whole or in parts, which comes out as
-/// `[fingerprint/path]xpub…`, or the key's text in `p1of3 …` pieces (its
+/// `[fingerprint/84'/0'/0']zpub…`, or the key's text in `p1of3 …` pieces (its
 /// Specter legacy format).
 #[derive(Default)]
 pub struct TextScanner {
@@ -2225,7 +2232,9 @@ mod tests {
                 assert_eq!(got, None);
                 got = scanner.receive(&encoder.next_part().unwrap().to_uppercase()).unwrap();
             }
-            assert_eq!(got.as_deref(), Some(key));
+            // spelled as SeedSigner's one-QR text: ' for h, and zpub, Zpub or Vpub by its path
+            let version = if key.contains("/84h") { ZPUB } else if key.contains("tpub") { VPUB_MS } else { ZPUB_MS };
+            assert_eq!(got, Some(slip132(key, version)));
             // cut short, it is an error, not a key
             assert!(account_key(&cbor[..100]).is_err());
         }
@@ -2266,7 +2275,7 @@ mod tests {
         for _ in 0..encoder.fragment_count() {
             got = scanner.receive(&encoder.next_part().unwrap()).unwrap();
         }
-        assert_eq!(got.as_deref(), Some(vectors[2].1));
+        assert_eq!(got, Some(slip132(vectors[2].1, ZPUB)));
     }
 
     /// `key` with its version bytes swapped, as SLIP-132 spells it.
@@ -2330,6 +2339,8 @@ mod tests {
                     }
                 }
                 let got = got.unwrap_or_else(|| panic!("{name}: never whole"));
+                // the same text whichever way it was shown
+                assert_eq!(got, text, "{name}");
                 // the same wallet as from the key spelled plainly
                 if version == ZPUB {
                     let account = parse_wallet(&got).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -2387,9 +2398,12 @@ mod tests {
             multisig_from_keys(2, &[text, &cosigner]).unwrap_or_else(|e| panic!("{}: {e}", scan.name))
         };
         for scan in &scans {
-            let account = wallet(scan, &read(scan));
+            let text = read(scan);
+            let account = wallet(scan, &text);
             // the same wallet as from the key SeedSigner shows as plain text
             let plain = scans.iter().find(|s| s.parts.len() == 1 && s.parts[0].starts_with('[') && (s.multisig, s.testnet) == (scan.multisig, scan.testnet)).unwrap();
+            // and the very same text, whichever way SeedSigner showed it
+            assert_eq!(text, plain.parts[0], "{}", scan.name);
             assert_eq!(account.descriptor, wallet(plain, &plain.parts[0]).descriptor, "{}", scan.name);
             assert_eq!(account.network, if scan.testnet { Network::Signet } else { Network::Bitcoin }, "{}", scan.name);
             let path = match (scan.multisig, scan.testnet) {
