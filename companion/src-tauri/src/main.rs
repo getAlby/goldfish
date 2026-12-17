@@ -14,14 +14,35 @@ use age::secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
-/// What survives a restart: the watch-only key, the server and the wallet's
-/// history. Saved as
+/// What survives a restart: the server and the saved wallets, each with its
+/// watch-only key and history. Saved as
 /// settings.json in the app's data folder, or, with a password, locked in
 /// settings.age (age format, scrypt). The seed is never here.
 #[derive(Default, Clone, Serialize, Deserialize)]
 struct Settings {
-    key: Option<String>,
     server: ServerConfig,
+    #[serde(default)]
+    wallets: Vec<SavedWallet>,
+    /// which of `wallets` is open
+    #[serde(default)]
+    active: usize,
+}
+
+impl Settings {
+    fn wallet(&self) -> Option<&SavedWallet> {
+        self.wallets.get(self.active)
+    }
+
+    fn wallet_mut(&mut self) -> Option<&mut SavedWallet> {
+        self.wallets.get_mut(self.active)
+    }
+}
+
+/// One saved wallet: its key and what Dove knows about it.
+#[derive(Default, Clone, Serialize, Deserialize)]
+struct SavedWallet {
+    /// the Connect wallet key, or the multisig descriptor
+    key: String,
     /// what the wallet knew at the last sync: its transactions and the last
     /// block synced. Nothing the key doesn't already show anyone who has it.
     #[serde(default)]
@@ -47,10 +68,27 @@ struct Settings {
 /// Move the wallet's changes since the last call into the saved settings.
 /// The caller saves them.
 fn keep_changes(app: &mut App) {
-    if let Some(cs) = app.wallet.as_mut().and_then(|w| w.take_staged()) {
+    if let (Some(cs), Some(s)) = (app.wallet.as_mut().and_then(|w| w.take_staged()), app.settings.wallet_mut()) {
         use bdk_wallet::chain::Merge;
-        app.settings.chain.get_or_insert_with(Default::default).merge(cs);
+        s.chain.get_or_insert_with(Default::default).merge(cs);
     }
+}
+
+/// The settings in `bytes` (settings.json, or settings.age opened). Saved
+/// before Dove kept several wallets, they had the one wallet's fields beside
+/// the server: those become the first wallet in the list.
+fn parse_settings(bytes: &[u8]) -> Res<Settings> {
+    let mut v: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    if let Some(o) = v.as_object_mut().filter(|o| !o.contains_key("wallets")) {
+        let old: serde_json::Map<String, serde_json::Value> = ["key", "chain", "new_wallet", "receive_index", "birthday", "node_scan"]
+            .into_iter()
+            .filter_map(|f| Some((f.to_string(), o.remove(f)?)))
+            .collect();
+        if old.get("key").is_some_and(|k| k.is_string()) {
+            o.insert("wallets".into(), vec![serde_json::Value::from(old)].into());
+        }
+    }
+    serde_json::from_value(v).map_err(|e| e.to_string())
 }
 
 fn settings_path(h: &AppHandle, ext: &str) -> Res<PathBuf> {
@@ -61,7 +99,7 @@ fn load_settings(h: &AppHandle) -> Settings {
     settings_path(h, "json")
         .ok()
         .and_then(|p| std::fs::read(p).ok())
-        .and_then(|b| serde_json::from_slice(&b).ok())
+        .and_then(|b| parse_settings(&b).ok())
         .unwrap_or_default()
 }
 
@@ -102,18 +140,26 @@ fn save_settings(h: &AppHandle) -> Res<()> {
     save_holding(h).map_err(|(_, e)| e)
 }
 
-/// Open the saved wallet in `settings`, if any.
+/// Take `settings` and open the active wallet in them, if any.
 fn open_settings(app: &mut App, settings: Settings) {
-    if let Some(key) = settings.key.clone() {
-        if let Ok(account) = parse_wallet(&key) {
-            app.wallet = account.wallet_from(settings.chain.clone()).ok();
-            if let (Some(w), Some(i)) = (app.wallet.as_mut(), settings.receive_index) {
-                let _ = w.reveal_addresses_to(KeychainKind::External, i);
-            }
-            app.account = app.wallet.as_ref().map(|_| account);
-        }
-    }
     app.settings = settings;
+    open_active(app);
+}
+
+/// Open the active saved wallet in place of the one open now, whose sync
+/// stops and whose payment on the way is dropped.
+fn open_active(app: &mut App) {
+    stop_sync(app);
+    (app.account, app.wallet, app.unsigned, app.encoder, app.wallet_encoder, app.signed) = (None, None, None, None, None, None);
+    app.scanner = PsbtScanner::default();
+    let Some(s) = app.settings.wallet() else { return };
+    if let Ok(account) = parse_wallet(&s.key) {
+        app.wallet = account.wallet_from(s.chain.clone()).ok();
+        if let (Some(w), Some(i)) = (app.wallet.as_mut(), s.receive_index) {
+            let _ = w.reveal_addresses_to(KeychainKind::External, i);
+        }
+        app.account = app.wallet.as_ref().map(|_| account);
+    }
 }
 
 #[derive(Default)]
@@ -176,12 +222,19 @@ fn link_account(app: &mut App, account: Account) -> Res<Overview> {
     (app.unsigned, app.encoder, app.signed) = (None, None, None);
     app.scanner = PsbtScanner::default();
     stop_sync(app);
-    if app.settings.key.as_ref() != Some(&saved) {
-        (app.settings.receive_index, app.settings.birthday) = (None, None);
-    }
-    app.settings.key = Some(saved);
-    (app.settings.chain, app.settings.node_scan) = (None, None);
-    app.settings.new_wallet = false;
+    // added to the saved wallets; one saved before keeps its receive index
+    // and birthday
+    let s = &mut app.settings;
+    s.active = match s.wallets.iter().position(|w| w.key == saved) {
+        Some(i) => i,
+        None => {
+            s.wallets.push(SavedWallet { key: saved, ..Default::default() });
+            s.wallets.len() - 1
+        }
+    };
+    let w = &mut s.wallets[s.active];
+    (w.chain, w.node_scan) = (None, None);
+    w.new_wallet = false;
     Ok(overview)
 }
 
@@ -282,6 +335,28 @@ struct Startup {
     /// a sync has found or tested something, which a new birthday throws
     /// away (the page asks first)
     scanned: bool,
+    /// the saved wallets, for Settings to switch between
+    wallets: Vec<WalletRow>,
+}
+
+/// A saved wallet as the list shows it, from its key.
+#[derive(Serialize)]
+struct WalletRow {
+    /// "single-sig", "2 of 3 multisig"; "unreadable" for a key this
+    /// version can't read
+    kind: String,
+    multisig: bool,
+    fingerprints: Vec<String>,
+    network: String,
+    /// the one open now
+    active: bool,
+}
+
+fn wallet_row(w: &SavedWallet, active: bool) -> WalletRow {
+    match parse_wallet(&w.key) {
+        Ok(a) => WalletRow { kind: a.kind(), multisig: a.is_multisig(), fingerprints: a.fingerprints, network: a.network.to_string(), active },
+        Err(_) => WalletRow { kind: "unreadable".into(), multisig: false, fingerprints: vec![], network: String::new(), active },
+    }
 }
 
 fn startup_of(app: &App) -> Startup {
@@ -289,13 +364,21 @@ fn startup_of(app: &App) -> Startup {
         (Some(a), Some(w)) => Some(overview(a, w)),
         _ => None,
     };
+    let s = app.settings.wallet();
     Startup {
         wallet,
         server: app.settings.server.clone(),
         locked: app.locked,
         has_password: app.password.is_some(),
-        birthday: app.settings.birthday.clone(),
-        scanned: app.settings.chain.is_some() || app.settings.node_scan.is_some(),
+        birthday: s.and_then(|s| s.birthday.clone()),
+        scanned: s.is_some_and(|s| s.chain.is_some() || s.node_scan.is_some()),
+        wallets: app
+            .settings
+            .wallets
+            .iter()
+            .enumerate()
+            .map(|(i, w)| wallet_row(w, i == app.settings.active && app.account.is_some()))
+            .collect(),
     }
 }
 
@@ -310,7 +393,7 @@ fn startup(state: State<Shared>) -> Startup {
 fn unlock(password: String, handle: AppHandle, state: State<Shared>) -> Res<Startup> {
     let sealed = std::fs::read(settings_path(&handle, "age")?).map_err(|e| e.to_string())?;
     let plain = unseal(&sealed, &password)?;   // scrypt takes a while: no lock held
-    let settings: Settings = serde_json::from_slice(&plain).map_err(|e| e.to_string())?;
+    let settings = parse_settings(&plain)?;
     let mut app = state.lock().unwrap();
     open_settings(&mut app, settings);
     (app.locked, app.password) = (false, Some(password.into()));
@@ -350,19 +433,51 @@ fn set_password(password: String, handle: AppHandle, state: State<Shared>) -> Re
     }
 }
 
-/// Unlink: drop the saved key (and the wallet in memory). The server stays.
-#[tauri::command]
-fn forget_wallet(handle: AppHandle, state: State<Shared>) -> Res<()> {
-    {
-        let mut app = state.lock().unwrap();
-        unlocked(&app)?;
-        stop_sync(&app);
-        (app.account, app.wallet, app.unsigned, app.encoder, app.signed) = (None, None, None, None, None);
-        (app.settings.key, app.settings.receive_index, app.settings.birthday) = (None, None, None);
-        (app.settings.chain, app.settings.node_scan) = (None, None);
-        app.settings.new_wallet = false;
+/// Unlink the open wallet: drop its key and history, then open the first
+/// saved wallet left, if any. The server stays.
+fn forget_active(app: &mut App) -> Res<()> {
+    unlocked(app)?;
+    let s = &mut app.settings;
+    if s.active < s.wallets.len() {
+        s.wallets.remove(s.active);
     }
-    save_settings(&handle)
+    s.active = 0;
+    open_active(app);
+    Ok(())
+}
+
+#[tauri::command]
+fn forget_wallet(handle: AppHandle, state: State<Shared>) -> Res<Startup> {
+    let startup = {
+        let mut app = state.lock().unwrap();
+        forget_active(&mut app)?;
+        startup_of(&app)
+    };
+    save_settings(&handle)?;
+    Ok(startup)
+}
+
+/// Open saved wallet `index` instead: the open one's sync stops, and the
+/// page syncs the new one.
+fn switch_to(app: &mut App, index: usize) -> Res<()> {
+    unlocked(app)?;
+    if index >= app.settings.wallets.len() {
+        return Err("no such wallet".into());
+    }
+    app.settings.active = index;
+    open_active(app);
+    Ok(())
+}
+
+#[tauri::command]
+fn switch_wallet(index: usize, handle: AppHandle, state: State<Shared>) -> Res<Startup> {
+    let startup = {
+        let mut app = state.lock().unwrap();
+        switch_to(&mut app, index)?;
+        startup_of(&app)
+    };
+    save_settings(&handle)?;
+    Ok(startup)
 }
 
 /// What Settings shows once a server is saved.
@@ -440,23 +555,24 @@ fn set_birthday(date: String, handle: AppHandle, state: State<Shared>) -> Res<Sc
         unlocked(&app)?;
         let account = app.account.clone().ok_or("no wallet yet")?;
         stop_sync(&app);
-        if app.settings.birthday.as_deref() != (!date.is_empty()).then_some(date.as_str()) {
+        let s = app.settings.wallet_mut().ok_or("no wallet yet")?;
+        if s.birthday.as_deref() != (!date.is_empty()).then_some(date.as_str()) {
             // a scan saved before it said where it began began where the
             // old date says: kept, so the next sync knows what's new
-            let old = app.settings.birthday.as_deref().and_then(|d| parse_date(d).ok());
-            if let Some(scan) = app.settings.node_scan.as_mut().filter(|s| s.from.is_none()) {
+            let old = s.birthday.as_deref().and_then(|d| parse_date(d).ok());
+            if let Some(scan) = s.node_scan.as_mut().filter(|s| s.from.is_none()) {
                 let mut p = p2p::P2p::new(account.network, "", "")?;
                 p.birthday = old;
                 scan.from = Some(p.scan_from().height.max(node::earliest_for(account.network)));
             }
             // a date set after "this wallet is new": the blocks from it are
             // checked after all
-            if let Some(scan) = app.settings.node_scan.as_mut() {
+            if let Some(scan) = s.node_scan.as_mut() {
                 scan.skipped = false;
             }
-            app.settings.new_wallet = false;
+            s.new_wallet = false;
         }
-        app.settings.birthday = (!date.is_empty()).then_some(date);
+        s.birthday = (!date.is_empty()).then_some(date);
         let mut p = p2p::P2p::new(account.network, "", "")?;
         p.birthday = birthday;
         ScanStart { height: p.scan_from().height }
@@ -476,12 +592,13 @@ fn rescan_all(handle: AppHandle, state: State<Shared>) -> Res<()> {
         let account = app.account.clone().ok_or("no wallet yet")?;
         stop_sync(&app);
         let mut wallet = account.wallet()?;
-        if let Some(i) = app.settings.receive_index {
+        let s = app.settings.wallet_mut().ok_or("no wallet yet")?;
+        if let Some(i) = s.receive_index {
             let _ = wallet.reveal_addresses_to(KeychainKind::External, i);
         }
+        (s.chain, s.node_scan) = (None, None);
+        s.new_wallet = false;
         app.wallet = Some(wallet);
-        (app.settings.chain, app.settings.node_scan) = (None, None);
-        app.settings.new_wallet = false;
         p2p::forget_headers(account.network);
         node::forget_mempool();
     }
@@ -494,7 +611,9 @@ fn rescan_all(handle: AppHandle, state: State<Shared>) -> Res<()> {
 fn skip_scan(handle: AppHandle, state: State<Shared>) -> Res<()> {
     {
         let mut app = state.lock().unwrap();
-        app.settings.new_wallet = true;
+        if let Some(s) = app.settings.wallet_mut() {
+            s.new_wallet = true;
+        }
         stop_sync(&app);
     }
     save_settings(&handle)
@@ -504,8 +623,9 @@ fn backend(state: &State<Shared>) -> Res<Backend> {
     let (server, network, start, birthday, new) = {
         let mut app = state.lock().unwrap();
         let server = app.settings.server.clone();
-        let birthday = app.settings.birthday.as_deref().and_then(|d| parse_date(d).ok());
-        let new = app.settings.new_wallet;
+        let s = app.settings.wallet();
+        let birthday = s.and_then(|s| s.birthday.as_deref()).and_then(|d| parse_date(d).ok());
+        let new = s.is_some_and(|s| s.new_wallet);
         let (a, w) = loaded(&mut app)?;
         (server, a.network, p2p::start_for(w), birthday, new)
     };
@@ -567,7 +687,7 @@ fn sync_holding(handle: &AppHandle, state: &State<Shared>, stop: &std::sync::Arc
         // headers from the network, then the same scan as a node's: filters
         // and blocks from your node where it has them, other peers for the rest
         Backend::P2p(p) => {
-            let new = state.lock().unwrap().settings.new_wallet;
+            let new = state.lock().unwrap().settings.wallet().is_some_and(|s| s.new_wallet);
             p.sync(&mut target()?, new)?;
         }
         // filters from its index, or from peers without one
@@ -591,7 +711,9 @@ fn sync_holding(handle: &AppHandle, state: &State<Shared>, stop: &std::sync::Arc
         if stop.load(std::sync::atomic::Ordering::Relaxed) {
             return Err(p2p::STOPPED.into());
         }
-        app.settings.new_wallet = false;
+        if let Some(s) = app.settings.wallet_mut() {
+            s.new_wallet = false;
+        }
         let (a, w) = loaded(&mut app)?;
         overview(a, w)
     };
@@ -617,8 +739,8 @@ impl node::SyncTarget for AppTarget<'_> {
         if self.stopped() {
             return Err(p2p::STOPPED.into());
         }
-        let r = match (&app.account, app.wallet.as_mut()) {
-            (Some(a), Some(w)) if a.descriptor == self.descriptor => f(w, &mut app.settings.node_scan),
+        let r = match (&app.account, app.wallet.as_mut(), app.settings.wallet_mut()) {
+            (Some(a), Some(w), Some(s)) if a.descriptor == self.descriptor => f(w, &mut s.node_scan),
             _ => Err("the wallet changed while it was syncing".into()),
         };
         keep_changes(app);
@@ -678,10 +800,13 @@ fn show_receive(handle: AppHandle, state: State<Shared>, pick: fn(&mut Wallet) -
         let address = info.address.to_string();
         // The QR is what Goldfish's Scan QR reads to verify the address is its own.
         let receive = Receive { qr: qr_svg(&address)?, address, index: info.index, more };
-        let grew = app.settings.receive_index < Some(info.index);
-        if grew {
-            app.settings.receive_index = Some(info.index);
-        }
+        let grew = match app.settings.wallet_mut() {
+            Some(s) if s.receive_index < Some(info.index) => {
+                s.receive_index = Some(info.index);
+                true
+            }
+            _ => false,
+        };
         (receive, grew)
     };
     if grew {
@@ -1122,6 +1247,7 @@ fn main() {
             start_over,
             set_password,
             forget_wallet,
+            switch_wallet,
             rescan_all,
             link_multisig,
             wallet_descriptor,
@@ -1177,6 +1303,102 @@ mod tests {
         for bad in ["", "2024", "2024-13-01", "24-01-01", "2024-01-xx", "1999-01-01"] {
             assert!(parse_date(bad).is_err(), "{bad}");
         }
+    }
+
+    /// A single-sig Connect wallet key, as Goldfish shows it, for `seed`.
+    fn single_key(seed: u8) -> String {
+        use bdk_wallet::bitcoin::bip32::{DerivationPath, Xpriv, Xpub};
+        use bdk_wallet::bitcoin::{secp256k1::Secp256k1, NetworkKind};
+        let secp = Secp256k1::new();
+        let root = Xpriv::new_master(NetworkKind::Test, &[seed; 32]).unwrap();
+        let path: DerivationPath = "m/84h/1h/0h".parse().unwrap();
+        let xpub = Xpub::from_priv(&secp, &root.derive_priv(&secp, &path).unwrap());
+        format!("[{}/84h/1h/0h]{xpub}", root.fingerprint(&secp))
+    }
+
+    #[test]
+    fn a_one_wallet_settings_file_becomes_a_list_of_one() {
+        let key = single_key(1);
+        let mut w = parse_wallet(&key).unwrap().wallet().unwrap();
+        fund_for_demo(&mut w, 50_000);
+        let chain = w.take_staged().unwrap();
+        let old = serde_json::json!({
+            "key": key,
+            "server": { "url": "p2p://", "proxy": "tor" },
+            "chain": chain,
+            "new_wallet": true,
+            "receive_index": 4,
+            "birthday": "2024-03-31",
+        });
+        let plain = serde_json::to_vec_pretty(&old).unwrap();
+        // the same whether it was plain or locked with a password
+        let unlocked = unseal(&seal(&plain, "pw").unwrap(), "pw").unwrap();
+        for bytes in [plain, unlocked] {
+            let s = parse_settings(&bytes).unwrap();
+            assert_eq!((s.wallets.len(), s.active, s.server.url.as_str()), (1, 0, "p2p://"));
+            let w = &s.wallets[0];
+            assert_eq!((w.key.as_str(), w.receive_index, w.birthday.as_deref(), w.new_wallet), (key.as_str(), Some(4), Some("2024-03-31"), true));
+            assert_eq!(serde_json::to_value(&w.chain).unwrap(), serde_json::to_value(Some(&chain)).unwrap());
+            let mut app = App::default();
+            open_settings(&mut app, s);
+            assert_eq!(app.wallet.as_ref().unwrap().balance().total().to_sat(), 50_000);
+            assert_eq!(app.wallet.as_ref().unwrap().derivation_index(KeychainKind::External), Some(4));
+            let row = &startup_of(&app).wallets[0];
+            assert_eq!((row.kind.as_str(), row.fingerprints[0].as_str(), row.network.as_str(), row.active), ("single-sig", &key[1..9], "signet", true));
+            // saved again in the new shape, it reads back the same
+            let again = parse_settings(&serde_json::to_vec(&app.settings).unwrap()).unwrap();
+            assert_eq!(serde_json::to_value(&again.wallets[0].chain).unwrap(), serde_json::to_value(Some(&chain)).unwrap());
+        }
+        // nothing linked yet: no wallets
+        let none = parse_settings(br#"{"key":null,"server":{"url":"","proxy":""}}"#).unwrap();
+        assert!(none.wallets.is_empty() && none.wallet().is_none());
+    }
+
+    #[test]
+    fn wallets_switch_and_are_forgotten_one_at_a_time() {
+        let (a, b) = (single_key(1), single_key(2));
+        let mut app = App::default();
+        link(&mut app, &a).unwrap();
+        app.settings.wallets[0].birthday = Some("2024-03-31".into());
+        app.settings.wallets[0].receive_index = Some(3);
+        link(&mut app, &b).unwrap();
+        assert_eq!((app.settings.wallets.len(), app.settings.active), (2, 1));
+        assert_eq!(app.settings.wallet().unwrap().birthday, None);
+
+        // switching stops the sync running now and opens the other one where it was
+        let running = std::mem::take(&mut app.stop_sync);
+        app.unsigned = Some(Psbt::from_unsigned_tx(Transaction {
+            version: bdk_wallet::bitcoin::transaction::Version::TWO,
+            lock_time: bdk_wallet::bitcoin::absolute::LockTime::ZERO,
+            input: vec![],
+            output: vec![],
+        }).unwrap());
+        switch_to(&mut app, 0).unwrap();
+        assert!(running.load(std::sync::atomic::Ordering::Relaxed));
+        assert!(app.unsigned.is_none());
+        assert_eq!(app.account.as_ref().unwrap().saved, a);
+        assert_eq!(app.wallet.as_ref().unwrap().derivation_index(KeychainKind::External), Some(3));
+        let st = startup_of(&app);
+        assert_eq!(st.birthday.as_deref(), Some("2024-03-31"));
+        assert_eq!(st.wallets.iter().map(|w| w.active).collect::<Vec<_>>(), [true, false]);
+        assert!(switch_to(&mut app, 2).is_err());
+
+        // linking a saved wallet again opens it, not a copy
+        link(&mut app, &b).unwrap();
+        assert_eq!((app.settings.wallets.len(), app.settings.active), (2, 1));
+
+        // locked: nothing switches
+        app.locked = true;
+        assert!(switch_to(&mut app, 0).is_err() && forget_active(&mut app).is_err());
+        app.locked = false;
+
+        // forget only the open one; the first left opens
+        forget_active(&mut app).unwrap();
+        assert_eq!(app.settings.wallets.len(), 1);
+        assert_eq!(app.account.as_ref().unwrap().saved, a);
+        forget_active(&mut app).unwrap();
+        assert!(app.settings.wallets.is_empty() && app.account.is_none() && app.wallet.is_none());
+        assert!(startup_of(&app).wallets.is_empty());
     }
 
     #[test]

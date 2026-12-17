@@ -10,6 +10,7 @@ let current = null; // the linked wallet's overview
 let showTimer = null;
 let server = { url: "", proxy: "" };
 let birthday = ""; // "YYYY-MM-DD": when the wallet was created, if said
+let wallets = []; // the saved wallets: { label, active }
 // Private: Bitcoin's peer-to-peer network with compact block filters,
 // through the Tor built into Dove. It's also what no setting means, so a
 // public server (url "public") is only ever one picked in Settings.
@@ -511,6 +512,8 @@ function step(name) {
 }
 $("wz-back").onclick = () => {
   if (wzStep === "link" && !$("link-paste").hidden) return linkPanel(null);
+  // adding a wallet: back to the one open
+  if (wzStep === "type" && current) return show("wallet");
   // the password step is passed over once there is one
   const steps = flow();
   step(steps[steps.indexOf(wzStep === "done" && hasPassword ? "password" : wzStep) - 1]);
@@ -546,8 +549,7 @@ for (const b of document.querySelectorAll("[data-type]"))
 // Private is the default: with no server picked yet (Settings has the
 // others), the wallet opens on the peer-to-peer network through Tor.
 async function openWallet() {
-  renderConn();
-  linked(current);
+  started(await call("startup"));
 }
 // Multisig: the descriptor as text, to keep with the seed backups
 async function showBackup() {
@@ -823,6 +825,7 @@ function settingsPage(page) {
     $("row-created").textContent = birthday ? DATE.format(new Date(birthday)) : "Not set";
     $("row-password").textContent = hasPassword ? "On" : "Off";
     $("set-backup").hidden = !current?.multisig;
+    renderWallets();
   }
   // while a save runs, the form keeps what it is saving
   if (page === "find" && !$("set-save").disabled) {
@@ -1090,6 +1093,41 @@ $("set-form").onsubmit = async (ev) => {
     button($("set-save"), "Save", false);
   }
 };
+// Each saved wallet: what kind, its signers' fingerprints, the network
+// when it isn't mainnet; a check on the open one, another opens on a tap.
+function renderWallets() {
+  const rows = wallets.map((w, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "set-row wallet-row" + (w.active ? " on" : "");
+    b.innerHTML = `<span class="ic"><svg><use href="#${w.multisig ? "i-users" : "i-fingerprint"}"/></svg></span>
+      <span class="wr-text"><b></b><small class="mono"></small></span><span class="wr-net"></span>
+      <svg><use href="#${w.active ? "i-check" : "i-next"}"/></svg>`;
+    b.querySelector("b").textContent = w.kind.charAt(0).toUpperCase() + w.kind.slice(1);
+    b.querySelector("small").textContent = w.fingerprints.map(fingerprint).join(" · ");
+    b.querySelector(".wr-net").textContent = w.network === "bitcoin" ? "" : w.network.charAt(0).toUpperCase() + w.network.slice(1);
+    if (w.active) b.setAttribute("aria-current", "true");
+    else b.onclick = async () => opened(await call("switch_wallet", { index: i }));
+    return b;
+  });
+  $("set-wallets").replaceChildren(...rows, $("set-add"));
+}
+// Another wallet open (switched to, or the one left after Forget), or none.
+function opened(s) {
+  current = null;
+  waiting = null;
+  for (const id of ["link-text", "ms-keys"]) $(id).value = "";
+  wzMultisig = false;
+  started(s);
+}
+// The first-use steps, from "How many signers?": the new wallet is added
+// beside the others and opens.
+$("set-add").onclick = () => {
+  for (const id of ["link-text", "ms-keys"]) $(id).value = "";
+  wzMultisig = false;
+  show("link");
+  step("type");
+};
 $("set-forget").onclick = async () => {
   const label = $("set-forget").querySelector("b");
   if ($("set-forget").dataset.sure !== "1") {
@@ -1097,14 +1135,10 @@ $("set-forget").onclick = async () => {
     label.textContent = "Tap again to forget";
     return;
   }
-  await call("forget_wallet");
+  const s = await call("forget_wallet");
   $("set-forget").dataset.sure = "";
   label.textContent = "Forget this wallet";
-  current = null;
-  for (const id of ["link-text", "ms-keys"]) $(id).value = "";
-  wzMultisig = false;
-  show("link");
-  step("welcome");
+  opened(s);
 };
 for (const b of document.querySelectorAll(".back")) b.onclick = () => show("wallet");
 // a Settings page goes back to the list, and so does Update Goldfish
@@ -1648,6 +1682,7 @@ function started(s) {
   server = s.server;
   birthday = s.birthday || "";
   scanned = s.scanned;
+  wallets = s.wallets;
   renderConn();
   hasPassword = s.has_password;
   if (s.locked) {
