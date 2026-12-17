@@ -1547,12 +1547,24 @@ fn account_key(cbor: &[u8]) -> Res<String> {
 
 /// Collects a cosigner's key or a descriptor from what the camera reads: the
 /// text of one QR, a `bytes` UR in parts, as the backup sheet prints the
-/// descriptor (scanned in any order), or SeedSigner's key, a `crypto-account`
-/// UR in parts, which comes out as `[fingerprint/path]xpub…`.
+/// descriptor (scanned in any order), or a key the way SeedSigner shows it:
+/// a `crypto-account` UR, whole or in parts, which comes out as
+/// `[fingerprint/path]xpub…`, or the key's text in `p1of3 …` pieces (its
+/// Specter legacy format).
 #[derive(Default)]
 pub struct TextScanner {
     decoder: ur::Decoder,
     total: usize,
+    /// the `pXofY` pieces read so far
+    pieces: Vec<Option<String>>,
+}
+
+/// `p2of3 …`: which piece of how many, and the piece.
+fn text_piece(text: &str) -> Option<(usize, usize, &str)> {
+    let (head, piece) = text.split_once(' ')?;
+    let (i, n) = head.strip_prefix('p')?.split_once("of")?;
+    let (i, n): (usize, usize) = (i.parse().ok()?, n.parse().ok()?);
+    ((1..=n).contains(&i) && n <= 99).then_some((i, n, piece))
 }
 
 impl TextScanner {
@@ -1561,6 +1573,18 @@ impl TextScanner {
     /// Err once a whole message isn't a key or text, to say so.
     pub fn receive(&mut self, text: &str) -> Res<Option<String>> {
         let t = text.trim();
+        if let Some((i, n, piece)) = text_piece(t) {
+            // pieces of another text: start over with them
+            if self.pieces.len() != n {
+                *self = Self { pieces: vec![None; n], ..Self::default() };
+            }
+            self.pieces[i - 1] = Some(piece.to_string());
+            let whole = self.pieces.iter().cloned().collect::<Option<Vec<_>>>().map(|p| p.concat());
+            if whole.is_some() {
+                *self = Self::default();
+            }
+            return Ok(whole);
+        }
         let lower = t.to_lowercase();
         let account = lower.starts_with("ur:crypto-account/");
         if !account && !lower.starts_with("ur:bytes/") {
@@ -1583,7 +1607,7 @@ impl TextScanner {
                     if fresh.receive(&lower).is_err() {
                         return Ok(None);
                     }
-                    *self = Self { decoder: fresh, total: n };
+                    *self = Self { decoder: fresh, total: n, ..Self::default() };
                 }
                 match self.decoder.message() {
                     Ok(Some(m)) if self.decoder.complete() => m,
@@ -2208,7 +2232,11 @@ mod tests {
         // the key takes its place next to Goldfish's in a wallet
         let account = multisig_from_keys(2, &[vectors[1].1, &three_cosigners()[0].1]).unwrap();
         assert!(account.fingerprints.contains(&"73c5da0a".to_string()));
-        // the single-sig key says what it is
+        // the single-sig key links a single-sig wallet, as Goldfish's Connect wallet key does
+        let account = parse_wallet(vectors[2].1).unwrap();
+        assert!(account.descriptor.starts_with("wpkh([73c5da0a/84h/0h/0h]xpub6CatW"));
+        assert_eq!(account.network, Network::Bitcoin);
+        // and says what it is among multisig keys
         assert!(multisig_from_keys(2, &[vectors[2].1, vectors[0].1]).unwrap_err().contains("isn't a multisig key"));
 
         // not a key Dove can read: said in plain words, never as a key
@@ -2239,6 +2267,139 @@ mod tests {
             got = scanner.receive(&encoder.next_part().unwrap()).unwrap();
         }
         assert_eq!(got.as_deref(), Some(vectors[2].1));
+    }
+
+    /// `key` with its version bytes swapped, as SLIP-132 spells it.
+    fn slip132(key: &str, version: [u8; 4]) -> String {
+        let (origin, xpub) = key.split_once(']').unwrap();
+        let mut raw = base58::decode_check(xpub).unwrap();
+        raw[..4].copy_from_slice(&version);
+        format!("{}]{}", origin.replace('h', "'"), base58::encode_check(&raw))
+    }
+
+    /// Every form SeedSigner shows a key in (its encode_qr.py), read by the
+    /// scanner both the single-sig and the multisig scan use.
+    #[test]
+    fn the_text_scanner_reads_every_key_qr_seedsigner_shows() {
+        use bdk_wallet::bitcoin::hex::FromHex;
+        // "abandon … about": the single-sig key and the multisig one, as above
+        let single = ("a2011a73c5da0a0281d90194d9012fa403582102707a62fdacc26ea9b63b1c197906f56ee0180d0bcf1966e1a2da34f5f3a09a9b0458204a53a0ab21b9dc95869c4e92a161194e03c0ef3ff5014ac692f433c4765490fc06d90130a301861854f500f500f5021a73c5da0a0303081a7ef32bdb",
+             "[73c5da0a/84h/0h/0h]xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V", ZPUB);
+        let multi = ("a2011a73c5da0a0281d90191d9012fa4035821021a3bf5fbf737d0f36993fd46dc4913093beb532d654fe0dfd98bd27585dc9f29045820bba0c7ca160a870efeb940ab90d0f4284fea1b5e0d2117677e823fc37e2d576306d90130a301881830f500f500f502f5021a73c5da0a0304081a1cf29716",
+             "[73c5da0a/48h/0h/0h/2h]xpub6DkFAXWQ2dHxq2vatrt9qyA3bXYU4ToWQwCHbf5XB2mSTexcHZCeKS1VZYcPoBd5X8yVcbXFHJR9R8UCVpt82VX1VhR28mCyxUFL4r6KFrf", ZPUB_MS);
+        for (cbor, key, version) in [single, multi] {
+            let cbor = Vec::<u8>::from_hex(cbor).unwrap();
+            let mut scans: Vec<(String, Vec<String>)> = Vec::new();
+            // the UR at each density (10, 30 and 120 bytes a part), upper case,
+            // from the first part and from wherever the camera happens to start
+            for (len, skip) in [(10, 0), (10, 57), (30, 0), (30, 206), (120, 0), (120, 3)] {
+                let mut encoder = ur::Encoder::new(&cbor, len, "crypto-account").unwrap();
+                let parts: Vec<String> = (0..skip + 4 * encoder.fragment_count() + 20)
+                    .map(|_| encoder.next_part().unwrap().to_uppercase())
+                    .skip(skip)
+                    .collect();
+                scans.push((format!("ur in {len}-byte parts from part {}", skip + 1), parts));
+            }
+            // the UR as one QR, not animated
+            scans.push(("ur in one QR".into(), vec![ur::encode(&cbor, &ur::Type::Custom("crypto-account")).to_uppercase()]));
+            // static: one QR with the key's text, ' for h and zpub or Zpub
+            let text = slip132(key, version);
+            assert!(text.contains("/0']") || text.contains("/2']"));
+            scans.push(("static".into(), vec![text.clone()]));
+            // Specter legacy: the text in pXofY pieces at each density, from any piece on
+            for len in [40, 65, 90] {
+                let chars: Vec<char> = text.chars().collect();
+                let n = chars.len().div_ceil(len);
+                assert!(n > 1);
+                let mut pieces: Vec<String> = chars
+                    .chunks(len)
+                    .enumerate()
+                    .map(|(i, c)| format!("p{}of{n} {}", i + 1, c.iter().collect::<String>()))
+                    .collect();
+                scans.push((format!("legacy in {n} pieces"), pieces.clone()));
+                pieces.rotate_left(1);
+                scans.push((format!("legacy in {n} pieces from the second"), pieces));
+            }
+            for (name, parts) in scans {
+                let mut scanner = TextScanner::default();
+                let mut got = None;
+                for part in &parts {
+                    got = scanner.receive(part).unwrap_or_else(|e| panic!("{name}: {e}"));
+                    if got.is_some() {
+                        break;
+                    }
+                }
+                let got = got.unwrap_or_else(|| panic!("{name}: never whole"));
+                // the same wallet as from the key spelled plainly
+                if version == ZPUB {
+                    let account = parse_wallet(&got).unwrap_or_else(|e| panic!("{name}: {e}"));
+                    assert_eq!(account.descriptor, parse_wallet(key).unwrap().descriptor, "{name}");
+                    assert!(account.descriptor.starts_with("wpkh([73c5da0a/84h/0h/0h]xpub"), "{name}");
+                    assert_eq!(account.network, Network::Bitcoin, "{name}");
+                } else {
+                    let cosigner = format!("[5c9e228d/48h/0h/0h/2h]{}", single.1.split_once(']').unwrap().1);
+                    let account = multisig_from_keys(2, &[&got, &cosigner]).unwrap_or_else(|e| panic!("{name}: {e}"));
+                    assert_eq!(account.descriptor, multisig_from_keys(2, &[key, &cosigner]).unwrap().descriptor, "{name}");
+                    assert!(account.descriptor.contains("[73c5da0a/48h/0h/0h/2h]xpub"), "{name}");
+                }
+            }
+        }
+        // a second key's pieces after half of the first: it starts over with them
+        let mut scanner = TextScanner::default();
+        assert_eq!(scanner.receive("p1of3 [73c5").unwrap(), None);
+        assert_eq!(scanner.receive("p2of2 cd").unwrap(), None);
+        assert_eq!(scanner.receive("p1of2 ab").unwrap().as_deref(), Some("abcd"));
+        // text that only looks like a piece is text
+        assert_eq!(scanner.receive("p4of3 x").unwrap().as_deref(), Some("p4of3 x"));
+    }
+
+    /// SeedSigner's own output (its encode_qr.py at cffdf24, for "abandon …
+    /// about"): Static, Specter legacy and UR, at each QR density, single-sig
+    /// and multisig, mainnet and testnet, the animated ones from the 8th part on.
+    #[test]
+    fn the_text_scanner_reads_seedsigners_own_key_qrs() {
+        #[derive(serde::Deserialize)]
+        struct Scan {
+            name: String,
+            multisig: bool,
+            testnet: bool,
+            parts: Vec<String>,
+        }
+        let scans: Vec<Scan> = serde_json::from_str(include_str!("../tests/fixtures/seedsigner_keys.json")).unwrap();
+        assert_eq!(scans.len(), 36);
+        let read = |scan: &Scan| {
+            let mut scanner = TextScanner::default();
+            for part in &scan.parts {
+                if let Some(text) = scanner.receive(part).unwrap_or_else(|e| panic!("{}: {e}", scan.name)) {
+                    return text;
+                }
+            }
+            panic!("{}: never whole", scan.name)
+        };
+        // the wallet a scan links: single-sig as Scan QR does, multisig with a second cosigner
+        let wallet = |scan: &Scan, text: &str| {
+            if !scan.multisig {
+                return parse_wallet(text).unwrap_or_else(|e| panic!("{}: {e}", scan.name));
+            }
+            let coin = if scan.testnet { 1 } else { 0 };
+            let cosigner = scans.iter().find(|s| !s.multisig && s.testnet == scan.testnet).unwrap();
+            let cosigner = format!("[5c9e228d/48h/{coin}h/0h/2h]{}", cosigner.parts[0].split_once(']').unwrap().1);
+            multisig_from_keys(2, &[text, &cosigner]).unwrap_or_else(|e| panic!("{}: {e}", scan.name))
+        };
+        for scan in &scans {
+            let account = wallet(scan, &read(scan));
+            // the same wallet as from the key SeedSigner shows as plain text
+            let plain = scans.iter().find(|s| s.parts.len() == 1 && s.parts[0].starts_with('[') && (s.multisig, s.testnet) == (scan.multisig, scan.testnet)).unwrap();
+            assert_eq!(account.descriptor, wallet(plain, &plain.parts[0]).descriptor, "{}", scan.name);
+            assert_eq!(account.network, if scan.testnet { Network::Signet } else { Network::Bitcoin }, "{}", scan.name);
+            let path = match (scan.multisig, scan.testnet) {
+                (false, false) => "wpkh([73c5da0a/84h/0h/0h]xpub",
+                (false, true) => "wpkh([73c5da0a/84h/1h/0h]tpub",
+                (true, false) => "[73c5da0a/48h/0h/0h/2h]xpub",
+                (true, true) => "[73c5da0a/48h/1h/0h/2h]tpub",
+            };
+            assert!(account.descriptor.contains(path), "{}: {}", scan.name, account.descriptor);
+        }
     }
 
     #[test]

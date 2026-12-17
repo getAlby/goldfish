@@ -315,10 +315,13 @@ must match `ui/`.
 - Multisig: link from the wallet's descriptor (`<0;1>`, `{0,1}` or `0`
   children, checksum checked when present) or from the cosigners' keys plus
   the signatures needed; Goldfish's key from Multisig -> Show public key (`Vpub`) is
-  one of them, and Scan a key or descriptor also reads a key as a
-  `crypto-account` UR in parts, which SeedSigner shows for Export Xpub (it
-  lands in the list as `[fingerprint/path]xpub…`; tested with codes made by
-  SeedSigner's UR library, not with a SeedSigner yet). "Connect your signers" shows the descriptor for Goldfish's Scan
+  one of them, and Scan a key or descriptor also reads a key the ways
+  SeedSigner shows it for Export Xpub: a `crypto-account` UR, in parts or
+  as one QR (it lands in the list as `[fingerprint/path]xpub…`), the key's
+  text in one QR, or that text in `p1of3 …` pieces (Specter legacy). The
+  single-sig Scan QR reads the same forms. Tested with what SeedSigner's own
+  encoder makes for each (`src-tauri/tests/fixtures/seedsigner_keys.json`),
+  not with a SeedSigner yet. "Connect your signers" shows the descriptor for Goldfish's Scan
   QR (a text QR, or an animated `bytes` UR when long); Goldfish keeps it in
   RAM only, so it is connected again whenever it is plugged in. Each
   cosigner's signed PSBT is merged in, and the QR then carries the

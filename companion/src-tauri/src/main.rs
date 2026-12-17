@@ -884,7 +884,19 @@ fn open_psbt(path: String, state: State<Shared>) -> ScanEvent {
     }
 }
 
-/// `mode` "key": Goldfish's Connect wallet QR (emits "key" with the wallet).
+/// One QR of the single-sig key scan: Goldfish's Connect wallet key, or a
+/// key the way SeedSigner shows it, which may come in parts (None until
+/// whole). Then the wallet it links, or why not.
+fn scan_key(app: &mut App, texts: &mut TextScanner, text: &str) -> Option<Res<Overview>> {
+    match texts.receive(text) {
+        Ok(Some(whole)) => Some(link(app, &whole)),
+        Ok(None) => None,
+        Err(e) => Some(Err(e)),
+    }
+}
+
+/// `mode` "key": Goldfish's Connect wallet QR, or SeedSigner's key
+/// (emits "key" with the wallet).
 /// `mode` "psbt": the signed transaction (emits "scan" with progress).
 #[tauri::command(async)]
 fn scan_start(mode: String, handle: AppHandle, state: State<Shared>) -> Res<()> {
@@ -930,7 +942,11 @@ fn scan_start(mode: String, handle: AppHandle, state: State<Shared>) -> Res<()> 
                 if app.scan_gen != gen {
                     return true;
                 }
-                link(&mut app, &text)
+                // a key in parts (SeedSigner's) isn't whole yet: keep looking
+                match scan_key(&mut app, &mut texts, &text) {
+                    Some(linked) => linked,
+                    None => return false,
+                }
             };
             let linked = linked.and_then(|ov| save_settings(&h).map(|_| ov));
             return match linked {
@@ -1243,6 +1259,42 @@ mod tests {
         for bad in ["", "2024", "2024-13-01", "24-01-01", "2024-01-xx", "1999-01-01"] {
             assert!(parse_date(bad).is_err(), "{bad}");
         }
+    }
+
+    /// The single-sig Scan QR with SeedSigner's own key QRs (the fixture of
+    /// lib.rs's test): every part before the last links nothing and says
+    /// nothing, then the wallet is linked.
+    #[test]
+    fn the_key_scan_links_seedsigners_single_sig_key_in_every_form() {
+        let scans: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("../tests/fixtures/seedsigner_keys.json")).unwrap();
+        let mut seen = 0;
+        for scan in scans.iter().filter(|s| s["multisig"] == false) {
+            let name = scan["name"].as_str().unwrap();
+            let mut app = App::default();
+            let mut texts = TextScanner::default();
+            let mut linked = None;
+            for part in scan["parts"].as_array().unwrap() {
+                linked = scan_key(&mut app, &mut texts, part.as_str().unwrap());
+                if linked.is_some() {
+                    break;
+                }
+                assert!(app.account.is_none(), "{name}");
+            }
+            linked.unwrap_or_else(|| panic!("{name}: never whole")).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let account = app.account.as_ref().unwrap();
+            let coin = if scan["testnet"] == true { "1h" } else { "0h" };
+            assert!(account.descriptor.starts_with(&format!("wpkh([73c5da0a/84h/{coin}/0h]")), "{name}: {}", account.descriptor);
+            assert!(!account.is_multisig(), "{name}");
+            seen += 1;
+        }
+        assert_eq!(seen, 18);
+        // a multisig key scanned there says what it is, once whole
+        let scan = scans.iter().find(|s| s["multisig"] == true && s["name"].as_str().unwrap().starts_with("UrXpub")).unwrap();
+        let (mut app, mut texts) = (App::default(), TextScanner::default());
+        let said = scan["parts"].as_array().unwrap().iter().find_map(|p| scan_key(&mut app, &mut texts, p.as_str().unwrap()));
+        assert!(said.unwrap().err().unwrap().contains("multisig key"));
+        assert!(app.account.is_none());
     }
 
     #[test]
