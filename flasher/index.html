@@ -300,6 +300,8 @@
         <a class="action" id="next" href="../assemble/" hidden>Next: connect the camera</a>
         <p id="next-alt" hidden>Or <a href="../#how">see how signing works</a>,
            or <a href="../#plug">practise in your browser</a> first.</p>
+        <p id="star" hidden>Did it work? <a href="https://github.com/getAlby/goldfish" id="star-link">Star Goldfish on GitHub</a>:
+           it helps others find it.</p>
       </li>
     </ol>
   </div>
@@ -335,6 +337,8 @@ const button = $('flash');
 let firmware = null;
 let version = '';
 
+$('star-link').addEventListener('click', () => window.posthog?.capture('github_star_clicked', { from: 'flasher' }));
+
 // loading | ready | unsupported | writing | done: drives the drawing (CSS) and the steps.
 function setState(state) {
   main.dataset.state = state;
@@ -346,7 +350,7 @@ function setState(state) {
   $('board-caption').textContent = state === 'done' ? 'What the screen should show' : 'Seen from the back';
   $('progress').hidden = state !== 'writing';
   $('drive-text').hidden = state === 'writing' || state === 'done';
-  $('check-after').hidden = $('next').hidden = $('next-alt').hidden = state !== 'done';
+  $('check-after').hidden = $('next').hidden = $('next-alt').hidden = $('star').hidden = state !== 'done';
   $('check-title').textContent = state === 'done' ? 'Flashed. Check the version on the board' : 'Check the version on the board';
   button.disabled = state === 'loading' || state === 'writing';
   button.textContent = { loading: 'Loading firmware…', writing: 'Copying…', done: 'Flash another board' }[state] || 'Choose the RP2350 drive';
