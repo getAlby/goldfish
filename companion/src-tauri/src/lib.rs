@@ -208,6 +208,13 @@ fn multisig(threshold: usize, keys: Vec<Key>) -> Res<Account> {
 /// `wsh(sortedmulti(2,[…]xpub/<0;1>/*,…))#checksum`, children spelled
 /// `<0;1>`, `{0,1}`, `0` or left out, checksum optional.
 pub fn parse_descriptor(text: &str) -> Res<Account> {
+    let (threshold, keys) = descriptor_keys(text)?;
+    // in the descriptor's own order: the text and checksum it came with
+    multisig(threshold, keys)
+}
+
+/// A `wsh(sortedmulti(…))` descriptor's threshold and keys, in its order.
+fn descriptor_keys(text: &str) -> Res<(usize, Vec<Key>)> {
     let text: String = text.split_whitespace().collect();
     let (body, checksum) = text.split_once('#').map(|(b, c)| (b, Some(c))).unwrap_or((&text, None));
     if let Some(c) = checksum {
@@ -226,8 +233,7 @@ pub fn parse_descriptor(text: &str) -> Res<Account> {
     let inner = inner.replace("/{0,1}/*", "/<0;1>/*");
     let mut parts = inner.split(',');
     let threshold = parts.next().unwrap_or("").parse::<usize>().map_err(|_| "the descriptor's threshold isn't a number")?;
-    // in the descriptor's own order: the text and checksum it came with
-    multisig(threshold, parts.map(Key::parse).collect::<Res<Vec<_>>>()?)
+    Ok((threshold, parts.map(Key::parse).collect::<Res<Vec<_>>>()?))
 }
 
 /// Whatever the user links: a Goldfish key export, or a multisig descriptor.
@@ -1309,7 +1315,7 @@ pub fn fund_for_demo(wallet: &mut Wallet, sat: u64) {
 
 // ------------------------------------------------------------ QR / UR
 
-/// Fragment length of everything Dove plays for Goldfish's camera (a PSBT,
+/// Fragment length of everything Dove plays for a signer's camera (a PSBT,
 /// the multisig descriptor): 25 bytes, which keeps each QR at 33 modules a
 /// side (version 4), easy for its 240x180 view.
 pub const UR_FRAGMENT_LEN: usize = 25;
@@ -1362,10 +1368,90 @@ pub fn psbt_encoder(psbt: &Psbt) -> Res<ur::Encoder<'static>> {
     ur::Encoder::new(&cbor, fragment_len(cbor.len()), "crypto-psbt").map_err(err)
 }
 
-/// Text (a descriptor) as an animated `bytes` UR, which Goldfish reads.
+/// Text (a descriptor) as a `bytes` UR, which Goldfish and Dove read: the
+/// codes the backup sheet prints, in parts of 100 bytes to keep them few.
 pub fn text_encoder(text: &str) -> Res<ur::Encoder<'static>> {
-    let cbor = cbor_bytes(text.as_bytes());
-    ur::Encoder::bytes(&cbor, fragment_len(cbor.len())).map_err(err)
+    ur::Encoder::bytes(&cbor_bytes(text.as_bytes()), 100).map_err(err)
+}
+
+/// A CBOR head: major type and argument.
+fn cbor_head(out: &mut Vec<u8>, major: u8, n: u64) {
+    let m = major << 5;
+    match n {
+        0..=23 => out.push(m | n as u8),
+        24..=0xff => out.extend([m | 24, n as u8]),
+        0x100..=0xffff => {
+            out.push(m | 25);
+            out.extend((n as u16).to_be_bytes());
+        }
+        0x1_0000..=0xffff_ffff => {
+            out.push(m | 26);
+            out.extend((n as u32).to_be_bytes());
+        }
+        _ => {
+            out.push(m | 27);
+            out.extend(n.to_be_bytes());
+        }
+    }
+}
+
+/// A multisig descriptor as `crypto-output` CBOR (BCR-2020-010), the way
+/// Sparrow writes it: wsh (401), sortedmulti (407), { 1: threshold, 2: the
+/// keys }, each a crypto-hdkey (303) { 3: key, 4: chain code, 5: coin info
+/// (testnet only), 6: origin, 8: parent fingerprint }, without children:
+/// Goldfish, SeedSigner and Sparrow all take that as receive and change
+/// (SeedSigner's UR library can't read a `<0;1>` pair).
+pub fn output_cbor(descriptor: &str) -> Res<Vec<u8>> {
+    let (threshold, keys) = descriptor_keys(descriptor)?;
+    let mut o = Vec::new();
+    cbor_head(&mut o, 6, 401);
+    cbor_head(&mut o, 6, 407);
+    cbor_head(&mut o, 5, 2);
+    cbor_head(&mut o, 0, 1);
+    cbor_head(&mut o, 0, threshold as u64);
+    cbor_head(&mut o, 0, 2);
+    cbor_head(&mut o, 4, keys.len() as u64);
+    for k in &keys {
+        cbor_head(&mut o, 6, 303);
+        cbor_head(&mut o, 5, if k.mainnet { 4 } else { 5 });
+        cbor_head(&mut o, 0, 3);
+        o.extend(cbor_bytes(&k.xpub.public_key.serialize()));
+        cbor_head(&mut o, 0, 4);
+        o.extend(cbor_bytes(k.xpub.chain_code.as_bytes()));
+        if !k.mainnet {
+            // crypto-coininfo (305) { 2: network 1, testnet }
+            cbor_head(&mut o, 0, 5);
+            cbor_head(&mut o, 6, 305);
+            o.extend([0xa1, 0x02, 0x01]);
+        }
+        // crypto-keypath (304) { 1: [index, hardened, …], 2: the root's fingerprint, 3: depth }
+        let steps: Vec<&str> = k.path.split('/').collect();
+        cbor_head(&mut o, 0, 6);
+        cbor_head(&mut o, 6, 304);
+        cbor_head(&mut o, 5, 3);
+        cbor_head(&mut o, 0, 1);
+        cbor_head(&mut o, 4, 2 * steps.len() as u64);
+        for step in &steps {
+            let hardened = step.ends_with('h');
+            let index: u32 = step.trim_end_matches('h').parse().map_err(|_| format!("not a path: {}", k.path))?;
+            cbor_head(&mut o, 0, index as u64);
+            o.push(if hardened { 0xf5 } else { 0xf4 });
+        }
+        cbor_head(&mut o, 0, 2);
+        cbor_head(&mut o, 0, u32::from_str_radix(&k.fingerprint, 16).map_err(err)? as u64);
+        cbor_head(&mut o, 0, 3);
+        cbor_head(&mut o, 0, steps.len() as u64);
+        cbor_head(&mut o, 0, 8);
+        cbor_head(&mut o, 0, u32::from_be_bytes(k.xpub.parent_fingerprint.to_bytes()) as u64);
+    }
+    Ok(o)
+}
+
+/// The multisig descriptor as an animated `crypto-output` UR, for Connect
+/// your signers: Goldfish and SeedSigner both read it, as they do Sparrow's.
+pub fn output_encoder(descriptor: &str) -> Res<ur::Encoder<'static>> {
+    let cbor = output_cbor(descriptor)?;
+    ur::Encoder::new(&cbor, fragment_len(cbor.len()), "crypto-output").map_err(err)
 }
 
 /// Parts in one cycle of the animation (the pure fragments).
@@ -2145,23 +2231,29 @@ mod tests {
         let a = "[73c5da0a/48h/0h/0h/2h]xpub6DkFAXWQ2dHxq2vatrt9qyA3bXYU4ToWQwCHbf5XB2mSTexcHZCeKS1VZYcPoBd5X8yVcbXFHJR9R8UCVpt82VX1VhR28mCyxUFL4r6KFrf";
         let b = "[88c196bf/48h/0h/0h/2h]xpub6EsLMYNeVSDhB771PHyPNagz2H3N7sFAHUiBVPEdhKCXp7anjDkPb4Te7iR4pwmJ2ogRKi6Sga6bbs58FX9dWCGw47v5qT1vvetPM1P2JR8";
         let descriptor = multisig_from_keys(2, &[a, b]).unwrap().descriptor;
-        let mut encoder = text_encoder(&descriptor).unwrap();
-        let mut scanner = TextScanner::default();
-        let mut got = None;
+        let mut encoder = output_encoder(&descriptor).unwrap();
+        let mut decoder = ur::Decoder::default();
         let mut parts = 0;
-        while got.is_none() {
-            let part = encoder.next_part().unwrap().to_uppercase();
+        while !decoder.complete() {
+            let part = encoder.next_part().unwrap();
+            assert!(part.starts_with("ur:crypto-output/"));
             // as qr_svg draws it: 33 modules a side (version 4), where 100-byte parts took 45
-            let code = qrcode::QrCode::with_error_correction_level(&part, qrcode::EcLevel::L).unwrap();
+            let code = qrcode::QrCode::with_error_correction_level(part.to_uppercase(), qrcode::EcLevel::L).unwrap();
             assert_eq!(code.width(), 33);
-            got = scanner.receive(&part).unwrap();
+            decoder.receive(&part).unwrap();
             parts += 1;
         }
-        assert_eq!(got.unwrap(), descriptor);
-        assert_eq!(parts, 13);
-        // 100-byte parts, which Dove used before, made denser QRs
-        let big = ur::Encoder::bytes(&cbor_bytes(descriptor.as_bytes()), 100).unwrap().next_part().unwrap().to_uppercase();
-        assert_eq!(qrcode::QrCode::with_error_correction_level(&big, qrcode::EcLevel::L).unwrap().width(), 45);
+        let cbor = decoder.message().unwrap().unwrap();
+        assert_eq!(cbor, output_cbor(&descriptor).unwrap());
+        // these bytes, played as above, were read by SeedSigner's own decoder (its decode_qr.py
+        // at cffdf24) as this 2-of-2, with the first address Dove shows for it
+        let hex: String = cbor.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(hex, "d90191d90197a201020282d9012fa403582102ce6299b6f9e7ec6b0413e5267f2ae6d86a93ca256adddb58b1e70c258ba1de90045820aa255cc4649a7aa9aaf6268b61a717c9a52dabf5919de0755e1d12f7cf71cd5d06d90130a301881830f500f500f502f5021a88c196bf0304081ab5a0e811d9012fa4035821021a3bf5fbf737d0f36993fd46dc4913093beb532d654fe0dfd98bd27585dc9f29045820bba0c7ca160a870efeb940ab90d0f4284fea1b5e0d2117677e823fc37e2d576306d90130a301881830f500f500f502f5021a73c5da0a0304081a1cf29716");
+        // a testnet key says so (coin info), as SeedSigner's and Sparrow's do
+        let testnet = multisig_from_keys(1, &[&three_cosigners()[0].1, &three_cosigners()[1].1]).unwrap().descriptor;
+        let cbor = output_cbor(&testnet).unwrap();
+        assert!(cbor.windows(6).any(|w| w == [0x05, 0xd9, 0x01, 0x31, 0xa1, 0x02]));
+        assert_eq!(parts, 9);
 
         // a PSBT plays the same way: 33 modules a side
         let mut w = abandon_account().wallet().unwrap();

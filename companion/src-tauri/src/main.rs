@@ -212,7 +212,8 @@ struct ShowWallet {
 
 /// The multisig descriptor for Goldfish's Scan QR, so it can check
 /// transactions and change against the wallet. The page plays it with
-/// `next_wallet_frame` as an animated `bytes` UR: even a 2-of-2's descriptor
+/// `next_wallet_frame` as an animated `crypto-output` UR, which Goldfish and
+/// SeedSigner both read: even a 2-of-2's descriptor
 /// in one QR is too dense for Goldfish's camera.
 #[tauri::command]
 fn wallet_descriptor(state: State<Shared>) -> Res<ShowWallet> {
@@ -220,7 +221,7 @@ fn wallet_descriptor(state: State<Shared>) -> Res<ShowWallet> {
     let (a, w) = loaded(&mut app)?;
     let a = a.clone();
     let first_address = w.peek_address(KeychainKind::External, 0).address.to_string();
-    app.wallet_encoder = Some(text_encoder(&a.descriptor)?);
+    app.wallet_encoder = Some(output_encoder(&a.descriptor)?);
     Ok(ShowWallet { descriptor: a.descriptor.clone(), kind: a.kind(), fingerprints: a.fingerprints.clone(), first_address })
 }
 

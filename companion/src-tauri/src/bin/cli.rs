@@ -70,7 +70,7 @@ fn run(args: &[String]) -> Res<()> {
             println!("DESCRIPTOR {}", a.descriptor);
             println!("ADDRESS {}", a.wallet()?.peek_address(bdk_wallet::KeychainKind::External, 0).address);
             // the descriptor as Connect your signers plays it
-            let mut enc = text_encoder(&a.descriptor)?;
+            let mut enc = output_encoder(&a.descriptor)?;
             let first = enc.next_part().map_err(|e| e.to_string())?;
             let n = fragment_count(&first);
             println!("FRAME {}", first.to_uppercase());
