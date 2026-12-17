@@ -350,7 +350,7 @@ def kit_camera(loc, rz):
     link(root)
     rounded_box("kc_flex", 0.6, 2.6, 0.02, 0.05, 0.0, mat("flex", (0.55, 0.28, 0.04, 1), rough=0.35), root, (0, -1.5, 0.01))
     rounded_box("kc_block", 0.696, 0.696, 0.23, 0.04, 0.02, mat("cam_block", (0.015, 0.015, 0.015, 1), rough=0.6), root, (0, 0, 0.125))
-    bpy.ops.mesh.primitive_cylinder_add(radius=0.25, depth=0.36, vertices=96, location=(0, 0, 0.42))
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.3, depth=0.36, vertices=96, location=(0, 0, 0.42))
     barrel = bpy.context.object; barrel.parent = root; barrel.data.materials.append(m_dark)
     bpy.ops.object.shade_smooth()
     bpy.ops.mesh.primitive_uv_sphere_add(radius=0.17, segments=64, ring_count=32, location=(0, 0, 0.60))

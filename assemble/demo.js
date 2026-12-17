@@ -249,7 +249,7 @@ function buildCamera() {
   g.add(roll); roll.add(inner);
   const black = std('#15161a', 0.45);
   const base = box(CAM_W, CAM_W, CAM_TOP - CAM_BASE, black); base.position.set(0, CAM_Y, (CAM_TOP + CAM_BASE) / 2);
-  const barrel = cyl(2.5, CAM_BASE - LENS_Z, std('#1d1e22', 0.35, 0.2)); barrel.position.set(0, CAM_Y, (CAM_BASE + LENS_Z) / 2);
+  const barrel = cyl(3, CAM_BASE - LENS_Z, std('#1d1e22', 0.35, 0.2)); barrel.position.set(0, CAM_Y, (CAM_BASE + LENS_Z) / 2);
   const ring = cyl(2.1, 0.06, std('#08090b', 0.2)); ring.position.set(0, CAM_Y, LENS_Z - 0.06);
   const lens = cyl(1.25, 0.06, std('#7a1f2a', 0.08, 0.4)); lens.position.set(0, CAM_Y, LENS_Z - 0.12);
   const ribbon = makeRibbon();

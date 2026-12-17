@@ -108,4 +108,4 @@ lens (Ø7.5, 1.05 tall) is gone for that reason: the taller module hit it and th
 `board.gcad` (and the demo on `/assemble/`) models the kit's module, the one `/parts` recommends: its back
 where it rests on the card slot stays at −10.02, its lens front at −15.92. Measured: 5.90 overall and a 6.96 mm
 square base, so in the 9 mm frame it can sit up to about 0.8 mm off centre; the frame stays that size for the
-8.5 mm FD5640. Estimated from a photo, not measured: base 2.3 tall, round holder and lens Ø5 × 3.6.
+8.5 mm FD5640. Estimated from a photo, not measured: base 2.3 tall, round holder and lens 3.6 tall. The holder is about Ø6: the old collar's 5 mm bore was too narrow for it.
