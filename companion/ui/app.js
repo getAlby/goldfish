@@ -191,14 +191,14 @@ function scanDone() {
 let cameras = [];
 let lastScanMode = "";
 async function showCameras() {
-  const { cameras: list, picked } = await invoke("list_cameras").catch(() => ({ cameras: [] }));
+  const { cameras: list, current } = await invoke("list_cameras").catch(() => ({ cameras: [] }));
   cameras = list;
   const pick = $("v-" + currentView).querySelector(".cam-pick");
   if (!pick || cameras.length < 2) return;
   const select = pick.querySelector("select");
   select.replaceChildren(...cameras.map((c) => new Option(c.name, c.device)));
-  // the one Dove opens: the picked one while it's plugged in (else the default, often the first)
-  select.value = cameras.some((c) => c.device === picked) ? picked : cameras[0].device;
+  // the one the scan opens (Rust decides, so the two never disagree)
+  select.value = current;
   pick.hidden = false;
 }
 for (const s of document.querySelectorAll(".cam-pick select")) s.onchange = async () => {

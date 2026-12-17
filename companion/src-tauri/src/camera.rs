@@ -106,13 +106,18 @@ pub fn list_cameras() -> Vec<CameraChoice> {
 
 #[cfg(not(target_os = "linux"))]
 pub fn list_cameras() -> Vec<CameraChoice> {
-    #[cfg(target_os = "windows")]
-    com_init();
-    nokhwa::query(nokhwa::utils::ApiBackend::Auto)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|c| CameraChoice { device: c.index().to_string(), name: c.human_name() })
-        .collect()
+    // on a thread of its own, like capture: COM set up there stays there
+    std::thread::spawn(|| {
+        #[cfg(target_os = "windows")]
+        com_init();
+        nokhwa::query(nokhwa::utils::ApiBackend::Auto)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|c| CameraChoice { device: c.index().to_string(), name: c.human_name() })
+            .collect()
+    })
+    .join()
+    .unwrap_or_default()
 }
 
 /// Media Foundation needs COM on this thread; nokhwa sets it up only on
@@ -139,7 +144,7 @@ const YUYV: FourCC = FourCC { repr: *b"YUYV" };
 fn camera_error(device: &str, e: &std::io::Error) -> String {
     match e.raw_os_error() {
         Some(16) => "The camera is in use by another app. Close that app and try again.".into(),
-        Some(2) | Some(19) => format!("No camera at {device}. Plug one in, or pick another camera under the preview."),
+        Some(2) | Some(19) => format!("No camera at {device}. Plug one in, or try another camera if you have one."),
         Some(13) => format!("No permission to use {device}. Add your user to the video group and log in again."),
         _ => format!("The camera at {device} didn't open ({e})."),
     }
@@ -725,7 +730,7 @@ fn capture(
     };
     if fmt.fourcc != YUYV && fmt.fourcc != MJPG {
         return drop(ready.send(Err(format!(
-            "This camera doesn't give a picture format the companion reads (MJPEG or YUYV, it offers {}). Pick another camera under the preview.",
+            "This camera doesn't give a picture format the companion reads (MJPEG or YUYV, it offers {}). Try another camera if you have one.",
             fmt.fourcc
         ))));
     }
@@ -846,7 +851,7 @@ fn capture(
         Ok(c) => c,
         Err(e) => {
             return drop(ready.send(Err(format!(
-                "The camera didn't open ({e}). Close any other app using it, or pick another camera under the preview."
+                "The camera didn't open ({e}). Close any other app using it, or try another camera if you have one."
             ))))
         }
     };
@@ -884,7 +889,7 @@ fn capture(
         } else {
             if let Some(r) = ready.take() {
                 let _ = r.send(Err(format!(
-                    "This camera gives {} pictures, which Dove can't read. Pick another camera under the preview.",
+                    "This camera gives {} pictures, which Dove can't read. Try another camera if you have one.",
                     frame.source_frame_format()
                 )));
                 break;
