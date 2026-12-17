@@ -247,8 +247,11 @@ static lv_obj_t *qr_card(lv_obj_t *parent, int y, lv_obj_t **qr_out) {
 // Draws text (NUL-terminated) into a qr_card's canvas, and into `also` if
 // given (the full-screen view of the same frame). Encoded once: choosing the
 // mask is most of a frame's time (153 ms of 212 for a 256-byte part).
+// A module is as large as fits QR_FIT pixels, or `module_px` where a canvas has
+// the room (the full-screen view's zoom buttons).
+constexpr int QR_FIT = 204;
 static void qr_set(lv_obj_t *canvas, const char *s, lv_obj_t *also = nullptr,
-                   qrcodegen_Mask mask = qrcodegen_Mask_AUTO) {
+                   qrcodegen_Mask mask = qrcodegen_Mask_AUTO, int module_px = 0) {
     static uint8_t qr[qrcodegen_BUFFER_LEN_MAX], tmp[qrcodegen_BUFFER_LEN_MAX];
     bool ok = qrcodegen_encodeText(s, tmp, qr, qrcodegen_Ecc_LOW, qrcodegen_VERSION_MIN, qrcodegen_VERSION_MAX,
                                    mask, false);
@@ -261,7 +264,9 @@ static void qr_set(lv_obj_t *canvas, const char *s, lv_obj_t *also = nullptr,
         int side = buf->header.w;   // square: QR_PX, or QR_FULL when tapped full screen
         memset(px, 0, stride * side);
         if (ok) {
-            int n = qrcodegen_getSize(qr), scale = side / n, off = (side - n * scale) / 2;
+            int n = qrcodegen_getSize(qr);
+            int scale = module_px && n * module_px <= side ? module_px : (side < QR_FIT ? side : QR_FIT) / n;
+            int off = (side - n * scale) / 2;
             for (int y = 0; y < n * scale; y++)
                 for (int x = 0; x < n * scale; x++)
                     if (qrcodegen_getModule(qr, x / scale, y / scale))
@@ -581,6 +586,7 @@ static void handle_seed_payload(QrPayload &p) {
 // time: while one is in use the scanner doesn't take another (Leave multisig first).
 static bool ms_confirmed;
 static bool ms_scan;          // the scanner was opened from the Multisig screen: back there
+bool ui_scanning_multisig() { return ms_scan; }
 static bool pass_from_scan;   // Passphrase was opened from the scanner: back there
 static bool pass_asked;       // the scanner asked about a passphrase already
 // Where Passphrase goes back to, applied or not.
@@ -1294,9 +1300,12 @@ static void build_passphrase() {
 
 static void backup_existing_cb(lv_event_t *);
 
-// Groups by importance: what most people need once (Connect wallet, Back up),
-// then the advanced ones with grey icons, then Forget seed on its own. Every row says
-// what it does. The list scrolls, so more options can join it.
+// Groups by what a row works on and how often: the wallet (Connect wallet once
+// per wallet, Passphrase every time one is used, as nothing is saved), then
+// the seed itself (backed up once, so below the fold), then the rare ones:
+// Network and Forget seed. Only Connect wallet, the step every setup needs,
+// has an orange icon; the rest are grey. Every row says what it does. The list
+// scrolls, so more options can join it.
 static void build_wallet_options() {
     lv_obj_t *scr = screen();
     topbar(scr, "Options", to_wallet_cb);
@@ -1316,25 +1325,25 @@ static void build_wallet_options() {
     lv_obj_set_style_bg_opa(list, LV_OPA_COVER, LV_PART_SCROLLBAR);
 
     // Same row shape everywhere, so titles and sublines line up.
-    const int RH = 58;
+    const int RH = 60;
     char ms_sub[24] = "Not in use";
     if (const MsInfo *ms = multisig_info()) snprintf(ms_sub, sizeof(ms_sub), "%d of %d in use", ms->m, ms->n);
     struct Row { const char *icon, *title, *sub; lv_event_cb_t cb; void *ud; };
     const Row rows[] = {
         {ICON_WALLET, "Connect wallet", "Set up watch-only", go_cb, GO(UI_EXPORT_XPUB)},
-        {ICON_QR, "Back up as QR", "Draw it on paper", backup_existing_cb, nullptr},
         {ICON_SHIELD, "Passphrase", wallet_has_passphrase() ? "On, tap to change" : "Optional extra word", go_cb,
          GO(UI_PASSPHRASE)},
         {ICON_USERS, "Multisig", ms_sub, go_cb, GO(UI_MULTISIG_OPTIONS)},
+        {ICON_QR, "Back up as QR", "Draw it on paper", backup_existing_cb, nullptr},
         {ICON_KEY, "Child seed", "Derived from this one", child_start_cb, nullptr},
         {ICON_COINS, "Network", wallet_testnet() ? "Testnet" : "Mainnet", go_cb, GO(UI_NETWORK)},
         {ICON_TRASH, "Forget seed", "Unplugging does it too", go_cb, GO(UI_WIPE_CONFIRM)},
     };
-    const int groups[] = {2, 4, 1};
+    const int groups[] = {3, 2, 2};
     int at = 0;
     for (int g = 0; g < 3; g++) {
         int n = groups[g];
-        lv_obj_t *c = card(list, CW, n * RH + n - 1);
+        lv_obj_t *c = card(list, CW, n * RH + n - 1 + 2);
         lv_obj_set_style_pad_all(c, 0, 0);
         lv_obj_set_style_clip_corner(c, true, 0);
         for (int i = 0; i < n; i++, at++) {
@@ -1343,7 +1352,7 @@ static void build_wallet_options() {
             lv_obj_t *r = list_row(c, d.icon, d.title, d.sub, d.cb, d.ud);
             lv_obj_set_height(r, RH);
             lv_obj_align(r, LV_ALIGN_TOP_MID, 0, i * (RH + 1));
-            if (g) {   // past the first group: the icon in grey
+            if (at) {   // all but Connect wallet: the icon in grey
                 lv_obj_t *ic = lv_obj_get_child(r, 0);
                 lv_obj_set_style_bg_color(ic, SURFACE_2, 0);
                 lv_obj_set_style_text_color(lv_obj_get_child(ic, 0), TEXT_2, 0);
@@ -1356,8 +1365,9 @@ static void build_wallet_options() {
 static int address_chunks(lv_obj_t *parent, const char *a);
 
 // A public key as a QR, and under it what's in it: the start and end of the
-// key, to compare with what the wallet app imported. Tapping the card swaps
-// the QR for everything in it: fingerprint, path and the whole key. Connect
+// key, to compare with what the wallet app imported, and "Tap for extra
+// details". A tap anywhere under the bar swaps the QR for everything in it:
+// fingerprint, path and the whole key. Connect
 // wallet's single-key key and the Multisig screen's key both look like this.
 static bool key_details;   // the card shows the text instead of the QR
 static char xpub[180];     // the key shown: Connect wallet's or Multisig's, one at a time
@@ -1369,7 +1379,7 @@ void ui_key_details() {
 }
 static void key_details_cb(lv_event_t *) { ui_key_details(); }
 
-static void build_key(const char *bar, lv_event_cb_t back, const char *xpub, const char *title, bool tn, const char *note) {
+static void build_key(const char *bar, lv_event_cb_t back, const char *xpub) {
     lv_obj_t *scr = screen();
     // In the details, Back returns to the QR.
     topbar(scr, bar, key_details ? key_details_cb : back);
@@ -1419,23 +1429,26 @@ static void build_key(const char *bar, lv_event_cb_t back, const char *xpub, con
         return;
     }
 
+    // A tap anywhere under the bar opens the details: on the QR, the lines
+    // under it or beside them.
+    lv_obj_t *tap = lv_obj_create(scr);
+    lv_obj_remove_style_all(tap);
+    lv_obj_set_size(tap, W, H - BAR);
+    lv_obj_set_pos(tap, 0, BAR);
+    lv_obj_add_event_cb(tap, key_details_cb, LV_EVENT_CLICKED, nullptr);
+
     lv_obj_t *qr;
     lv_obj_t *qc = qr_card(scr, BAR + 2, &qr);
     if (n) qr_set(qr, xpub);
     lv_obj_add_flag(qc, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(qc, key_details_cb, LV_EVENT_CLICKED, nullptr);
 
-    // What the QR is, then the start and end of the key; tap for all of it.
-    // Testnet says so in amber, so it isn't mistaken for the real thing.
-    lv_obj_align(text(scr, title, &inter_17_semi, tn ? AMBER : TEXT), LV_ALIGN_TOP_MID, 0, BAR + 2 + QR_CARD + 8);
+    // The start and end of the key, then a line that says a tap shows all of it.
     char shortkey[24] = "";
     if (n && strlen(key) >= 12) snprintf(shortkey, sizeof(shortkey), "%.8s\xE2\x80\xA6%s", key, key + strlen(key) - 4);
     lv_obj_t *sk = text(scr, shortkey, &mono_16, TEXT_2);
-    lv_obj_align(sk, LV_ALIGN_TOP_MID, 0, BAR + 2 + QR_CARD + 32);
-    lv_obj_add_flag(sk, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_ext_click_area(sk, 8);
-    lv_obj_add_event_cb(sk, key_details_cb, LV_EVENT_CLICKED, nullptr);
-    if (note) lv_obj_align(text(scr, note, &inter_13, TEXT_3), LV_ALIGN_BOTTOM_MID, 0, -16);
+    lv_obj_align(sk, LV_ALIGN_TOP_MID, 0, BAR + 2 + QR_CARD + 12);
+    lv_obj_align_to(text(scr, "Tap for extra details", &inter_13, TEXT_3), sk, LV_ALIGN_OUT_BOTTOM_MID, 0, 4);
     show(scr);
 }
 
@@ -1443,8 +1456,7 @@ static void build_key(const char *bar, lv_event_cb_t back, const char *xpub, con
 // options. A multisig key is on the Multisig screen.
 static void build_export_xpub() {
     if (!wallet_export_xpub(xpub, sizeof(xpub))) xpub[0] = 0;
-    bool tn = wallet_testnet();
-    build_key("Watch-only wallet", to_menu_cb, xpub, tn ? "Your testnet key" : "Your public key", tn, nullptr);
+    build_key("Your public key", to_menu_cb, xpub);
 }
 
 // ---------------------------------------------------------------- multisig screen
@@ -1471,19 +1483,15 @@ static void ms_leave_cb(lv_event_t *) {
         "Leave", ms_leave_apply);
 }
 
-// Under the key: the QR and the short key open the details, and nothing else says so.
-static const char *const KEY_TAP_HINT = "Tap for fingerprint and path";
 static void build_multisig_key() {
     const MsInfo *ms = multisig_info();
     if (ms) {
         if (!multisig_export_key(xpub, sizeof(xpub))) xpub[0] = 0;
-        build_key("Your key", go_cb_multisig, xpub, "Your key in this wallet", ms->testnet, KEY_TAP_HINT);
+        build_key("Your public key", go_cb_multisig, xpub);
         return;
     }
     if (!wallet_export_xpub(xpub, sizeof(xpub), true)) xpub[0] = 0;
-    bool tn = wallet_testnet();
-    build_key("Your key", go_cb_multisig, xpub, tn ? "Testnet multisig key" : "Your multisig key", tn,
-              KEY_TAP_HINT);
+    build_key("Your public key", go_cb_multisig, xpub);
 }
 
 // Fingerprints with "This seed" marked, and the first receive address: the
@@ -1493,7 +1501,7 @@ static int ms_details(lv_obj_t *parent, int y);
 static void build_multisig_options() {
     lv_obj_t *scr = screen();
     const MsInfo *ms = multisig_info();
-    const int RH = 58;
+    const int RH = 60;
     struct Row { const char *icon, *title, *sub; lv_event_cb_t cb; void *ud; };
     if (!ms) {
         topbar(scr, "Multisig", to_menu_cb);
@@ -1503,10 +1511,10 @@ static void build_multisig_options() {
         const Row rows[] = {
             held ? Row{ICON_USERS, "Leave multisig", "Forget this wallet", ms_leave_cb, nullptr}
                  : Row{ICON_CAMERA, "Load multisig", "Scan descriptor QR", ms_scan_cb, nullptr},
-            {ICON_QR, "Show my key", "To add to a new wallet", go_cb, GO(UI_MULTISIG_KEY)},
+            {ICON_QR, "Show public key", "To add to a new wallet", go_cb, GO(UI_MULTISIG_KEY)},
         };
         const int n = 2;
-        lv_obj_t *c = card(scr, CW, n * RH + n - 1);
+        lv_obj_t *c = card(scr, CW, n * RH + n - 1 + 2);
         lv_obj_set_style_pad_all(c, 0, 0);
         lv_obj_set_style_clip_corner(c, true, 0);
         lv_obj_align(c, LV_ALIGN_TOP_MID, 0, BAR + 8);
@@ -1519,7 +1527,7 @@ static void build_multisig_options() {
         // A wallet loaded under another passphrase waits, unused, until it's back.
         if (held)
             lv_obj_align(para(scr, "A wallet is loaded for another passphrase.", &inter_13, TEXT_3), LV_ALIGN_TOP_MID, 0,
-                         BAR + 8 + n * RH + n - 1 + 16);
+                         BAR + 8 + n * RH + n - 1 + 2 + 16);
         show(scr);
         return;
     }
@@ -1531,10 +1539,10 @@ static void build_multisig_options() {
     lv_obj_set_style_pad_bottom(area, M, 0);
     int y = ms_details(area, 0) + 8;
     const Row rows[] = {
-        {ICON_QR, "Show my key", "Your key in this wallet", go_cb, GO(UI_MULTISIG_KEY)},
+        {ICON_QR, "Show public key", "Your key in this wallet", go_cb, GO(UI_MULTISIG_KEY)},
         {ICON_USERS, "Leave multisig", "Forget this wallet", ms_leave_cb, nullptr},
     };
-    lv_obj_t *c = card(area, CW, 2 * RH + 1);
+    lv_obj_t *c = card(area, CW, 2 * RH + 1 + 2);
     lv_obj_set_style_pad_all(c, 0, 0);
     lv_obj_set_style_clip_corner(c, true, 0);
     lv_obj_align(c, LV_ALIGN_TOP_MID, 0, y);
@@ -1570,19 +1578,40 @@ static void build_network() {
     lv_obj_t *scr = screen();
     topbar(scr, "Network", to_menu_cb);
     bool tn = wallet_testnet();
-    lv_obj_t *c = card(scr, CW, 2 * 62 + 1);
+    lv_obj_t *c = card(scr, CW, 2 * 62 + 1 + 2);
     lv_obj_set_style_pad_all(c, 0, 0);
     lv_obj_set_style_clip_corner(c, true, 0);
     lv_obj_align(c, LV_ALIGN_TOP_MID, 0, BAR + 8);
     lv_obj_t *r1 = list_row(c, nullptr, "Mainnet", "Real bitcoin", network_cb, nullptr);
     lv_obj_align(r1, LV_ALIGN_TOP_MID, 0, 0);
     divider(c, 62);
-    lv_obj_t *r2 = list_row(c, nullptr, "Testnet", "Also signet and Mutinynet", network_cb, (void *)1);
+    lv_obj_t *r2 = list_row(c, nullptr, "Testnet", "Also signet", network_cb, (void *)1);
     lv_obj_align(r2, LV_ALIGN_TOP_MID, 0, 63);
-    lv_obj_align(text(tn ? r2 : r1, ICON_CHECK, &inter_17_semi, ACCENT), LV_ALIGN_RIGHT_MID, -16, 0);
+    // A radio on each row, so the two read as a choice.
+    lv_obj_t *rows[] = {r1, r2};
+    for (lv_obj_t *r : rows) {
+        const bool on = (r == r2) == tn;
+        lv_obj_t *ring = lv_obj_create(r);
+        lv_obj_remove_style_all(ring);
+        lv_obj_remove_flag(ring, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_size(ring, 20, 20);
+        lv_obj_set_style_radius(ring, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_border_width(ring, 2, 0);
+        lv_obj_set_style_border_color(ring, on ? ACCENT : TEXT_3, 0);
+        lv_obj_align(ring, LV_ALIGN_RIGHT_MID, -16, 0);
+        if (!on) continue;
+        lv_obj_t *dot = lv_obj_create(ring);
+        lv_obj_remove_style_all(dot);
+        lv_obj_remove_flag(dot, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_size(dot, 10, 10);
+        lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(dot, ACCENT, 0);
+        lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+        lv_obj_center(dot);
+    }
     lv_obj_align(para(scr, "For the watch-only key. Signing reads the network from the transaction.",
                       &inter_13, TEXT_3),
-                 LV_ALIGN_TOP_MID, 0, BAR + 8 + 125 + 16);
+                 LV_ALIGN_TOP_MID, 0, BAR + 8 + 127 + 16);
     show(scr);
 }
 
@@ -1790,7 +1819,7 @@ static void build_new_seed() {
     lv_obj_t *scr = screen();
     topbar(scr, "New seed", to_home_cb);
 
-    lv_obj_t *c = card(scr, CW, 3 * 62 + 2);
+    lv_obj_t *c = card(scr, CW, 3 * 62 + 2 + 2);
     lv_obj_set_style_pad_all(c, 0, 0);
     lv_obj_set_style_clip_corner(c, true, 0);
     lv_obj_align(c, LV_ALIGN_TOP_MID, 0, BAR + 4);
@@ -2408,14 +2437,27 @@ static void build_page_scene(lv_obj_t *scr) {
     lv_obj_add_flag(page_box, LV_OBJ_FLAG_HIDDEN);   // until the first word
 }
 
-// Every piece found, in reading order (the camera is only offered before the first word).
+// Every piece found, in reading order (the camera is only offered before the
+// first word), but no more than the seed's words where the extra ones can't
+// be words of it (page_fit_slots).
 static void page_make_slots() {
+    uint8_t pieces[PAGE_MAX_WORDS], at[PAGE_MAX_WORDS];
+    bool ok[PAGE_MAX_WORDS], keep[PAGE_MAX_WORDS];
+    int n = 0;
+    for (int i = 0; i < ncands; i++)
+        if (cands[i].ok || !page.words[cands[i].piece].unsure) {   // an unsure piece not read: a stray, no row
+            at[n] = uint8_t(i);
+            pieces[n] = cands[i].piece;
+            ok[n++] = cands[i].ok;
+        }
+    page_fit_slots(&page, pieces, ok, n, new_words, keep);
     nslots = 0;
     page_review_y = 0;
-    for (int i = 0; i < ncands && nslots < MAX_SLOTS; i++)
-        if (cands[i].ok || !page.words[cands[i].piece].unsure)   // an unsure piece not read: a stray, no row
-            slots[nslots++] = {int16_t(cands[i].ok ? cands[i].word : -1), int16_t(cands[i].piece), false,
-                               int16_t(cands[i].ok ? -1 : cands[i].word)};
+    for (int k = 0; k < n && nslots < MAX_SLOTS; k++) {
+        if (!keep[k]) continue;
+        const PageCand &c = cands[at[k]];
+        slots[nslots++] = {int16_t(c.ok ? c.word : -1), int16_t(c.piece), false, int16_t(c.ok ? -1 : c.word)};
+    }
     secure_zero(word_idx, sizeof(word_idx));
     secure_zero(cands, sizeof(cands));
     word_n = 0;
@@ -3306,14 +3348,14 @@ static void build_child_export() {
     snprintf(title, sizeof(title), "Export child #%s", child_num);
     if (lv_text_get_width(title, strlen(title), &inter_17_semi, 0) > W - 2 * 52) snprintf(title, sizeof(title), "Export child");
     topbar(scr, title, to_child_ready_cb);
-    const int RH = 58;
+    const int RH = 60;
     struct Row { const char *icon, *title, *sub; ChildExport how; };
     const Row rows[] = {
         {ICON_KEY, "Words", "Write them down", CHILD_WORDS},   // first: every wallet takes them
         {ICON_WALLET, "Phone wallet", "Standard SeedQR", CHILD_PHONE},
         {ICON_SIGN, "Signing device", "Compact SeedQR", CHILD_DEVICE},
     };
-    lv_obj_t *c = card(scr, CW, 3 * RH + 2);
+    lv_obj_t *c = card(scr, CW, 3 * RH + 2 + 2);
     lv_obj_set_style_pad_all(c, 0, 0);
     lv_obj_set_style_clip_corner(c, true, 0);
     lv_obj_align(c, LV_ALIGN_TOP_MID, 0, BAR + 2);
@@ -3768,29 +3810,80 @@ static void build_psbt_sign() {
 static lv_timer_t *anim_timer;
 static lv_obj_t *anim_qr;
 static uint32_t anim_seq;
-static size_t anim_frag;
 #define FRAGMENT_LEN 30   // SeedSigner's size: a 33-module QR, 5 px on the card, 6 px full screen
 // A PSBT past 64 parts of 30 bytes (about 1.9 KB: several inputs with their
 // previous transactions) goes in 256-byte parts instead, the most a part
-// takes: a 69-module QR, 2 px full screen. A webcam held still at the
-// screen reads every one (Sparrow at 480p too), so 5.8 KB comes in about
-// 12 s in Sparrow and 8 s in Dove, against some 50 s at 64 frames of 91
-// bytes (firmware/docs/dense-qr-test.md).
+// we read takes: a 69-module QR, 2 px on the card, 3 px full screen. A webcam
+// held still at the screen reads every one (Sparrow at 480p too), so 5.8 KB
+// comes in about 12 s in Sparrow and 8 s in Dove, against some 50 s at 64
+// frames of 91 bytes (firmware/docs/dense-qr-test.md).
 #define SIGNED_MAX_FRAMES 64
 #define DENSE_FRAGMENT_LEN 256
-static bool anim_dense;
 
 // Tap the QR: it fills the screen's width on black (33 modules at 6 px in a 3-module
 // light border); tap again to go back.
-constexpr int QR_FULL = 204;
+constexpr int QR_FULL = 212;   // drawn within QR_FIT, unless the zoom buttons ask for more
 static lv_obj_t *qr_full, *qr_full_canvas;
+
+// Full screen only, in the black above the QR: how fine the frames are, for a
+// webcam that can't read what the Signed screen picked. One scale, shown as
+// the pixels a module gets: the bytes in a part are set so that its QR is the
+// largest version with modules of that many pixels across the screen (33,
+// 41, 53, 69 and 105 modules), so every size fills the width, and stays
+// that version as the part numbers in a frame grow (6 px: 24 bytes, where
+// the card's 30 need a 37-module QR from part 24 on). Full screen
+// opens on 6 px, or on 3 px for a long PSBT (signed_long: the card's
+// 256-byte parts, which have 2 px there); zoom out goes down the scale, zoom
+// in up it, each greyed at its end. Icons, not the pixel count: a number of
+// pixels means nothing to someone holding the signer to a webcam. A size this
+// PSBT is too long for (more than UR_MAX_FRAGMENTS parts) says so in the QR's
+// place. 6 px parts are sent as
+// ordinary ones, the others as dense ones (anim_tick). The card keeps its own
+// parts whatever the zoom says, and isn't drawn while this view covers it:
+// a 2 px part's QR would have 1 px there.
+static const struct { uint16_t fragment; uint8_t px; } QR_SIZES[] = {
+    {24, 6}, {62, 5}, {132, 4}, {DENSE_FRAGMENT_LEN, 3}, {690, 2},
+};
+static bool signed_long;   // past SIGNED_MAX_FRAMES ordinary parts
+static uint8_t qr_size;
+static const uint8_t QR_SIZE_LAST = sizeof(QR_SIZES) / sizeof(QR_SIZES[0]) - 1;
+static lv_obj_t *qr_zoom_in_lbl, *qr_zoom_out_lbl, *qr_size_msg;
+static void anim_tick(lv_timer_t *);
+
+static void qr_zoom_shade() {
+    if (qr_zoom_in_lbl) lv_obj_set_style_text_color(qr_zoom_in_lbl, qr_size ? lv_color_white() : TEXT_3, 0);
+    if (qr_zoom_out_lbl) lv_obj_set_style_text_color(qr_zoom_out_lbl, qr_size < QR_SIZE_LAST ? lv_color_white() : TEXT_3, 0);
+}
+
+void ui_qr_zoom(bool in) {
+    if (in ? qr_size == 0 : qr_size == QR_SIZE_LAST) return;
+    qr_size += in ? -1 : 1;
+    qr_zoom_shade();
+    anim_seq = 0;
+    anim_tick(nullptr);
+}
+
+// Above the QR, left of the way back: zoom out, then zoom in.
+static lv_obj_t *qr_zoom_button(lv_obj_t *parent, int x, bool in) {
+    lv_obj_t *b = lv_button_create(parent);
+    lv_obj_remove_style_all(b);
+    lv_obj_set_size(b, 44, 40);
+    lv_obj_set_pos(b, x, 0);
+    lv_obj_add_event_cb(b, [](lv_event_t *e) { ui_qr_zoom(lv_event_get_user_data(e) != nullptr); },
+                        LV_EVENT_CLICKED, in ? (void *)1 : nullptr);
+    lv_obj_t *l = text(b, in ? ICON_ZOOM_IN : ICON_ZOOM_OUT, &icons_17, lv_color_white());
+    lv_obj_center(l);
+    return l;
+}
 
 static void qr_full_close_cb(lv_event_t *) {
     lv_obj_delete(qr_full);
+    anim_tick(nullptr);   // the card's own first part, before it shows again
 }
 
 static void qr_full_deleted_cb(lv_event_t *) {
-    qr_full = qr_full_canvas = nullptr;
+    qr_full = qr_full_canvas = qr_zoom_in_lbl = qr_zoom_out_lbl = qr_size_msg = nullptr;
+    anim_seq = 0;   // the card's own parts again, from the first
 }
 
 static void qr_full_open_cb(lv_event_t *) {
@@ -3815,6 +3908,19 @@ static void qr_full_open_cb(lv_event_t *) {
     static lv_draw_buf_t buf;
     qr_full_canvas = qr_canvas(sq, &buf, buf_data, sizeof(buf_data), QR_FULL);
     lv_obj_remove_flag(qr_full_canvas, LV_OBJ_FLAG_CLICKABLE);
+    // in the QR's place, for a size this PSBT is too long for (anim_tick)
+    qr_size_msg = text(sq, "", &inter_17_semi, lv_color_black());
+    lv_obj_set_width(qr_size_msg, W - 48);
+    lv_obj_set_style_text_align(qr_size_msg, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_center(qr_size_msg);
+    lv_obj_add_flag(qr_size_msg, LV_OBJ_FLAG_HIDDEN);
+    qr_zoom_out_lbl = qr_zoom_button(qr_full, 2, false);
+    qr_zoom_in_lbl = qr_zoom_button(qr_full, 46, true);
+    qr_zoom_shade();
+    // the way back, where the Signed screen has the way in (a tap anywhere does it too)
+    lv_obj_align(text(qr_full, ICON_CLOSE, &inter_17_semi, lv_color_white()), LV_ALIGN_TOP_RIGHT, -14, 11);
+    anim_seq = 0;   // this view's parts, from the first
+    anim_tick(nullptr);
 }
 
 void ui_qr_full_screen() {
@@ -3823,19 +3929,32 @@ void ui_qr_full_screen() {
 }
 
 static void anim_tick(lv_timer_t *) {
-    static char part[600];   // a 256-byte fragment as bytewords, with its header
+    // a part as text: two letters a byte. The camera's preview is idle here.
+    char *part = (char *)preview_buf;
+    static_assert(sizeof(preview_buf) >= 2 * UR_MAX_SEND_FRAGMENT + 128, "a part's text fits");
     anim_seq++;
-    size_t n = ur_encode_part(signed_buf, signed_len, anim_frag, anim_seq, signed_checksum, part, sizeof(part));
+    size_t frag = qr_full ? QR_SIZES[qr_size].fragment : signed_long ? DENSE_FRAGMENT_LEN : FRAGMENT_LEN;
+    bool dense = frag > FRAGMENT_LEN;
+    size_t n = ur_encode_part(signed_buf, signed_len, frag, anim_seq, signed_checksum, part, sizeof(preview_buf));
     // Dense parts with one fixed mask: choosing the best of the 8 is most of
     // a frame's time (153 of 212 ms at 256 bytes, against 19 for one), and
     // mask 0 read as well.
-    if (n) qr_set(anim_qr, part, qr_full_canvas, anim_dense ? qrcodegen_Mask_0 : qrcodegen_Mask_AUTO);
+    if (n) qr_set(qr_full ? qr_full_canvas : anim_qr, part, nullptr,
+                  dense ? qrcodegen_Mask_0 : qrcodegen_Mask_AUTO, qr_full ? QR_SIZES[qr_size].px : 0);
+    // A size that would take more parts than a UR of ours has (UR_MAX_FRAGMENTS):
+    // say so where the QR would be.
+    if (qr_full) {
+        lv_obj_update_flag(qr_full_canvas, LV_OBJ_FLAG_HIDDEN, !n);
+        lv_obj_update_flag(qr_size_msg, LV_OBJ_FLAG_HIDDEN, n);
+        if (!n)
+            lv_label_set_text(qr_size_msg, "Too long to show this large.\nZoom out to see it.");
+    }
     // Frames last 250 and 350 ms in turn, 300 on average: a wallet that samples
     // at a fixed period (Sparrow: every 200 ms) can't lock in step with them
     // and keep catching the change from one frame to the next. Dense ones 150
     // and 200 ms: shorter, and Sparrow starts missing them.
     if (anim_timer)
-        lv_timer_set_period(anim_timer, anim_dense ? (anim_seq & 1 ? 150 : 200) : (anim_seq & 1 ? 250 : 350));
+        lv_timer_set_period(anim_timer, dense ? (anim_seq & 1 ? 150 : 200) : (anim_seq & 1 ? 250 : 350));
 }
 
 static void signed_done_cb(lv_event_t *) {
@@ -3862,8 +3981,9 @@ static void build_psbt_signed() {
     lv_obj_add_event_cb(qc, qr_full_open_cb, LV_EVENT_CLICKED, nullptr);
     place_bottom(btn_primary(scr, "Done", signed_done_cb));
     show(scr);
-    anim_dense = ur_part_count(signed_len, FRAGMENT_LEN) > SIGNED_MAX_FRAMES;
-    anim_frag = anim_dense ? DENSE_FRAGMENT_LEN : FRAGMENT_LEN;
+    if (word_reader_holds(preview_buf)) word_reader_free();   // anim_tick writes a part's text there
+    signed_long = ur_part_count(signed_len, FRAGMENT_LEN) > SIGNED_MAX_FRAMES;
+    qr_size = signed_long ? 3 : 0;   // full screen opens on 3 px, or 6 px
     signed_checksum = ur_checksum(signed_buf, signed_len);
     anim_seq = 0;
     anim_tick(nullptr);

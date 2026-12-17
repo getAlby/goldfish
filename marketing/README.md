@@ -2,13 +2,18 @@
 
 ## Brand
 
-**Goldfish**, tagline **Sign and forget.** The mark is a fish built from QR
+**Goldfish**, tagline **Less to trust.** (the signer's home screen still says
+"Sign and forget.", how it works rather than why to pick it). The mark is a fish built from QR
 modules on a 9 × 5 grid, with a QR finder pattern for an eye. The SVGs in
 `mascot/` are the source of truth; don't redraw it:
 
 - `goldfish-mark.svg`: orange fish, ink eye, for light grounds (the device
   logo is rasterized from it with `firmware/src/app/images/svg2c.py`)
 - `goldfish-icon.svg` / `goldfish-icon-dark.svg`: app tiles on orange and on ink
+- `goldfish-lockup.svg` / `goldfish-lockup-dark.svg`: the mark and the name on one line, for
+  light and for dark grounds; the name is outlines, in the site header's proportions.
+  `goldfish-lockup-white.png` and `-ink.png` are the same on a ground with padding, for
+  places that take no SVG. `make_lockup.py` makes all four
 
 Colours: fish orange `#FF7A2F` (the mark and the orange case), orange text `#C2501A`, ink
 `#14222B`, grey text `#5A6B75`, paper `#EDF2F4`, border `#D9E2E6`, white.
@@ -78,6 +83,8 @@ ONLY=a SAMPLES=64 PCT=50 blender -b -P marketing/renders/scenes.py
 | `out/11_flatlay.png` | Flat lay on slate: wallet menu, written word card, cable |
 | `out/12_backup_closeup.png` | Seed loaded, next to the word card it was scanned from |
 | `out/13_backup_copy.png` | Writing a new seed's words onto the word card |
+| `out/16_kit.png` | The complete kit, flat lay for `/parts/` (`parts/img/16_kit.jpg`): board, case from the back, camera, coiled 1 m cable, die, blank word cards, sticker |
+| `out/parts_board.png`, `out/parts_cable.png`, `out/parts_case.png` | The three parts on `/parts/` (`parts/img/part_*.jpg`), in the kit's light |
 
 `renders/metal.py` renders the steel backup for the `/metal/` page
 (`out/15_metal_stack.png`): the device showing the words, nine stamped M8

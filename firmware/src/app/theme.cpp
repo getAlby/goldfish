@@ -276,7 +276,7 @@ lv_obj_t *list_row(lv_obj_t *parent, const char *icon, const char *title, const 
 
     int tx = 16;
     if (icon) {
-        tx = 58;
+        tx = 59;
         lv_obj_t *ic = lv_obj_create(b);
         plain(ic);
         lv_obj_set_size(ic, 36, 36);
@@ -289,15 +289,18 @@ lv_obj_t *list_row(lv_obj_t *parent, const char *icon, const char *title, const 
     }
 
     // Title and subline as one block, centred on the icon at any row height.
+    // The line boxes carry ~7 px of air between the title's baseline and the
+    // subline's caps, and more above the caps than below the subline: pull
+    // the lines together and the block up so the ink is centred.
     lv_obj_t *col = lv_obj_create(b);
     plain(col);
     lv_obj_set_size(col, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(col, 1, 0);
+    lv_obj_set_style_pad_row(col, -1, 0);
     lv_obj_remove_flag(col, LV_OBJ_FLAG_CLICKABLE);
     text(col, title, &inter_17_semi, TEXT, LV_TEXT_ALIGN_LEFT);
     if (sub) text(col, sub, &inter_13, TEXT_3, LV_TEXT_ALIGN_LEFT);
-    lv_obj_align(col, LV_ALIGN_LEFT_MID, tx, 0);
+    lv_obj_align(col, LV_ALIGN_LEFT_MID, tx, -1);
     return b;
 }
 }  // namespace th

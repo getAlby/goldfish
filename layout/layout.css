@@ -35,7 +35,56 @@
   @media (max-width: 820px) { nav a.link { display: none; } .burger { display: block; } }
   @media (min-width: 821px) { .menu { display: none; } }
   @media (max-width: 520px) { .thought { display: none; } .brand { margin-right: auto; } .menu a.new { display: block; } }
-  footer { border-top: 1px solid #D9E2E6; padding: 32px 0 48px; color: #75858E; font-size: 14px; }
-  footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
-  footer a { color: inherit; }
-  footer a:hover { color: #14222B; }
+  footer { border-top: 1px solid #D9E2E6; padding: 48px 0 56px; color: #75858E; font-size: 14px; background: #F7F9FA; }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 40px 64px; justify-content: space-between; }
+  footer .foot-brand { flex: 1 1 260px; max-width: 340px; }
+  footer .foot-brand .brand { display: inline-flex; margin: 0 0 12px; }
+  footer .foot-note { margin: 0; font-size: 14px; line-height: 1.5; color: #75858E; }
+  footer .foot-cols { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 32px 64px; height: auto; }
+  footer .foot-cols div { display: flex; flex-direction: column; gap: 10px; min-width: 120px; }
+  footer .foot-cols h3 { margin: 0 0 4px; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #14222B; }
+  footer .foot-cols a { color: #5A6B75; font-size: 15px; text-decoration: none; }
+  footer .foot-cols a:hover { color: #C2501A; }
+  @media (max-width: 520px) { footer .foot-cols { gap: 32px 40px; } footer .foot-cols div { min-width: 0; } }
+  /* "Need help?", above the footer's line of links on /parts/ only (help.html): the community, or paid support (its form measures interest). Every property a page's own p, h2, input or button rules could change is set here. */
+  footer .help { flex: 0 0 100%; box-sizing: border-box; display: grid; grid-template-columns: 1fr auto; gap: 20px 40px;
+                 align-items: center; margin: 0 0 24px; padding: 28px 32px; border-radius: 20px; background: #EDF2F4; }
+  footer .help h2 { margin: 0 0 6px; font-size: 24px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; color: #14222B; }
+  footer .help p { margin: 0; max-width: 56ch; font-size: 16px; line-height: 1.5; color: #5A6B75; }
+  footer .help-go { display: flex; flex-wrap: wrap; gap: 12px; }
+  footer .help-go small { flex-basis: 100%; contain: inline-size; font-size: 13px; color: #75858E; }
+  footer .help-btn { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 48px;
+                     margin: 0; padding: 0 22px; border: 0; border-radius: 12px; background: #14222B; color: #FFFFFF;
+                     font: inherit; font-size: 16px; font-weight: 600; text-decoration: none; white-space: nowrap; cursor: pointer; }
+  footer .help-btn:hover { opacity: .88; }
+  footer .help-btn.paid { background: #C2501A; }
+  footer .help-btn.paid:hover { background: #A94515; opacity: 1; }
+  footer .help form { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 360px) auto; gap: 12px;
+                      align-items: end; justify-content: start; margin: 0; }
+  footer .help form > p { grid-column: 1 / -1; }
+  footer .help [hidden] { display: none; }
+  footer .help-field { display: block; margin: 0; }
+  footer .help-field span { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 600; color: #14222B; }
+  footer .help-field input { box-sizing: border-box; width: 100%; height: 48px; margin: 0; padding: 0 12px; border: 1px solid #D9E2E6;
+                             border-radius: 12px; background: #FFFFFF; color: #14222B; font: inherit; font-size: 16px; }
+  footer .help-check { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; font-size: 14px; color: #5A6B75; cursor: pointer; }
+  footer .help-check input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: #C2501A; }
+  footer .help .help-sent, footer .help .help-fail { grid-column: 1 / -1; max-width: none; }
+  footer .help-sent { color: #14222B; }
+  footer .help p b { font-weight: 600; color: #14222B; }
+  footer .help .help-sent b { color: #C2501A; }
+  footer .help .help-fail { font-size: 15px; color: #C2501A; }
+  @media (max-width: 760px) {
+    footer .help { grid-template-columns: 1fr; padding: 24px 20px; }
+    footer .help form { grid-template-columns: 1fr; }
+    footer .help-go, footer .help-go .help-btn, footer .help form > .help-btn { width: 100%; }
+  }
+  /* A heading's link button (anchors.html adds one to each heading with an id and data-anchor): shows on hover, copies the link */
+  .anchor { display: inline-grid; place-items: center; width: 28px; height: 28px; margin-left: 6px; padding: 0; border: 0; border-radius: 8px;
+            background: none; color: #75858E; cursor: pointer; vertical-align: middle; opacity: 0; transition: opacity .15s; }
+  .anchor svg { width: 18px; height: 18px; }
+  .anchor-tail { white-space: nowrap; }
+  [data-anchor]:hover .anchor, .anchor:focus-visible, .anchor.done { opacity: 1; }
+  .anchor:hover, .anchor.done { color: #C2501A; }
+  @media (hover: none) { .anchor { opacity: 1; } }
+  @media print { .anchor { display: none; } }

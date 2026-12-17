@@ -113,11 +113,7 @@ static void cam_show_qr(const char *text) {
         return;
     int n = qrcodegen_getSize(qr), scale = LV_MAX(1, (CAM_H - 8) / n);   // the frame is light all round: its quiet zone
     if (scale < 2) fprintf(stderr, "[sim] a %d-module QR is too dense for the %dx%d view\n", n, CAM_W, CAM_H);
-    int ox = (CAM_W - n * scale) / 2, oy = (CAM_H - n * scale) / 2;
-    memset(cam_frame, 235, sizeof(cam_frame));
-    for (int y = 0; y < n * scale; y++)
-        for (int x = 0; x < n * scale; x++)
-            cam_frame[(oy + y) * CAM_W + ox + x] = qrcodegen_getModule(qr, x / scale, y / scale) ? 20 : 235;
+    fit_qr(qr, cam_frame);
     cam_ok = true;
     cam_override = true;
 }
@@ -126,13 +122,7 @@ static void cam_show_qr(const char *text) {
 // draws on its backup screens (ui_backup_qr), so the check covers that encoding.
 static bool cam_show_matrix(const uint8_t *qr) {
     if (!qr) return false;
-    int n = qrcodegen_getSize(qr), scale = LV_MAX(1, (CAM_H - 8) / n);   // the frame is light all round: its quiet zone
-    if (scale < 2) fprintf(stderr, "[sim] a %d-module QR is too dense for the %dx%d view\n", n, CAM_W, CAM_H);
-    int ox = (CAM_W - n * scale) / 2, oy = (CAM_H - n * scale) / 2;
-    memset(cam_frame, 235, sizeof(cam_frame));
-    for (int y = 0; y < n * scale; y++)
-        for (int x = 0; x < n * scale; x++)
-            cam_frame[(oy + y) * CAM_W + ox + x] = qrcodegen_getModule(qr, x / scale, y / scale) ? 20 : 235;
+    fit_qr(qr, cam_frame);
     cam_ok = true;
     cam_override = true;
     return true;

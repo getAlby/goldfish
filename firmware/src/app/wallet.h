@@ -31,8 +31,8 @@ int wallet_word_count();
 // Copy of the loaded seed's entropy, for making a QR backup. The caller wipes it.
 bool wallet_entropy(SeedEntropy *out);
 
-// Network for the xpub export. Testnet also covers signet and Mutinynet (same
-// coin type, xpub version and tb1 addresses). Kept in RAM like everything else:
+// Network for the xpub export. Testnet also covers signet (same coin type,
+// xpub version and tb1 addresses). Kept in RAM like everything else:
 // back to mainnet on every boot. Signing and Verify address don't use it; they
 // read the network from the PSBT's derivation paths or from the address.
 bool wallet_testnet();

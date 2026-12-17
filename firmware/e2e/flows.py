@@ -57,14 +57,14 @@ def back_to(dev, screen, most=4):
 
 def connect_wallet(dev, multisig=False):
     """Wallet -> Wallet options on testnet, then Connect wallet for a
-    single-sig wallet, or Multisig -> Show my key for a multisig one. Returns
+    single-sig wallet, or Multisig -> Show public key for a multisig one. Returns
     the key the wallet app reads from the signer's screen, and leaves the
     signer on Wallet."""
     dev.tap("Wallet options")
     set_network(dev, "Testnet")
     if multisig:
         dev.tap("Multisig")
-        dev.tap("Show my key")
+        dev.tap("Show public key")
     else:
         dev.tap("Connect wallet")
     export = dev.read_qr()

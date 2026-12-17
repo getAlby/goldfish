@@ -4,6 +4,7 @@
 
 pub mod camera;
 pub mod firmware;
+pub mod node;
 pub mod p2p;
 pub mod tor;
 
@@ -14,7 +15,7 @@ use bdk_electrum::electrum_client::{self, ElectrumApi};
 use bdk_electrum::BdkElectrumClient;
 use bdk_esplora::{esplora_client, EsploraExt};
 use bdk_wallet::bitcoin::{
-    absolute, base58, bip32::Xpub, transaction, Address, Amount, BlockHash, FeeRate, Network,
+    absolute, base58, bip32::Xpub, transaction, Address, AddressType, Amount, BlockHash, FeeRate, Network,
     OutPoint, Psbt, ScriptBuf, Transaction, TxIn, TxOut, Txid,
 };
 use bdk_wallet::chain::spk_client::{FullScanRequest, FullScanResponse};
@@ -138,7 +139,7 @@ pub fn parse_key_export(text: &str) -> Res<Account> {
 }
 
 /// A `threshold`-of-n `wsh(sortedmulti)` wallet from its cosigners' keys,
-/// each `[fingerprint/path]key` (Goldfish's key from Multisig -> Show my key is one).
+/// each `[fingerprint/path]key` (Goldfish's key from Multisig -> Show public key is one).
 pub fn multisig_from_keys(threshold: usize, keys: &[&str]) -> Res<Account> {
     let keys = keys.iter().filter(|k| !k.trim().is_empty()).map(|k| Key::parse(k)).collect::<Res<Vec<_>>>()?;
     let n = keys.len();
@@ -493,12 +494,16 @@ impl BackupSheet {
 
 // ------------------------------------------------------------ chain
 
-/// Where the wallet syncs, and broadcasts when it's your own server (else
-/// they go to peers over Tor, see [`p2p`]): an Esplora API (`https://…`), an
-/// Electrum server (`ssl://host:port`, `tcp://host:port`), or Bitcoin's
+/// Where the wallet syncs, and broadcasts on regtest or when you choose to
+/// (else they go to peers over Tor, see [`p2p`]): an Esplora API (`https://…`), an
+/// Electrum server (`ssl://host:port`, `tcp://host:port`), your own Bitcoin
+/// Core over its RPC (`bitcoind://`, see [`node`]), or Bitcoin's
 /// peer-to-peer network with compact block filters (`p2p://`, or
 /// `p2p://host:port` for your own node), optionally through a proxy. Proxy
-/// `tor` is the built-in Tor ([`tor`]). Empty `url` is Private, the default:
+/// `tor` is the built-in Tor ([`tor`]): for `p2p://` and `bitcoind://` it's
+/// how other peers are reached. `bitcoind://` always reaches the node
+/// directly; `p2p://`, Electrum and Esplora do when it's at a local address
+/// ([`local_host`]), as a Tor exit can't reach that. Empty `url` is Private, the default:
 /// the peer-to-peer network through the built-in Tor, so no server learns
 /// the wallet's addresses. A public server is used only when picked by hand
 /// ([`PUBLIC`]), never as a fallback.
@@ -506,12 +511,25 @@ impl BackupSheet {
 pub struct ServerConfig {
     pub url: String,
     pub proxy: String,
+    /// Blocks fetched from other peers (`bitcoind://` pruned, `p2p://`) come
+    /// with [`node::DECOYS`] random ones each, so a peer can't tell which
+    /// are the wallet's, at three times the download. Off unless turned on.
+    #[serde(default)]
+    pub decoys: bool,
+    /// And one at a time, with random waits, so peers watching together
+    /// can't link them by when they come. Only through Tor or a proxy:
+    /// directly, the IP address links them anyway.
+    #[serde(default)]
+    pub waits: bool,
 }
+
 
 pub enum Backend {
     Esplora(esplora_client::BlockingClient),
     Electrum(BdkElectrumClient<electrum_client::Client>),
     P2p(p2p::P2p),
+    /// your own Bitcoin Core, pruned or not
+    Node(node::Node),
 }
 
 const TIMEOUT_S: u64 = 30;
@@ -529,13 +547,27 @@ pub fn default_server(network: Network) -> &'static str {
 /// A self-signed certificate is normal on your own node: on .onion, local
 /// and private addresses Electrum's TLS is not checked against a domain.
 fn own_host(host: &str) -> bool {
-    let host = host.trim_start_matches('[').trim_end_matches(']');
-    host.ends_with(".onion")
-        || host.ends_with(".local")
+    host.trim_start_matches('[').trim_end_matches(']').ends_with(".onion") || local_host(host)
+}
+
+/// A host on your own network, going by its address alone: a private,
+/// loopback or link-local IP, a shared-space one (100.64.0.0/10, as
+/// Tailscale gives out), a `.local` name or `localhost`. Dove reaches it
+/// directly even with Tor on, since a Tor exit can't. Other names (`.lan`,
+/// a bare name) aren't known to be local, so they go the way Tor says.
+pub(crate) fn local_host(host: &str) -> bool {
+    let host = host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
+    host.ends_with(".local")
         || host == "localhost"
         || match host.parse::<std::net::IpAddr>() {
-            Ok(std::net::IpAddr::V4(ip)) => ip.is_private() || ip.is_loopback() || ip.is_link_local(),
-            Ok(std::net::IpAddr::V6(ip)) => ip.is_loopback() || (ip.segments()[0] & 0xfe00) == 0xfc00,
+            Ok(std::net::IpAddr::V4(ip)) => {
+                let [a, b, ..] = ip.octets();
+                ip.is_private() || ip.is_loopback() || ip.is_link_local() || (a == 100 && b & 0xc0 == 64)
+            }
+            Ok(std::net::IpAddr::V6(ip)) => {
+                let s = ip.segments()[0];
+                ip.is_loopback() || (s & 0xfe00) == 0xfc00 || (s & 0xffc0) == 0xfe80
+            }
             Err(_) => false,
         }
 }
@@ -554,24 +586,37 @@ impl ServerConfig {
         }
     }
 
-    /// Your own server (on .onion, .local or a private address): broadcasts
-    /// go to it, not over the built-in Tor, since it already knows the
-    /// wallet and it's how a regtest or local-only setup reaches its node.
-    pub fn own_server(&self) -> bool {
-        let url = self.url.trim();
-        let rest = ["ssl://", "tcp://", "https://", "http://"].iter().find_map(|p| url.strip_prefix(p)).unwrap_or("");
-        let authority = rest.split('/').next().unwrap_or("");
-        let host = authority.rsplit_once(':').filter(|(_, port)| port.chars().all(|c| c.is_ascii_digit())).map_or(authority, |(h, _)| h);
-        !host.is_empty() && own_host(host)
+    /// Whether Tor is on: the built-in Tor reaches peers and servers.
+    pub fn tor(&self) -> bool {
+        self.url.trim().is_empty() || self.proxy.trim() == "tor"
     }
 
     pub fn connect(&self, network: Network) -> Res<Backend> {
         let (url, proxy) = self.resolve(network);
-        if proxy == "tor" && (url.starts_with("https://") || url.starts_with("http://")) {
-            return Err("Esplora can't go through Dove's Tor. Use an Electrum server (ssl://…) or p2p:// with Tor, or an HTTP proxy.".into());
+        let decoys = if self.decoys { node::DECOYS } else { 0 };
+        // bitcoind:// always reaches the node directly; other peers (for
+        // pruned blocks, or filters without an index) through the proxy, or
+        // the built-in Tor, started only once one is needed
+        if url.starts_with("bitcoind://") {
+            let mut n = node::Node::connect(url, proxy, network)?;
+            (n.decoys, n.pace) = (decoys, self.waits);
+            return Ok(Backend::Node(n));
+        }
+        // your own Electrum or Esplora at a local address: a Tor exit can't
+        // reach it. (A p2p:// node at one is dialed directly by the p2p
+        // client, which still reaches other peers over Tor.)
+        let local = ["ssl://", "tcp://", "https://", "http://"]
+            .iter()
+            .find_map(|p| url.strip_prefix(p))
+            .map(|rest| rest.split('/').next().unwrap_or(""))
+            .map(|a| a.rsplit_once(':').filter(|(_, p)| p.chars().all(|c| c.is_ascii_digit())).map_or(a, |(h, _)| h))
+            .is_some_and(local_host);
+        if proxy == "tor" && !local && (url.starts_with("https://") || url.starts_with("http://")) {
+            return Err("Esplora can't go through Dove's Tor. Use an Electrum server (ssl://…) or p2p:// with Tor, or turn Tor off and use an HTTP proxy.".into());
         }
         let builtin_tor;
         let proxy = match proxy {
+            "tor" if local => "",
             "tor" => {
                 builtin_tor = format!("socks5://{}", tor::proxy()?);
                 builtin_tor.as_str()
@@ -579,7 +624,9 @@ impl ServerConfig {
             p => p,
         };
         if url == "p2p" || url.starts_with("p2p://") {
-            return Ok(Backend::P2p(p2p::P2p::new(network, url.trim_start_matches("p2p").trim_start_matches("://"), proxy)?));
+            let mut p = p2p::P2p::new(network, url.trim_start_matches("p2p").trim_start_matches("://"), proxy)?;
+            (p.decoys, p.pace) = (decoys, self.waits);
+            return Ok(Backend::P2p(p));
         }
         if let Some(rest) = url.strip_prefix("ssl://").or_else(|| url.strip_prefix("tcp://")) {
             let host = rest.rsplit_once(':').map(|(h, _)| h).ok_or("an Electrum server needs a port, like ssl://host:50002")?;
@@ -597,7 +644,7 @@ impl ServerConfig {
             return Ok(Backend::Electrum(BdkElectrumClient::new(client)));
         }
         if !(url.starts_with("https://") || url.starts_with("http://")) {
-            return Err("server: use https://… for Esplora, ssl://host:port or tcp://host:port for Electrum, or p2p:// for the peer-to-peer network".into());
+            return Err("server: use https://… for Esplora, ssl://host:port or tcp://host:port for Electrum, bitcoind://host:port for your own Bitcoin Core, or p2p:// for the peer-to-peer network".into());
         }
         let mut builder = esplora_client::Builder::new(url).timeout(TIMEOUT_S);
         if !proxy.is_empty() {
@@ -625,7 +672,8 @@ impl Backend {
         match self {
             Backend::Esplora(c) => c.full_scan(request, 20, 4).map_err(err),
             Backend::Electrum(c) => c.full_scan(request, 20, 10, true).map_err(err),
-            Backend::P2p(_) => Err("p2p syncs through p2p::P2p::prepare".into()),
+            Backend::P2p(_) => Err("p2p syncs through p2p::P2p::sync".into()),
+            Backend::Node(_) => Err("a node syncs with Node::sync, not a full scan".into()),
         }
     }
 
@@ -638,6 +686,7 @@ impl Backend {
                 c.transaction_broadcast(tx).map_err(err)?;
             }
             Backend::P2p(p) => return p.broadcast(tx),
+            Backend::Node(n) => return n.broadcast(tx),
         }
         Ok(tx.compute_txid())
     }
@@ -648,6 +697,7 @@ impl Backend {
         let genesis = match self {
             // peers on another network fail the handshake
             Backend::P2p(_) => return Ok(()),
+            Backend::Node(n) => n.genesis()?,
             Backend::Esplora(c) => c.get_block_hash(0).map_err(err)?,
             Backend::Electrum(c) => c.inner.block_header(0).map_err(err)?.block_hash(),
         };
@@ -655,8 +705,10 @@ impl Backend {
     }
 
     pub fn fee_rates(&self) -> Res<FeeRates> {
-        if let Backend::P2p(p) = self {
-            return p.fee_rates();
+        match self {
+            Backend::P2p(p) => return p.fee_rates(),
+            Backend::Node(n) => return n.fee_rates(),
+            _ => {}
         }
         let at = |target: u16| -> Res<f64> {
             match self {
@@ -674,7 +726,7 @@ impl Backend {
                     targets.sort_by_key(|(t, _)| *t);
                     targets.iter().find(|(t, _)| *t >= target).or(targets.last()).map(|(_, r)| *r).ok_or("no fee estimates".into())
                 }
-                Backend::P2p(_) => unreachable!(),
+                Backend::P2p(_) | Backend::Node(_) => unreachable!(),
                 Backend::Electrum(c) => {
                     // BTC/kvB; -1 when the server has no estimate
                     let btc_kvb = c.inner.estimate_fee(target as usize, None).map_err(err)?;
@@ -839,6 +891,16 @@ fn fee_rate(sat_per_vb: f64) -> Res<FeeRate> {
 pub fn build_bump(wallet: &mut Wallet, txid: &str, sat_per_vb: f64) -> Res<Psbt> {
     let txid: Txid = txid.parse().map_err(err)?;
     let rate = fee_rate(sat_per_vb)?;
+    // A send made with another app may pay a kind of address Goldfish won't
+    // sign for: say so here rather than after the scan.
+    let network = wallet.network();
+    if wallet.get_tx(txid).is_some_and(|t| {
+        t.tx_node.tx.output.iter().any(|o| {
+            o.value.to_sat() > 0 && Address::from_script(&o.script_pubkey, network).is_ok_and(|a| !address_in_use(&a))
+        })
+    }) {
+        return Err(UNUSED_ADDRESS_KIND.into());
+    }
     // Coins merged into one of your own addresses have no change to pay the
     // higher fee from, and nobody else to shortchange: the fee can come out
     // of that output. A payment to someone else keeps its amount.
@@ -911,9 +973,57 @@ pub fn coins(wallet: &Wallet) -> Vec<Coin> {
     coins
 }
 
+/// Where a scanned QR or pasted link asks to pay: the address, and the amount if it names one.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct PaymentRequest {
+    pub address: String,
+    pub amount_sat: Option<u64>,
+}
+
+/// A QR scanned or a link pasted into Send's To: a plain address or a BIP21 `bitcoin:` link,
+/// for `network`. Labels and messages are left out; a link that needs
+/// something Dove doesn't do (a `req-` parameter) is refused.
+pub fn parse_payment(text: &str, network: Network) -> Res<PaymentRequest> {
+    const NOT_AN_ADDRESS: &str = "That isn't a bitcoin address or payment link.";
+    let t = text.trim();
+    let (addr, query) = match t.get(..8) {
+        Some(scheme) if scheme.eq_ignore_ascii_case("bitcoin:") => t[8..].split_once('?').unwrap_or((&t[8..], "")),
+        _ => (t, ""),
+    };
+    let mut amount_sat = None;
+    for (key, value) in query.split('&').filter_map(|p| p.split_once('=')) {
+        if key.eq_ignore_ascii_case("amount") {
+            let amount = Amount::from_str_in(value, bdk_wallet::bitcoin::Denomination::Bitcoin)
+                .map_err(|_| "Dove can't read the amount in that payment link.".to_string())?;
+            amount_sat = Some(amount.to_sat());
+        } else if key.get(..4).is_some_and(|k| k.eq_ignore_ascii_case("req-")) {
+            return Err("That payment link asks for something Dove can't do.".into());
+        }
+    }
+    let address = addr
+        .parse::<Address<_>>()
+        .map_err(|_| NOT_AN_ADDRESS.to_string())?
+        .require_network(network)
+        .map_err(|_| "That address is for another network than this wallet's.".to_string())?;
+    if !address_in_use(&address) {
+        return Err(UNUSED_ADDRESS_KIND.into());
+    }
+    Ok(PaymentRequest { address: address.to_string(), amount_sat })
+}
+
 pub fn build_psbt(wallet: &mut Wallet, to: &str, amount_sat: u64, sat_per_vb: f64) -> Res<Psbt> {
     build_spend(wallet, to, Some(amount_sat), sat_per_vb, &[])
 }
+
+// Other segwit versions and lengths parse as addresses (BIP350), but have
+// no spending rules yet: coins there are any miner's to take. Goldfish
+// refuses to sign them too.
+fn address_in_use(address: &Address) -> bool {
+    use AddressType::*;
+    matches!(address.address_type(), Some(P2pkh | P2sh | P2wpkh | P2wsh | P2tr))
+}
+
+const UNUSED_ADDRESS_KIND: &str = "That's a kind of address bitcoin doesn't use yet. Coins sent there could be lost.";
 
 /// A payment of `amount_sat` to `to`, or with `None` everything less the fee.
 /// `coins` (txid:vout) are the only ones it spends; empty lets the wallet
@@ -926,6 +1036,9 @@ pub fn build_spend(wallet: &mut Wallet, to: &str, amount_sat: Option<u64>, sat_p
         .map_err(err)?
         .require_network(wallet.network())
         .map_err(err)?;
+    if !address_in_use(&address) {
+        return Err(UNUSED_ADDRESS_KIND.into());
+    }
     // Nodes don't relay outputs below the dust limit: say so before building.
     let min = address.script_pubkey().minimal_non_dust().to_sat();
     if amount_sat.is_some_and(|a| a < min) {
@@ -1684,23 +1797,18 @@ mod tests {
     }
 
     #[test]
-    fn own_server_broadcasts_itself() {
-        let own = |url: &str| ServerConfig { url: url.into(), proxy: String::new() }.own_server();
-        for u in ["ssl://abc.onion:50002", "tcp://192.168.1.20:50001", "http://umbrel.local:3002/api", "tcp://[::1]:60401", "https://[fd00::1]/api"] {
-            assert!(own(u), "{u}");
-        }
-        for u in ["", "ssl://electrum.blockstream.info:50002", "https://mempool.space/api", "ssl://8.8.8.8:50002"] {
-            assert!(!own(u), "{u}");
-        }
-    }
-
-    #[test]
     fn own_hosts_skip_domain_check() {
         for h in ["abc.onion", "umbrel.local", "localhost", "192.168.1.20", "10.0.0.5", "127.0.0.1", "[::1]", "[fd00::1]"] {
             assert!(own_host(h), "{h}");
         }
-        for h in ["electrum.blockstream.info", "8.8.8.8", "[2001:db8::1]"] {
+        for h in ["electrum.blockstream.info", "8.8.8.8", "[2001:db8::1]", "umbrel.lan", "mynode"] {
             assert!(!own_host(h), "{h}");
+        }
+        for h in ["umbrel.local", "Node.LOCAL", "localhost", "192.168.1.20", "172.16.0.9", "169.254.1.1", "100.101.102.103", "[::1]", "[fd00::1]", "[fe80::1]"] {
+            assert!(local_host(h), "{h}");
+        }
+        for h in ["abc.onion", "umbrel.lan", "node.home.arpa", "mynode", "100.128.0.1", "8.8.8.8", "[2001:db8::1]"] {
+            assert!(!local_host(h), "{h}");
         }
     }
 
@@ -1712,24 +1820,28 @@ mod tests {
             assert_eq!(ServerConfig::default().resolve(n), ("p2p://", "tor"));
             let old: ServerConfig = serde_json::from_str(r#"{"url":"","proxy":""}"#).unwrap();
             assert_eq!(old.resolve(n), ("p2p://", "tor"));
-            let public = ServerConfig { url: PUBLIC.into(), proxy: String::new() };
+            let public = ServerConfig { url: PUBLIC.into(), proxy: String::new(), ..Default::default() };
             assert_eq!(public.resolve(n), (default_server(n), ""));
         }
-        let own = ServerConfig { url: "ssl://10.0.0.2:50002".into(), proxy: String::new() };
+        let own = ServerConfig { url: "ssl://10.0.0.2:50002".into(), proxy: String::new(), ..Default::default() };
         assert_eq!(own.resolve(Network::Bitcoin), ("ssl://10.0.0.2:50002", ""));
     }
 
     #[test]
     fn server_urls_are_checked() {
-        let bad = |url: &str, proxy: &str| ServerConfig { url: url.into(), proxy: proxy.into() }.connect(Network::Signet).err().unwrap();
+        let bad = |url: &str, proxy: &str| ServerConfig { url: url.into(), proxy: proxy.into(), ..Default::default() }.connect(Network::Signet).err().unwrap();
         assert!(bad("electrum.example.com:50002", "").contains("ssl://"));
         assert!(bad("ssl://electrum.example.com", "").contains("port"));
         assert!(bad("https://mempool.space/api", "socks5://127.0.0.1:9050").contains("HTTPTunnelPort"));
         assert!(bad("ssl://127.0.0.1:1", "http://127.0.0.1:8080").contains("SOCKS5"));
         // checked before the built-in Tor starts
         assert!(bad("https://esplora.example.com/api", "tor").contains("Electrum"));
+        // your Bitcoin Core with Tor on: connected without starting Tor (here
+        // it couldn't start: no folder for it), which only other peers need
+        let core = ServerConfig { url: "bitcoind://u:p@127.0.0.1:1".into(), proxy: "tor".into(), ..Default::default() };
+        assert!(matches!(core.connect(Network::Signet), Ok(Backend::Node(n)) if n.route() == p2p::Route::Tor));
         // building an Esplora client doesn't touch the network
-        let esplora = ServerConfig { url: "https://mempool.space/signet/api".into(), proxy: String::new() };
+        let esplora = ServerConfig { url: "https://mempool.space/signet/api".into(), proxy: String::new(), ..Default::default() };
         assert!(matches!(esplora.connect(Network::Signet), Ok(Backend::Esplora(_))));
     }
 
@@ -2184,6 +2296,48 @@ mod tests {
 
 
     #[test]
+    fn only_address_kinds_in_use_are_paid() {
+        let mut w = abandon_account().wallet().unwrap();
+        fund_for_demo(&mut w, 100_000);
+        let net = w.network();
+        let segwit = |version: u8, len: usize| {
+            let mut s = vec![if version == 0 { 0 } else { 0x50 + version }, len as u8];
+            s.extend(vec![0x4e; len]);
+            Address::from_script(&ScriptBuf::from_bytes(s), net).unwrap().to_string()
+        };
+        // version 2 and 16, version 1 that isn't taproot's 32 bytes, pay-to-anchor
+        let anchor = Address::from_script(&ScriptBuf::from_bytes(vec![0x51, 2, 0x4e, 0x73]), net).unwrap().to_string();
+        for to in [segwit(2, 32), segwit(16, 2), segwit(1, 20), anchor] {
+            assert!(build_psbt(&mut w, &to, 10_000, 1.0).unwrap_err().contains("doesn't use yet"), "{to}");
+            assert!(build_spend(&mut w, &to, None, 1.0, &[]).unwrap_err().contains("doesn't use yet"), "{to}");
+        }
+        let p2pkh = Address::from_script(&ScriptBuf::from_bytes([&[0x76, 0xa9, 20][..], &[0x44; 20], &[0x88, 0xac]].concat()), net).unwrap().to_string();
+        let p2sh = Address::from_script(&ScriptBuf::from_bytes([&[0xa9, 20][..], &[0x55; 20], &[0x87]].concat()), net).unwrap().to_string();
+        for to in [segwit(0, 20), segwit(0, 32), segwit(1, 32), p2pkh, p2sh] {
+            assert!(build_psbt(&mut w, &to, 10_000, 1.0).is_ok(), "{to}");
+        }
+    }
+
+    #[test]
+    fn a_pending_send_to_an_unused_address_kind_isnt_sped_up() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        let to = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl"; // someone else
+        // as another app on the same wallet might have sent it: to version 2
+        let mut psbt = build_psbt(&mut w, to, 30_000, 1.5).unwrap();
+        let paid = to.parse::<Address<_>>().unwrap().assume_checked().script_pubkey();
+        let out = psbt.unsigned_tx.output.iter_mut().find(|o| o.script_pubkey == paid).unwrap();
+        out.script_pubkey = ScriptBuf::from_bytes([&[0x52, 32][..], &[0x4e; 32]].concat());
+        #[allow(deprecated)]
+        let signed = w.sign(&mut psbt, SignOptions { trust_witness_utxo: true, ..Default::default() }).unwrap();
+        assert!(signed);
+        let tx = psbt.extract_tx().unwrap();
+        let txid = tx.compute_txid();
+        w.apply_unconfirmed_txs([(tx, 2)]);
+        assert!(build_bump(&mut w, &txid.to_string(), 5.0).unwrap_err().contains("doesn't use yet"));
+    }
+
+    #[test]
     fn a_bad_signature_is_refused() {
         let secp = Secp256k1::new();
         let c = three_cosigners();
@@ -2402,7 +2556,7 @@ mod tests {
         let single = c[0].1.replace("/48h/1h/0h/2h]", "/84h/1h/0h]");
         let keys = [single.as_str(), c[1].1.as_str(), c[2].1.as_str()];
         assert!(multisig_from_keys(2, &keys).unwrap_err().contains("isn't a multisig key"));
-        let bad = ServerConfig { url: "ssl://127.0.0.1:1".into(), proxy: "socks5h://127.0.0.1:1".into() };
+        let bad = ServerConfig { url: "ssl://127.0.0.1:1".into(), proxy: "socks5h://127.0.0.1:1".into(), ..Default::default() };
         assert!(!bad.connect(Network::Signet).err().unwrap_or_default().contains("SOCKS5 proxy, like"));
     }
 
@@ -2435,4 +2589,46 @@ mod tests {
         assert_eq!(std::fs::read(dir.join("settings.json")).unwrap(), plain);
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    #[test]
+    fn own_node_urls_need_a_login_or_cookie() {
+        let s = ServerConfig { url: "bitcoind://u:p@127.0.0.1:1".into(), proxy: "".into(), ..Default::default() };
+        assert!(matches!(s.connect(Network::Signet), Ok(Backend::Node(_))));
+        assert!(!s.tor());
+        let s = ServerConfig { url: "bitcoind://u:p@127.0.0.1:1".into(), proxy: "http://127.0.0.1:9080".into(), ..Default::default() };
+        assert!(s.connect(Network::Signet).err().unwrap().contains("SOCKS5"));
+        assert!(ServerConfig { url: "".into(), proxy: "".into(), ..Default::default() }.tor());
+        // saved before Advanced existed: no decoys, no waits
+        let old: ServerConfig = serde_json::from_str(r#"{"url":"p2p://","proxy":"tor"}"#).unwrap();
+        assert!(!old.decoys && !old.waits);
+        assert!(!ServerConfig { url: "p2p://".into(), proxy: "".into(), ..Default::default() }.tor());
+    }
+
+    #[test]
+    fn payment_from_a_scanned_qr() {
+        let main = "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu";
+        let r = |t: &str| parse_payment(t, Network::Bitcoin);
+        let to = |amount_sat| Ok(PaymentRequest { address: main.into(), amount_sat });
+        assert_eq!(r(main), to(None));
+        assert_eq!(r(&format!(" {main}\n")), to(None));
+        // wallets show bech32 in capitals in a QR, for a smaller code
+        assert_eq!(r(&format!("BITCOIN:{}", main.to_uppercase())), to(None));
+        assert_eq!(r(&format!("bitcoin:{main}?amount=0.00012345&label=Coffee")), to(Some(12_345)));
+        assert_eq!(r(&format!("bitcoin:{main}?message=hi&AMOUNT=21")), to(Some(2_100_000_000)));
+        assert_eq!(r(&format!("bitcoin:{main}?amount=50.12345678")), to(Some(5_012_345_678)));
+        assert_eq!(r(&format!("bitcoin:{main}?lightning=lnbc1")), to(None));
+        assert!(r(&format!("bitcoin:{main}?amount=0.000000001")).is_err());
+        assert!(r(&format!("bitcoin:{main}?amount=1,5")).is_err());
+        assert!(r(&format!("bitcoin:{main}?req-pop=1")).is_err());
+        // a key not cut at a character boundary by its first 4 bytes
+        assert_eq!(r(&format!("bitcoin:{main}?abc\u{e9}=1")), to(None));
+        assert!(r("bitcoin:?lightning=lnbc1").is_err());
+        assert!(r("hello").is_err());
+        assert!(r("ur:crypto-psbt/abc").is_err());
+        // another network's address
+        assert!(r("tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx").is_err());
+        assert!(parse_payment("tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx", Network::Signet).is_ok());
+        assert!(parse_payment(main, Network::Signet).is_err());
+    }
+
 }

@@ -2,7 +2,7 @@
 
 # Goldfish
 
-**Sign and forget.** A Bitcoin signer you build from an off-the-shelf board and a printed case.
+**Less to trust.** A Bitcoin signer you build from an off-the-shelf board and a printed case.
 Load your seed from a QR code, review and sign transactions, unplug and it forgets.
 Nothing is ever saved on the device, the board has no Wi-Fi or Bluetooth
 hardware, and the firmware has no USB stack, so the USB cable only powers it:
@@ -48,7 +48,7 @@ the website has [a prompt to hand your own coding agent](https://goldfish.getalb
 
 1. Scan your written words (12 or 24): hold the paper
    still in front of the camera, then check each word the device read
-   against it. Or type the words; a SeedQR scans too. The device shows
+   against it (block capitals read best). Or type the words; a SeedQR scans too. The device shows
    the seed's fingerprint so you can match it with your wallet. New seed
    makes a seed from dice rolls, coin flips or words you draw (the last
    word from coin flips), warns when the rolls or flips look made up
@@ -94,3 +94,9 @@ simulator's test images, and [`case/README.md`](case/README.md) for printing.
 
 Tracked as [issues](https://github.com/getAlby/goldfish/issues):
 address explorer and more.
+
+## Thanks
+
+The handwriting reader was trained and tested with data from
+[Haller-1](https://github.com/haller-project/haller) (MIT): its gptimage2
+photos, its list of handwriting fonts and its photos of blank writing supports.

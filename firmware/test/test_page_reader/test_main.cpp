@@ -519,9 +519,92 @@ static void test_grain_lowers_letter_height() {
     TEST_ASSERT_EQUAL(0, short_);
 }
 
+// A typed list on a screen, as the board's still shows it: rows 9 to 24
+// numbered "10." and so on, a letter's height before their words (too far to
+// be joined in front). The numbers' starts are no columns of their own: 24
+// words in 3 columns, each number in its word's box.
+static void test_two_digit_numbers_apart() {
+    const int W = 240, H = 180;
+    static uint8_t img[W * H];
+    memset(img, 210, sizeof(img));
+    auto box = [&](int x0, int y0, int x1, int y1) {
+        for (int yy = y0; yy < y1; yy++)
+            for (int xx = x0; xx < x1; xx++) img[yy * W + xx] = 40;
+    };
+    auto word = [&](int x, int y) {
+        for (int l = 0; l < 4; l++) box(x + l * 7, y, x + l * 7 + 5, y + 7);
+    };
+    auto number = [&](int x, int y) {   // two digits and a full stop: 11 wide
+        box(x, y, x + 4, y + 7);
+        box(x + 5, y, x + 9, y + 7);
+        box(x + 10, y + 5, x + 11, y + 7);
+    };
+    for (int r = 0; r < 8; r++) {
+        const int y = 14 + 14 * r;
+        word(14, y);
+        number(90, y);
+        word(108, y);
+        number(170, y);
+        word(188, y);
+    }
+    TEST_ASSERT_TRUE(page_find(img, W, H, &page));
+    int found = 0, columns = 0, joined = 0;
+    for (int i = 0; i < page.n; i++) {
+        const PageWord &pw = page.words[i];
+        if (pw.guessed) continue;
+        found++;
+        columns = pw.column + 1 > columns ? pw.column + 1 : columns;
+        joined += pw.u0 < 100 && pw.u0 > 80 && pw.u1 > 120;   // "10." and its word in one box
+    }
+    printf("two-digit numbers apart: %d words, %d columns, %d with their number\n", found, columns, joined);
+    TEST_ASSERT_EQUAL(24, found);
+    TEST_ASSERT_EQUAL(3, columns);
+    TEST_ASSERT_EQUAL(8, joined);
+}
+
 static void test_blank_page() {
     memset(gray, 210, (size_t)gw * gh);
     TEST_ASSERT_FALSE(page_find(gray, gw, gh, &page));
+}
+
+// The Check words list keeps a seed's words: extra pieces that can't be words
+// of it go (unread first, narrowest first, then read titles set apart), read
+// words in the columns and guessed rows stay, and nothing goes when that isn't
+// enough or the page may hold 24 words.
+static void test_fit_slots() {
+    static Page p;
+    memset(&p, 0, sizeof(p));
+    p.n = 18;
+    for (int i = 0; i < p.n; i++) { p.words[i].u0 = 0; p.words[i].u1 = 50; }
+    p.words[0].apart = true;               // a title, read as a word
+    p.words[5].u1 = 10;                    // unread, narrow
+    p.words[9].u1 = 30;                    // unread, wider
+    p.words[13].guessed = true;            // a row the reader guessed, unread
+    uint8_t pieces[18];
+    bool ok[18], keep[18];
+    for (int i = 0; i < 18; i++) { pieces[i] = uint8_t(i); ok[i] = i != 5 && i != 9 && i != 13; }
+    // 14 slots (0..13), 12 wanted: the two unread go, the title and the guessed row stay
+    TEST_ASSERT_EQUAL(12, page_fit_slots(&p, pieces, ok, 14, 12, keep));
+    TEST_ASSERT_TRUE(keep[0]);
+    TEST_ASSERT_FALSE(keep[5]);
+    TEST_ASSERT_FALSE(keep[9]);
+    TEST_ASSERT_TRUE(keep[13]);
+    // 15 slots: the title goes too, after the unread
+    TEST_ASSERT_EQUAL(12, page_fit_slots(&p, pieces, ok, 15, 12, keep));
+    TEST_ASSERT_FALSE(keep[0]);
+    TEST_ASSERT_FALSE(keep[5]);
+    TEST_ASSERT_FALSE(keep[9]);
+    for (int i = 1; i < 15; i++)
+        if (ok[i] || i == 13) TEST_ASSERT_TRUE(keep[i]);
+    // 16 slots: not enough that can go, all stay
+    TEST_ASSERT_EQUAL(16, page_fit_slots(&p, pieces, ok, 16, 12, keep));
+    for (int i = 0; i < 16; i++) TEST_ASSERT_TRUE(keep[i]);
+    // 17 slots taken for 12 words, enough unread: may be a 24-word page, all stay
+    ok[14] = ok[15] = ok[16] = false;
+    TEST_ASSERT_EQUAL(17, page_fit_slots(&p, pieces, ok, 17, 12, keep));
+    for (int i = 0; i < 17; i++) TEST_ASSERT_TRUE(keep[i]);
+    // no more than wanted: all stay
+    TEST_ASSERT_EQUAL(12, page_fit_slots(&p, pieces, ok, 12, 12, keep));
 }
 
 int main() {
@@ -539,6 +622,8 @@ int main() {
     RUN_TEST(test_short_words_stacked_close);
     RUN_TEST(test_rows_run_together);
     RUN_TEST(test_grain_lowers_letter_height);
+    RUN_TEST(test_two_digit_numbers_apart);
     RUN_TEST(test_blank_page);
+    RUN_TEST(test_fit_slots);
     return UNITY_END();
 }

@@ -8,6 +8,7 @@
 <link rel="canonical" href="https://goldfish.getalby.com/flasher/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Goldfish">
+<meta property="og:locale" content="en_US">
 <meta property="og:title" content="Flash Goldfish">
 <meta property="og:description" content="Put the latest Goldfish firmware on a Waveshare RP2350-Touch-LCD-2 from the browser: copy one file onto the board&#x27;s BOOT drive.">
 <meta property="og:url" content="https://goldfish.getalby.com/flasher/">
@@ -16,7 +17,10 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="The back of the board, with the BOOT button next to the USB-C socket">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' shape-rendering='crispEdges'%3E%3Crect x='8' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='11' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='20' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='26' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='2' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='20' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='23' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='20' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='26' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='8' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='11' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='5' y='11' width='9' height='9' fill='%2314222B'/%3E%3Crect x='6' y='12' width='7' height='7' fill='%23FFFFFF'/%3E%3Crect x='8' y='14' width='3' height='3' fill='%2314222B'/%3E%3C/svg%3E">
+<meta name="twitter:site" content="@getAlby">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rethink+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -90,6 +94,26 @@
   .action:active { transform: scale(.98); }
   .action:disabled { background: var(--surface-2); color: var(--text-3); cursor: default; transform: none; }
   .action svg { width: 20px; height: 20px; flex: none; }
+  .star {
+    display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 14px;
+    max-width: 60ch; margin-top: 24px; padding: 14px 14px 14px 16px;
+    border-radius: 14px; background: var(--accent-dim);
+  }
+  .star[hidden] { display: none; }
+  .star .gh { width: 28px; height: 28px; color: var(--text); }
+  .star p { margin: 0; font-size: 15px; line-height: 1.4; }
+  .star strong { display: block; color: var(--text); }
+  .star a {
+    display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 16px;
+    border-radius: 10px; background: var(--bg); color: var(--text);
+    font-weight: 600; text-decoration: none; box-shadow: 0 1px 2px rgb(0 0 0 / .08);
+  }
+  .star a:hover { color: var(--accent); }
+  .star a svg { width: 17px; height: 17px; color: var(--accent); }
+  @media (max-width: 520px) {
+    .star { grid-template-columns: auto 1fr; }
+    .star a { grid-column: 1 / -1; justify-content: center; }
+  }
   main[data-state=done] #flash { background: var(--surface-2); color: var(--text); }   /* "Next" is the way on */
 
   .note {
@@ -164,12 +188,18 @@
              margin-top: 56px; padding-top: 28px; border-top: 1px solid #D9E2E6; }
   .bs-foot .back { color: #5A6B75; font-weight: 500; text-decoration: none; }
   .bs-foot .back:hover { color: #14222B; }
-  .bs-foot .go { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin-left: auto; }
-  .bs-foot .go p { margin: 0; }
+  .bs-foot .go { display: flex; flex: 1 1 0; min-width: 0; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: flex-end; }
+  .bs-foot .go p { flex: 0 1 auto; min-width: 200px; max-width: 52ch; margin: 0; text-align: right; }
   .bs-foot .fwd { display: inline-flex; align-items: center; height: 48px; padding: 0 20px; border-radius: 12px;
                   background: #14222B; color: #FFFFFF; font-size: 16px; font-weight: 600; text-decoration: none; }
   .bs[hidden], .bs-foot[hidden] { display: none; }
   @media (max-width: 640px) { .bs a:not([aria-current]) { flex: none; } .bs a:not([aria-current]) span { display: none; } }
+  @media (max-width: 640px) {
+    .bs-foot { flex-direction: column; align-items: stretch; }
+    .bs-foot .go { flex-basis: auto; }
+    .bs-foot .go p { flex-basis: 100%; min-width: 0; max-width: none; text-align: left; }
+    .bs-foot .fwd { flex: 1 1 auto; justify-content: center; }
+  }
   @media print { .bs, .bs-foot { display: none !important; } }
 </style>
 </head>
@@ -290,6 +320,11 @@
         <a class="action" id="next" href="../assemble/" hidden>Next: connect the camera</a>
         <p id="next-alt" hidden>Or <a href="../#how">see how signing works</a>,
            or <a href="../#plug">practise in your browser</a> first.</p>
+        <div class="star" id="star" hidden>
+          <svg class="gh" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.73.5.1.68-.22.68-.49l-.01-1.9c-2.78.62-3.37-1.21-3.37-1.21-.46-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.62.07-.62 1 .07 1.53 1.06 1.53 1.06.9 1.56 2.34 1.11 2.91.85.09-.66.35-1.11.63-1.37-2.22-.26-4.56-1.14-4.56-5.07 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.36 9.36 0 0 1 12 6.96c.85 0 1.71.12 2.51.34 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.94-2.34 4.81-4.57 5.06.36.32.68.94.68 1.9l-.01 2.82c0 .27.18.59.69.49A10.03 10.03 0 0 0 22 12.25C22 6.58 17.52 2 12 2z"/></svg>
+          <p><strong>Goldfish is free and open source</strong>A star on GitHub helps others find it.</p>
+          <a href="https://github.com/getAlby/goldfish" id="star-link"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/></svg>Star</a>
+        </div>
       </li>
     </ol>
   </div>
@@ -325,6 +360,8 @@ const button = $('flash');
 let firmware = null;
 let version = '';
 
+$('star-link').addEventListener('click', () => window.posthog?.capture('github_star_clicked', { from: 'flasher' }));
+
 // loading | ready | unsupported | writing | done: drives the drawing (CSS) and the steps.
 function setState(state) {
   main.dataset.state = state;
@@ -336,7 +373,7 @@ function setState(state) {
   $('board-caption').textContent = state === 'done' ? 'What the screen should show' : 'Seen from the back';
   $('progress').hidden = state !== 'writing';
   $('drive-text').hidden = state === 'writing' || state === 'done';
-  $('check-after').hidden = $('next').hidden = $('next-alt').hidden = state !== 'done';
+  $('check-after').hidden = $('next').hidden = $('next-alt').hidden = $('star').hidden = state !== 'done';
   $('check-title').textContent = state === 'done' ? 'Flashed. Check the version on the board' : 'Check the version on the board';
   button.disabled = state === 'loading' || state === 'writing';
   button.textContent = { loading: 'Loading firmware…', writing: 'Copying…', done: 'Flash another board' }[state] || 'Choose the RP2350 drive';
@@ -395,18 +432,13 @@ async function load() {
     $('version').textContent = $('commit').textContent = 'unknown';
   }
 
-  // Chrome on Linux refuses the RP2350 drive in its folder picker (mounted under
-  // /run/media, which it treats as system files), so there the copy is by hand too.
-  const linux = /Linux/.test(navigator.userAgentData?.platform || navigator.platform) && !/Android|CrOS/.test(navigator.userAgent);
-  if (!window.showDirectoryPicker || linux) {
+  if (!window.showDirectoryPicker) {
     // No way to write from here: the same three steps, with the copy done by hand.
     setState('unsupported');
     button.hidden = true;
     $('download').hidden = false;
     $('drive-title').textContent = 'Copy the firmware onto the RP2350 drive';
-    $('drive-text').textContent = linux
-      ? 'Chrome on Linux can\'t open the drive itself, so download the file and drag it onto the drive.'
-      : 'This browser cannot write to a drive, so download the file and drag it onto the drive. Chrome and Edge on a computer can do it for you.';
+    $('drive-text').textContent = 'This browser cannot write to a drive, so download the file and drag it onto the drive. Chrome and Edge on a computer can do it for you.';
     return;
   }
   setState('ready');
@@ -490,7 +522,7 @@ async function flash() {
 
   if (written === firmware.byteLength && await driveGone(dir)) {
     setState('done');
-    window.posthog?.capture('firmware_flashed');
+    window.posthog?.capture('firmware_flashed', { version });
   } else {
     setState('ready');
     say(closeError ? 'error' : 'warn', closeError

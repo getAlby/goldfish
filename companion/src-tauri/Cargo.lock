@@ -625,16 +625,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bdk_kyoto"
-version = "0.19.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f51399b3cb0bfb4448e3f7caf3ec58b1be3f8a240adaf5664c0b54f5e62d0651"
-dependencies = [
- "bdk_wallet",
- "bip157",
-]
-
-[[package]]
 name = "bdk_tx"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2439,7 +2429,7 @@ dependencies = [
  "bitcoin",
  "hex-conservative 0.2.3",
  "log",
- "minreq",
+ "minreq 2.14.1",
  "serde",
  "serde_json",
 ]
@@ -3160,18 +3150,20 @@ dependencies = [
 
 [[package]]
 name = "goldfish-companion"
-version = "0.2.0"
+version = "0.3.2"
 dependencies = [
  "age",
  "arti-client",
  "base64 0.22.1",
  "bdk_electrum",
  "bdk_esplora",
- "bdk_kyoto",
  "bdk_wallet",
- "minreq",
+ "bip157",
+ "liblzma",
+ "minreq 3.0.0",
  "nokhwa",
  "qrcode",
+ "rand 0.8.8",
  "rqrr",
  "rxing",
  "serde",
@@ -4494,6 +4486,18 @@ dependencies = [
  "serde",
  "serde_json",
  "webpki-roots 0.25.4",
+]
+
+[[package]]
+name = "minreq"
+version = "3.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "659579df697b372ef9e36f02fcbb41f6d6f157dcec7db9c9618fa0f23cf0fc20"
+dependencies = [
+ "base64 0.22.1",
+ "rustls 0.23.46",
+ "rustls-webpki 0.103.17",
+ "webpki-roots 1.0.12",
 ]
 
 [[package]]

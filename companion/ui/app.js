@@ -9,24 +9,31 @@ let waiting = null; // txid of a signed transaction not broadcast yet
 let current = null; // the linked wallet's overview
 let showTimer = null;
 let server = { url: "", proxy: "" };
+let birthday = ""; // "YYYY-MM-DD": when the wallet was created, if said
 // Private: Bitcoin's peer-to-peer network with compact block filters,
 // through the Tor built into Dove. It's also what no setting means, so a
 // public server (url "public") is only ever one picked in Settings.
+// Without Tor, the same network directly (proxy empty). The Use Tor switch
+// sets proxy "tor" for every mode: how other peers, and servers that aren't
+// on the local network, are reached.
 const PRIVATE = { url: "p2p://", proxy: "tor" };
 const PUBLIC = { url: "public", proxy: "" };
 const modeOf = (s) =>
-  s.url === PUBLIC.url ? "public" : !s.url || (s.url === PRIVATE.url && s.proxy === PRIVATE.proxy) ? "private" : "own";
-const onNetwork = () => !server.url || server.url.startsWith("p2p");
+  s.url === PUBLIC.url ? "public" : !s.url || (s.url === PRIVATE.url && (s.proxy === "tor" || !s.proxy)) ? "private" : "own";
+const torOf = (s) => !s.url || s.proxy === "tor";
+// syncs with progress: the peer-to-peer network, or your node's filters
+const onNetwork = () => !server.url || server.url.startsWith("p2p") || server.url.startsWith("bitcoind");
 // The top bar says how Dove finds payments, and who could see the wallet's
 // addresses on the way.
 const CONN = {
   private: ["i-shield", "Private · Tor", "Payments are found over Tor. No server sees your addresses."],
+  direct: ["i-shield", "Private", "Payments are found on the Bitcoin network, without Tor. No server sees your addresses, but peers see your IP address."],
   own: ["i-server", "Your node", "Payments are found through your own node or server."],
   public: ["i-eye", "Public server", "This public server sees your addresses. Pick Private in Settings to stop that."],
 };
 function renderConn() {
   const mode = modeOf(server);
-  const [icon, label, tip] = CONN[mode];
+  const [icon, label, tip] = CONN[mode === "private" && !torOf(server) ? "direct" : mode];
   $("conn").className = `pill conn ${mode}`;
   $("conn").title = tip;
   $("conn").setAttribute("aria-label", `${label}: ${tip}`);
@@ -55,6 +62,7 @@ wide.addEventListener("change", layout);
 $("backdrop").onclick = () => show("wallet");
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !$("sign-menu").hidden) return menu(false);
+  if (e.key === "Escape" && !$("ready-menu").hidden) return otherMenu(false);
   if (e.key === "Escape" && document.body.classList.contains("dialog-open")) show("wallet");
 });
 
@@ -74,7 +82,8 @@ function show(view) {
 // shown under the open screen's header.
 function friendly(raw) {
   const s = String(raw);
-  if (/timed out|timeout|refused|unreachable|could not connect|failed to lookup|dns error|resolve|os error (101|110|111|113)|IoError|Minreq|HttpResponse|ConnectionReset|broken pipe|no peers|no answer from the network|tor didn't connect|^tor:/i.test(s))
+  if (/^Can't reach your node/.test(s)) return [s, ""]; // bitcoind://: it says which node
+  if (/timed out|timeout|refused|unreachable|could not connect|failed to lookup|dns error|resolve|os error (101|110|111|113)|IoError|Minreq|HttpResponse|ConnectionReset|broken pipe|no peers|halted execution|no answer from the network|tor didn't connect|^tor:/i.test(s))
     return [onNetwork()
       ? "Can't reach the Bitcoin network. Check your internet connection."
       : "Can't reach the server. Check your internet connection, or the server in Settings.", s];
@@ -132,15 +141,21 @@ function button(el, label, busy) {
 // a while to open (macOS's permission prompt) while the person moved on, or
 // after a code was already read, is not shown.
 let scanId = 0;
+// "key" and "psbt" come off the signer's screen, "text" may be paper.
+let scanMode = "";
 // True once the camera runs for this scan.
 async function startScan(mode) {
   const id = ++scanId;
+  lastScanMode = mode;
   // scanning from here on, so leaving this screen while the last camera
   // stops or this one opens stops it
   const was = scanning;
   scanning = true;
   camera(false);
   if (was) await invoke("scan_stop");
+  if (id !== scanId) return false;
+  // shown before the camera opens, so a camera that won't can be swapped
+  await showCameras();
   if (id !== scanId) return false;
   try {
     await call("scan_start", { mode });
@@ -149,6 +164,11 @@ async function startScan(mode) {
     return false;
   }
   if (id !== scanId) return false;
+  // reset only now: until camera(true) shows the box, the preview listener
+  // drops frames, so none from the last camera counts for this one
+  scanMode = mode;
+  darkSince = firstPreview = 0;
+  screenSeen = false;
   camera(true);
   return true;
 }
@@ -167,17 +187,61 @@ function scanDone() {
   invoke("scan_stop");
 }
 
+// ---- which camera: a picker under the preview when there's more than one
+let cameras = [];
+let lastScanMode = "";
+async function showCameras() {
+  const { cameras: list, current } = await invoke("list_cameras").catch(() => ({ cameras: [] }));
+  cameras = list;
+  const pick = $("v-" + currentView).querySelector(".cam-pick");
+  if (!pick || cameras.length < 2) return;
+  const select = pick.querySelector("select");
+  select.replaceChildren(...cameras.map((c) => new Option(c.name, c.device)));
+  // the one the scan opens (Rust decides, so the two never disagree)
+  select.value = current;
+  pick.hidden = false;
+}
+for (const s of document.querySelectorAll(".cam-pick select")) s.onchange = async () => {
+  await call("set_camera", { device: s.value }).catch(() => {});
+  // again with the button that started it, so it says what it's doing
+  // (enabled again first: busy, it ignores clicks)
+  camera(false);
+  const again = { key: "link-scan", psbt: "sign-scan", text: currentView === "link" ? "ms-scan" : "s-scan" };
+  $(again[lastScanMode]).click();
+};
+
 // ---- camera preview
+let darkSince = 0;
+let firstPreview = 0;
+let screenSeen = false;
+// The hint's QR: a 9x9 code of the marks' modules (9 on a 10 pitch, rx 2),
+// its finders a ring and a centre like the Goldfish eye.
+{
+  const rows = ["...1.1...", "....1....", "...11....", "1.1..11.1", ".11.1..1.", "1..11.1.1", "....1.11.", "...1..1.1", "....11.1."];
+  let mods = "";
+  rows.forEach((r, y) => [...r].forEach((c, x) => {
+    if (c === "1") mods += `<rect class="mod" style="--row:${y}" x="${x * 10}" y="${y * 10}" width="9" height="9" rx="2"/>`;
+  }));
+  for (const [x, y] of [[0, 0], [60, 0], [0, 60]])
+    mods += `<rect class="mod" style="--row:${y / 10}" x="${x + 1.5}" y="${y + 1.5}" width="26" height="26" rx="5" fill="none" stroke-width="3"/>`
+      + `<rect class="mod" style="--row:${y / 10 + 1}" x="${x + 10}" y="${y + 10}" width="9" height="9" rx="2"/>`;
+  const corners = ["M-14 2v-16h16", "M87 -14h16v16", "M103 87v16h-16", "M2 103h-16v-16"]
+    .map((d) => `<path class="corner" d="${d}"/>`).join("");
+  for (const svg of document.querySelectorAll(".cam-qr"))
+    svg.innerHTML = corners + `<g class="code">${mods}</g><rect class="line" x="-10" y="-3" width="109" height="3" rx="1.5"/>`;
+}
 function camera(on) {
+  for (const h of document.querySelectorAll(".cam-hint")) h.hidden = true;
   // only the camera box of the screen in front: Link and Review each have one
-  for (const c of document.querySelectorAll(".cam, .cam-cancel, .cam-msg")) c.hidden = true;
-  if (on) for (const c of $("v-" + currentView).querySelectorAll(".cam, .cam-cancel")) c.hidden = false;
+  for (const c of document.querySelectorAll(".cam, .cam-cancel, .cam-msg, .cam-pick")) c.hidden = true;
+  if (on) for (const c of $("v-" + currentView).querySelectorAll(".cam, .cam-cancel" + (cameras.length > 1 ? ", .cam-pick" : ""))) c.hidden = false;
   // on Link, the camera takes the steps' place (the multisig panel keeps its own)
   if ($("link-ms").hidden && $("link-paste").hidden) $("link-intro").hidden = on;
   $("sign-show").hidden = on;
   if (!on) {
     button($("link-scan"), "Scan QR", false);
     button($("ms-scan"), "Scan a key or descriptor", false);
+    button($("s-scan"), "Scan QR", false);
     button($("sign-scan"), $("sign-scan").dataset.label || "Scan signed QR", false);
   }
 }
@@ -190,12 +254,26 @@ listen("preview", ({ payload: p }) => {
   const ctx = canvas.getContext("2d");
   const grey = atob(p.grey);
   const img = ctx.createImageData(p.width, p.height);
+  let lit = 0;
   for (let i = 0; i < grey.length; i++) {
     const v = grey.charCodeAt(i);
+    if (v > 90) lit++;
     img.data[4 * i] = img.data[4 * i + 1] = img.data[4 * i + 2] = v;
     img.data[4 * i + 3] = 255;
   }
   ctx.putImageData(img, 0, 0);
+  // A screen scan's short exposure leaves the room near black: until a lit
+  // screen or a code first comes in, show how to hold the QR. Once one has,
+  // the preview stays for the rest of the scan, dark moments and all. The
+  // first frames can still be at the camera's own exposure (a bright room),
+  // so brightness counts only from 0.5 s in.
+  if (!firstPreview) firstPreview = Date.now();
+  const settled = Date.now() - firstPreview >= 500;
+  if (p.codes.length || (settled && lit >= grey.length * 0.01)) screenSeen = true;
+  const hint = scanMode !== "text" && !screenSeen;
+  if (!hint) darkSince = 0;
+  else if (!darkSince) darkSince = Date.now();
+  canvas.parentElement.querySelector(".cam-hint").hidden = !darkSince || Date.now() - darkSince < 600;
   ctx.lineWidth = 3;
   ctx.lineJoin = "round";
   for (const code of p.codes) {
@@ -258,6 +336,7 @@ function renderOverview(o) {
 // What the Activity list says while it has nothing to list: still looking,
 // nothing there, or the server out of reach.
 let syncState = "idle"; // "syncing" | "ok" | "failed" | "idle"
+let syncError = ""; // why the last sync failed
 const EMPTY = {
   syncing: {
     icon: "i-sync", spin: true,
@@ -291,49 +370,132 @@ function timeLeft() {
   if (s < 3600) return `About ${Math.round(s / 60)} min left`;
   return `About ${Math.round(s / 360) / 10} h left`;
 }
-const STEP_NAME = {
-  connecting: (p) => `Finding peers: ${p.peers} of ${p.peers_needed}`,
-  headers: () => "Getting block headers",
-  filters: () => "Getting block filters",
-  checking: (p) => (p.first ? "Checking past blocks" : "Checking new blocks"),
-};
-const STEP_NO = { connecting: 1, headers: 2, filters: 3, checking: 4 };
-// On the network: the step with its bar and percent, which step of how
-// many, and the time left for the whole sync once there's enough to go on.
-// Before anything can be measured the bar sweeps instead.
-function syncCard() {
-  const p = progress || { step: "connecting", percent: 0, height: 0, first: false, steps: 4, overall: 0, peers: 0, peers_needed: 2 };
-  const measured = p.step !== "connecting" && p.percent !== null;
-  const pct = p.percent === null ? `block ${p.height.toLocaleString("en-US")}` : measured ? `${p.percent}%` : "";
-  const once = p.first && p.step === "checking" ? " · only needed once" : "";
-  return `<span class="sync">
-    <span class="sync-row"><b>${STEP_NAME[p.step](p)}</b><span>${pct}</span></span>
-    <span class="sync-bar${measured ? "" : " busy"}"><i style="width:${measured ? Math.max(p.percent, 2) : 100}%"></i></span>
-    <span class="sync-row sync-note"><span>Step ${STEP_NO[p.step]} of ${p.steps}${once}</span><span>${timeLeft()}</span></span>
-  </span>`;
+// Where other peers stand in for your node, and how they're reached.
+const ROUTE = { tor: "over Tor", proxy: "through your proxy", direct: "directly, and see your IP address" };
+function viaNote(p) {
+  const how = ROUTE[p.route] || ROUTE.tor;
+  if (p.via === "no_filters")
+    return `Your node doesn't share block filters, so other peers send them ${how}. Headers and blocks come from your node, or from those peers where it has pruned them.`;
+  if (p.via === "pruned_node") return `Your node is pruned: other peers send the blocks it no longer has ${how}.`;
+  if (p.via === "no_index")
+    return `Your node has no block filter index, so other peers send the filters ${how}. Blocks, unconfirmed payments and fees come from your node, and payments are sent through it.`;
+  if (p.via === "no_index_pruned")
+    return `Your node is pruned and has no block filter index, so other peers send the filters ${how}, and any old blocks it no longer has. Recent blocks, unconfirmed payments and fees come from your node, and payments are sent through it.`;
+  if (p.via === "pruned")
+    return `Your node has pruned these blocks, so other peers send them ${how}${server.decoys ? ", each mixed with random other blocks" : ""}.`;
+  return "";
 }
-const NETWORK = {
-  syncing: () => ({
-    text: "",
-    html: syncCard(),
-    actions: progress?.step === "checking" && progress.first ? [["skip", "link", null, "Skip: this wallet is new"]] : undefined,
-  }),
-  ok: () => ({ text: "Bitcoin you receive shows up here once it's in a block." }),
-  failed: () => ({ title: "Can't reach the Bitcoin network", text: "Your wallet is fine. Check your connection, or pick another option in Settings." }),
+const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+// What the sync is doing, in plain words, under the one bar for the whole sync.
+const PLAIN = {
+  connecting: () => "Connecting to the network",
+  headers: () => "Catching up with the network",
+  filters: () => "Catching up with the network",
+  checking: (p) => (p.first ? "Searching past blocks" : "Checking new blocks"),
+  mempool: () => "Checking unconfirmed payments",
 };
+// On the network the sync shows only as "Syncing 11%" next to Activity; a
+// click on it opens this: what it's doing in plain words, one bar for the
+// whole sync, its percent and the time left once there's enough to go on
+// (before anything can be measured the bar sweeps instead), and how peers
+// stand in for a node where they do. On the first sync it offers to skip the
+// past blocks or start them nearer the wallet's creation; with a date set,
+// it shows the date.
+// The card is built once and then updated in place: rebuilt on every
+// progress event, its bar restarted each time, and a click on the date's
+// pencil was lost when the button was replaced under the pointer.
+const SYNC_CARD = `<div class="sync">
+    <b data-k="plain"></b>
+    <span class="sync-bar" data-k="bar"><i></i></span>
+    <span class="sync-row sync-note"><span data-k="pct"></span><span data-k="left"></span></span>
+    <span class="sync-row sync-note sync-date" data-k="date-row"><span data-k="date"></span><button class="link" data-act="birthday" aria-label="Change when the wallet was created" title="Change the date"><svg><use href="#i-edit"/></svg></button></span>
+    <span class="sync-row sync-note sync-wrap" data-k="note-row"><span data-k="note"></span></span>
+  </div>`;
+function updateSync(root) {
+  const p = progress || { step: "connecting", percent: 0, height: 0, first: false, number: 1, steps: 4, overall: 0, peers: 0, peers_needed: 2 };
+  const k = (name) => root.querySelector(`[data-k="${name}"]`);
+  const set = (name, text) => {
+    if (k(name).textContent !== text) k(name).textContent = text;
+  };
+  const measured = p.step !== "connecting" && p.percent !== null;
+  set("plain", PLAIN[p.step](p));
+  const bar = k("bar");
+  bar.classList.toggle("busy", !measured);
+  bar.firstElementChild.style.width = `${measured ? Math.max(p.overall, 2) : 100}%`;
+  set("pct", measured ? `${p.overall}%` : p.percent === null ? `Block ${p.height.toLocaleString("en-US")}` : "");
+  set("left", timeLeft());
+  // the first scan, with a creation date set: the date, and a way to change it
+  k("date-row").hidden = !(p.first && birthday);
+  set("date", birthday ? `Wallet created ${DATE.format(new Date(birthday))}` : "");
+  const note = viaNote(p);
+  k("note-row").hidden = !note;
+  set("note", note);
+}
+const syncPop = () => $("sync-pop");
+function renderSyncPop() {
+  const pop = syncPop();
+  if (syncState !== "syncing" || !onNetwork()) {
+    pop.hidden = true;
+    return;
+  }
+  // only before the past blocks are all checked: later, a skip would restart a finished scan
+  const ask = progress?.first && ["headers", "filters", "checking"].includes(progress.step) && !birthday;
+  const html = SYNC_CARD + (ask
+    ? `<span class="sync-actions"><button class="secondary" data-act="skip">It's a new wallet</button><button class="secondary" data-act="birthday">Set start date</button></span>`
+    : "");
+  if (pop.dataset.html !== html) {
+    pop.dataset.html = html;
+    pop.innerHTML = html;
+    for (const b of pop.querySelectorAll("button[data-act]"))
+      b.onclick = () => {
+        pop.hidden = true;
+        ({ skip: skipScan, birthday: openBirthday })[b.dataset.act]();
+      };
+  }
+  updateSync(pop.querySelector(".sync"));
+}
+document.addEventListener("click", (ev) => {
+  if (!syncPop().hidden && !syncPop().contains(ev.target) && !$("w-sync").contains(ev.target)) syncPop().hidden = true;
+});
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape") syncPop().hidden = true;
+});
+const NETWORK = {
+  // the progress is next to Activity; here only what the person can do meanwhile
+  syncing: () => ({
+    title: "Looking for your payments",
+    text: "This can take a while the first time. You can already receive.",
+    actions: [["receive", "secondary", "i-in", "Receive"]],
+  }),
+  // your node's mempool shows a payment at once; the network only once it's in a block
+  ok: () => (server.url.startsWith("bitcoind") ? {} : { text: "Bitcoin you receive shows up here once it's in a block." }),
+  // a reason Dove knows (say, your node doesn't share filters) in its own words
+  failed: () => {
+    const [reason, reach] = friendly(syncError);
+    return !syncError || reach
+      ? { title: "Can't reach the Bitcoin network", text: "Your wallet is fine. Check your connection, or pick another option in Settings." }
+      : { title: "Can't sync", text: escapeHtml(reason) };
+  },
+};
+const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 function renderEmpty() {
   const el = $("txs-empty");
   el.hidden = (current?.txs.length ?? 0) > 0;
   if (el.hidden) return;
   const base = EMPTY[syncState] || EMPTY.ok;
   const st = onNetwork() ? { ...base, ...(NETWORK[syncState] || NETWORK.ok)() } : base;
-  el.innerHTML = `<span class="empty-badge${st.spin ? " spin" : ""}${st.tone ? " " + st.tone : ""}"><svg><use href="#${st.icon}"/></svg></span>
-    <b>${st.title}</b>${st.text ? `<span>${st.text}</span>` : ""}${st.html || ""}
+  const html = `<span class="empty-badge${st.spin ? " spin" : ""}${st.tone ? " " + st.tone : ""}"><svg><use href="#${st.icon}"/></svg></span>
+    <b>${st.title}</b>${st.text ? `<span>${st.text}</span>` : ""}
     ${st.actions ? `<span class="empty-actions">${st.actions
       .map(([act, cls, icon, label]) => `<button class="${cls}" data-act="${act}">${icon ? `<svg><use href="#${icon}"/></svg>` : ""}${label}</button>`)
       .join("")}</span>` : ""}`;
-  for (const b of el.querySelectorAll("button"))
-    b.onclick = () => ({ receive: () => $("w-receive").click(), retry: sync, settings: () => $("w-settings").click(), skip: skipScan })[b.dataset.act]();
+  // only what changed: the same card stays, and only its numbers move
+  if (el.dataset.html !== html) {
+    el.dataset.html = html;
+    el.innerHTML = html;
+    for (const b of el.querySelectorAll("button"))
+      b.onclick = () => ({ receive: () => $("w-receive").click(), retry: sync, settings: () => openSettings("find") })[b.dataset.act]();
+  }
 }
 
 function linked(o) {
@@ -479,6 +641,7 @@ $("ms-scan").onclick = async () => {
 listen("text", (e) => {
   if (!scanning) return; // read as its scan was stopped: not for this screen any more
   scanDone();
+  if (currentView === "send") return fillPayment(e.payload);
   button($("ms-scan"), "Scan a key or descriptor", false);
   const text = e.payload.trim();
   $("ms-keys").value = text.includes("multi(") ? text : ($("ms-keys").value.trim() + "\n" + text).trim();
@@ -567,22 +730,38 @@ function renderSigs(sigs) {
 listen("sync-progress", ({ payload }) => {
   progress = payload;
   if (syncState !== "syncing") return;
-  if (progress.step !== "connecting") button($("w-sync"), `Refreshing ${progress.overall}%`, true);
+  if (progress.step !== "connecting") button($("w-sync"), onNetwork() ? `Syncing ${progress.overall}%` : `Refreshing ${progress.overall}%`, !onNetwork());
   renderEmpty();
+  renderSyncPop();
 });
 let inflight = null;
 let syncRun = 0; // a newer sync supersedes (and stops) an older one
+// "45 s", "4 min 12 s", "1 h 5 min"
+function took(ms) {
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ${s % 60} s`;
+  return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
+}
 async function sync() {
   const run = ++syncRun;
-  button($("w-sync"), "Refreshing…", true);
+  // on the network a sync can take long: its button opens the progress instead
+  button($("w-sync"), onNetwork() ? "Syncing…" : "Refreshing…", !onNetwork());
   progress = null;
   syncStarted = Date.now();
+  $("w-synced").hidden = true;
   syncState = "syncing";
   renderEmpty();
+  renderSyncPop();
   try {
     const o = await (inflight = call("sync"));
     if (run !== syncRun) return;
     syncState = "ok";
+    scanned = true;
+    // how long this whole sync took, from the tap (or the start) to done
+    $("w-synced").textContent = `Synced in ${took(Date.now() - syncStarted)}`;
+    $("w-synced").title = `Finished at ${new Date().toLocaleTimeString()}`;
+    $("w-synced").hidden = false;
     renderOverview(o);
     // payments just found may move Receive on, or allow more new addresses
     if (currentView === "receive") call("receive_address").then(showReceive, () => {});
@@ -590,14 +769,22 @@ async function sync() {
   } catch (e) {
     if (run !== syncRun || String(e) === "stopped") return error(""); // superseded or skipped: another sync follows
     syncState = "failed";
+    syncError = String(e);
     // with nothing to list, the Activity card says it; otherwise the error line does
     if (!current?.txs.length) error("");
     renderEmpty();
   } finally {
-    if (run === syncRun) button($("w-sync"), "Refresh", false);
+    if (run === syncRun) {
+      button($("w-sync"), "Refresh", false);
+      renderSyncPop();
+    }
   }
 }
-$("w-sync").onclick = sync;
+$("w-sync").onclick = () => {
+  if (syncState !== "syncing") return sync();
+  syncPop().hidden = !syncPop().hidden;
+  renderSyncPop();
+};
 // "This wallet is new": stop checking past blocks, then follow new ones only.
 async function skipScan() {
   await call("skip_scan");
@@ -644,15 +831,152 @@ $("w-send").onclick = () => {
   loadRates("s-rates", "s-fee");
   loadCoins(false);
 };
-$("conn").onclick = () => $("w-settings").click();
-$("w-settings").onclick = () => {
+// Settings is a list of rows; each opens its own page, filled afresh from
+// what is saved, so a page left without saving shows what holds.
+let setPage = "list";
+function openSettings(page = "list") {
   show("settings");
-  $("set-url").value = modeOf(server) === "own" ? server.url : "";
-  $("set-proxy").value = modeOf(server) === "own" ? server.proxy : "";
-  pickSetServer(modeOf(server));
-  $("set-ok").hidden = true;
-  $("set-backup").hidden = !current?.multisig;
-  passwordSection();
+  settingsPage(page);
+}
+function settingsPage(page) {
+  setPage = page;
+  for (const el of document.querySelectorAll("#v-settings .set-page")) el.hidden = el.id !== "sp-" + page;
+  $("set-title").textContent = $("sp-" + page).dataset.title || "Settings";
+  $("set-forget").dataset.sure = "";
+  $("set-forget").querySelector("b").textContent = "Forget this wallet";
+  if (page === "list") {
+    const mode = modeOf(server);
+    $("row-find").textContent = CONN[mode === "private" && !torOf(server) ? "direct" : mode][1];
+    $("row-created").textContent = birthday ? DATE.format(new Date(birthday)) : "Not set";
+    $("row-password").textContent = hasPassword ? "On" : "Off";
+    $("set-backup").hidden = !current?.multisig;
+  }
+  // while a save runs, the form keeps what it is saving
+  if (page === "find" && !$("set-save").disabled) {
+    $("set-url").value = modeOf(server) === "own" ? server.url : "";
+    $("set-proxy").value = modeOf(server) === "own" && server.proxy !== "tor" ? server.proxy : "";
+    $("set-tor").checked = torOf(server);
+    $("set-decoys").checked = !!server.decoys;
+    $("set-waits").checked = !!server.waits;
+    $("set-advanced").open = !!server.decoys || !!server.waits;
+    pickSetServer(modeOf(server));
+    $("set-ok").hidden = true;
+  }
+  if (page === "created") {
+    $("bd-date").value = birthday;
+    $("bd-ok").hidden = true;
+    $("bd-clear").hidden = !birthday;
+    $("set-rescan").hidden = !scanned;
+    bdReset();
+  }
+  if (page === "password") passwordSection();
+  error("");
+  window.scrollTo(0, 0);
+}
+for (const b of document.querySelectorAll("#sp-list [data-page]")) b.onclick = () => settingsPage(b.dataset.page);
+$("conn").onclick = () => openSettings("find");
+$("w-settings").onclick = () => openSettings();
+// An earlier date has the next sync check the blocks from it up to the old
+// one: once the wallet has synced, saving one takes a second tap. A later
+// one checks nothing again, and what was found stays.
+let scanned = false;
+const earlier = (date) => date < birthday; // "" is 2017, before any date
+function bdReset() {
+  $("set-rescan").dataset.sure = "";
+  $("set-rescan").classList.remove("danger");
+  $("set-rescan").textContent = "Sync from scratch";
+  $("bd-clear").dataset.sure = "";
+  $("bd-clear").classList.remove("danger");
+  $("bd-clear").textContent = "Clear date";
+  $("bd-save").dataset.sure = "";
+  $("bd-save").querySelector("span").textContent = "Save date";
+}
+// a date field can't be emptied in every webview: clear it and save
+$("bd-clear").onclick = () => {
+  if (scanned && $("bd-clear").dataset.sure !== "1") {
+    $("bd-clear").dataset.sure = "1";
+    $("bd-clear").classList.add("danger");
+    $("bd-clear").textContent = "Tap again to clear: the blocks from 2017 up to the old date are checked, which can take a long time";
+    return;
+  }
+  bdReset();
+  $("bd-date").value = "";
+  $("bd-save").dataset.sure = "1"; // asked already
+  $("bd-form").requestSubmit();
+};
+$("bd-date").oninput = bdReset;
+// from the first scan's card: Settings, at the wallet's creation date
+function openBirthday() {
+  openSettings("created");
+  $("bd-date").focus();
+}
+$("bd-form").onsubmit = async (ev) => {
+  ev.preventDefault();
+  const date = $("bd-date").value.trim();
+  if (scanned && earlier(date) && $("bd-save").dataset.sure !== "1") {
+    $("bd-save").dataset.sure = "1";
+    $("bd-save").querySelector("span").textContent = `Tap again: the blocks from ${date ? "this date" : "2017"} up to the old one are checked`;
+    return;
+  }
+  const was = birthday;
+  $("bd-save").dataset.sure = "";
+  button($("bd-save"), "Saving…", true);
+  try {
+    const r = await call("set_birthday", { date });
+    birthday = date;
+    $("bd-clear").hidden = !birthday;
+    const from = !date ? "2017" : r.height ? `block ${r.height.toLocaleString("en-US")}` : "";
+    $("bd-ok").textContent = !scanned
+      ? !date
+        ? "Saved. The first sync looks at every block since 2017."
+        : r.height
+          ? `Saved. The first sync looks from block ${r.height.toLocaleString("en-US")} on.`
+          : "Saved. Test networks are short, so Dove still looks from their first block."
+      : date === was
+        ? "Saved."
+        : date < was
+          ? from
+            ? `Saved. The next sync checks the blocks from ${from} up to where it looked before.`
+            : "Saved. Test networks are short, so Dove already looked from their first block."
+          : "Saved. Nothing to check again: the payments found stay.";
+    $("bd-ok").hidden = false;
+    current = await call("startup").then((s) => {
+      scanned = s.scanned;
+      return s.wallet || current;
+    });
+    $("set-rescan").hidden = !scanned;
+    if (current) renderOverview(current);
+    sync();
+  } catch (_) {
+    // shown in the error line
+  } finally {
+    button($("bd-save"), "Save date", false);
+  }
+};
+// Everything again: what syncs found is forgotten (and the kept block
+// headers), then a sync from the creation date. Two taps.
+$("set-rescan").onclick = async () => {
+  if ($("set-rescan").dataset.sure !== "1") {
+    $("set-rescan").dataset.sure = "1";
+    $("set-rescan").classList.add("danger");
+    $("set-rescan").textContent = "Tap again: Dove forgets what syncs found and looks for your payments all over again, which can take a long time";
+    return;
+  }
+  bdReset();
+  try {
+    await call("rescan_all");
+    $("bd-ok").textContent = "Starting over: the next sync looks for your payments all over again.";
+    $("bd-ok").hidden = false;
+    current = await call("startup").then((s) => {
+      scanned = s.scanned;
+      return s.wallet || current;
+    });
+    $("set-rescan").hidden = !scanned;
+    if (current) renderOverview(current);
+    sync();
+  } catch (_) {
+    // shown in the error line
+  }
 };
 window.__TAURI__.app.getVersion().then((v) => { $("set-version").textContent = `Dove ${v}`; }, () => {});
 
@@ -660,12 +984,19 @@ window.__TAURI__.app.getVersion().then((v) => { $("set-version").textContent = `
 let ratesAsked = 0; // the newest request; an older answer belongs to a form that's gone
 async function loadRates(chips, input) {
   const ask = ++ratesAsked;
-  $(chips).hidden = true;
   $(input).dataset.edited = "";
+  // the chips hold their place while the estimates load, so the form doesn't jump
+  for (const b of $(chips).querySelectorAll("button")) {
+    b.querySelector("span").textContent = "…";
+    b.disabled = true;
+    b.setAttribute("aria-pressed", "false");
+  }
+  $(chips).hidden = false;
   let rates;
   try {
     rates = await invoke("fee_rates");
   } catch (_) {
+    if (ask === ratesAsked) $(chips).hidden = true;
     return; // no estimates: the field keeps what it has
   }
   if (ask !== ratesAsked) return;
@@ -673,9 +1004,8 @@ async function loadRates(chips, input) {
     const r = rates[b.dataset.rate];
     b.querySelector("span").textContent = `${r} sat/vB`;
     b.onclick = () => pick(chips, input, b, r);
-    b.setAttribute("aria-pressed", "false");
+    b.disabled = false;
   }
-  $(chips).hidden = false;
   const normal = $(chips).querySelector('[data-rate="normal"]');
   if (input === "s-fee" && !$(input).dataset.edited) pick(chips, input, normal, rates.normal); // a rate typed while waiting stays
   return rates;
@@ -709,11 +1039,46 @@ $("b-form").onsubmit = async (ev) => {
 
 // ---- settings
 let setServer = "public";
+// each kind of server's usual address on the wallet's network: picking one
+// fills it in with the host selected, to type over
+const RPC_PORTS = { bitcoin: 8332, testnet: 18332, testnet4: 48332, signet: 38332, regtest: 18443 };
+const HOST = "192.168.1.10";
+const LOCAL = "127.0.0.1";
+function serverExample(kind) {
+  const rpc = RPC_PORTS[current?.network] || RPC_PORTS.bitcoin;
+  return {
+    // on this computer: no login, Dove reads the node's cookie
+    bitcoind: `bitcoind://${LOCAL}:${rpc}`,
+    electrum: `ssl://${HOST}:50002`,
+  }[kind];
+}
+for (const b of $("set-examples").querySelectorAll("button")) {
+  b.onclick = () => {
+    const url = serverExample(b.dataset.kind);
+    const input = $("set-url");
+    input.value = url;
+    input.focus();
+    const host = url.includes(HOST) ? HOST : LOCAL;
+    const at = url.indexOf(host);
+    input.setSelectionRange(at, at + host.length);
+  };
+}
 function pickSetServer(kind) {
   setServer = kind;
   for (const r of document.querySelectorAll("[name=set-mode]")) r.checked = r.value === kind;
   $("set-own").hidden = kind !== "own";
+  for (const b of $("set-examples").querySelectorAll("button")) b.querySelector(":scope > code").textContent = serverExample(b.dataset.kind);
+  // a proxy of your own only stands in for Tor
+  $("set-proxy-row").hidden = $("set-tor").checked;
+  // a public server sends no blocks; waits need Tor or a proxy
+  $("set-advanced").hidden = kind === "public";
+  $("set-waits").disabled = !viaProxy();
 }
+function viaProxy() {
+  return $("set-tor").checked || (setServer === "own" && $("set-proxy").value.trim() !== "");
+}
+$("set-tor").onchange = () => pickSetServer(setServer);
+$("set-proxy").oninput = () => ($("set-waits").disabled = !viaProxy());
 for (const r of document.querySelectorAll("[name=set-mode]"))
   r.onchange = () => {
     pickSetServer(r.value);
@@ -721,17 +1086,29 @@ for (const r of document.querySelectorAll("[name=set-mode]"))
   };
 $("set-form").onsubmit = async (ev) => {
   ev.preventDefault();
+  const tor = $("set-tor").checked;
+  const proxy = tor ? "tor" : setServer === "own" ? $("set-proxy").value.trim() : "";
+  const blocks = { decoys: $("set-decoys").checked, waits: $("set-waits").checked };
   const next =
-    setServer === "private" ? PRIVATE : setServer === "own" ? { url: $("set-url").value.trim(), proxy: $("set-proxy").value.trim() } : PUBLIC;
+    setServer === "private"
+      ? { ...PRIVATE, proxy, ...blocks }
+      : setServer === "own"
+        ? { url: $("set-url").value.trim(), proxy, ...blocks }
+        : { ...PUBLIC, proxy, ...blocks };
   if (setServer === "own" && !next.url) return error("Enter your server's address, or pick another option.");
-  button($("set-save"), setServer === "private" ? "Starting Tor…" : "Checking the server…", true);
+  // p2p:// with no node is Private's: here it has to name your node
+  if (setServer === "own" && /^p2p(:\/\/)?\/*$/i.test(next.url))
+    return error("Enter your node's address and port, like p2p://192.168.1.10:8333. For peers found on the network, pick Private.");
+  button($("set-save"), tor ? "Starting Tor…" : "Checking the server…", true);
   try {
     const r = await call("set_server", next);
     server = next;
     renderConn();
-    $("set-ok").textContent = r
-      ? `Connected and saved. Fees now ${r.fast} / ${r.normal} / ${r.slow} sat/vB.`
-      : "Saved. Dove now finds your payments on the Bitcoin network.";
+    $("set-ok").textContent = r.rates
+      ? `Connected and saved. Fees now ${r.rates.fast} / ${r.rates.normal} / ${r.rates.slow} sat/vB.${r.about ? " " + r.about : ""}`
+      : r.about
+        ? `Connected and saved. ${r.about}`
+        : "Saved. Dove now finds your payments on the Bitcoin network.";
     $("set-ok").hidden = false;
     sync();
   } catch (_) {
@@ -741,14 +1118,15 @@ $("set-form").onsubmit = async (ev) => {
   }
 };
 $("set-forget").onclick = async () => {
+  const label = $("set-forget").querySelector("b");
   if ($("set-forget").dataset.sure !== "1") {
     $("set-forget").dataset.sure = "1";
-    $("set-forget").textContent = "Tap again to forget";
+    label.textContent = "Tap again to forget";
     return;
   }
   await call("forget_wallet");
   $("set-forget").dataset.sure = "";
-  $("set-forget").textContent = "Forget this wallet";
+  label.textContent = "Forget this wallet";
   current = null;
   for (const id of ["link-text", "ms-keys"]) $(id).value = "";
   wzMultisig = false;
@@ -756,6 +1134,9 @@ $("set-forget").onclick = async () => {
   step("welcome");
 };
 for (const b of document.querySelectorAll(".back")) b.onclick = () => show("wallet");
+// a Settings page goes back to the list, and so does Update Goldfish
+$("v-settings").querySelector(".back").onclick = () => (setPage === "list" ? show("wallet") : settingsPage("list"));
+$("v-update").querySelector(".back").onclick = () => openSettings();
 
 // ---- update Goldfish: check, update mode, install. Nothing goes to GitHub
 // until Check for update.
@@ -838,6 +1219,26 @@ $("s-form").onsubmit = async (ev) => {
     }),
   );
 };
+
+// To from a QR or a pasted bitcoin: link, which may name the amount.
+// One that can't be paid here leaves the form as it was.
+$("s-scan").onclick = async () => {
+  if (await startScan("text")) button($("s-scan"), "Looking…", true);
+};
+$("s-to").onpaste = (e) => {
+  const text = e.clipboardData.getData("text").trim();
+  if (!/^bitcoin:/i.test(text)) return; // a plain address pastes as it is
+  e.preventDefault();
+  fillPayment(text);
+};
+async function fillPayment(text) {
+  const p = await call("payment_request", { text });
+  $("s-to").value = p.address;
+  if (p.amount_sat != null) {
+    sendAll(false);
+    $("s-amount").value = p.amount_sat;
+  }
+}
 
 // "All": everything in the picked coins (or the wallet), less the fee
 function sendAll(on) {
@@ -1001,6 +1402,15 @@ function showProgress(ev) {
     ev.total > 1 ? `${ev.parts} of ${ev.total} parts` : `${ev.percent}%`;
 }
 function onScan(ev) {
+  if (ev.rejected) {
+    // a whole signed PSBT, refused: the scan ends (Dove stopped the camera)
+    // and the reason stays up until the next scan
+    if (scanning) scanDone();
+    $("sign-progress").hidden = true;
+    if (ev.sigs) renderSigs(ev.sigs); // signatures kept, though their QR couldn't be made
+    error(ev.error);
+    return;
+  }
   if (ev.error) scanning ? camMsg(ev.error) : error(ev.error);
   else if (ev.percent) camMsg("");
   if (ev.total > 1 || ev.percent) showProgress(ev);
@@ -1023,7 +1433,12 @@ $("sign-scan").onclick = async () => {
   if (await startScan("psbt")) button($("sign-scan"), "Reading the QR…", true);
 };
 $("sign-use").onclick = async () => {
-  for (const line of $("sign-text").value.split(/\s+/).filter(Boolean)) onScan(await call("scan_text", { text: line }));
+  for (const line of $("sign-text").value.split(/\s+/).filter(Boolean)) {
+    const ev = await call("scan_text", { text: line });
+    onScan(ev);
+    // a whole PSBT is in: the next line's call would clear what it said
+    if (ev.rejected || ev.sigs) break;
+  }
 };
 listen("scan", (e) => onScan(e.payload));
 
@@ -1080,27 +1495,83 @@ $("sign-paste-item").onclick = () => {
 };
 
 // ---- broadcast
+let sendRun = 0; // the newest try; a way chosen while Tor still tries supersedes it
+let sendVia = null; // what the newest try sends through: "", "server" or "direct"
+let sendHow = ""; // "tor", "proxy" or "server"
+let offerTimer = null;
+// Tor may be blocked here: the other ways show up after this long, while
+// Tor keeps trying, instead of only once it gave up (up to 5 minutes)
+const OFFER_AFTER = 30000;
 function openReady() {
   show("ready");
   $("ready-txid").textContent = shortId(waiting);
   $("ready-txid").title = waiting;
-  $("ready-server").hidden = true;
+  $("ready-more").hidden = true;
+  otherMenu(false);
+  // Tor started with the payment; this starts it again for a transaction
+  // left waiting (Dove restarted, or Tor gave up). A failure shows when
+  // Broadcast asks again
+  invoke("tor_ready").catch(() => {});
 }
 $("w-waiting").onclick = openReady;
-// viaServer: after Tor or its peers failed, through the wallet's server after all
-async function broadcast(viaServer) {
-  const buttons = [$("ready-send"), $("ready-server")];
-  buttons.forEach((b) => (b.disabled = true));
-  const status = $("ready-sending");
-  status.hidden = false;
-  let tor = false;
+$("ready-copy").onclick = async () => {
+  const label = $("ready-copy").querySelector("span");
   try {
-    if (!viaServer) {
+    label.textContent = (await copyText(await call("signed_hex"))) ? "Copied" : "Couldn't copy";
+    setTimeout(() => (label.textContent = "Copy signed transaction"), 1600);
+  } catch (_) {
+    // shown in the error line
+  }
+};
+function offerOthers() {
+  if (sendHow === "server") return; // regtest: the server gets it itself
+  $("ready-server").hidden = modeOf(server) === "private"; // Private has no server
+  $("ready-more").hidden = false;
+}
+// the other ways, in a menu above the caret next to Broadcast
+function otherMenu(open) {
+  $("ready-menu").hidden = !open;
+  $("ready-more").setAttribute("aria-expanded", open);
+}
+$("ready-more").onclick = (e) => {
+  e.stopPropagation();
+  otherMenu($("ready-menu").hidden);
+};
+document.addEventListener("click", (e) => {
+  if (!$("ready-menu").hidden && !$("ready-menu").contains(e.target)) otherMenu(false);
+});
+// what the broadcast is doing, from p2p::broadcast
+listen("broadcast-progress", ({ payload: [via, stage] }) => {
+  if (via !== sendVia || $("ready-sending").hidden) return;
+  const tor = sendHow === "tor" && !via ? " over Tor" : "";
+  $("ready-sending").textContent = stage === "peers" ? `Looking for Bitcoin peers${tor}…` : "A peer took it…";
+});
+// Payments go to peers over Tor whatever Use Tor says (or through your own
+// SOCKS5 proxy): quick, and what ties a transaction to an IP address. via,
+// chosen when Tor is slow or failed: "server" (the wallet's), or "direct"
+// (peers, from here). A Tor try still running then goes on unseen: the
+// transaction may go out twice, which is harmless.
+async function broadcast(via = "") {
+  const run = ++sendRun;
+  sendVia = via;
+  const status = $("ready-sending");
+  $("ready-send").disabled = true;
+  // while Tor tries, the other ways stay usable
+  $("ready-more").disabled = !!via;
+  otherMenu(false);
+  status.hidden = false;
+  clearTimeout(offerTimer);
+  if (!via) offerTimer = setTimeout(() => run === sendRun && offerOthers(), OFFER_AFTER);
+  error("");
+  try {
+    if (!via) {
       status.textContent = "Connecting to Tor…";
-      tor = await call("tor_ready");
+      sendHow = await invoke("tor_ready");
     }
-    status.textContent = tor ? "Sending over Tor. This can take a minute or two." : "Sending…";
-    const txid = await call("broadcast_signed", { viaServer });
+    if (run !== sendRun) return;
+    status.textContent = via === "server" || sendHow === "server" ? "Sending to your server…" : "Connecting to Bitcoin peers…";
+    const txid = await invoke("broadcast_signed", { via });
+    if (run !== sendRun) return;
     waiting = null;
     show("sent");
     $("sent-txid").textContent = groups(txid);
@@ -1109,17 +1580,21 @@ async function broadcast(viaServer) {
     // after the broadcast would tie its IP to the transaction, which is
     // what sending over Tor avoids. The ID can be looked up anywhere.
     sync();
-  } catch (_) {
-    // shown in the error line; Tor may be blocked here, so offer the server,
-    // if there is one: Private has none, its broadcast goes over Tor too
-    if (!viaServer && modeOf(server) !== "private") $("ready-server").hidden = false;
+  } catch (e) {
+    if (run !== sendRun) return;
+    error(e);
+    if (!via) offerOthers();
   } finally {
-    buttons.forEach((b) => (b.disabled = false));
-    status.hidden = true;
+    if (run === sendRun) {
+      clearTimeout(offerTimer);
+      $("ready-send").disabled = $("ready-more").disabled = false;
+      status.hidden = true;
+    }
   }
 }
-$("ready-send").onclick = () => broadcast(false);
-$("ready-server").onclick = () => broadcast(true);
+$("ready-send").onclick = () => broadcast();
+$("ready-server").onclick = () => broadcast("server");
+$("ready-direct").onclick = () => broadcast("direct");
 
 async function copyText(text) {
   try {
@@ -1198,6 +1673,8 @@ $("pw-remove").onclick = async () => {
 
 function started(s) {
   server = s.server;
+  birthday = s.birthday || "";
+  scanned = s.scanned;
   renderConn();
   hasPassword = s.has_password;
   if (s.locked) {

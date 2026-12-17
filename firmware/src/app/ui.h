@@ -8,7 +8,7 @@
 //   Wallet -> Scan QR: one scanner for a transaction or an address
 //        transaction -> Review -> each output -> Swipe to sign -> Signed QR -> Wallet
 //        address -> searching -> verified / not from this seed
-//   Wallet -> Wallet options -> Connect wallet | Back up as QR | Passphrase | Multisig | Child seed |
+//   Wallet -> Wallet options -> Connect wallet | Passphrase | Multisig | Back up as QR | Child seed |
 //        Network | Wipe
 //   Passphrase (optional, BIP-39) -> keyboard -> confirm the text -> Wallet with the passphrase's fingerprint
 //   Connect wallet: the single-key key's QR; tap it for fingerprint, path and the whole key
@@ -16,8 +16,8 @@
 //   A confirmation over the screen comes before: a passphrase is applied or removed, the key
 //        switches network, the words entered so far are dropped, a multisig wallet is left
 //   Wallet options -> Multisig (a screen, not a mode):
-//        none loaded: Load multisig (the scanner) | Show my key (BIP-48, the Network setting's network)
-//        one in use: its M of N, fingerprints and first address | Show my key (the one at the
+//        none loaded: Load multisig (the scanner) | Show public key (BIP-48, the Network setting's network)
+//        one in use: its M of N, fingerprints and first address | Show public key (the one at the
 //        descriptor's path) | Leave multisig (asks first; forgets the descriptor, not the seed)
 //   Multisig wallet: the wallet's descriptor QR on the scanner (from Multisig, or Scan QR)
 //        -> Multisig wallet (M of N, key fingerprints, first address) -> Use wallet
@@ -96,6 +96,7 @@ void ui_goto(UiScreen s);
 // Brightness panel (drag down from the top edge on any screen): open or close it.
 void ui_brightness_panel(bool open);
 UiScreen ui_current();
+bool ui_scanning_multisig();   // the wallet scanner was opened to load a descriptor
 // Screensaver (a minute untouched on Home or Wallet): the goldfish swims about, now and then a thought. Any tap closes it.
 void ui_screensaver(bool open);
 
@@ -104,6 +105,7 @@ void ui_confirm(bool yes);     // the confirmation over the screen: its own butt
 void ui_next_output();         // "Next" on an output screen
 bool ui_swipe_sign();          // completes the swipe; false if signing failed
 void ui_qr_full_screen();      // tap the signed QR: full screen, or back
+void ui_qr_zoom(bool in);      // the full-screen QR's zoom buttons: larger or smaller squares
 void ui_scan_zoom();           // Scan QR: tap the picture or its chip, 1x <-> 2x
 bool verify_done();            // the address check has a result
 void ui_multisig_use();        // "Use wallet" on the Multisig wallet screen

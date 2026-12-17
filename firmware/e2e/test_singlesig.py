@@ -6,6 +6,7 @@ All seeds here are public test seeds. Never real funds.
 """
 import pytest
 from embit import bip39, bip85
+from embit.psbt import PSBT
 from embit.script import Script
 
 from flows import (address_on_screen, connect_wallet, fingerprint_on_screen, load_by_qr, load_by_words,
@@ -84,6 +85,30 @@ def test_new_seed_to_signed_transaction(dev):
     assert dev.screen == "WALLET"
 
 
+def test_signatures_are_deterministic(dev):
+    """The signer has no random number generator: a nonce comes from the key and
+    the transaction alone (RFC 6979, ground to a low R). The same transaction
+    signed twice gives the same bytes, and the very bytes embit gives."""
+    wallet = linked_wallet(dev)
+    coins = [wallet.fund(i, 50_000 + i) for i in range(4)]
+    psbt = wallet.create_psbt(coins, [(stranger_address(), 150_000)], fee=700, change_index=1)
+
+    def sigs():
+        dev.tap("Scan QR")
+        dev.scan_animated(psbt_parts(psbt))
+        signed, _ = review_and_sign(dev)
+        return [dict(scope.partial_sigs) for scope in signed.inputs]
+
+    first = sigs()
+    assert first == sigs()
+    embit = PSBT.parse(psbt.serialize())
+    Seed(MNEMONIC).sign(embit)
+    assert first == [dict(scope.partial_sigs) for scope in embit.inputs]
+    for scope in first:
+        (sig,) = scope.values()
+        assert sig[3] <= 32 and sig[4] < 0x80, "high R"   # DER: 30 len 02 rlen r ...
+
+
 @pytest.mark.parametrize("compact", [False, True], ids=["standard", "compact"])
 def test_seedqr_loads_the_same_wallet(dev, compact):
     """A SeedQR, Standard or Compact, gives the wallet the typed words give."""
@@ -107,6 +132,7 @@ def test_seedqr_card_is_copied_and_checked(dev):
     square onto a card, passes the card check. A wrong card doesn't."""
     load_by_words(dev, MNEMONIC)
     dev.tap("Wallet options")
+    dev.scroll_down()
     dev.tap("Back up as QR")
     dev.tap("I understand")
     card = dev.read_qr(raw=True)               # what ends up on the card
@@ -218,6 +244,18 @@ def test_payment_without_address_is_refused(dev):
     dev.scan_animated(psbt_parts(psbt))
     assert dev.screen == "PSBT_ERROR", dev.text()
     assert "Can't sign this" in dev.text() and "no address" in dev.text()
+
+
+def test_payment_to_undefined_segwit_version_is_refused(dev):
+    """Segwit version 2 has an address but no spending rules yet: coins sent
+    there are any miner's to take. Refused, not signed."""
+    wallet = linked_wallet(dev)
+    psbt = wallet.create_psbt([wallet.fund(0, 90_000)], [(stranger_address(), 10_000)], fee=500)
+    psbt.outputs[0].script_pubkey = Script(b"\x52\x20" + bytes(32))   # OP_2 <32 bytes>
+    dev.tap("Scan QR")
+    dev.scan_animated(psbt_parts(psbt))
+    assert dev.screen == "PSBT_ERROR", dev.text()
+    assert "Can't sign this" in dev.text() and "doesn't use yet" in dev.text()
 
 
 def test_fake_change_blocks_signing(dev):
@@ -367,6 +405,105 @@ def test_signed_qr_full_screen(dev):
     assert dev.screenshot().convert("L").getpixel((120, 4)) > 200
     dev.tap("Done")
     assert dev.screen == "WALLET"
+
+
+def signed_full_screen(dev, wallet, inputs):
+    """Sign a payment of that many coins and open its QR full screen."""
+    psbt = wallet.create_psbt([wallet.fund(i, 80_000) for i in range(inputs)],
+                              [(stranger_address(), 70_000 * inputs)], fee=5_000)
+    dev.tap("Scan QR")
+    dev.scan_animated(psbt_parts(psbt, fragment_len=200))
+    dev.tap("Check addresses")
+    while dev.screen == "PSBT_OUTPUT":
+        dev.tap("Next address" if "Next address" in dev.texts() else "Continue")
+    dev.slide()
+    dev.tap_icon("MAXIMIZE")
+    return psbt
+
+
+def signed_frame(dev):
+    frame = dev.read_qr()
+    dev.wait(200)
+    return frame
+
+
+def signed_qr_width(dev):
+    """Of the code itself, in the white square across the screen."""
+    row = dev.screenshot().convert("L").crop((0, 40, 240, 280))
+    dark = [x for x in range(240) if min(row.getpixel((x, y)) for y in range(240)) < 128]
+    return dark[-1] - dark[0] + 1
+
+
+def zoom_lit(dev, name):
+    """The zoom button's icon is white (it does something), not grey (its end)."""
+    w = dev._find("label", "{ZOOM_%s}" % name)
+    return dev.screenshot().convert("L").crop((w.x1, w.y1, w.x2 + 1, w.y2 + 1)).getextrema()[1] > 200
+
+
+def test_signed_qr_sizes(dev):
+    """Full screen, the zoom buttons above the QR make the frames finer or
+    coarser for a webcam that can't read what the signer picked: no pixel
+    count on the screen, only zoom-out and zoom-in icons. It opens at 6 px
+    (as without the buttons), where zoom in is greyed and does nothing; zoom
+    out goes down the scale to 2 px, where it is greyed in turn, and zoom in
+    comes back up, each size the whole transaction. A size stays as the part
+    numbers grow. A PSBT this short is a single 2 px frame."""
+    signed_full_screen(dev, linked_wallet(dev), 3)
+    assert not any(" px" in t for t in dev.texts()), dev.text()
+    assert signed_qr_width(dev) == 33 * 6
+    assert not zoom_lit(dev, "IN") and zoom_lit(dev, "OUT")
+    first = read_psbt(lambda: signed_frame(dev)).serialize()
+    dev.tap_icon("ZOOM_IN")
+    assert signed_qr_width(dev) == 33 * 6
+    dev.wait(300 * 100)
+    assert int(dev.read_qr().split("/")[1].split("-")[0]) > 99 and signed_qr_width(dev) == 33 * 6
+    for px, modules in [(5, 41), (4, 53), (3, 69), (2, None)]:
+        dev.tap_icon("ZOOM_OUT")
+        if modules:
+            assert signed_qr_width(dev) == modules * px, px
+        assert read_psbt(lambda: signed_frame(dev)).serialize() == first, px
+    assert zoom_lit(dev, "IN") and not zoom_lit(dev, "OUT")
+    dev.tap_icon("ZOOM_OUT")
+    assert read_psbt(lambda: signed_frame(dev)).serialize() == first
+    dev.tap_icon("ZOOM_IN")
+    assert signed_qr_width(dev) == 69 * 3
+    dev.cmd("tap 120 160")
+    dev.tap("Done")
+    assert dev.screen == "WALLET"
+
+
+def test_long_signed_qr_fills_the_screen(dev):
+    """A signed PSBT too long for 6 px frames opens full screen at 3 px: its
+    69-module QR as wide as the screen takes. Zoom out: 2 px, a 105-module
+    QR of 690 bytes a frame, as wide again. Back on the Signed screen the
+    card has its own frames whatever the zoom said."""
+    wallet = linked_wallet(dev)
+    psbt = signed_full_screen(dev, wallet, 20)
+    assert signed_qr_width(dev) == 69 * 3
+    first = read_psbt(lambda: signed_frame(dev)).serialize()
+    dev.tap_icon("ZOOM_OUT")
+    assert signed_qr_width(dev) == 105 * 2
+    assert read_psbt(lambda: signed_frame(dev)).serialize() == first
+    dev.cmd("tap 120 160")
+    dev.wait(400)
+    assert signed_frame(dev).startswith("UR:CRYPTO-PSBT/") and "-%d/" % -(-(len(first) + 3) // 256) in signed_frame(dev)
+    wallet.combine(psbt, read_psbt(lambda: signed_frame(dev)))
+    assert wallet.signers(psbt) == {Seed(MNEMONIC).fingerprint}
+
+
+def test_signed_qr_size_too_coarse_says_so(dev):
+    """A signed PSBT of 30 coins would take more than 128 frames at 6 px:
+    zoomed in that far, full screen says so in the QR's place, and zooming
+    out shows it again."""
+    wallet = linked_wallet(dev)
+    signed_full_screen(dev, wallet, 30)
+    for _ in range(3):
+        dev.tap_icon("ZOOM_IN")
+    assert any("Zoom out to see it" in t for t in dev.texts()), dev.text()
+    dev.tap_icon("ZOOM_OUT")
+    assert not any("Zoom out" in t for t in dev.texts()), dev.text()
+    assert signed_qr_width(dev) == 41 * 5
+    read_psbt(lambda: signed_frame(dev))
 
 
 def test_24_words_by_hand(dev):
@@ -557,6 +694,7 @@ def test_child_seed_from_the_keypad(dev):
     Use it to sign with the child: no words shown, nothing to write down."""
     load_by_words(dev, MNEMONIC)
     dev.tap("Wallet options")
+    dev.scroll_down()
     dev.tap("Child seed")
     assert dev.screen == "CHILD_INDEX", dev.text()
     dev.tap("3")
@@ -589,6 +727,7 @@ def test_child_seed_export(dev):
     Words leads on to the New seed flow, whose Seed ready still offers Use it."""
     load_by_words(dev, MNEMONIC)
     dev.tap("Wallet options")
+    dev.scroll_down()
     dev.tap("Child seed")
     dev.tap("3")
     dev.tap("OK")

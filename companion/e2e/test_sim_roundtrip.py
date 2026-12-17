@@ -130,12 +130,12 @@ def test_companion_multisig_two_of_three(tmp_path):
                  Seed("legal winner thank year wave sausage worth useful legal winner thank yellow")]
     dev = Device(tmp_path)
     try:
-        # Goldfish's multisig key, as the companion scans it off Multisig -> Show my key.
+        # Goldfish's multisig key, as the companion scans it off Multisig -> Show public key.
         load_by_words(dev, MNEMONIC)
         dev.tap("Wallet options")
         set_network(dev, "Testnet")
         dev.tap("Multisig")
-        dev.tap("Show my key")
+        dev.tap("Show public key")
         goldfish_key = dev.read_qr()
         assert "/48h/1h/0h/2h]Vpub" in goldfish_key
         back_to(dev, "WALLET")

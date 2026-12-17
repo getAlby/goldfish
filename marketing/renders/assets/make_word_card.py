@@ -6,6 +6,9 @@ word_card.png: the project's demo seed "happy gold fish ... satoshi"
 (fingerprint 963ee9d9), the seed the device screens show after the scan clip.
 word_card_partial.png: the first four words of the New seed screenshot's
 seed, mid-way through writing it down; no fingerprint yet.
+word_card_blank.png: nothing written in, for the kit picture.
+sticker.png: the app icon (marketing/mascot/goldfish-icon.svg) as a die-cut
+sticker with a white border, for the kit picture.
 
     uv run --with playwright --with pillow --with numpy python make_word_card.py <handwriting .ttf>
 
@@ -30,7 +33,9 @@ CARDS = os.path.abspath(os.path.join(ROOT, "cards", "index.html"))
 CARDS_OUT = {
     "word_card.png": ("happy gold fish swim round glass tank sign forget hello again satoshi".split(), "963ee9d9"),
     "word_card_partial.png": ("unveil nice picture region".split(), ""),
+    "word_card_blank.png": ([], ""),
 }
+ICON = os.path.abspath(os.path.join(ROOT, "marketing", "mascot", "goldfish-icon.svg"))
 
 # Screenshot the blank word card and measure its word lines and fingerprint boxes.
 SCALE = 8
@@ -50,6 +55,12 @@ with sync_playwright() as p:
               boxes: [...document.querySelectorAll('.card.wc .boxes b')].map(b => rel(b.getBoundingClientRect()))};
     }""")
     shot = card.screenshot()
+    # the sticker: the icon on a white die-cut border, 1000 px square, transparent around it
+    pg = b.new_page(device_scale_factor=1)
+    pg.set_content('<body style="margin:0;background:transparent"><div style="width:1000px;height:1000px;'
+                   'box-sizing:border-box;padding:40px;border-radius:270px;background:#fff">'
+                   '%s</div></body>' % open(ICON).read().replace('width="512" height="512"', 'width="920" height="920"'))
+    pg.locator("div").screenshot(path=os.path.join(HERE, "sticker.png"), omit_background=True)
     b.close()
 
 ink = (28, 34, 52)

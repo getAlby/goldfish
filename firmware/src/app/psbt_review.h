@@ -56,6 +56,7 @@ enum PsbtError {
     PSBT_NO_PREVIOUS_TX,    // several inputs, one without its full previous transaction: the fee can't be checked
     PSBT_OTHER_ACCOUNT,     // an output of ours in an account none of the inputs is from
     PSBT_NO_ADDRESS,        // coins to someone else's script that has no address to show
+    PSBT_UNKNOWN_ADDRESS,   // coins to a segwit version or length bitcoin has no rules for yet
 };
 
 enum FeeLevel { FEE_OK = 0, FEE_HIGH, FEE_VERY_HIGH };

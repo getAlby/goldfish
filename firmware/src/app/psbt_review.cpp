@@ -45,6 +45,7 @@ const char *psbt_error_text(PsbtError e) {
         case PSBT_NO_PREVIOUS_TX: return "Fee can't be verified. Wallet app must include previous transactions when spending several coins.";
         case PSBT_OTHER_ACCOUNT: return "It sends coins to a part of your wallet no wallet app looks at.";
         case PSBT_NO_ADDRESS: return "It pays somewhere with no address, so where the coins go can't be shown.";
+        case PSBT_UNKNOWN_ADDRESS: return "It pays a kind of address bitcoin doesn't use yet. Coins sent there could be lost.";
     }
     return "";
 }
@@ -205,6 +206,17 @@ static bool format_address(const uint8_t *script, size_t len, bool testnet, char
     snprintf(out, cap, "%s", s ? s : "(non-standard output)");
     if (s) wally_free_string(s);
     return s != nullptr;
+}
+
+// The kinds of address bitcoin has spending rules for: P2PKH, P2SH, P2WPKH,
+// P2WSH and P2TR. Every other segwit version and length has an address too
+// (BIP350, so that wallets can pay future kinds), but until a soft fork gives
+// it rules, coins there are any miner's to take.
+static bool known_address_type(const uint8_t *script, size_t len) {
+    size_t type = 0;
+    return wally_scriptpubkey_get_type(script, len, &type) == WALLY_OK &&
+           (type == WALLY_SCRIPT_TYPE_P2PKH || type == WALLY_SCRIPT_TYPE_P2SH || type == WALLY_SCRIPT_TYPE_P2WPKH ||
+            type == WALLY_SCRIPT_TYPE_P2WSH || type == WALLY_SCRIPT_TYPE_P2TR);
 }
 
 // With the full previous transaction attached, it must be the one this input
@@ -404,6 +416,9 @@ PsbtError psbt_load(const uint8_t *data, size_t len, PsbtReview *r) {
             // burn to OP_RETURN, ...): the screen couldn't show where they go.
             // A data-only OP_RETURN of zero moves nothing and stays allowed.
             if (!has_address && o.amount && r->error == PSBT_OK) r->error = PSBT_NO_ADDRESS;
+            // Nor to an address of a kind nobody can own yet.
+            if (has_address && !known_address_type(script, script_len) && o.amount && r->error == PSBT_OK)
+                r->error = PSBT_UNKNOWN_ADDRESS;
             r->spend += o.amount;
         }
     }

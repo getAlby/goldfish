@@ -5,6 +5,8 @@ round glass tank sign forget hello again satoshi" (fingerprint 963ee9d9), which 
 website show. It is public: never real funds.
 mainpsbt_happy_gold_fish_base64.png is made by sim/make_mainnet_psbt.py: a mainnet transaction of the
 demo seed, spending a made-up coin. Never real funds.
+multisig_happy_gold_fish_descriptor.png is made by sim/make_demo_multisig.py: a 2-of-2 descriptor of
+the demo seed and the public "abandon ... about" test seed, for Load multisig in the browser demo.
 handwritten_page.png is synthetic (handwriting/make_page.py, from EMNIST letters and OFL
 handwriting fonts): a made-up 24-word test seed, never real funds.
 handwritten_page_demo.png is a synthetic photo of the project's word card (cards/), filled in with the

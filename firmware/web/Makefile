@@ -52,6 +52,7 @@ $(OUT)/img/%: $(FW)/web/img/%
 	cp $< $@
 
 SAMPLES := demoseed_happy_gold_fish_12word.png mainpsbt_happy_gold_fish_base64.png \
+           multisig_happy_gold_fish_descriptor.png \
            handwritten_page_demo.png
 samples: $(addprefix $(OUT)/samples/,$(SAMPLES))
 $(OUT)/samples/%: $(FW)/sim/samples/%

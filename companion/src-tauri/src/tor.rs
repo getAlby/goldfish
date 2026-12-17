@@ -27,8 +27,16 @@ enum State {
     Up(SocketAddr),
 }
 static STATE: Mutex<State> = Mutex::new(State::Off);
+/// The running Tor and its runtime, for lookups that want every address a
+/// name has ([`resolve_all`]): SOCKS gives back only one.
+static CLIENT: Mutex<Option<(std::sync::Arc<TorClient<tor_rtcompat::PreferredRuntime>>, tokio::runtime::Handle)>> = Mutex::new(None);
 
 const BOOTSTRAP_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// Whether `addr` is the running built-in Tor's SOCKS5 port.
+pub fn is_builtin(addr: SocketAddr) -> bool {
+    matches!(*STATE.lock().unwrap(), State::Up(a) if a == addr)
+}
 
 pub fn set_dir(dir: PathBuf) {
     let _ = DIR.set(dir);
@@ -75,6 +83,33 @@ pub fn proxy() -> Res<SocketAddr> {
     }
 }
 
+/// Every address of each of `names`, looked up at once through the
+/// built-in Tor if it's running (else none), each over a circuit of its own;
+/// what has come back after `wait`. For the p2p node's DNS seeds: one
+/// lookup at a time, through SOCKS, gives one address a name and can take
+/// longer than all of these together.
+pub fn resolve_all(names: &[String], wait: Duration) -> Vec<IpAddr> {
+    let Some((tor, rt)) = CLIENT.lock().unwrap().clone() else { return vec![] };
+    let (tx, rx) = mpsc::channel();
+    for name in names {
+        let (tor, tx, name) = (tor.clone(), tx.clone(), name.clone());
+        rt.spawn(async move {
+            let mut prefs = StreamPrefs::new();
+            prefs.isolate_every_stream();
+            if let Ok(Ok(ips)) = tokio::time::timeout(wait, tor.resolve_with_prefs(&name, &prefs)).await {
+                let _ = tx.send(ips);
+            }
+        });
+    }
+    drop(tx);
+    let deadline = std::time::Instant::now() + wait;
+    let mut all = vec![];
+    while let Ok(ips) = rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())) {
+        all.extend(ips);
+    }
+    all
+}
+
 async fn serve(dir: PathBuf, ready: mpsc::Sender<Res<SocketAddr>>) {
     let config = match TorClientConfigBuilder::from_directories(dir.join("state"), dir.join("cache")).build() {
         Ok(c) => c,
@@ -88,6 +123,7 @@ async fn serve(dir: PathBuf, ready: mpsc::Sender<Res<SocketAddr>>) {
         Ok(l) => l,
         Err(e) => return drop(ready.send(Err(e.to_string()))),
     };
+    *CLIENT.lock().unwrap() = Some((tor.clone(), tokio::runtime::Handle::current()));
     let _ = ready.send(listener.local_addr().map_err(|e| e.to_string()));
     while let Ok((stream, _)) = listener.accept().await {
         let tor = tor.clone();
@@ -109,7 +145,10 @@ async fn serve(dir: PathBuf, ready: mpsc::Sender<Res<SocketAddr>>) {
 /// Just enough SOCKS5 (RFC 1928) for our own clients: no authentication,
 /// CONNECT, and Tor's RESOLVE (0xF0), which the p2p node uses to look up its
 /// DNS seeds through Tor. Every connection and lookup gets a circuit of its
-/// own ([`isolated`]).
+/// own ([`isolated`]), so each peer is reached through its own exit (most
+/// likely another one): one exit can't feed all of the node's peers the
+/// same lie, or see all of a sync's traffic, and the peer we send to and
+/// the one we hear it back from don't share one.
 async fn socks5(mut s: TcpStream, tor: &TorClient<tor_rtcompat::PreferredRuntime>) -> Res<()> {
     let e = |e: std::io::Error| e.to_string();
     let prefs = isolated();

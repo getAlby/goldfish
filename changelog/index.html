@@ -8,6 +8,7 @@
 <link rel="canonical" href="https://goldfish.getalby.com/changelog/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Goldfish">
+<meta property="og:locale" content="en_US">
 <meta property="og:title" content="What's new · Goldfish">
 <meta property="og:description" content="Recent changes to Goldfish, the stateless camera signer, and Dove, its wallet app, week by week.">
 <meta property="og:url" content="https://goldfish.getalby.com/changelog/">
@@ -16,7 +17,10 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="The Goldfish mark, a fish made of QR code squares">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' shape-rendering='crispEdges'%3E%3Crect x='8' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='11' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='8' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='20' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='26' y='11' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='2' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='20' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='23' y='14' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='20' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='26' y='17' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='8' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='11' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='14' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='17' y='20' width='3' height='3' fill='%23FF7A2F'/%3E%3Crect x='5' y='11' width='9' height='9' fill='%2314222B'/%3E%3Crect x='6' y='12' width='7' height='7' fill='%23FFFFFF'/%3E%3Crect x='8' y='14' width='3' height='3' fill='%2314222B'/%3E%3C/svg%3E">
+<meta name="twitter:site" content="@getAlby">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rethink+Sans:wght@400;500;600;700&family=Caveat:wght@700&display=swap" rel="stylesheet">
@@ -109,11 +113,12 @@
   .big { position: relative; display: grid; grid-template-columns: 1fr auto; gap: 40px; align-items: center;
          background: linear-gradient(135deg, #FFF1E8, #FFE2D0); border-radius: 28px; padding: 48px 56px; overflow: hidden; }
   .big.ink { background: linear-gradient(135deg, #1B2C37, #14222B); }
-  .big.ink h3, .big.ink b { color: #fff; } .big.ink p { color: #B9C6CD; } .big.ink .kicker { color: var(--fish); }
+  .big.ink h3, .big.ink b { color: #fff; } .big.ink p { color: #B9C4CA; } .big.ink .kicker { color: var(--fish); }
   .kicker { font-size: 14px; font-weight: 600; color: var(--accent); margin: 0 0 10px; }
   .big h3 { font-size: clamp(30px, 4.4vw, 46px); font-weight: 700; letter-spacing: -0.02em; line-height: 1.05; margin: 0 0 16px; }
   .big p { font-size: 18px; max-width: 40ch; }
   .big .device { --w: 210px; margin-right: 12px; rotate: 3deg; }
+  .big .win.shot { width: 230px; margin-right: 12px; rotate: 3deg; }
   .note { display: inline-block; margin-left: 8px; font: 700 26px/1 var(--hand); color: var(--fish); rotate: -8deg; }
 
   /* the rest worth a picture */
@@ -147,7 +152,7 @@
   .release svg { width: 72px; height: auto; flex: none; }
   .release div { flex: 1; min-width: 240px; }
   .release h2 { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 4px; }
-  .release p { color: #B9C6CD; }
+  .release p { color: #B9C4CA; }
   .release a.go { display: inline-flex; align-items: center; height: 48px; padding: 0 22px; border-radius: 12px;
                   background: var(--fish); color: var(--text); font-weight: 700; text-decoration: none; }
 
@@ -212,15 +217,47 @@
     </div>
   </header>
 
+  <section class="week" id="dec-14" data-week="2026-12-14">
+    <div class="when"><h2><span class="ago"></span><span class="dates">14 December</span></h2></div>
+
+    <div class="also">
+      <div class="grp "><h4>Goldfish</h4><ul>
+        <li><b>The signed QR code's density</b> is yours to set: in full screen, zoom out for finer squares or in for larger ones, so a webcam that struggles gets a code it can read and a sharp one gets fewer frames.</li>
+        <li><b>Checking a release</b> has <a href="https://github.com/getAlby/goldfish/blob/master/REPRODUCIBLE.md">its own page</a>: build it yourself in Docker, in the same image the release is now built in, and compare the hash. A plain build matches only on Linux.</li>
+      </ul></div>
+      <div class="grp d"><h4>Dove</h4><ul>
+        <li><b>Sending</b> can start from a QR code: tap <b>Scan QR</b> next to <b>To</b> and hold up an address or a payment request, or paste a <code>bitcoin:</code> link into <b>To</b>, and Dove fills in the address, and the amount when the request asks for one.</li>
+      </ul></div>
+    </div>
+  </section>
+
   <section class="week" id="dec-7" data-week="2026-12-07">
-    <div class="when"><h2><span class="ago"></span><span class="dates">7 December</span></h2></div>
+    <div class="when"><h2><span class="ago"></span><span class="dates">7–12 December</span></h2></div>
+
+    <article class="big ink">
+      <div>
+        <p class="kicker">Find payments</p>
+        <h3>Private, with or without your own node.</h3>
+        <p>Dove finds your payments with compact block filters (BIP 157/158), over its built-in Tor by default, so no server learns your addresses. Now you can turn on decoy blocks, so the peers that send blocks can't tell which are yours, and if you run Bitcoin Core, even pruned, Dove can use it instead.</p>
+      </div>
+      <div class="win shot"><img src="../wallet/img/find_private.webp" width="953" height="1616" alt="Dove's Find payments settings: Private, Use Tor and Decoy blocks switched on" loading="lazy"></div>
+    </article>
 
     <div class="also">
       <div class="grp "><h4>Goldfish</h4><ul>
         <li><b>Loading a multisig wallet</b> asks you to check its first address on another cosigner too, so you'd notice if a wallet app slipped in a key of its own.</li>
+        <li><b>Review</b> refuses a payment to a kind of address bitcoin doesn't use yet (bc1z… and the like), where any miner could take the coins. Dove won't build one either. Your own addresses are named as your wallet app names them, like Receive address #5.</li>
+        <li><b>Your public key</b>, on Connect wallet and on Multisig's Show public key, says "Tap for extra details": a tap anywhere shows its fingerprint, path and the whole key.</li>
+        <li><b>Wallet options</b> are grouped by what each row works on, the ones you need most first. Network is a plain choice of mainnet or testnet, which also serves signet.</li>
       </ul></div>
       <div class="grp d"><h4>Dove</h4><ul>
-        <li><b>Sending</b> lets you pick which coins to spend: tick them in the list under the fee. All sends everything in them, less the fee, so sending All to your own address merges them into one.</li>
+        <li><b>Sending</b> lets you pick which coins to spend: tick them in the list under the fee. All sends everything in them, less the fee, so sending All to your own address merges them into one. Broadcast shows each step, and offers other ways to send if it's still waiting after 30 seconds.</li>
+        <li><b>Scanning Goldfish's screen</b> no longer goes black on some Linux laptops, and a dark preview shows how to hold up the QR. Big signed transactions come back in fewer frames.</li>
+        <li><b>Dove 0.3</b> comes for macOS and Windows too, though nobody has tried those on a real Mac or PC yet. Get it from <a href="../wallet/">Dove's page</a>.</li>
+      </ul></div>
+      <div class="grp s"><h4>Site and case</h4><ul>
+        <li><b>Goldfish in your browser</b> shows its camera what to read by itself: tap Scan and the demo seed's card slides into view, Scan QR brings a sample transaction for it, and Check card reads the backup QR you just made.</li>
+        <li><b>A new <a href="../blog/post-quantum-signatures-on-goldfish/">blog post</a></b> asks what post-quantum bitcoin means for a signer that forgets.</li>
       </ul></div>
     </div>
   </section>
@@ -234,7 +271,7 @@
         <h3>Your handwriting, read in more places.</h3>
         <p>Dim rooms, blurry photos, three columns, a title above the list: Goldfish reads far more of your words now. When it's too dark it asks for more light, and a new camera button takes the picture when you're ready.</p>
       </div>
-      <div class="device"><div class="glass"><img src="../img/screens/3_seed_loaded.png" alt="Ready to sign: the seed read from a handwritten backup, fingerprint 8b21 8e81" loading="lazy"></div></div>
+      <div class="device"><div class="glass"><img src="../img/screens/2_scan.webp" alt="Scan seed screen: a handwritten word card in the camera view, above the camera button" loading="lazy"></div></div>
     </article>
 
     <div class="also">
@@ -365,7 +402,7 @@
         <h3>Two of three. Goldfish holds one.</h3>
         <p>Set up a multisig wallet in Sparrow, show Goldfish the setup as a QR code, and sign your share. Tested on signet, start to broadcast.</p>
       </div>
-      <div class="device blue"><div class="glass"><img src="../img/screens/5e_export_multisig.png" alt="Watch-only wallet: your multisig key as a QR code" loading="lazy"></div></div>
+      <div class="device blue"><div class="glass"><img src="../img/screens/5e_export_multisig.png" alt="Your public key screen: your multisig key as a QR code" loading="lazy"></div></div>
     </article>
 
     <div class="cards">
