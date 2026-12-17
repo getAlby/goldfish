@@ -313,8 +313,10 @@ must match `ui/`.
     and sending still go through the node. Settings and the sync card say which.
   - Not yet: other script types.
 - Multisig: link from the wallet's descriptor (`<0;1>`, `{0,1}` or `0`
-  children, checksum checked when present) or from the cosigners' keys plus
-  the signatures needed; Goldfish's key from Multisig -> Show public key (`Vpub`) is
+  children, checksum checked when present, kept in its order) or from the
+  cosigners' keys plus the signatures needed (listed in the descriptor in
+  Sparrow's order, by each one's first receive key, so both apps show the
+  same text and checksum whatever order the keys were added in); Goldfish's key from Multisig -> Show public key (`Vpub`) is
   one of them, and Scan a key or descriptor also reads a key the ways
   SeedSigner shows it for Export Xpub: a `crypto-account` UR, in parts or
   as one QR, the key's text (`[fingerprint/48'/0'/0'/2']Zpub…`) in one QR, or that text in `p1of3 …` pieces (Specter legacy); each lands in the list spelled the same,

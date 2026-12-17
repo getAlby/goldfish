@@ -145,8 +145,26 @@ pub fn parse_key_export(text: &str) -> Res<Account> {
 
 /// A `threshold`-of-n `wsh(sortedmulti)` wallet from its cosigners' keys,
 /// each `[fingerprint/path]key` (Goldfish's key from Multisig -> Show public key is one).
+/// The descriptor lists them in Sparrow's order whatever order they came in:
+/// by the bytes of each one's first receive key (child 0/0), so both apps
+/// show the same text and checksum for the same wallet.
 pub fn multisig_from_keys(threshold: usize, keys: &[&str]) -> Res<Account> {
-    let keys = keys.iter().filter(|k| !k.trim().is_empty()).map(|k| Key::parse(k)).collect::<Res<Vec<_>>>()?;
+    let mut keys = keys.iter().filter(|k| !k.trim().is_empty()).map(|k| Key::parse(k)).collect::<Res<Vec<_>>>()?;
+    let secp = bdk_wallet::bitcoin::secp256k1::Secp256k1::verification_only();
+    let first = [bdk_wallet::bitcoin::bip32::ChildNumber::Normal { index: 0 }; 2];
+    let mut firsts = Vec::new();
+    for k in &keys {
+        firsts.push(k.xpub.derive_pub(&secp, &first).map_err(err)?.public_key.serialize());
+    }
+    let mut order: Vec<usize> = (0..keys.len()).collect();
+    order.sort_by_key(|&i| firsts[i]);
+    let mut slots: Vec<Option<Key>> = keys.drain(..).map(Some).collect();
+    let keys: Vec<Key> = order.into_iter().map(|i| slots[i].take().unwrap()).collect();
+    multisig(threshold, keys)
+}
+
+/// The wallet of `keys`, in that order.
+fn multisig(threshold: usize, keys: Vec<Key>) -> Res<Account> {
     let n = keys.len();
     if n < 2 {
         return Err("a multisig wallet needs at least two keys".into());
@@ -208,7 +226,8 @@ pub fn parse_descriptor(text: &str) -> Res<Account> {
     let inner = inner.replace("/{0,1}/*", "/<0;1>/*");
     let mut parts = inner.split(',');
     let threshold = parts.next().unwrap_or("").parse::<usize>().map_err(|_| "the descriptor's threshold isn't a number")?;
-    multisig_from_keys(threshold, &parts.collect::<Vec<_>>())
+    // in the descriptor's own order: the text and checksum it came with
+    multisig(threshold, parts.map(Key::parse).collect::<Res<Vec<_>>>()?)
 }
 
 /// Whatever the user links: a Goldfish key export, or a multisig descriptor.
@@ -2106,6 +2125,31 @@ mod tests {
         assert!(parse_key_export(keys[0]).unwrap_err().contains("multisig"));
     }
 
+    /// Two cosigners' keys, in either order, give the descriptor Sparrow shows
+    /// for that wallet: Sparrow lists the keys by their first receive key
+    /// (drongo's OutputDescriptor.sortExtendedPubKeys), and so does Dove.
+    #[test]
+    fn keys_make_the_descriptor_sparrow_shows() {
+        let a = "[73c5da0a/48h/0h/0h/2h]xpub6DkFAXWQ2dHxq2vatrt9qyA3bXYU4ToWQwCHbf5XB2mSTexcHZCeKS1VZYcPoBd5X8yVcbXFHJR9R8UCVpt82VX1VhR28mCyxUFL4r6KFrf";
+        let b = "[88c196bf/48h/0h/0h/2h]xpub6EsLMYNeVSDhB771PHyPNagz2H3N7sFAHUiBVPEdhKCXp7anjDkPb4Te7iR4pwmJ2ogRKi6Sga6bbs58FX9dWCGw47v5qT1vvetPM1P2JR8";
+        let sparrow = format!("wsh(sortedmulti(2,{b}/<0;1>/*,{a}/<0;1>/*))#t0vl7rhw");
+        for keys in [[a, b], [b, a]] {
+            let account = multisig_from_keys(2, &keys).unwrap();
+            assert_eq!(account.descriptor, sparrow);
+            assert_eq!(account.fingerprints, ["88c196bf", "73c5da0a"]);
+        }
+        // spelled as SeedSigner and Goldfish show their keys, the same descriptor
+        let seedsigner = slip132(a, ZPUB_MS);
+        let goldfish = slip132(b, ZPUB_MS).replace('\'', "h");
+        assert_eq!(multisig_from_keys(2, &[&seedsigner, &goldfish]).unwrap().descriptor, sparrow);
+        // a descriptor given whole keeps its order, text and checksum; the wallet is the same
+        let other = format!("wsh(sortedmulti(2,{a}/<0;1>/*,{b}/<0;1>/*))#sa8gmy4p");
+        let kept = parse_wallet(&other).unwrap();
+        assert_eq!(kept.descriptor, other);
+        let first = |d: &Account| d.wallet().unwrap().peek_address(KeychainKind::External, 0).address.to_string();
+        assert_eq!(first(&kept), first(&parse_wallet(&sparrow).unwrap()));
+    }
+
     #[test]
     fn multisig_backup_lists_every_cosigner() {
         let c = three_cosigners();
@@ -2114,11 +2158,11 @@ mod tests {
         let b = backup_sheet(&a, "2026-11-28").unwrap();
         assert_eq!((b.threshold, b.cosigners.len(), b.network.as_str()), (2, 3, "Signet"));
         assert_eq!(b.first_address, a.wallet().unwrap().peek_address(KeychainKind::External, 0).address.to_string());
-        for (i, k) in keys.iter().enumerate() {
-            let cs = &b.cosigners[i];
+        for cs in &b.cosigners {
             assert!(cs.xpub.starts_with("tpub") && cs.path == "m/48h/1h/0h/2h", "{cs:?}");
             assert!(a.descriptor.contains(&format!("[{}/{}]{}/<0;1>/*", cs.fingerprint, &cs.path[2..], cs.xpub)));
-            assert!(k.starts_with(&format!("[{}/", cs.fingerprint)));
+            // each key typed is one of them, in the descriptor's order, not the order typed
+            assert_eq!(keys.iter().filter(|k| k.starts_with(&format!("[{}/", cs.fingerprint))).count(), 1);
         }
 
         // the file is the descriptor with its checksum, and reads back as the same wallet
@@ -2455,7 +2499,7 @@ mod tests {
         let (sigs, tx) = add_signatures(&w, &mut psbt, first.clone(), a.threshold).unwrap();
         assert!(tx.is_none());
         assert_eq!((sigs.have, sigs.needed), (1, 2));
-        assert_eq!(sigs.signers, vec![a.fingerprints[0].clone()]);
+        assert_eq!(sigs.signers, vec![c[0].0.fingerprint(&secp).to_string()]);
         // the same signature again changes nothing
         assert_eq!(add_signatures(&w, &mut psbt, first, a.threshold).unwrap().0.have, 1);
 
