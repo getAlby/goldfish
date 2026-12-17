@@ -14,7 +14,7 @@ const GW = 37.1, GH = 58.7, GR = 2.6, GLASS = 1.1, DEP = 7.2, PCB = 1.6;
 const PW = 35, PH = 48.2, BACK = -DEP;            // the PCB and the z of its back face
 const SOX = 14.5, SOY = 21.1, SO_H = 2.8;         // brass standoffs
 const HDR_X = 15.24, PIN_END = -(DEP + 8.64);     // pin headers
-const CAM_Y = 4.8, CAM_TOP = -10.02, CAM_BASE = -13.86, LENS_Z = -15.05;   // camera, lens toward -z
+const CAM_Y = 4.8, CAM_TOP = -10.02, CAM_BASE = -12.32, LENS_Z = -15.92, CAM_W = 6.96;   // the kit's camera, lens toward -z
 const FPC_Y = -10.9, FPC_W = 16.5, FPC_D = 4.6;   // camera connector (the flip is its USB-side third)
 const SLOT_Z = -8.2, RIBBON_END = 3.4;            // the black strip at the ribbon's end                              // where the ribbon lies in the connector
 const CASE_ZB = -(DEP + 9.2 + 1.6), CASE_TOP = -GLASS, WALL = 1.6, CASE_H = 58.8;
@@ -131,7 +131,7 @@ function ribbonTexture(gold) {
 // the connector (battery socket, regulators): `ahead` is how far it still has to slide, so while
 // it slides in, its end stays above them and dips into the slot at the last moment.
 function makeRibbon() {
-  const Y0 = CAM_Y - 4.25, Y1 = FPC_Y + FPC_D / 2 - RIBBON_END / 2, N = 28;   // half of the black end goes into the slot
+  const Y0 = CAM_Y - CAM_W / 2, Y1 = FPC_Y + FPC_D / 2 - RIBBON_END / 2, N = 28;   // half of the black end goes into the slot
   const halfWidth = (y) => lerp(3.4, 6.25, ease(-4.2, -6.8, y));       // narrow neck, wide contact strip
   const geo = new THREE.BufferGeometry();
   const pos = new Float32Array((N + 1) * 2 * 3), uv = new Float32Array((N + 1) * 2 * 2), idx = [];
@@ -241,8 +241,8 @@ function buildCamera() {
   roll.position.z = CAM_TOP; inner.position.z = -CAM_TOP;       // roll turns it about its own long axis
   g.add(roll); roll.add(inner);
   const black = std('#15161a', 0.45);
-  const base = box(8.5, 8.5, CAM_TOP - CAM_BASE, black); base.position.set(0, CAM_Y, (CAM_TOP + CAM_BASE) / 2);
-  const barrel = cyl(3, CAM_BASE - LENS_Z, std('#1d1e22', 0.35, 0.2)); barrel.position.set(0, CAM_Y, (CAM_BASE + LENS_Z) / 2);
+  const base = box(CAM_W, CAM_W, CAM_TOP - CAM_BASE, black); base.position.set(0, CAM_Y, (CAM_TOP + CAM_BASE) / 2);
+  const barrel = cyl(2.5, CAM_BASE - LENS_Z, std('#1d1e22', 0.35, 0.2)); barrel.position.set(0, CAM_Y, (CAM_BASE + LENS_Z) / 2);
   const ring = cyl(2.1, 0.06, std('#08090b', 0.2)); ring.position.set(0, CAM_Y, LENS_Z - 0.06);
   const lens = cyl(1.25, 0.06, std('#7a1f2a', 0.08, 0.4)); lens.position.set(0, CAM_Y, LENS_Z - 0.12);
   const ribbon = makeRibbon();
