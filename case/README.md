@@ -97,9 +97,10 @@ toward the USB end, so `camy` is 4.5. That leaves the lens 1.35 mm above the cas
 (`lens`) countersunk to 7.8 mm on the outside so the floor stays out of the
 picture. The hole is narrower than the Ø6 barrel, so from outside you see the
 lens and not the module around it; it still clears a 75° lens by about 6° (estimated, not yet printed)
-with the module ±0.25 mm off centre in its frame. A collar round the hole (Ø7.5, 1.05 tall) carries the 5 mm bore up to 0.3 mm
-short of the lens, so there is no gap between lens and floor to see into. A square frame on the floor (`camw`, with crush ribs `rib`)
-still surrounds the lens.
+with the module ±0.25 mm off centre in its frame. A square frame on the floor (`camw`, with crush ribs `rib`)
+surrounds the lens.
 
-Not checked: that the module in the Waveshare -C bundle (flex marked
-`DC-5M21-5640`) matches this drawing.
+Not every OV5640 module has the same height. The one in Waveshare's -C kit, which `/parts` asks for (flex marked
+`DC-5M21-5640-803-V1`, round lens holder), measures 5.90 mm overall, against 4.9 mm for the module the case was measured with (`FD5640 500W-V11`, square holder, 8.43 mm), so
+its lens sits about 1 mm closer to the floor, 0.35 mm above it. A collar that once carried the bore up towards the
+lens (Ø7.5, 1.05 tall) is gone for that reason: the taller module hit it and the board would not seat.
