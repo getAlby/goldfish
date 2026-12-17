@@ -157,9 +157,8 @@ async function startScan(mode) {
   // shown before the camera opens, so a camera that won't can be swapped
   await showCameras();
   if (id !== scanId) return false;
-  const picked = cameras.some((c) => c.device === localStorage.camera) ? localStorage.camera : null;
   try {
-    await call("scan_start", { mode, camera: picked });
+    await call("scan_start", { mode });
   } catch (e) {
     if (id === scanId) scanning = false;
     return false;
@@ -192,16 +191,18 @@ function scanDone() {
 let cameras = [];
 let lastScanMode = "";
 async function showCameras() {
-  cameras = await invoke("list_cameras").catch(() => []);
+  const { cameras: list, picked } = await invoke("list_cameras").catch(() => ({ cameras: [] }));
+  cameras = list;
   const pick = $("v-" + currentView).querySelector(".cam-pick");
   if (!pick || cameras.length < 2) return;
   const select = pick.querySelector("select");
   select.replaceChildren(...cameras.map((c) => new Option(c.name, c.device)));
-  select.value = cameras.some((c) => c.device === localStorage.camera) ? localStorage.camera : cameras[0].device;
+  // the one Dove opens: the picked one while it's plugged in (else the default, often the first)
+  select.value = cameras.some((c) => c.device === picked) ? picked : cameras[0].device;
   pick.hidden = false;
 }
-for (const s of document.querySelectorAll(".cam-pick select")) s.onchange = () => {
-  localStorage.camera = s.value;
+for (const s of document.querySelectorAll(".cam-pick select")) s.onchange = async () => {
+  await call("set_camera", { device: s.value }).catch(() => {});
   // again with the button that started it, so it says what it's doing
   // (enabled again first: busy, it ignores clicks)
   camera(false);

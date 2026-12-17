@@ -42,6 +42,9 @@ struct Settings {
     /// tested the wallet's scripts, so it goes on from there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     node_scan: Option<node::NodeScan>,
+    /// The camera picked under the preview (a `list_cameras` device).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    camera: Option<String>,
 }
 
 /// Move the wallet's changes since the last call into the saved settings.
@@ -883,11 +886,12 @@ fn open_psbt(path: String, state: State<Shared>) -> ScanEvent {
 
 /// `mode` "key": Goldfish's Connect wallet QR (emits "key" with the wallet).
 /// `mode` "psbt": the signed transaction (emits "scan" with progress).
-/// `camera`: the one picked under the preview (a `list_cameras` device), if any.
 #[tauri::command(async)]
-fn scan_start(mode: String, camera: Option<String>, handle: AppHandle, state: State<Shared>) -> Res<()> {
-    let device = camera
-        .filter(|c| !c.is_empty())
+fn scan_start(mode: String, handle: AppHandle, state: State<Shared>) -> Res<()> {
+    // the camera picked under the preview, if it's still plugged in
+    let picked = state.lock().unwrap().settings.camera.clone();
+    let device = picked
+        .filter(|c| companion::camera::list_cameras().iter().any(|l| &l.device == c))
         .or_else(|| std::env::var("GOLDFISH_CAMERA").ok())
         .unwrap_or_else(|| companion::camera::DEFAULT_DEVICE.into());
     let gen = {
@@ -968,10 +972,24 @@ fn scan_start(mode: String, camera: Option<String>, handle: AppHandle, state: St
     Ok(())
 }
 
-/// The cameras to pick from under the preview.
+#[derive(Serialize)]
+struct Cameras {
+    cameras: Vec<companion::camera::CameraChoice>,
+    picked: Option<String>,
+}
+
+/// The cameras to pick from under the preview, and the one picked before.
 #[tauri::command(async)]
-fn list_cameras() -> Vec<companion::camera::CameraChoice> {
-    companion::camera::list_cameras()
+fn list_cameras(state: State<Shared>) -> Cameras {
+    let cameras = companion::camera::list_cameras();
+    Cameras { cameras, picked: state.lock().unwrap().settings.camera.clone() }
+}
+
+/// Remember the camera picked under the preview, for the next scans too.
+#[tauri::command(async)]
+fn set_camera(device: String, handle: AppHandle, state: State<Shared>) -> Res<()> {
+    state.lock().unwrap().settings.camera = Some(device);
+    save_settings(&handle)
 }
 
 #[tauri::command(async)]
@@ -1158,6 +1176,7 @@ fn main() {
             scan_start,
             scan_stop,
             list_cameras,
+            set_camera,
             tor_ready,
             signed_hex,
             broadcast_signed,
