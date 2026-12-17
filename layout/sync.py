@@ -4,7 +4,7 @@
 The repo's pages hold only markers, each replaced by its part:
 
   <!-- layout:header -->   layout/header.html
-  <!-- layout:footer -->   layout/footer.html
+  <!-- layout:footer -->   layout/footer.html, then layout/anchors.html (a link button on headings with data-anchor)
   /* layout:css */         layout/layout.css (inside the page's <style>)
 
 `python3 layout/sync.py <site>` fills them in a copy of the site laid out as deployed
@@ -82,6 +82,7 @@ def render(cfg):
     footer = footer.replace("{{help}}", (LAYOUT / "help.html").read_text() if cfg.get("help") else "")
     footer = footer.replace("{{mark}}", mark).replace("{{brand_href}}", root or "#")
     footer = footer.replace("{{root}}", root).replace("{{note}}", cfg["note"])
+    footer += "\n" + (LAYOUT / "anchors.html").read_text().strip()   # the headings' link buttons
     css = (LAYOUT / "layout.css").read_text().strip()
     return [header, footer, css]
 
