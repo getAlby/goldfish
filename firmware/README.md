@@ -454,8 +454,8 @@ file formats.
 
 ## Build
 
-PlatformIO 6.2.0, the version `.github/requirements/platformio.txt` pins by
-hash, in its own Python environment. Not your distribution's package:
+PlatformIO, the version `.github/requirements/platformio.txt` pins by hash, in
+its own Python environment. Not your distribution's package:
 `apt install platformio` is too old to run.
 
 ```bash

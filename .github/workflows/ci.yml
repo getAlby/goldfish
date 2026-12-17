@@ -71,13 +71,23 @@ jobs:
       # PlatformIO and every Python package it needs, hash-checked
       - run: uv venv ~/pio && uv pip install -p ~/pio --require-hashes -r "$GITHUB_WORKSPACE/.github/requirements/platformio.txt" && echo ~/pio/bin >> "$GITHUB_PATH"
       - run: pio run
-      # The build is reproducible: on Linux x86_64 this matches a build of the
-      # same commit in the image release.yml and REPRODUCIBLE.md use.
+      # Releases are built in firmware/Dockerfile's image (REPRODUCIBLE.md); this
+      # native build's hash is for comparing with a local build.
       - run: (cd .pio/build/rp2350_touch_lcd_2 && sha256sum firmware.uf2) | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: firmware
           path: firmware/.pio/build/rp2350_touch_lcd_2/firmware.uf2
+
+  image:
+    name: Reproducible-build image
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Only the image release.yml builds in, not the firmware: a broken base
+      # image or PlatformIO pin shows up here rather than on a release tag.
+      - run: docker build --platform linux/amd64 -t goldfish-build -f firmware/Dockerfile .
+        working-directory: .
 
   web:
     name: Browser simulator
