@@ -208,25 +208,20 @@ struct ShowWallet {
     kind: String,
     fingerprints: Vec<String>,
     first_address: String,
-    /// a static QR when the descriptor fits one Goldfish reads easily,
-    /// otherwise None and the page plays `next_wallet_frame`
-    qr: Option<String>,
 }
 
-/// Longer descriptors go as an animated `bytes` UR, which Goldfish also reads.
-const STATIC_DESCRIPTOR_MAX: usize = 500;
-
 /// The multisig descriptor for Goldfish's Scan QR, so it can check
-/// transactions and change against the wallet.
+/// transactions and change against the wallet. The page plays it with
+/// `next_wallet_frame` as an animated `bytes` UR: even a 2-of-2's descriptor
+/// in one QR is too dense for Goldfish's camera.
 #[tauri::command]
 fn wallet_descriptor(state: State<Shared>) -> Res<ShowWallet> {
     let mut app = state.lock().unwrap();
     let (a, w) = loaded(&mut app)?;
     let a = a.clone();
     let first_address = w.peek_address(KeychainKind::External, 0).address.to_string();
-    let qr = if a.descriptor.len() <= STATIC_DESCRIPTOR_MAX { Some(qr_svg(&a.descriptor)?) } else { None };
-    app.wallet_encoder = if qr.is_none() { Some(text_encoder(&a.descriptor)?) } else { None };
-    Ok(ShowWallet { descriptor: a.descriptor.clone(), kind: a.kind(), fingerprints: a.fingerprints.clone(), first_address, qr })
+    app.wallet_encoder = Some(text_encoder(&a.descriptor)?);
+    Ok(ShowWallet { descriptor: a.descriptor.clone(), kind: a.kind(), fingerprints: a.fingerprints.clone(), first_address })
 }
 
 /// Multisig backup, saved at `path`: the descriptor as a text file, or the

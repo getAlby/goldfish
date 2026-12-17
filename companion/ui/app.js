@@ -678,14 +678,10 @@ function showDescriptor(w, qr, part, kv) {
       return [dt, dd];
     }),
   );
-  $(part).hidden = !!w.qr;
-  if (w.qr) {
-    $(qr).innerHTML = w.qr; // SVG made by the qrcode crate from our own descriptor
-    return;
-  }
+  $(part).hidden = false;
   const tick = async () => {
     const f = await invoke("next_wallet_frame");
-    $(qr).innerHTML = f.svg;
+    $(qr).innerHTML = f.svg; // SVG made by the qrcode crate from our own descriptor
     $(part).textContent = `Animated · ${partOf(f)}`;
   };
   tick();
