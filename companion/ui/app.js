@@ -146,6 +146,7 @@ let scanMode = "";
 // True once the camera runs for this scan.
 async function startScan(mode) {
   const id = ++scanId;
+  lastScanMode = mode;
   // scanning from here on, so leaving this screen while the last camera
   // stops or this one opens stops it
   const was = scanning;
@@ -153,8 +154,12 @@ async function startScan(mode) {
   camera(false);
   if (was) await invoke("scan_stop");
   if (id !== scanId) return false;
+  // shown before the camera opens, so a camera that won't can be swapped
+  await showCameras();
+  if (id !== scanId) return false;
+  const picked = cameras.some((c) => c.device === localStorage.camera) ? localStorage.camera : null;
   try {
-    await call("scan_start", { mode });
+    await call("scan_start", { mode, camera: picked });
   } catch (e) {
     if (id === scanId) scanning = false;
     return false;
@@ -183,6 +188,27 @@ function scanDone() {
   invoke("scan_stop");
 }
 
+// ---- which camera: a picker under the preview when there's more than one
+let cameras = [];
+let lastScanMode = "";
+async function showCameras() {
+  cameras = await invoke("list_cameras").catch(() => []);
+  const pick = $("v-" + currentView).querySelector(".cam-pick");
+  if (!pick || cameras.length < 2) return;
+  const select = pick.querySelector("select");
+  select.replaceChildren(...cameras.map((c) => new Option(c.name, c.device)));
+  select.value = cameras.some((c) => c.device === localStorage.camera) ? localStorage.camera : cameras[0].device;
+  pick.hidden = false;
+}
+for (const s of document.querySelectorAll(".cam-pick select")) s.onchange = () => {
+  localStorage.camera = s.value;
+  // again with the button that started it, so it says what it's doing
+  // (enabled again first: busy, it ignores clicks)
+  camera(false);
+  const again = { key: "link-scan", psbt: "sign-scan", text: currentView === "link" ? "ms-scan" : "s-scan" };
+  $(again[lastScanMode]).click();
+};
+
 // ---- camera preview
 let darkSince = 0;
 let firstPreview = 0;
@@ -206,8 +232,8 @@ let screenSeen = false;
 function camera(on) {
   for (const h of document.querySelectorAll(".cam-hint")) h.hidden = true;
   // only the camera box of the screen in front: Link and Review each have one
-  for (const c of document.querySelectorAll(".cam, .cam-cancel, .cam-msg")) c.hidden = true;
-  if (on) for (const c of $("v-" + currentView).querySelectorAll(".cam, .cam-cancel")) c.hidden = false;
+  for (const c of document.querySelectorAll(".cam, .cam-cancel, .cam-msg, .cam-pick")) c.hidden = true;
+  if (on) for (const c of $("v-" + currentView).querySelectorAll(".cam, .cam-cancel" + (cameras.length > 1 ? ", .cam-pick" : ""))) c.hidden = false;
   // on Link, the camera takes the steps' place (the multisig panel keeps its own)
   if ($("link-ms").hidden && $("link-paste").hidden) $("link-intro").hidden = on;
   $("sign-show").hidden = on;

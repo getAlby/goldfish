@@ -883,9 +883,13 @@ fn open_psbt(path: String, state: State<Shared>) -> ScanEvent {
 
 /// `mode` "key": Goldfish's Connect wallet QR (emits "key" with the wallet).
 /// `mode` "psbt": the signed transaction (emits "scan" with progress).
+/// `camera`: the one picked under the preview (a `list_cameras` device), if any.
 #[tauri::command(async)]
-fn scan_start(mode: String, handle: AppHandle, state: State<Shared>) -> Res<()> {
-    let device = std::env::var("GOLDFISH_CAMERA").unwrap_or_else(|_| companion::camera::DEFAULT_DEVICE.into());
+fn scan_start(mode: String, camera: Option<String>, handle: AppHandle, state: State<Shared>) -> Res<()> {
+    let device = camera
+        .filter(|c| !c.is_empty())
+        .or_else(|| std::env::var("GOLDFISH_CAMERA").ok())
+        .unwrap_or_else(|| companion::camera::DEFAULT_DEVICE.into());
     let gen = {
         let mut app = state.lock().unwrap();
         app.scan_gen += 1;
@@ -962,6 +966,12 @@ fn scan_start(mode: String, handle: AppHandle, state: State<Shared>) -> Res<()> 
     };
     drop(unused);
     Ok(())
+}
+
+/// The cameras to pick from under the preview.
+#[tauri::command(async)]
+fn list_cameras() -> Vec<companion::camera::CameraChoice> {
+    companion::camera::list_cameras()
 }
 
 #[tauri::command(async)]
@@ -1147,6 +1157,7 @@ fn main() {
             open_psbt,
             scan_start,
             scan_stop,
+            list_cameras,
             tor_ready,
             signed_hex,
             broadcast_signed,
