@@ -398,7 +398,7 @@ can name any cosigner keys next to ours:
 - Show the descriptor QR to the scanner: as
   plain text, as a `crypto-output` UR (BCR-2020-010, sortedmulti with HD keys),
   or as text in a `bytes` UR. The multisig setup file Coldcard made, which
-  Bitcoin Safe and Passport also show (`Policy: 2 of 3`, `Format: P2WSH`,
+  other wallet apps export too (`Policy: 2 of 3`, `Format: P2WSH`,
   `Derivation: m/48'/0'/0'/2'`, then `fingerprint: xpub` per key; `Zpub`/`Vpub`
   read too), is taken the same ways, as plain text or in a `bytes` UR, and
   checked as the descriptor it describes. `/<0;1>/*`, `/{0,1}/*` and `/0/*` are all read as

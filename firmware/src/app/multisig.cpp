@@ -182,8 +182,8 @@ static MsResult inspect(const struct wally_descriptor *d, MsInfo *out, uint32_t 
 }
 
 // ------------------------------------------------------------ setup file
-// The multisig setup file Coldcard made and Passport, Keystone, Jade, Bitcoin
-// Safe and Sparrow write too, as text or in a bytes UR:
+// The multisig setup file Coldcard made, which other wallet apps export too,
+// as text or in a bytes UR:
 //   # comment
 //   Name: MyWallet
 //   Policy: 2 of 3
@@ -236,12 +236,29 @@ static MsResult setup_key(const char *s, size_t n, char *out, size_t cap) {
     return fits ? MS_OK : MS_BAD;
 }
 
+// "M of N" or "M/N", each 1..99. False if it isn't.
+static bool setup_policy(const char *s, int *m, int *n) {
+    char *e;
+    long a = strtol(s, &e, 10);
+    if (e == s || a < 1 || a > 99) return false;
+    while (*e == ' ') e++;
+    if (*e == '/') e++;
+    else if (strncasecmp(e, "of", 2) == 0) e += 2;
+    else return false;
+    const char *f = e;
+    long b = strtol(f, &e, 10);
+    if (e == f || *e || b < 1 || b > 99) return false;
+    *m = int(a);
+    *n = int(b);
+    return true;
+}
+
 // `in` as a setup file, written to `out` as a descriptor. MS_NOT_DESCRIPTOR
-// if it isn't one: no Policy line, or a line without a label.
+// if it isn't one (no Policy line); one with a line without a label is MS_BAD.
 static MsResult setup_file(const char *in, char *out, size_t cap) {
     static const char hex[] = "0123456789abcdefABCDEF";
     char path[64] = "", key[120];
-    bool have_path = false, have_policy = false, p2wsh = false;
+    bool have_path = false, have_policy = false, p2wsh = false, stray = false;
     int m = 0, n = 0, keys = 0;
     MsResult r = MS_OK;
     size_t o = 0;
@@ -253,7 +270,7 @@ static MsResult setup_file(const char *in, char *out, size_t cap) {
         while (end > line && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r')) end--;
         if (line == end || *line == '#') { line = next; continue; }
         const char *colon = (const char *)memchr(line, ':', size_t(end - line));
-        if (!colon) return MS_NOT_DESCRIPTOR;
+        if (!colon) { stray = true; line = next; continue; }   // a wrapped key, a note: not a file we know
         const char *label = line, *value = colon + 1;
         size_t label_len = size_t(colon - line);
         while (label_len && (label[label_len - 1] == ' ' || label[label_len - 1] == '\t')) label_len--;
@@ -263,13 +280,10 @@ static MsResult setup_file(const char *in, char *out, size_t cap) {
 
         if (label_is(label, label_len, "policy")) {
             char p[32];
-            int used = 0;
             if (value_len >= sizeof(p)) return MS_BAD;
             memcpy(p, value, value_len);
             p[value_len] = 0;
-            if (!((sscanf(p, "%d of %d%n", &m, &n, &used) == 2 || sscanf(p, "%d/%d%n", &m, &n, &used) == 2) &&
-                  size_t(used) == value_len))
-                r = MS_BAD;
+            if (!setup_policy(p, &m, &n)) r = MS_BAD;
             have_policy = true;
         } else if (label_is(label, label_len, "format")) {
             p2wsh = label_is(value, value_len, "p2wsh");
@@ -287,9 +301,11 @@ static MsResult setup_file(const char *in, char *out, size_t cap) {
         }   // Name and other labels say nothing about the keys
     }
     if (!have_policy) return MS_NOT_DESCRIPTOR;
+    if (r == MS_OK && stray) r = MS_BAD;
     if (r != MS_OK) return r;
-    if (!p2wsh) return MS_UNSUPPORTED;      // P2SH or P2SH-P2WSH; Coldcard takes no Format line as P2SH
-    if (n != keys || keys < 1 || m < 1 || m > n) return MS_BAD;
+    if (!p2wsh) return MS_NOT_P2WSH;      // P2SH or P2SH-P2WSH; Coldcard takes no Format line as P2SH
+    if (n > MS_MAX_KEYS) return MS_UNSUPPORTED;
+    if (n != keys || m > n) return MS_BAD;
     // ",[...]..." with the head in front: wsh(sortedmulti(M + keys + ))
     char head[24];
     size_t h = size_t(snprintf(head, sizeof(head), "wsh(sortedmulti(%d", m));

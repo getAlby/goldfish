@@ -18,6 +18,7 @@ enum MsResult {
     MS_NOT_DESCRIPTOR,    // not an output descriptor at all
     MS_BAD,               // a descriptor, but malformed or its checksum is wrong
     MS_UNSUPPORTED,       // valid, but not wsh(sortedmulti(...))
+    MS_NOT_P2WSH,         // a setup file whose Format isn't P2WSH (P2SH, P2SH-P2WSH, none)
     MS_NO_ORIGIN,         // a key without [fingerprint/path], or with fingerprint 00000000
     MS_NOT_OURS,          // the loaded seed is not one of its keys
     MS_IN_USE,            // replace = false: another wallet is loaded, kept as it is

@@ -330,12 +330,16 @@ void test_setup_file_spellings() {
 }
 
 void test_setup_file_refused() {
-    TEST_ASSERT_EQUAL(MS_UNSUPPORTED, load(setup_file("2 of 3", "P2SH")));
-    TEST_ASSERT_EQUAL(MS_UNSUPPORTED, load(setup_file("2 of 3", "P2SH-P2WSH")));
-    TEST_ASSERT_EQUAL(MS_UNSUPPORTED, load(setup_file("2 of 3", nullptr)));    // Coldcard reads that as P2SH
+    TEST_ASSERT_EQUAL(MS_NOT_P2WSH, load(setup_file("2 of 3", "P2SH")));
+    TEST_ASSERT_EQUAL(MS_NOT_P2WSH, load(setup_file("2 of 3", "P2SH-P2WSH")));
+    TEST_ASSERT_EQUAL(MS_NOT_P2WSH, load(setup_file("2 of 3", nullptr)));    // Coldcard reads that as P2SH
     TEST_ASSERT_EQUAL(MS_BAD, load(setup_file("2 of 4")));
     TEST_ASSERT_EQUAL(MS_BAD, load(setup_file("4 of 3")));
     TEST_ASSERT_EQUAL(MS_BAD, load(setup_file("two of three")));
+    TEST_ASSERT_EQUAL(MS_BAD, load(setup_file("99999999999 of 3")));
+    TEST_ASSERT_EQUAL(MS_BAD, load(setup_file("2 of 3 of 4")));
+    TEST_ASSERT_EQUAL(MS_UNSUPPORTED, load(setup_file("2 of 16")));
+    TEST_ASSERT_EQUAL(MS_BAD, load(setup_file() + "a note without a label\n"));   // still a setup file, so it says so
     TEST_ASSERT_EQUAL(MS_BAD, load(replace_all(setup_file(), "m/48'/1'", "48'/1'")));
     TEST_ASSERT_EQUAL(MS_BAD, load(replace_all(setup_file(), MS_TPUBS[1], "tpubbroken")));
     TEST_ASSERT_EQUAL(MS_NO_ORIGIN, load(replace_all(setup_file(), "Derivation: m/48'/1'/0'/2'\n", "")));
