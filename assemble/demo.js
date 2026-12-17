@@ -205,8 +205,15 @@ function buildBoard(screenUrl) {
   part(9.4, -16.1, 3.2, 3.2, 0.9, M.chip);
   for (const [bx, y] of [[-8.3, -16.6], [-11.2, -16.6], [-3.4, -18.4], [4.6, -17.6], [11.6, -9.2], [-12, 1.5], [3.2, 18.6], [-2.4, 19.2], [11.3, 6.5]])
     part(bx, y, 1.6, 0.9, 0.6, std('#b08a5a', 0.6));   // a few capacitors
-  part(0.25, -21.72, 8.94, 7.35, 3.26, M.steel);
-  const mouth = box(7.6, 0.5, 1.9, M.chip); mouth.position.set(-0.25, -25.3, BACK - 1.63); g.add(mouth);
+  // USB-C receptacle: a steel shell with fully rounded ends, open toward the -y edge, the tongue inside
+  const usbFront = -21.72 - 7.35 / 2, usbZ = BACK - 1.63;
+  const along = (shape, y0, d, mat) => {   // a shape in XZ, run along +y from y0
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false, curveSegments: 12 }); geo.rotateX(-Math.PI / 2);
+    const m = new THREE.Mesh(geo, mat); m.position.set(-0.25, y0, usbZ); m.castShadow = true; m.receiveShadow = true; g.add(m); return m;
+  };
+  along(rr(8.94, 3.26, 1.63), usbFront, 7.35, M.steel);
+  along(rr(8.34, 2.56, 1.28), usbFront - 0.02, 0.6, M.chip);                  // the opening
+  along(rr(6.6, 0.7, 0.2), usbFront - 0.04, 0.6, std('#2a2c30', 0.5));      // the tongue
   for (const bx of [-9.45, 9.45]) { part(bx, -22.6, 4.2, 3, 1.6, M.steel); part(bx, -23.5, 2, 1.6, 2.0, M.white); }   // RST, BOOT (the white nub stands proud of the steel, not flush with it)
 
   // the camera connector: a white body with, on the face toward the camera, the slot with teeth
