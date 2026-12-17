@@ -70,7 +70,7 @@ button.link svg { width: 15px; height: 15px; }
 button:disabled { opacity: .55; cursor: default; }
 button.primary:hover:not(:disabled) { background: #263843; }
 button.secondary:hover:not(:disabled) { background: #DAE3E7; }
-button.link:hover:not(:disabled) { color: var(--text); }
+button.link:not(.danger):hover:not(:disabled) { color: var(--text); }
 button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button.wide { width: 100%; }
 .center-block { display: flex; margin: 8px auto 0; }
@@ -128,6 +128,8 @@ input, textarea {
 input::placeholder, textarea::placeholder { color: var(--text-3); opacity: 1; }
 textarea { resize: vertical; min-height: 48px; }
 input:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
+/* radios, switches and checkboxes: the ring only for the keyboard (:focus-visible) */
+input[type=radio]:focus, input[type=checkbox]:focus { box-shadow: none; }
 /* no spinner arrows: the fee chips and All cover the usual picks */
 input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
