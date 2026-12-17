@@ -446,7 +446,9 @@ can name any cosigner keys next to ours:
 
 Not supported: `multi` (unsorted), `sh(wsh(...))` and `sh(...)` multisig,
 taproot, miniscript, keys without an origin, Specter's wallet file format, and
-a setup file whose `Format` isn't `P2WSH` (Coldcard reads none as P2SH).
+a setup file whose `Format` isn't `P2WSH` (Coldcard reads none as P2SH) or
+that has a line other than `Name`, `Policy`, `Format`, `Derivation` and the
+keys. `Policy` or `Format` twice is refused as damaged.
 
 ## Stack
 

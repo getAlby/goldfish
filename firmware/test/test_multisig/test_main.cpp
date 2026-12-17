@@ -347,6 +347,10 @@ void test_setup_file_refused() {
     TEST_ASSERT_EQUAL(MS_BAD, load(setup_file("2 of 3 of 4")));
     TEST_ASSERT_EQUAL(MS_UNSUPPORTED, load(setup_file("2 of 16")));
     TEST_ASSERT_EQUAL(MS_BAD, load(setup_file() + "a note without a label\n"));   // still a setup file, so it says so
+    TEST_ASSERT_EQUAL(MS_BAD, load(setup_file() + "Policy: 2 of 3\n"));            // twice, even the same
+    TEST_ASSERT_EQUAL(MS_BAD, load(replace_all(setup_file(), "Format: P2WSH\n", "Format: P2SH\nFormat: P2WSH\n")));
+    TEST_ASSERT_EQUAL(MS_UNSUPPORTED, load(setup_file() + "Sorted: no\n"));          // a line it doesn't know
+    TEST_ASSERT_EQUAL(MS_NOT_DESCRIPTOR, load("bitcoin:tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl\nlabel: x"));
     TEST_ASSERT_EQUAL(MS_BAD, load(replace_all(setup_file(), "m/48'/1'", "48'/1'")));
     TEST_ASSERT_EQUAL(MS_BAD, load(replace_all(setup_file(), MS_TPUBS[1], "tpubbroken")));
     TEST_ASSERT_EQUAL(MS_NO_ORIGIN, load(replace_all(setup_file(), "Derivation: m/48'/1'/0'/2'\n", "")));
@@ -354,6 +358,29 @@ void test_setup_file_refused() {
     TEST_ASSERT_EQUAL(MS_NOT_DESCRIPTOR, load("Name: a note\nnothing else"));
     TEST_ASSERT_EQUAL(MS_NOT_DESCRIPTOR, load("bitcoin:tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl"));
     TEST_ASSERT_FALSE(multisig_loaded());
+}
+
+// The largest wallet, 15 keys, each with its own Derivation line and a long name,
+// as Bitcoin Safe writes it: fits the text buffer. Our seed's keys at 15 accounts.
+void test_setup_file_15_keys() {
+    std::string s = "#  Multisig setup file (created by Bitcoin Safe)\n#\nName: " + std::string(40, 'w') +
+                    "\nPolicy: 8 of 15\nFormat: P2WSH\n\n";
+    for (uint32_t i = 0; i < 15; i++) {
+        uint32_t path[4] = {BIP32_INITIAL_HARDENED_CHILD | 48, BIP32_INITIAL_HARDENED_CHILD | 1,
+                            BIP32_INITIAL_HARDENED_CHILD | i, BIP32_INITIAL_HARDENED_CHILD | 2};
+        struct ext_key k;
+        char *xpub = nullptr;
+        TEST_ASSERT_EQUAL(WALLY_OK, bip32_key_from_parent_path(wallet_root(), path, 4, BIP32_FLAG_KEY_PUBLIC, &k));
+        TEST_ASSERT_EQUAL(WALLY_OK, bip32_key_to_base58(&k, BIP32_FLAG_KEY_PUBLIC, &xpub));
+        char line[200];
+        snprintf(line, sizeof(line), "Derivation: m/48h/1h/%uh/2h\n0fb882ff: %s%s", unsigned(i), xpub, i < 14 ? "\n" : "");
+        s += line;
+        wally_free_string(xpub);
+    }
+    TEST_ASSERT_GREATER_THAN(2300, s.size());
+    TEST_ASSERT_EQUAL(MS_OK, load(s));
+    TEST_ASSERT_EQUAL(8, multisig_info()->m);
+    TEST_ASSERT_EQUAL(15, multisig_info()->n);
 }
 
 // One wallet at a time: with replace = false a loaded wallet stays, whatever is scanned.
@@ -413,6 +440,7 @@ int main() {
     RUN_TEST(test_setup_file);
     RUN_TEST(test_setup_file_spellings);
     RUN_TEST(test_setup_file_refused);
+    RUN_TEST(test_setup_file_15_keys);
     RUN_TEST(test_no_replace);
     RUN_TEST(test_export_key);
     return UNITY_END();

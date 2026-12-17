@@ -254,11 +254,13 @@ static bool setup_policy(const char *s, int *m, int *n) {
 }
 
 // `in` as a setup file, written to `out` as a descriptor. MS_NOT_DESCRIPTOR
-// if it isn't one (no Policy line); one with a line without a label is MS_BAD.
+// if it isn't one (no Policy line); one with a line without a label, or with
+// Policy or Format twice, is MS_BAD; one with a label other than Name, Policy,
+// Format, Derivation and fingerprints is MS_UNSUPPORTED.
 static MsResult setup_file(const char *in, char *out, size_t cap) {
     static const char hex[] = "0123456789abcdefABCDEF";
     char path[64] = "", key[120];
-    bool have_path = false, have_policy = false, p2wsh = false, stray = false;
+    bool have_path = false, have_policy = false, have_format = false, p2wsh = false, stray = false, unknown = false;
     int m = 0, n = 0, keys = 0;
     MsResult r = MS_OK;
     size_t o = 0;
@@ -279,13 +281,16 @@ static MsResult setup_file(const char *in, char *out, size_t cap) {
         line = next;
 
         if (label_is(label, label_len, "policy")) {
+            if (have_policy) r = MS_BAD;   // two: which one would the wallet app read?
             char p[32];
             if (value_len >= sizeof(p)) return MS_BAD;
             memcpy(p, value, value_len);
             p[value_len] = 0;
-            if (!setup_policy(p, &m, &n)) r = MS_BAD;
+            if (r == MS_OK && !setup_policy(p, &m, &n)) r = MS_BAD;
             have_policy = true;
         } else if (label_is(label, label_len, "format")) {
+            if (have_format) r = MS_BAD;
+            have_format = true;
             p2wsh = label_is(value, value_len, "p2wsh");
         } else if (label_is(label, label_len, "derivation")) {
             if (!setup_path(value, value_len, path, sizeof(path))) r = MS_BAD;
@@ -298,10 +303,13 @@ static MsResult setup_file(const char *in, char *out, size_t cap) {
             if (o < cap) o += size_t(snprintf(out + o, cap - o, ",[%.8s%s%s]%s/<0;1>/*", label, *path ? "/" : "",
                                               path, key));
             if (o >= cap) r = MS_BAD;
-        }   // Name and other labels say nothing about the keys
+        } else if (!label_is(label, label_len, "name")) {
+            unknown = true;   // something this file format doesn't say: not taken as sortedmulti regardless
+        }
     }
     if (!have_policy) return MS_NOT_DESCRIPTOR;
     if (r == MS_OK && stray) r = MS_BAD;
+    if (r == MS_OK && unknown) r = MS_UNSUPPORTED;
     if (r != MS_OK) return r;
     if (!p2wsh) return MS_NOT_P2WSH;      // P2SH or P2SH-P2WSH; Coldcard takes no Format line as P2SH
     if (n > MS_MAX_KEYS) return MS_UNSUPPORTED;
