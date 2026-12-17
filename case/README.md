@@ -19,7 +19,8 @@ board's four M2 standoffs press into sockets in the posts, where crush ribs
 - `renders/`: engineering views from gcad
 
 ```bash
-gcad check stateless-signer.gasm                 # fit check
+gcad check stateless-signer.gasm                 # fit check, with the kit's camera
+gcad check stateless-signer.gasm --set fd5640=1  # and with the FD5640 from Amazon
 gcad export parts/case.gcad exports/case.stl
 ```
 
@@ -105,7 +106,9 @@ Not every OV5640 module has the same height. The one in Waveshare's -C kit, whic
 its lens sits about 1 mm closer to the floor, 0.35 mm above it. A collar that once carried the bore up towards the
 lens (Ø7.5, 1.05 tall) is gone for that reason: the taller module hit it and the board would not seat.
 
-`board.gcad` (and the demo on `/assemble/`) models the kit's module, the one `/parts` recommends: its back
+`board.gcad` models both modules; a change to the case should pass the fit check with each (the two
+commands at the top), and a new module gets its own switch next to `fd5640`, from its measurements.
+By default, and in the demo on `/assemble/`, it is the kit's module, the one `/parts` recommends: its back
 where it rests on the card slot stays at −10.02, its lens front at −15.92. Measured: 5.90 overall and a 6.96 mm
 square base, so in the 9 mm frame it can sit up to about 0.8 mm off centre; the frame stays that size for the
 8.5 mm FD5640. Estimated from a photo, not measured: base 2.3 tall, round holder and lens 3.6 tall. The holder is about Ø6: the old collar's 5 mm bore was too narrow for it.
