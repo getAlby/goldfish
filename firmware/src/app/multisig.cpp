@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <wally_core.h>
 #include <wally_address.h>
 #include <wally_bip32.h>
@@ -180,6 +181,125 @@ static MsResult inspect(const struct wally_descriptor *d, MsInfo *out, uint32_t 
     return r;
 }
 
+// ------------------------------------------------------------ setup file
+// The multisig setup file Coldcard made and Passport, Keystone, Jade, Bitcoin
+// Safe and Sparrow write too, as text or in a bytes UR:
+//   # comment
+//   Name: MyWallet
+//   Policy: 2 of 3
+//   Format: P2WSH
+//   Derivation: m/48'/0'/0'/2'     (for the keys after it)
+//   0fb882ff: xpub...              (fingerprint: key)
+// Rewritten as wsh(sortedmulti(M,[fp/path]xpub/<0;1>/*,...)) for the checks
+// a descriptor gets.
+
+static bool label_is(const char *s, size_t n, const char *want) {
+    return n == strlen(want) && strncasecmp(s, want, n) == 0;
+}
+
+// m/48'/0'/0'/2' -> 48h/0h/0h/2h ("" for m). False if it isn't a path.
+static bool setup_path(const char *s, size_t n, char *out, size_t cap) {
+    if (!n || (s[0] != 'm' && s[0] != 'M')) return false;
+    size_t o = 0;
+    for (size_t i = 1; i < n; i++) {
+        char c = s[i];
+        if (c == '\'' || c == 'H') c = 'h';
+        bool ok = c == '/' ? i + 1 < n : (c >= '0' && c <= '9') || (c == 'h' && s[i - 1] >= '0' && s[i - 1] <= '9');
+        if (!ok || o + 2 > cap) return false;
+        if (o || c != '/') out[o++] = c;       // without the leading /
+    }
+    out[o] = 0;
+    return n == 1 || s[1] == '/';
+}
+
+// The key as xpub or tpub: Zpub and Vpub (SLIP-132 for P2WSH multisig) rewritten.
+static MsResult setup_key(const char *s, size_t n, char *out, size_t cap) {
+    char in[120];
+    uint8_t ser[BIP32_SERIALIZED_LEN + 4];
+    size_t got = 0;
+    if (n >= sizeof(in)) return MS_BAD;
+    memcpy(in, s, n);
+    in[n] = 0;
+    if (wally_base58_to_bytes(in, BASE58_FLAG_CHECKSUM, ser, sizeof(ser), &got) != WALLY_OK ||
+        got != BIP32_SERIALIZED_LEN)
+        return MS_BAD;
+    uint32_t v = uint32_t(ser[0]) << 24 | uint32_t(ser[1]) << 16 | uint32_t(ser[2]) << 8 | ser[3];
+    if (v == 0x02aa7ed3) v = BIP32_VER_MAIN_PUBLIC;        // Zpub
+    else if (v == 0x02575483) v = BIP32_VER_TEST_PUBLIC;   // Vpub
+    else if (v != BIP32_VER_MAIN_PUBLIC && v != BIP32_VER_TEST_PUBLIC) return MS_UNSUPPORTED;   // Ypub, a private key, ...
+    ser[0] = uint8_t(v >> 24); ser[1] = uint8_t(v >> 16); ser[2] = uint8_t(v >> 8); ser[3] = uint8_t(v);
+    char *b58 = nullptr;
+    if (wally_base58_from_bytes(ser, BIP32_SERIALIZED_LEN, BASE58_FLAG_CHECKSUM, &b58) != WALLY_OK) return MS_BAD;
+    bool fits = strlen(b58) < cap;
+    if (fits) strcpy(out, b58);
+    wally_free_string(b58);
+    return fits ? MS_OK : MS_BAD;
+}
+
+// `in` as a setup file, written to `out` as a descriptor. MS_NOT_DESCRIPTOR
+// if it isn't one: no Policy line, or a line without a label.
+static MsResult setup_file(const char *in, char *out, size_t cap) {
+    static const char hex[] = "0123456789abcdefABCDEF";
+    char path[64] = "", key[120];
+    bool have_path = false, have_policy = false, p2wsh = false;
+    int m = 0, n = 0, keys = 0;
+    MsResult r = MS_OK;
+    size_t o = 0;
+    for (const char *line = in; *line && r == MS_OK;) {
+        const char *end = strchr(line, '\n');
+        if (!end) end = line + strlen(line);
+        const char *next = *end ? end + 1 : end;
+        while (line < end && (*line == ' ' || *line == '\t')) line++;
+        while (end > line && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r')) end--;
+        if (line == end || *line == '#') { line = next; continue; }
+        const char *colon = (const char *)memchr(line, ':', size_t(end - line));
+        if (!colon) return MS_NOT_DESCRIPTOR;
+        const char *label = line, *value = colon + 1;
+        size_t label_len = size_t(colon - line);
+        while (label_len && (label[label_len - 1] == ' ' || label[label_len - 1] == '\t')) label_len--;
+        while (value < end && (*value == ' ' || *value == '\t')) value++;
+        size_t value_len = size_t(end - value);
+        line = next;
+
+        if (label_is(label, label_len, "policy")) {
+            char p[32];
+            int used = 0;
+            if (value_len >= sizeof(p)) return MS_BAD;
+            memcpy(p, value, value_len);
+            p[value_len] = 0;
+            if (!((sscanf(p, "%d of %d%n", &m, &n, &used) == 2 || sscanf(p, "%d/%d%n", &m, &n, &used) == 2) &&
+                  size_t(used) == value_len))
+                r = MS_BAD;
+            have_policy = true;
+        } else if (label_is(label, label_len, "format")) {
+            p2wsh = label_is(value, value_len, "p2wsh");
+        } else if (label_is(label, label_len, "derivation")) {
+            if (!setup_path(value, value_len, path, sizeof(path))) r = MS_BAD;
+            have_path = true;
+        } else if (label_len == 8 && strspn(label, hex) >= 8) {   // a cosigner
+            if (!have_path) { r = MS_NO_ORIGIN; break; }
+            r = setup_key(value, value_len, key, sizeof(key));
+            if (r != MS_OK) break;
+            if (++keys > MS_MAX_KEYS) { r = MS_UNSUPPORTED; break; }
+            if (o < cap) o += size_t(snprintf(out + o, cap - o, ",[%.8s%s%s]%s/<0;1>/*", label, *path ? "/" : "",
+                                              path, key));
+            if (o >= cap) r = MS_BAD;
+        }   // Name and other labels say nothing about the keys
+    }
+    if (!have_policy) return MS_NOT_DESCRIPTOR;
+    if (r != MS_OK) return r;
+    if (!p2wsh) return MS_UNSUPPORTED;      // P2SH or P2SH-P2WSH; Coldcard takes no Format line as P2SH
+    if (n != keys || keys < 1 || m < 1 || m > n) return MS_BAD;
+    // ",[...]..." with the head in front: wsh(sortedmulti(M + keys + ))
+    char head[24];
+    size_t h = size_t(snprintf(head, sizeof(head), "wsh(sortedmulti(%d", m));
+    if (o + h + 3 > cap) return MS_BAD;
+    memmove(out + h, out, o);
+    memcpy(out, head, h);
+    memcpy(out + h + o, "))", 3);
+    return MS_OK;
+}
+
 MsResult multisig_load(const char *text, size_t len, bool replace) {
     static char a[MAX_TEXT], b[MAX_TEXT];
     while (len && (text[0] == ' ' || text[0] == '\n' || text[0] == '\r' || text[0] == '\t')) { text++; len--; }
@@ -192,7 +312,10 @@ MsResult multisig_load(const char *text, size_t len, bool replace) {
         static const char *const others[] = {"sh(", "wpkh(", "pkh(", "tr(", "pk(", "combo(", "multi(", "sortedmulti("};
         for (const char *other : others)
             if (starts_with(a, other)) return MS_UNSUPPORTED;
-        return MS_NOT_DESCRIPTOR;
+        MsResult r = setup_file(a, b, sizeof(b));
+        if (r != MS_OK) return r;
+        len = strlen(b);
+        memcpy(a, b, len + 1);
     }
     if (!wallet_has_seed()) return MS_NOT_OURS;
 

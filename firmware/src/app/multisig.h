@@ -36,6 +36,8 @@ struct MsInfo {
 // With replace = false a loaded one stays: MS_SAME or MS_IN_USE instead, and
 // so does one held for another passphrase (MS_IN_USE).
 // Accepts /<0;1>/*, /{0,1}/* and /0/* (taken as receive, with change at 1).
+// Also takes Coldcard's multisig setup file (Policy:, Format: P2WSH, Derivation:,
+// fingerprint: xpub), read as the descriptor it describes.
 MsResult multisig_load(const char *text, size_t len, bool replace = true);
 // The same from a crypto-output UR's CBOR (BCR-2020-010), as Sparrow shows it.
 MsResult multisig_load_ur_output(const uint8_t *cbor, size_t len, bool replace = true);

@@ -158,6 +158,8 @@ SPELLINGS = {
     "crypto-output": lambda w: ur_single(*w.descriptor_ur()),
     "crypto-output, animated": lambda w: ur_parts(*w.descriptor_ur(), fragment_len=80),
     "bytes, animated": lambda w: ur_parts(*w.descriptor_bytes_ur(), fragment_len=120, skip=1),
+    "setup file": lambda w: w.setup_file(),
+    "setup file, bytes, animated": lambda w: ur_parts(*w.setup_file_bytes_ur(), fragment_len=120),
 }
 
 
