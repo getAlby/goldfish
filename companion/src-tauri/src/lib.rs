@@ -1309,9 +1309,18 @@ pub fn fund_for_demo(wallet: &mut Wallet, sat: u64) {
 
 // ------------------------------------------------------------ QR / UR
 
-/// Fragment length of the animated PSBT: what Sparrow and the e2e tests use,
-/// comfortably inside Goldfish's 240x180 camera view.
-pub const UR_FRAGMENT_LEN: usize = 100;
+/// Fragment length of everything Dove plays for Goldfish's camera (a PSBT,
+/// the multisig descriptor): 25 bytes, which keeps each QR at 33 modules a
+/// side (version 4), easy for its 240x180 view.
+pub const UR_FRAGMENT_LEN: usize = 25;
+/// Longer animations take bigger parts instead of more of them: a cycle
+/// stays about ten seconds, and well inside the 128 parts Goldfish accepts.
+pub const UR_MAX_PARTS: usize = 40;
+
+/// The fragment length for a message of `len` bytes.
+fn fragment_len(len: usize) -> usize {
+    len.div_ceil(UR_MAX_PARTS).max(UR_FRAGMENT_LEN)
+}
 
 fn cbor_bytes(data: &[u8]) -> Vec<u8> {
     let n = data.len();
@@ -1349,18 +1358,14 @@ fn cbor_unbytes(c: &[u8]) -> Res<&[u8]> {
 }
 
 pub fn psbt_encoder(psbt: &Psbt) -> Res<ur::Encoder<'static>> {
-    ur::Encoder::new(&cbor_bytes(&psbt.serialize()), UR_FRAGMENT_LEN, "crypto-psbt").map_err(err)
+    let cbor = cbor_bytes(&psbt.serialize());
+    ur::Encoder::new(&cbor, fragment_len(cbor.len()), "crypto-psbt").map_err(err)
 }
-
-/// Fragment length of the animated descriptor: smaller parts than the
-/// PSBT's (as SeedSigner's medium density), so each QR has 33 modules a
-/// side, not 45, and Goldfish reads it from further off; a 2-of-2's
-/// descriptor is then 11 parts.
-pub const TEXT_FRAGMENT_LEN: usize = 30;
 
 /// Text (a descriptor) as an animated `bytes` UR, which Goldfish reads.
 pub fn text_encoder(text: &str) -> Res<ur::Encoder<'static>> {
-    ur::Encoder::bytes(&cbor_bytes(text.as_bytes()), TEXT_FRAGMENT_LEN).map_err(err)
+    let cbor = cbor_bytes(text.as_bytes());
+    ur::Encoder::bytes(&cbor, fragment_len(cbor.len())).map_err(err)
 }
 
 /// Parts in one cycle of the animation (the pure fragments).
@@ -2153,10 +2158,29 @@ mod tests {
             parts += 1;
         }
         assert_eq!(got.unwrap(), descriptor);
-        assert_eq!(parts, 11);
-        // the PSBT's part size, which Dove used for it before
-        let big = ur::Encoder::bytes(&cbor_bytes(descriptor.as_bytes()), UR_FRAGMENT_LEN).unwrap().next_part().unwrap().to_uppercase();
+        assert_eq!(parts, 13);
+        // 100-byte parts, which Dove used before, made denser QRs
+        let big = ur::Encoder::bytes(&cbor_bytes(descriptor.as_bytes()), 100).unwrap().next_part().unwrap().to_uppercase();
         assert_eq!(qrcode::QrCode::with_error_correction_level(&big, qrcode::EcLevel::L).unwrap().width(), 45);
+
+        // a PSBT plays the same way: 33 modules a side
+        let mut w = abandon_account().wallet().unwrap();
+        fund_for_demo(&mut w, 100_000);
+        let own = w.peek_address(KeychainKind::External, 3).address.to_string();
+        let psbt = build_psbt(&mut w, &own, 30_000, 2.0).unwrap();
+        let mut encoder = psbt_encoder(&psbt).unwrap();
+        let n = encoder.fragment_count();
+        assert!(n > 3 && n <= UR_MAX_PARTS, "{n} parts");
+        for _ in 0..10 * n {
+            let part = encoder.next_part().unwrap().to_uppercase();
+            assert_eq!(qrcode::QrCode::with_error_correction_level(&part, qrcode::EcLevel::L).unwrap().width(), 33);
+        }
+        // a long one takes bigger parts, never more than Goldfish accepts (128, of up to 256 bytes read)
+        for len in [1_200usize, 1_201, 5_000, 10_000] {
+            let parts = len.div_ceil(fragment_len(len));
+            assert!(parts <= UR_MAX_PARTS && fragment_len(len) <= 256, "{len}: {parts} parts of {}", fragment_len(len));
+        }
+        assert_eq!((fragment_len(400), fragment_len(1_000), fragment_len(4_000)), (25, 25, 100));
     }
 
     #[test]

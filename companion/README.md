@@ -324,8 +324,9 @@ must match `ui/`.
   single-sig Scan QR reads the same forms. Tested with what SeedSigner's own
   encoder makes for each (`src-tauri/tests/fixtures/seedsigner_keys.json`),
   not with a SeedSigner yet. "Connect your signers" shows the descriptor for Goldfish's Scan
-  QR (always an animated `bytes` UR in 30-byte parts, 33 modules a side:
-  one QR of even a 2-of-2's descriptor is too dense for Goldfish's camera);
+  QR (always an animated `bytes` UR: one QR of even a 2-of-2's descriptor
+  is too dense for Goldfish's camera; like the PSBT, it plays in 25-byte
+  parts, 33 modules a side, and in bigger parts only when it would pass 40);
   Goldfish keeps it in
   RAM only, so it is connected again whenever it is plugged in. Each
   cosigner's signed PSBT is merged in, and the QR then carries the
