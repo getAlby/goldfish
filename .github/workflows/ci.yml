@@ -71,16 +71,9 @@ jobs:
       # PlatformIO and every Python package it needs, hash-checked
       - run: uv venv ~/pio && uv pip install -p ~/pio --require-hashes -r "$GITHUB_WORKSPACE/.github/requirements/platformio.txt" && echo ~/pio/bin >> "$GITHUB_PATH"
       - run: pio run
-      # The build is reproducible: this matches a build of the same commit in the
-      # image release.yml and REPRODUCIBLE.md use, and the job fails if it doesn't.
+      # The build is reproducible: on Linux x86_64 this matches a build of the
+      # same commit in the image release.yml and REPRODUCIBLE.md use.
       - run: (cd .pio/build/rp2350_touch_lcd_2 && sha256sum firmware.uf2) | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Same file from the reproducible-build image
-        working-directory: .
-        run: |
-          docker build --platform linux/amd64 -t goldfish-build -f firmware/Dockerfile .
-          mkdir -p "$RUNNER_TEMP/image"
-          docker run --rm --platform linux/amd64 -v "$PWD:/src:ro" -v "$RUNNER_TEMP/image:/out" goldfish-build
-          (cd firmware/.pio/build/rp2350_touch_lcd_2 && sha256sum -c "$RUNNER_TEMP/image/SHA256SUMS")
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: firmware

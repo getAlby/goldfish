@@ -3,9 +3,7 @@
 Each [Goldfish release](https://github.com/getAlby/goldfish/releases) has
 `firmware.uf2` and its `SHA256SUMS`. Building the release's tag in the image
 [`firmware/Dockerfile`](firmware/Dockerfile) makes gives a byte-identical
-`firmware.uf2`. The release itself is built in that image by [`release.yml`](.github/workflows/release.yml), and CI builds
-every commit in it too and fails if it gives another file than a plain
-`pio run` on Linux.
+`firmware.uf2`. The release itself is built in that image by [`release.yml`](.github/workflows/release.yml).
 
 So far this has been tried on Linux x86_64. On a Mac with Apple Silicon Docker
 runs the same x86_64 image emulated, and on Windows in WSL2 or Docker Desktop,
