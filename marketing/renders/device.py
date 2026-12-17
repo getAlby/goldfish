@@ -27,7 +27,7 @@ os.makedirs(OUT, exist_ok=True)
 ZB, ZT = -1.80, 0.0                # case bottom / top of the glass (cm)
 GW, GH, GR, GT, GE = 3.71, 5.87, 0.26, 0.11, 0.10  # cover glass on the case rim, top edge radius
 SW, SH, SCY = 3.10, 4.12, 0.139    # active display (240x320), centre y
-CAMY, LENSZ = 0.48, -1.505         # lens centre y, front of the lens
+CAMY, LENSZ = 0.48, -1.592         # lens centre y, front of the lens
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -149,10 +149,10 @@ def device(name, body_color, screen, loc, rot):
     # USB-C receptacle seen through the cutout
     usb_receptacle(name, root)
     # camera lens in the back: an open barrel whose front is the lens front, the glass dome level with it
-    bpy.ops.mesh.primitive_cylinder_add(radius=0.3, depth=0.12, vertices=96, end_fill_type='NOTHING', location=(0, CAMY, LENSZ + 0.06))
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.25, depth=0.12, vertices=96, end_fill_type='NOTHING', location=(0, CAMY, LENSZ + 0.06))
     barrel = bpy.context.object; barrel.parent = root; barrel.data.materials.append(m_dark)
     bpy.ops.object.shade_smooth()
-    bpy.ops.mesh.primitive_circle_add(radius=0.3, vertices=96, fill_type='NGON', location=(0, CAMY, LENSZ + 0.115))
+    bpy.ops.mesh.primitive_circle_add(radius=0.25, vertices=96, fill_type='NGON', location=(0, CAMY, LENSZ + 0.115))
     back = bpy.context.object; back.parent = root; back.data.materials.append(m_dark)
     bpy.ops.mesh.primitive_uv_sphere_add(radius=0.2, segments=64, ring_count=32, location=(0, CAMY, LENSZ + 0.06))
     lens = bpy.context.object; lens.scale = (1, 1, 0.3); lens.parent = root
