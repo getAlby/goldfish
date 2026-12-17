@@ -324,8 +324,23 @@ MsResult multisig_load(const char *text, size_t len, bool replace) {
     memcpy(a, text, len);
     a[len] = 0;
     if (strlen(a) != len) return MS_NOT_DESCRIPTOR;
+    static const char *const others[] = {"sh(", "wpkh(", "pkh(", "tr(", "pk(", "combo(", "multi(", "sortedmulti("};
+    // Comment lines before a descriptor, as Bitcoin Safe's "Coldcard" export
+    // writes one, are dropped. A setup file keeps its own.
+    const char *rest = a;
+    while (*rest == '#') {
+        const char *nl = strchr(rest, '\n');
+        if (!nl) break;
+        rest = nl + 1;
+        while (*rest == ' ' || *rest == '\n' || *rest == '\r' || *rest == '\t') rest++;
+    }
+    bool descriptor_next = starts_with(rest, "wsh(");
+    for (const char *other : others) descriptor_next = descriptor_next || starts_with(rest, other);
+    if (rest != a && descriptor_next) {
+        len = strlen(rest);
+        memmove(a, rest, len + 1);
+    }
     if (!starts_with(a, "wsh(")) {
-        static const char *const others[] = {"sh(", "wpkh(", "pkh(", "tr(", "pk(", "combo(", "multi(", "sortedmulti("};
         for (const char *other : others)
             if (starts_with(a, other)) return MS_UNSUPPORTED;
         MsResult r = setup_file(a, b, sizeof(b));

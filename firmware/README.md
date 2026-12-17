@@ -401,7 +401,8 @@ can name any cosigner keys next to ours:
   other wallet apps export too (`Policy: 2 of 3`, `Format: P2WSH`,
   `Derivation: m/48'/0'/0'/2'`, then `fingerprint: xpub` per key; `Zpub`/`Vpub`
   read too), is taken the same ways, as plain text or in a `bytes` UR, and
-  checked as the descriptor it describes. `/<0;1>/*`, `/{0,1}/*` and `/0/*` are all read as
+  checked as the descriptor it describes. Comment lines (`# ...`) before a
+  descriptor are skipped, as in a "Coldcard" descriptor export. `/<0;1>/*`, `/{0,1}/*` and `/0/*` are all read as
   receive 0, change 1, and so is a `crypto-output` key with no children, the way
   Sparrow shows it (pick UR, not BBQr). A checksum, if there is one, must be right
 - The seed must really be one of the keys: the key at the origin path the
@@ -523,7 +524,7 @@ pio test -e test
 - Multisig descriptor: SeedSigner's native segwit 2-of-3 test wallet, with
   addresses and a witness script worked out by embit; the three spellings of
   the chains, a `crypto-output` UR made with urtypes (also cut short at every
-  byte) and one shown by Sparrow 2.5.2 (keys without children), the Coldcard-style setup file (its spellings, Vpub keys, and P2SH, a wrong count or no Derivation refused), bad checksum, unsupported forms, nesting deeper than `wsh(sortedmulti(`, keys without origin or with fingerprint
+  byte) and one shown by Sparrow 2.5.2 (keys without children), a descriptor after comment lines, the Coldcard-style setup file (its spellings, Vpub keys, and P2SH, a wrong count or no Derivation refused), bad checksum, unsupported forms, nesting deeper than `wsh(sortedmulti(`, keys without origin or with fingerprint
   `00000000`, a seed that isn't a cosigner, our
   fingerprint on someone else's key, and a changed passphrase
 - Multisig PSBT: that wallet's test input with change, a self-transfer and a

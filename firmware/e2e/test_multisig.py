@@ -158,6 +158,7 @@ SPELLINGS = {
     "crypto-output": lambda w: ur_single(*w.descriptor_ur()),
     "crypto-output, animated": lambda w: ur_parts(*w.descriptor_ur(), fragment_len=80),
     "bytes, animated": lambda w: ur_parts(*w.descriptor_bytes_ur(), fragment_len=120, skip=1),
+    "text after a comment": lambda w: "# Coldcard descriptor export of wallet: MyWallet\n" + w.descriptor("0"),
     "setup file": lambda w: w.setup_file(),
     "setup file, bytes, animated": lambda w: ur_parts(*w.setup_file_bytes_ur(), fragment_len=120),
 }

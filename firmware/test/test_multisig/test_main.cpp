@@ -110,7 +110,14 @@ void test_spellings() {
     }
     multisig_clear();
     TEST_ASSERT_EQUAL(MS_OK, load("  " + replace_all(no_checksum(), "h/", "'/") + "\n"));
+    expect_address(MS_ADDR_CHANGE_4, 1, 4);    // After comment lines, as Bitcoin Safe's "Coldcard" export: receive chain only, with its checksum.
+    multisig_clear();
+    TEST_ASSERT_EQUAL(MS_OK, load("# Coldcard descriptor export of wallet: MyWallet\n" + no_checksum()));
     expect_address(MS_ADDR_CHANGE_4, 1, 4);
+    multisig_clear();
+    TEST_ASSERT_EQUAL(MS_UNSUPPORTED, load("# a note\n#\nsh(" + no_checksum() + ")"));
+    TEST_ASSERT_EQUAL(MS_BAD, load("# a note\n" + std::string(MS_DESCRIPTOR).substr(0, 40)));
+    TEST_ASSERT_EQUAL(MS_NOT_DESCRIPTOR, load("# only a comment"));
 }
 
 void test_bad_checksum() {
