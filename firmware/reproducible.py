@@ -3,13 +3,14 @@
 
   reproducible.py fetch <toolchain.sha256>   fetch the archives PlatformIO takes
                                              by URL, checked against that file
-  reproducible.py build [<tag or commit>]    build the board firmware
+  reproducible.py build [<tag>]              build the board firmware
 
-build clones the checkout mounted at /src into /build, so only committed files
-count (no line endings, owner or uncommitted change of the checkout can reach
-the build), checks out the tag or commit given (default: the checkout's HEAD),
-builds it as release.yml does and prints the SHA-256 of firmware.uf2. With a
-directory mounted at /out, firmware.uf2 and SHA256SUMS are copied there.
+build clones the checkout mounted at /src into /build and builds the commit the
+checkout has checked out. Only committed files count: no line endings, owner or
+uncommitted change of the checkout can reach the build. It prints the SHA-256
+of firmware.uf2; with a tag given, it fails unless the firmware shows that
+version. With a directory mounted at /out, firmware.uf2 and SHA256SUMS are
+copied there.
 See REPRODUCIBLE.md.
 """
 import glob
@@ -24,7 +25,6 @@ import urllib.request
 # PlatformIO's download cache, keyed by sha1 of the URL: PlatformIO installs a
 # file it finds here instead of downloading it again.
 DOWNLOADS = os.path.expanduser("~/.platformio/.cache/downloads")
-IMAGE_REQUIREMENTS = "/opt/goldfish/platformio.txt"
 SRC, BUILD, OUT = "/src", "/build", "/out"
 
 
@@ -61,7 +61,7 @@ def fetch(path):
         if os.path.exists(file) and sha256(file) == digest:
             continue
         print("Fetching " + url, flush=True)
-        with urllib.request.urlopen(url) as r, open(file + ".part", "wb") as f:
+        with urllib.request.urlopen(url, timeout=60) as r, open(file + ".part", "wb") as f:
             shutil.copyfileobj(r, f)
         got = sha256(file + ".part")
         if got != digest:
@@ -70,24 +70,14 @@ def fetch(path):
         os.replace(file + ".part", file)
 
 
-def build(ref):
+def build(tag):
     if not os.path.isdir(os.path.join(SRC, ".git")):
         fail("mount a git clone of the repository at /src (-v \"$PWD:/src:ro\"); "
              "a git worktree's .git points outside the mount")
-    ref = ref or git("rev-parse", "HEAD", cwd=SRC)
+    commit = git("rev-parse", "HEAD", cwd=SRC)
     shutil.rmtree(BUILD, ignore_errors=True)
     subprocess.check_call(["git", "clone", "-q", "--no-hardlinks", "--no-checkout", SRC, BUILD])
-    try:
-        commit = git("rev-parse", "--verify", ref + "^{commit}")
-    except subprocess.CalledProcessError:
-        fail("no tag or commit %s in the checkout at /src (git fetch --tags?)" % ref)
     git("-c", "advice.detachedHead=false", "checkout", "-q", "--detach", commit)
-
-    # PlatformIO comes with the image, so it has to be the one this commit pins.
-    reqs = os.path.join(BUILD, ".github/requirements/platformio.txt")
-    if not os.path.exists(reqs) or open(reqs).read() != open(IMAGE_REQUIREMENTS).read():
-        fail("%s pins another PlatformIO than this image: build the image from the "
-             "same commit (docker build ... at %s)" % (ref, ref))
 
     fw = os.path.join(BUILD, "firmware")
     fetch(os.path.join(fw, "toolchain.sha256"))
@@ -103,9 +93,8 @@ def build(ref):
 
     version_h = open(os.path.join(fw, "include/version.h")).read()
     version = version_h.split('FW_VERSION "')[1].split('"')[0]
-    tags = git("tag", "--points-at", commit, "--list", "v*").split()
-    if tags and version not in tags:
-        fail("the firmware shows %s, expected the tag %s" % (version, " or ".join(tags)))
+    if tag and version != tag:
+        fail("the firmware shows %s, expected %s" % (version, tag))
 
     uf2 = os.path.join(fw, ".pio/build/rp2350_touch_lcd_2/firmware.uf2")
     digest = sha256(uf2)

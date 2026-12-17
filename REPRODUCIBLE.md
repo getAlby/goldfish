@@ -38,34 +38,25 @@ On Linux, macOS, or Windows in WSL2 (recommended on Windows):
 
 ```bash
 git clone https://github.com/getAlby/goldfish && cd goldfish
+git checkout vX.Y.Z
 docker build --platform linux/amd64 -t goldfish-build -f firmware/Dockerfile .
-docker run --rm --platform linux/amd64 -v "$PWD:/src:ro" goldfish-build v0.5.2
+docker run --rm --platform linux/amd64 -v "$PWD:/src:ro" goldfish-build vX.Y.Z
 ```
 
-Put the release you're checking in place of `v0.5.2`. It ends with:
-
-```
-Commit:   d5b9841105ceee2048628ed34c22e06d6b7cd9da
-Version:  v0.5.2
-SHA-256:  97d5023c8ee2a36f8e7ce7a3c376343d5daae9f66d4397e9fa294d36b5a916a7  firmware.uf2
-```
+Put the release you're checking in place of `vX.Y.Z`. It ends with the commit,
+the version the firmware shows (the tag) and the SHA-256 of `firmware.uf2`.
+Releases before the `Dockerfile` was added (v0.5.2 and earlier) can't be
+checked this way.
 
 In PowerShell with Docker Desktop, the same commands work with `${PWD}` in
 place of `$PWD`.
 
 The container doesn't build your checkout's files: it clones the checkout into
-itself and checks out the tag there. So the checkout's line endings
+itself and builds the commit you checked out. So the checkout's line endings
 (`core.autocrlf` on Windows), its owner and any uncommitted change can't reach
-the build, and the firmware's version is the tag, not `unknown` or `v0.5.2+`.
-Mount a plain `git clone`, not a `git worktree` (its `.git` points outside the
-mount). To keep the file, also mount a folder at `/out`:
+the build. Mount a plain `git clone`, not a `git worktree` (its `.git` points
+outside the mount). To keep the file, also mount a folder at `/out`:
 `-v "$PWD/out:/out"` puts `firmware.uf2` and `SHA256SUMS` there.
-
-Build the image from `master` (or a later commit), and build any release with
-it. If the release pins another PlatformIO than the image (`.github/requirements/platformio.txt`),
-the build stops and says so: then build the image from the release's own
-tag. Releases made before the `Dockerfile` was added (v0.5.2 and earlier)
-build with `master`'s image.
 
 ## Compare
 
@@ -78,9 +69,8 @@ place.
 
 Check that:
 
-- `Version:` is the tag, exactly (not a commit hash, `unknown` or a `+` at the
-  end)
-- `Commit:` is the tag's commit on GitHub
+- `Commit:` is the tag's commit on GitHub (`git checkout` the tag before
+  `docker build`)
 - you ran both commands with `--platform linux/amd64`
 
 Then [open an issue](https://github.com/getAlby/goldfish/issues/new) with both
@@ -91,7 +81,6 @@ hashes, the tag, your computer and system, and the build's output.
 | Input | Pinned by | Where |
 |---|---|---|
 | Base image (Debian, Python 3.12) | digest | [`firmware/Dockerfile`](firmware/Dockerfile) |
-| git, from Debian | the snapshot date the base image was made from | [`firmware/Dockerfile`](firmware/Dockerfile) |
 | PlatformIO and its Python packages | version and hash | [`.github/requirements/platformio.txt`](.github/requirements/platformio.txt) |
 | Toolchain (GCC, pioasm, picotool), LVGL | SHA-256 of the archive | [`firmware/toolchain.sha256`](firmware/toolchain.sha256) |
 | Raspberry Pi platform, which pins the Arduino core | commit | [`firmware/platformio.ini`](firmware/platformio.ini) |
@@ -109,8 +98,9 @@ build pins, installed in its own Python environment (not your distribution's
 package: `apt install platformio` is too old to run):
 
 ```bash
+git checkout vX.Y.Z
 python3 -m venv ~/pio && ~/pio/bin/pip install --require-hashes -r .github/requirements/platformio.txt
-git checkout v0.5.2 && cd firmware && ~/pio/bin/pio run && sha256sum .pio/build/rp2350_touch_lcd_2/firmware.uf2
+cd firmware && ~/pio/bin/pio run && sha256sum .pio/build/rp2350_touch_lcd_2/firmware.uf2
 ```
 
 Build on a clean checkout: an uncommitted change adds `+` to the version and so
