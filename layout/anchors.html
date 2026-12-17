@@ -9,11 +9,17 @@ document.querySelectorAll('[id][data-anchor]').forEach((h) => {
   b.addEventListener('click', async () => {
     const url = new URL('#' + h.id, location.href);
     history.replaceState(null, '', url);
-    try { await navigator.clipboard.writeText(url.href); } catch { return; }   // the address bar has it either way
-    b.classList.add('done'); b.title = 'Copied'; b.innerHTML = TICK;
+    let copied = true;
+    try { await navigator.clipboard.writeText(url.href); } catch { copied = false; }   // the address bar has it either way
+    b.classList.add('done'); b.title = copied ? 'Copied' : 'Link in the address bar'; if (copied) b.innerHTML = TICK;
     setTimeout(() => { b.classList.remove('done'); b.title = 'Copy link'; b.innerHTML = LINK; }, 2000);
   });
-  h.append(' ', b);
+  // the heading's last word and the button in one unbreakable piece, so the button never wraps onto a line alone
+  const tail = document.createElement('span'), t = h.lastChild;
+  tail.className = 'anchor-tail';
+  if (t && t.nodeType === Node.TEXT_NODE) { const i = t.data.trimEnd().search(/\S+$/); if (i >= 0) tail.append(t.splitText(i)); }
+  tail.append(' ', b);
+  h.append(tail);
 });
 }
 </script>
