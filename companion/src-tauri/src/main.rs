@@ -1294,7 +1294,7 @@ mod tests {
         assert_eq!(seen, 18);
         // one for mainnet, one for testnet
         assert_eq!(kept.len(), 2, "{kept:?}");
-        assert!(kept.contains("[73c5da0a/84'/0'/0']zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs"));
+        assert!(kept.contains("[73c5da0a/84h/0h/0h]xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V"));
         // a multisig key scanned there says what it is, once whole
         let scan = scans.iter().find(|s| s["multisig"] == true && s["name"].as_str().unwrap().starts_with("UrXpub")).unwrap();
         let (mut app, mut texts) = (App::default(), TextScanner::default());
