@@ -15,9 +15,13 @@ small release PR before pushing the tag.
 
 ## 0.4.0 · 18 December 2026
 
-Pick your webcam, pay from a QR code, and set up a wallet with a SeedSigner
-next to your Goldfish.
+Labels for your payments, pick your webcam, pay from a QR code, and set up a
+wallet with a SeedSigner next to your Goldfish.
 
+- **Labels** on payments, addresses and coins: name a payment in Activity, an
+  address on Receive, or a transaction on Send. Import and export them in
+  Settings → Labels as a BIP-329 file, the format Sparrow and other wallets
+  share.
 - **Scanning with more than one camera**: when your computer has several, a
   picker under the preview lets you choose, and Dove remembers it.
 - **Sending** can start from a QR code: tap **Scan QR** next to **To** and hold
@@ -28,6 +32,7 @@ next to your Goldfish.
   Sparrow.
 - **Broadcasting on a custom signet** like Mutinynet goes straight to your
   server, instead of to signet's peers that can't take the payment.
+- **Fee rates** read `₿/vB`, like every other amount in Dove and on Goldfish.
 - **Buttons, checkboxes and fields** have a cleaner look, with icons in place
   of text characters.
 
