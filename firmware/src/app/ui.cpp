@@ -2095,11 +2095,12 @@ static void last_ok_fill() {
 
 // The 12 | 24 switch in the top bar: the length can change at any word and
 // the words entered stay (a backup's first words are the same either way).
-// Back to 12 from word 13 or later goes to word 12; the words after it go.
+// Back to 12 from word 13 or later goes to word 12, and the words after it
+// stay too, so a tap by mistake is undone by tapping 24 (load_words takes
+// the first 12 and wipes the rest).
 static void words_length_cb(lv_event_t *) {
     new_words = new_words == 12 ? 24 : 12;
     if (word_n > new_words - 1) word_n = new_words - 1;
-    if (word_have > new_words) word_have = new_words;
     if (word_is_last()) last_ok_fill();
     word_recall();
     ui_goto(UI_ENTER_WORDS);

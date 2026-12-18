@@ -124,7 +124,8 @@ A tap brings the screen back at the set brightness and presses nothing.
 
 Enter words restores from a words backup: type each word. It starts at 12;
 a 12 | 24 switch right of the title changes the length on any word and keeps
-the words entered (back to 12 past word 12 goes to word 12). The keyboard
+the words entered (back to 12 past word 12 goes to word 12 and keeps the
+words after it, so switching back to 24 brings them back). The keyboard
 only offers letters that lead to a word and, on the last word, only words
 with a valid checksum. The seed loads right away. Back shows
 the word entered on the screen before, to accept again or change, and going

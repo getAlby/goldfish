@@ -509,7 +509,8 @@ def test_signed_qr_size_too_coarse_says_so(dev):
 def test_24_words_by_hand(dev):
     """Enter words starts at 12; the 12 | 24 switch in the top bar changes the
     length at any word and keeps the words entered. Back to 12 past word 12
-    goes to word 12. A 24-word seed loads like any other."""
+    goes to word 12 and keeps the words after it, so 24 again brings them
+    back. A 24-word seed loads like any other."""
     words = ("zoo " * 23 + "vote").split()
     field = lambda: next(t for t in dev.texts() if t.endswith("_"))
     dev.tap("Enter words")
@@ -522,8 +523,10 @@ def test_24_words_by_hand(dev):
     dev.tap("12")
     assert "Word 12 of 12" in dev.text()
     dev.tap("24")
-    assert "Word 12 of 24" in dev.text() and field() == "zoo_"   # recalled: kept to word 12
-    type_words(dev, " ".join(words[11:]))
+    assert "Word 12 of 24" in dev.text() and field() == "zoo_"
+    dev.tap("zoo")
+    assert "Word 13 of 24" in dev.text() and field() == "zoo_"   # words 13-14 survived the tap on 12
+    type_words(dev, " ".join(words[12:]))
     assert dev.screen == "WALLET"
     assert fingerprint_on_screen(dev) == Seed(" ".join(words)).fingerprint
 
