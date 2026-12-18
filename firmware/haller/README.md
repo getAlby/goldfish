@@ -52,6 +52,7 @@ All paths are relative to `firmware/`.
 | `haller/selftest/` | self test of the networks, shared by the computer, QEMU and board builds; `expected.txt` holds its hashes |
 | `src/haller_selftest/`, env `haller_selftest` | the self test as a board program |
 | `haller/tests/` | tests run on a computer |
+| `haller/comparison/` | a script that runs Goldfish's word reader and Haller-2 lite on the same pictures ([README](comparison/README.md)) |
 
 **Why a copy and not a submodule or a subtree**: Goldfish builds with PlatformIO from its own tree, and the engine
 lives in a subdirectory of a much larger repository (a fork of SeedSigner). A plain copy keeps the firmware build
