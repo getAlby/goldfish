@@ -257,7 +257,7 @@ if want("a"):   # desk: reviewing a transaction, laptop showing the QR behind
     world((0.75, 0.72, 0.68, 1), 0.5)
     ground(linen_mat())
     laptop((1.5, 25, 0), math.radians(-4))
-    dev = device("dev_a", GRAPHITE, "7_psbt_overview", (0, 0, UP), (0, 0, math.radians(12)))
+    dev = device("dev_a", SIGNAL, "7_psbt_overview", (0, 0, UP), (0, 0, math.radians(12)))
     usb_cable(dev, [(-4, -9), (-11, -12), (-22, -11)])
     area("window", (-45, -20, 40), 40, 70000, (1.0, 0.96, 0.9))
     area("fill", (40, -35, 25), 25, 9000, (0.9, 0.95, 1.0))
@@ -269,7 +269,7 @@ if want("b"):   # flat lay on slate: device, written word backup, cable
     clear_scene()
     world((0.5, 0.5, 0.52, 1), 0.4)
     ground(slate_mat())
-    dev = device("dev_b", BONE, "4_seed_menu", (-3.2, 0.4, UP), (0, 0, math.radians(-6)))
+    dev = device("dev_b", SIGNAL, "4_seed_menu", (-3.2, 0.4, UP), (0, 0, math.radians(-6)))
     usb_cable(dev, [(-4.5, -9), (-1, -13), (6, -12), (14, -15)])
     seed_card((4.6, 1.6, 0), math.radians(9))
     area("key", (-25, 20, 50), 35, 60000, (1.0, 0.97, 0.92))
@@ -291,7 +291,7 @@ if want("d"):   # writing the new seed's words onto the card
     clear_scene()
     world((0.75, 0.72, 0.68, 1), 0.5)
     ground(linen_mat())
-    device("dev_d", BONE, "18_backup_words", (-3.0, 0.6, UP), (0, 0, math.radians(-7)))
+    device("dev_d", SIGNAL, "18_backup_words", (-3.0, 0.6, UP), (0, 0, math.radians(-7)))
     seed_card((3.6, -0.8, 0), math.radians(6), "word_card_partial.png")
     area("window", (-40, -10, 35), 35, 60000, (1.0, 0.96, 0.9))
     area("rim", (25, 35, 20), 20, 14000, (0.9, 0.95, 1.0))
@@ -345,15 +345,15 @@ def kit_case(loc, rz, color):
 
 
 def kit_camera(loc, rz):
-    """OV5640 module: a small lens block on its flat amber ribbon."""
+    """The kit's OV5640 module (DC-5M21-5640-803-V1): a square base, a round lens holder on top, on its flat amber ribbon."""
     root = bpy.data.objects.new("kit_cam", None)
     link(root)
-    rounded_box("kc_flex", 0.75, 2.6, 0.02, 0.05, 0.0, mat("flex", (0.55, 0.28, 0.04, 1), rough=0.35), root, (0, -1.5, 0.01))
-    rounded_box("kc_block", 0.85, 0.85, 0.42, 0.06, 0.02, mat("cam_block", (0.015, 0.015, 0.015, 1), rough=0.6), root, (0, 0, 0.23))
-    bpy.ops.mesh.primitive_cylinder_add(radius=0.3, depth=0.14, vertices=96, location=(0, 0, 0.51))
+    rounded_box("kc_flex", 0.6, 2.6, 0.02, 0.05, 0.0, mat("flex", (0.55, 0.28, 0.04, 1), rough=0.35), root, (0, -1.5, 0.01))
+    rounded_box("kc_block", 0.696, 0.696, 0.23, 0.04, 0.02, mat("cam_block", (0.015, 0.015, 0.015, 1), rough=0.6), root, (0, 0, 0.125))
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.3, depth=0.36, vertices=96, location=(0, 0, 0.42))
     barrel = bpy.context.object; barrel.parent = root; barrel.data.materials.append(m_dark)
     bpy.ops.object.shade_smooth()
-    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.2, segments=64, ring_count=32, location=(0, 0, 0.58))
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.17, segments=64, ring_count=32, location=(0, 0, 0.60))
     lens = bpy.context.object; lens.scale = (1, 1, 0.3); lens.parent = root
     lens.data.materials.append(m_lens); bpy.ops.object.shade_smooth()
     root.location = loc; root.rotation_euler = (0, 0, rz)

@@ -4,7 +4,7 @@
 The repo's pages hold only markers, each replaced by its part:
 
   <!-- layout:header -->   layout/header.html
-  <!-- layout:footer -->   layout/footer.html
+  <!-- layout:footer -->   layout/footer.html, then layout/anchors.html on pages with anchors=True (a link button on headings with data-anchor)
   /* layout:css */         layout/layout.css (inside the page's <style>)
 
 `python3 layout/sync.py <site>` fills them in a copy of the site laid out as deployed
@@ -25,17 +25,26 @@ NOTE = "Goldfish is open source. Don't trust, verify."
 # page -> where it is in the nav ("here"), and the footer's note
 PAGES = {
     "landing":   dict(root="", here=None, note=NOTE),
+    "404":       dict(root="/", here=None, note=NOTE),   # landing/404.html, served for any missing address: links from the root
     "changelog": dict(here="changelog", note=NOTE),
     "wallet":    dict(here="wallet", note=NOTE),
-    "parts":     dict(here=None, note=NOTE),
+    "parts":     dict(here=None, note=NOTE, help=True, anchors=True),   # the one page whose footer opens with "Need help?" (help.html), and whose headings get link buttons (anchors.html)
     "flasher":   dict(here=None, note="The firmware is copied from this page to the board. Nothing is uploaded."),
     "contribute": dict(here=None, note="Pictures stay in this page until you download them. Nothing is uploaded."),
     "assemble":  dict(here=None, note=NOTE),
     "cards":     dict(here=None, note="Save this page and print it offline."),
     "start":     dict(here=None, note=NOTE),
     "metal":     dict(here=None, note=NOTE),
+    "workshop":  dict(here=None, note=NOTE),
+    "hands-on":  dict(here=None, note=NOTE),
     "compare":   dict(here=None, note=NOTE),
     "compare/seedsigner": dict(root="../../", here=None, note=NOTE),
+    "compare/seedsigner-esp32": dict(root="../../", here=None, note=NOTE),
+    "compare/specter-diy": dict(root="../../", here=None, note=NOTE),
+    "compare/krux": dict(root="../../", here=None, note=NOTE),
+    "compare/kern": dict(root="../../", here=None, note=NOTE),
+    "compare/kiss": dict(root="../../", here=None, note=NOTE),
+    "compare/jade-diy": dict(root="../../", here=None, note=NOTE),
 }
 
 MARKERS = ["<!-- layout:header -->", "<!-- layout:footer -->", "/* layout:css */"]
@@ -46,7 +55,7 @@ GITHUB = "https://github.com/getAlby/goldfish"
 
 def nav_links(root, here):
     """The nav's links, then the same ones as the rows of the phone's menu (layout.css shows one or the other)."""
-    pages = [("How it works", f"{root}#how", None), ("Build one", f"{root}#build", None),
+    pages = [("How it works", f"{root}#how", None), ("Build one", f"{root}parts/", None),
              ("Wallet", "./" if here == "wallet" else f"{root}wallet/", "wallet"),
              ("Blog", f"{root}blog/", "blog")]
     lines, rows = [], []
@@ -72,23 +81,36 @@ def render(cfg):
     header = header.replace("{{brand_href}}", root or "#").replace("{{links}}", links).replace("{{menu}}", rows)
     header += "\n" + re.sub(r"<!--.*?-->\s*", "", (LAYOUT / "analytics.html").read_text(), flags=re.S).strip()
     footer = (LAYOUT / "footer.html").read_text().strip()
+    footer = footer.replace("{{help}}", (LAYOUT / "help.html").read_text() if cfg.get("help") else "")
+    footer = footer.replace("{{mark}}", mark).replace("{{brand_href}}", root or "#")
     footer = footer.replace("{{root}}", root).replace("{{note}}", cfg["note"])
+    if cfg.get("anchors"):
+        footer += "\n" + (LAYOUT / "anchors.html").read_text().strip()   # the headings' link buttons
     css = (LAYOUT / "layout.css").read_text().strip()
     return [header, footer, css]
 
 
+def where(page):
+    """A page's file in the repo, and where it is served in the site."""
+    if page == "landing":
+        return "landing/index.html", "index.html"
+    if page == "404":
+        return "landing/404.html", "404.html"
+    return f"{page}/index.html", f"{page}/index.html"
+
+
 def main():
     if sys.argv[1:] == ["--check"]:
-        bad = [p for p in PAGES
-               if not all((ROOT / p / "index.html").read_text().count(m) == 1 for m in MARKERS)]
+        bad = [where(p)[0] for p in PAGES
+               if not all((ROOT / where(p)[0]).read_text().count(m) == 1 for m in MARKERS)]
         if bad:
-            sys.exit("Needs each layout marker once: " + ", ".join(f"{p}/index.html" for p in bad))
+            sys.exit("Needs each layout marker once: " + ", ".join(bad))
         return
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     site = pathlib.Path(sys.argv[1])
     for page, cfg in PAGES.items():
-        path = site / "index.html" if page == "landing" else site / page / "index.html"
+        path = site / where(page)[1]
         text = path.read_text()
         for marker, body in zip(MARKERS, render(cfg)):
             if text.count(marker) != 1:

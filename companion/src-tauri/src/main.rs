@@ -42,6 +42,12 @@ struct Settings {
     /// tested the wallet's scripts, so it goes on from there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     node_scan: Option<node::NodeScan>,
+    /// The camera picked under the preview (a `list_cameras` device).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    camera: Option<String>,
+    /// Labels on the wallet's transactions, addresses and coins (BIP-329).
+    #[serde(default, skip_serializing_if = "Labels::is_empty")]
+    labels: Labels,
 }
 
 /// Move the wallet's changes since the last call into the saved settings.
@@ -135,6 +141,10 @@ struct App {
     locked: bool,
     /// kept while the app runs, to lock the settings again on each save
     password: Option<SecretString>,
+    /// the label for the transaction on screen (its txid, the label, and
+    /// the txid it replaces on Speed up): saved once it's broadcast, so a
+    /// send that's never sent leaves no label behind
+    pending_label: Option<(String, String, Option<String>)>,
     /// the checked firmware.uf2, waiting for the board's drive
     firmware: Option<Vec<u8>>,
     /// set to stop the p2p sync running now
@@ -171,7 +181,10 @@ fn link_account(app: &mut App, account: Account) -> Res<Overview> {
     unlocked(app)?;
     let wallet = account.wallet()?;
     let saved = account.saved.clone();
-    let overview = overview(&account, &wallet);
+    if app.settings.key.as_ref() != Some(&account.saved) {
+        app.settings.labels = Labels::default();
+    }
+    let overview = overview(&account, &wallet, &app.settings.labels);
     (app.account, app.wallet) = (Some(account), Some(wallet));
     (app.unsigned, app.encoder, app.signed) = (None, None, None);
     app.scanner = PsbtScanner::default();
@@ -205,25 +218,21 @@ struct ShowWallet {
     kind: String,
     fingerprints: Vec<String>,
     first_address: String,
-    /// a static QR when the descriptor fits one Goldfish reads easily,
-    /// otherwise None and the page plays `next_wallet_frame`
-    qr: Option<String>,
 }
 
-/// Longer descriptors go as an animated `bytes` UR, which Goldfish also reads.
-const STATIC_DESCRIPTOR_MAX: usize = 500;
-
 /// The multisig descriptor for Goldfish's Scan QR, so it can check
-/// transactions and change against the wallet.
+/// transactions and change against the wallet. The page plays it with
+/// `next_wallet_frame` as an animated `crypto-output` UR, which Goldfish and
+/// SeedSigner both read: even a 2-of-2's descriptor
+/// in one QR is too dense for Goldfish's camera.
 #[tauri::command]
 fn wallet_descriptor(state: State<Shared>) -> Res<ShowWallet> {
     let mut app = state.lock().unwrap();
     let (a, w) = loaded(&mut app)?;
     let a = a.clone();
     let first_address = w.peek_address(KeychainKind::External, 0).address.to_string();
-    let qr = if a.descriptor.len() <= STATIC_DESCRIPTOR_MAX { Some(qr_svg(&a.descriptor)?) } else { None };
-    app.wallet_encoder = if qr.is_none() { Some(text_encoder(&a.descriptor)?) } else { None };
-    Ok(ShowWallet { descriptor: a.descriptor.clone(), kind: a.kind(), fingerprints: a.fingerprints.clone(), first_address, qr })
+    app.wallet_encoder = Some(output_encoder(&a.descriptor)?);
+    Ok(ShowWallet { descriptor: a.descriptor.clone(), kind: a.kind(), fingerprints: a.fingerprints.clone(), first_address })
 }
 
 /// Multisig backup, saved at `path`: the descriptor as a text file, or the
@@ -286,7 +295,7 @@ struct Startup {
 
 fn startup_of(app: &App) -> Startup {
     let wallet = match (&app.account, &app.wallet) {
-        (Some(a), Some(w)) => Some(overview(a, w)),
+        (Some(a), Some(w)) => Some(overview(a, w, &app.settings.labels)),
         _ => None,
     };
     Startup {
@@ -359,6 +368,7 @@ fn forget_wallet(handle: AppHandle, state: State<Shared>) -> Res<()> {
         stop_sync(&app);
         (app.account, app.wallet, app.unsigned, app.encoder, app.signed) = (None, None, None, None, None);
         (app.settings.key, app.settings.receive_index, app.settings.birthday) = (None, None, None);
+        app.settings.labels = Labels::default();
         (app.settings.chain, app.settings.node_scan) = (None, None);
         app.settings.new_wallet = false;
     }
@@ -380,10 +390,11 @@ struct ServerCheck {
 /// block headers); its built-in Tor is started, so a Tor problem shows now.
 #[tauri::command(async)]
 fn set_server(url: String, proxy: String, decoys: bool, waits: bool, handle: AppHandle, state: State<Shared>) -> Res<ServerCheck> {
-    let server = ServerConfig { url: url.trim().into(), proxy: proxy.trim().into(), decoys, waits };
+    let mut server = ServerConfig { url: url.trim().into(), proxy: proxy.trim().into(), decoys, waits, custom_signet: false };
     let network = state.lock().unwrap().account.as_ref().map(|a| a.network).unwrap_or(bdk_wallet::bitcoin::Network::Signet);
     let backend = server.connect(network)?;
     backend.check_network(network)?;
+    server.custom_signet = backend.custom_signet()?;
     let check = match &backend {
         Backend::P2p(p) => ServerCheck { rates: None, about: p.describe()? },
         Backend::Node(n) => ServerCheck { rates: Some(n.fee_rates()?), about: Some(n.describe()?) },
@@ -592,8 +603,9 @@ fn sync_holding(handle: &AppHandle, state: &State<Shared>, stop: &std::sync::Arc
             return Err(p2p::STOPPED.into());
         }
         app.settings.new_wallet = false;
-        let (a, w) = loaded(&mut app)?;
-        overview(a, w)
+        loaded(&mut app)?;
+        let App { account, wallet, settings, .. } = &*app;
+        overview(account.as_ref().unwrap(), wallet.as_ref().unwrap(), &settings.labels)
     };
     save_settings(handle)?;
     Ok(overview)
@@ -665,6 +677,7 @@ struct Receive {
     qr: String,
     /// false once GAP_LIMIT addresses are waiting unused
     more: bool,
+    label: Option<String>,
 }
 
 /// Show the address `pick` chooses, saving how far addresses have been
@@ -677,7 +690,8 @@ fn show_receive(handle: AppHandle, state: State<Shared>, pick: fn(&mut Wallet) -
         let more = unused_in_a_row(w) < GAP_LIMIT;
         let address = info.address.to_string();
         // The QR is what Goldfish's Scan QR reads to verify the address is its own.
-        let receive = Receive { qr: qr_svg(&address)?, address, index: info.index, more };
+        let label = app.settings.labels.get("addr", &address).map(str::to_string);
+        let receive = Receive { qr: qr_svg(&address)?, address, index: info.index, more, label };
         let grew = app.settings.receive_index < Some(info.index);
         if grew {
             app.settings.receive_index = Some(info.index);
@@ -703,18 +717,68 @@ fn new_receive_address(handle: AppHandle, state: State<Shared>) -> Res<Receive> 
 /// The coins Send can pick from.
 #[tauri::command]
 fn list_coins(state: State<Shared>) -> Res<Vec<Coin>> {
-    let mut app = state.lock().unwrap();
-    let (_, w) = loaded(&mut app)?;
-    Ok(coins(w))
+    let app = state.lock().unwrap();
+    let App { wallet, settings, .. } = &*app;
+    let w = wallet.as_ref().ok_or("no wallet yet: scan Goldfish's Connect wallet QR")?;
+    Ok(coins(w, &settings.labels))
 }
 
-/// `amount_sat` none sends everything (of `coins`, or of the wallet).
+/// Label a transaction, address or coin (`kind` `tx`, `addr` or `output`);
+/// an empty label takes it off.
+#[tauri::command(async)]
+fn set_label(kind: String, reference: String, label: String, handle: AppHandle, state: State<Shared>) -> Res<()> {
+    {
+        let mut app = state.lock().unwrap();
+        unlocked(&app)?;
+        loaded(&mut app)?;
+        app.settings.labels.set(&kind, &reference, &label)?;
+    }
+    save_settings(&handle)
+}
+
+/// The wallet's labels as a BIP-329 file, for Sparrow and other wallets.
 #[tauri::command]
-fn create_send(to: String, amount_sat: Option<u64>, sat_per_vb: f64, coins: Vec<String>, state: State<Shared>) -> Res<Review> {
+fn export_labels(path: String, state: State<Shared>) -> Res<()> {
+    let text = state.lock().unwrap().settings.labels.export();
+    std::fs::write(with_extension(path, "jsonl"), text).map_err(|e| format!("Couldn't save the file: {e}"))
+}
+
+/// Take in a BIP-329 file: how many labels came in, and the wallet with them.
+#[tauri::command(async)]
+fn import_labels(path: String, handle: AppHandle, state: State<Shared>) -> Res<(usize, Overview)> {
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("Couldn't open the file: {e}"))?;
+    let got = {
+        let mut app = state.lock().unwrap();
+        unlocked(&app)?;
+        loaded(&mut app)?;
+        let descriptor = app.account.as_ref().unwrap().descriptor.clone();
+        let count = app.settings.labels.import(&text, Some(&descriptor))?;
+        let App { account, wallet, settings, .. } = &*app;
+        (count, overview(account.as_ref().unwrap(), wallet.as_ref().unwrap(), &settings.labels))
+    };
+    save_settings(&handle)?;
+    Ok(got)
+}
+
+/// A QR scanned or a link pasted into Send's To: the address and any amount it asks for.
+#[tauri::command]
+fn payment_request(text: String, state: State<Shared>) -> Res<PaymentRequest> {
+    let mut app = state.lock().unwrap();
+    let (_, w) = loaded(&mut app)?;
+    parse_payment(&text, w.network())
+}
+
+/// `amount_sat` none sends everything (of `coins`, or of the wallet);
+/// `label` goes on the transaction once it's broadcast.
+#[tauri::command]
+fn create_send(to: String, amount_sat: Option<u64>, sat_per_vb: f64, coins: Vec<String>, label: String, state: State<Shared>) -> Res<Review> {
     let mut app = state.lock().unwrap();
     let (_, w) = loaded(&mut app)?;
     let psbt = build_spend(w, &to, amount_sat, sat_per_vb, &coins)?;
-    to_sign(&mut app, psbt)
+    let review = to_sign(&mut app, psbt)?;
+    let label = label.trim().to_string();
+    app.pending_label = Some((review.txid.clone(), label, None)).filter(|p| !p.1.is_empty());
+    Ok(review)
 }
 
 /// Replace pending `txid` with the same payment at `sat_per_vb` (RBF).
@@ -723,7 +787,11 @@ fn create_bump(txid: String, sat_per_vb: f64, state: State<Shared>) -> Res<Revie
     let mut app = state.lock().unwrap();
     let (_, w) = loaded(&mut app)?;
     let psbt = build_bump(w, &txid, sat_per_vb)?;
-    to_sign(&mut app, psbt)
+    let review = to_sign(&mut app, psbt)?;
+    // the replacement keeps the label of the payment it replaces
+    let label = app.settings.labels.get("tx", &txid).map(str::to_string);
+    app.pending_label = label.map(|l| (review.txid.clone(), l, Some(txid)));
+    Ok(review)
 }
 
 /// Make `psbt` the transaction on screen for Goldfish to sign.
@@ -736,6 +804,7 @@ fn to_sign(app: &mut App, psbt: Psbt) -> Res<Review> {
     app.encoder = Some(encoder);
     app.scanner = PsbtScanner::default();
     app.signed = None;
+    app.pending_label = None;
     app.sigs = Signatures { needed: app.account.as_ref().map(|a| a.threshold).unwrap_or(1), ..Default::default() };
     // start Tor while the PSBT goes to the signer and back, so Broadcast
     // doesn't wait for it; only once a payment is on the way, not for
@@ -873,11 +942,24 @@ fn open_psbt(path: String, state: State<Shared>) -> ScanEvent {
     }
 }
 
-/// `mode` "key": Goldfish's Connect wallet QR (emits "key" with the wallet).
+/// One QR of the single-sig key scan: Goldfish's Connect wallet key, or a
+/// key the way SeedSigner shows it, which may come in parts (None until
+/// whole). Then the wallet it links, or why not.
+fn scan_key(app: &mut App, texts: &mut TextScanner, text: &str) -> Option<Res<Overview>> {
+    match texts.receive(text) {
+        Ok(Some(whole)) => Some(link(app, &whole)),
+        Ok(None) => None,
+        Err(e) => Some(Err(e)),
+    }
+}
+
+/// `mode` "key": Goldfish's Connect wallet QR, or SeedSigner's key
+/// (emits "key" with the wallet).
 /// `mode` "psbt": the signed transaction (emits "scan" with progress).
 #[tauri::command(async)]
 fn scan_start(mode: String, handle: AppHandle, state: State<Shared>) -> Res<()> {
-    let device = std::env::var("GOLDFISH_CAMERA").unwrap_or_else(|_| companion::camera::DEFAULT_DEVICE.into());
+    let picked = state.lock().unwrap().settings.camera.clone();
+    let device = camera_to_open(picked, &companion::camera::list_cameras());
     let gen = {
         let mut app = state.lock().unwrap();
         app.scan_gen += 1;
@@ -902,7 +984,14 @@ fn scan_start(mode: String, handle: AppHandle, state: State<Shared>) -> Res<()> 
                     }
                     true
                 }
-                Ok(None) | Err(_) => false,   // more parts to come, or a damaged one: keep looking
+                Ok(None) => false, // more parts to come, or a damaged one: keep looking
+                Err(e) => {
+                    // read whole, but not a key or descriptor: say so and keep looking
+                    if shared.lock().unwrap().scan_gen == gen {
+                        let _ = h.emit("scan", ScanEvent { error: Some(e), ..Default::default() });
+                    }
+                    false
+                }
             };
         }
         if mode == "key" {
@@ -911,7 +1000,11 @@ fn scan_start(mode: String, handle: AppHandle, state: State<Shared>) -> Res<()> 
                 if app.scan_gen != gen {
                     return true;
                 }
-                link(&mut app, &text)
+                // a key in parts (SeedSigner's) isn't whole yet: keep looking
+                match scan_key(&mut app, &mut texts, &text) {
+                    Some(linked) => linked,
+                    None => return false,
+                }
             };
             let linked = linked.and_then(|ov| save_settings(&h).map(|_| ov));
             return match linked {
@@ -956,6 +1049,42 @@ fn scan_start(mode: String, handle: AppHandle, state: State<Shared>) -> Res<()> 
     Ok(())
 }
 
+#[derive(Serialize)]
+struct Cameras {
+    cameras: Vec<companion::camera::CameraChoice>,
+    current: String,
+}
+
+/// Which camera a scan opens: the one picked under the preview while it's
+/// plugged in, else GOLDFISH_CAMERA, else the default if it gives a
+/// picture, else the first that does. An empty list (macOS before it may
+/// use the camera) says nothing about what's plugged in.
+fn camera_to_open(picked: Option<String>, list: &[companion::camera::CameraChoice]) -> String {
+    use companion::camera::DEFAULT_DEVICE;
+    let listed = |d: &str| list.is_empty() || list.iter().any(|c| c.device == d);
+    picked
+        .filter(|p| listed(p))
+        .or_else(|| std::env::var("GOLDFISH_CAMERA").ok())
+        .or_else(|| listed(DEFAULT_DEVICE).then(|| DEFAULT_DEVICE.into()))
+        .or_else(|| list.first().map(|c| c.device.clone()))
+        .unwrap_or_else(|| DEFAULT_DEVICE.into())
+}
+
+/// The cameras to pick from under the preview, and the one a scan opens.
+#[tauri::command(async)]
+fn list_cameras(state: State<Shared>) -> Cameras {
+    let cameras = companion::camera::list_cameras();
+    let picked = state.lock().unwrap().settings.camera.clone();
+    Cameras { current: camera_to_open(picked, &cameras), cameras }
+}
+
+/// Remember the camera picked under the preview, for the next scans too.
+#[tauri::command(async)]
+fn set_camera(device: String, handle: AppHandle, state: State<Shared>) -> Res<()> {
+    state.lock().unwrap().settings.camera = Some(device);
+    save_settings(&handle)
+}
+
 #[tauri::command(async)]
 fn scan_stop(state: State<Shared>) {
     // Take it out first: the camera thread locks the state, so it can't be
@@ -986,14 +1115,15 @@ fn own_socks(app: &App) -> Option<std::net::SocketAddr> {
 
 /// A broadcast goes to peers, not to the server, even your own: a node
 /// relays it from its own IP address unless it runs over Tor (Umbrel's
-/// doesn't by default). Not for regtest, whose peers are only local.
+/// doesn't by default). Not for regtest, whose peers are only local, nor a
+/// custom signet like Mutinynet, whose peers aren't the ones Dove knows.
 fn to_peers(app: &App) -> bool {
-    app.wallet.as_ref().is_some_and(|w| w.network() != bdk_wallet::bitcoin::Network::Regtest)
+    !app.settings.server.custom_signet && app.wallet.as_ref().is_some_and(|w| w.network() != bdk_wallet::bitcoin::Network::Regtest)
 }
 
 /// How Broadcast will send, for the Signed screen: "tor" (once Tor is up;
 /// at once if it already is), "proxy" (your own SOCKS5 proxy) or "server"
-/// (regtest: the server gets it itself).
+/// (regtest or a custom signet: the server gets it itself).
 #[tauri::command(async)]
 fn tor_ready(state: State<Shared>) -> Res<&'static str> {
     {
@@ -1050,6 +1180,12 @@ fn broadcast_signed(via: String, handle: AppHandle, state: State<Shared>) -> Res
     if ours {
         app.signed = None;
         app.unsigned = None;
+    }
+    if let Some((id, label, replaces)) = app.pending_label.take_if(|p| p.0 == txid.to_string()) {
+        let _ = app.settings.labels.set("tx", &id, &label);
+        if let Some(old) = replaces {
+            let _ = app.settings.labels.set("tx", &old, "");
+        }
     }
     keep_changes(&mut app);
     drop(app);
@@ -1130,6 +1266,10 @@ fn main() {
             receive_address,
             new_receive_address,
             list_coins,
+            set_label,
+            export_labels,
+            import_labels,
+            payment_request,
             create_send,
             next_frame,
             scan_text,
@@ -1138,6 +1278,8 @@ fn main() {
             open_psbt,
             scan_start,
             scan_stop,
+            list_cameras,
+            set_camera,
             tor_ready,
             signed_hex,
             broadcast_signed,
@@ -1161,6 +1303,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn camera_to_open_prefers_a_plugged_in_pick() {
+        use companion::camera::{CameraChoice, DEFAULT_DEVICE};
+        if std::env::var("GOLDFISH_CAMERA").is_ok() {
+            return;
+        }
+        let cam = |d: &str| CameraChoice { device: d.into(), name: d.into() };
+        let list = [cam("/dev/video2"), cam("/dev/video4")];
+        assert_eq!(camera_to_open(Some("/dev/video4".into()), &list), "/dev/video4");
+        // unplugged, and no default in the list: the first that gives a picture
+        assert_eq!(camera_to_open(Some("/dev/video9".into()), &list), "/dev/video2");
+        assert_eq!(camera_to_open(None, &[cam(DEFAULT_DEVICE), cam("/dev/video2")]), DEFAULT_DEVICE);
+        // nothing listed (macOS before permission): the pick stands
+        assert_eq!(camera_to_open(Some("1".into()), &[]), "1");
+        assert_eq!(camera_to_open(None, &[]), DEFAULT_DEVICE);
+    }
+
+    #[test]
     fn dates_parse_to_midnight_utc() {
         assert_eq!(parse_date("2017-08-24"), Ok(1_503_532_800));
         assert_eq!(parse_date("2024-02-29"), Ok(1_709_164_800));
@@ -1168,6 +1327,58 @@ mod tests {
         for bad in ["", "2024", "2024-13-01", "24-01-01", "2024-01-xx", "1999-01-01"] {
             assert!(parse_date(bad).is_err(), "{bad}");
         }
+    }
+
+    /// The single-sig Scan QR with SeedSigner's own key QRs (the fixture of
+    /// lib.rs's test): every part before the last links nothing and says
+    /// nothing, then the wallet is linked.
+    #[test]
+    fn the_key_scan_links_seedsigners_single_sig_key_in_every_form() {
+        let scans: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("../tests/fixtures/seedsigner_keys.json")).unwrap();
+        let mut seen = 0;
+        // what Dove keeps for the key: the same text however SeedSigner showed it
+        let mut kept = std::collections::BTreeSet::new();
+        for scan in scans.iter().filter(|s| s["multisig"] == false) {
+            let name = scan["name"].as_str().unwrap();
+            let mut app = App::default();
+            let mut texts = TextScanner::default();
+            let mut linked = None;
+            for part in scan["parts"].as_array().unwrap() {
+                linked = scan_key(&mut app, &mut texts, part.as_str().unwrap());
+                if linked.is_some() {
+                    break;
+                }
+                assert!(app.account.is_none(), "{name}");
+            }
+            linked.unwrap_or_else(|| panic!("{name}: never whole")).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let account = app.account.as_ref().unwrap();
+            let coin = if scan["testnet"] == true { "1h" } else { "0h" };
+            assert!(account.descriptor.starts_with(&format!("wpkh([73c5da0a/84h/{coin}/0h]")), "{name}: {}", account.descriptor);
+            assert!(!account.is_multisig(), "{name}");
+            kept.insert(app.settings.key.clone().unwrap());
+            seen += 1;
+        }
+        assert_eq!(seen, 18);
+        // one for mainnet, one for testnet
+        assert_eq!(kept.len(), 2, "{kept:?}");
+        assert!(kept.contains("[73c5da0a/84h/0h/0h]xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V"));
+        // a multisig key scanned there says what it is, once whole
+        let scan = scans.iter().find(|s| s["multisig"] == true && s["name"].as_str().unwrap().starts_with("UrXpub")).unwrap();
+        let (mut app, mut texts) = (App::default(), TextScanner::default());
+        let said = scan["parts"].as_array().unwrap().iter().find_map(|p| scan_key(&mut app, &mut texts, p.as_str().unwrap()));
+        assert!(said.unwrap().err().unwrap().contains("multisig key"));
+        assert!(app.account.is_none());
+        // then the single-sig key, in as many parts, on the same scan: that one is linked,
+        // not the multisig key answered again
+        let parts = scan["parts"].as_array().unwrap().len();
+        let next = scans
+            .iter()
+            .find(|s| s["multisig"] == false && s["testnet"] == scan["testnet"] && s["name"].as_str().unwrap().starts_with("UrXpub") && s["parts"].as_array().unwrap().len() == parts)
+            .unwrap();
+        let linked = next["parts"].as_array().unwrap().iter().find_map(|p| scan_key(&mut app, &mut texts, p.as_str().unwrap()));
+        assert!(linked.unwrap().is_ok());
+        assert!(app.account.as_ref().unwrap().descriptor.starts_with("wpkh([73c5da0a/84h/"));
     }
 
     #[test]

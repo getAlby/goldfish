@@ -685,10 +685,43 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
         // Two starts closer than a word is wide are one column: on a card with
         // printed row numbers a word starts at its number where the two touch
         // and at its first letter where they don't. Columns are a word apart.
-        int kc = 0;
+        // A word's width here is the words' own, without the row numbers that
+        // stand apart (narrower than two letters): on a list numbered to 24,
+        // a third of the pieces are numbers, and they'd make it too short.
+        int kc = 0, nw = 0;
+        for (int i = 0; i < page->n; i++) {
+            float ww = page->words[i].u1 - page->words[i].u0;
+            if (ww >= 2 * mh) st[nw++] = ww;
+        }
+        qsort(st, nw, sizeof(float), cmp_float);
+        const float word_w = nw ? st[nw / 2] : mw;
         for (int c = 0; c < nc; c++)
-            if (!kc || cs[c] - cs[kc - 1] >= 0.6f * mw) cs[kc++] = cs[c];
+            if (!kc || cs[c] - cs[kc - 1] >= 0.6f * word_w) cs[kc++] = cs[c];
         nc = kc;
+        // A start where only row numbers start ("10." to "24." printed apart
+        // from their words, too far to be joined in front): every piece there
+        // is narrower than two letters and has its word on the same row at the
+        // next start. That's one column with its numbers, not two.
+        for (int c = 0; c + 1 < nc; c++) {
+            int pieces = 0, numbers = 0;
+            for (int i = 0; i < page->n; i++) {
+                const PageWord &a = page->words[i];
+                if (a.unsure || a.edge || fabsf(a.u0 - cs[c]) > tol) continue;
+                pieces++;
+                if (a.u1 - a.u0 >= 2 * mh) continue;
+                for (int j = 0; j < page->n; j++) {
+                    const PageWord &b = page->words[j];
+                    if (j == i || fabsf(b.u0 - cs[c + 1]) > tol || b.u0 < a.u1 || b.u0 - a.u1 > 2 * mh) continue;
+                    if (fminf(a.v1, b.v1) - fmaxf(a.v0, b.v0) < 0.4f * fminf(a.v1 - a.v0, b.v1 - b.v0)) continue;
+                    numbers++;
+                    break;
+                }
+            }
+            if (pieces >= 2 && numbers == pieces) {
+                for (int k = c + 1; k + 1 < nc; k++) cs[k] = cs[k + 1];
+                nc--;
+            }
+        }
         // where a column's words usually end: the median right edge of those
         // that start in it (not only at its start: with printed row numbers,
         // what starts exactly there may be mostly the short pieces)
@@ -729,7 +762,7 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
                     on_row = j != i && q.u0 <= cs[pw.column] + tol && q.u0 >= cs[pw.column] - tol &&
                              fminf(q.v1, pw.v1) - fmaxf(q.v0, pw.v0) > 0.4f * fminf(q.v1 - q.v0, pw.v1 - pw.v0);
                 }
-                if (!on_row) pw.column = nc + i;
+                if (!on_row) { pw.column = nc + i; pw.apart = true; }
             }
             page->words[kept++] = pw;
         }
@@ -1249,3 +1282,33 @@ void page_corners(const Page *page, int i, float xy[8]) {
     }
 }
 
+int page_fit_slots(const Page *page, const uint8_t *pieces, const bool *ok, int n, int want, bool *keep) {
+    int can = 0;
+    for (int i = 0; i < n; i++) {
+        const PageWord &w = page->words[pieces[i]];
+        keep[i] = true;
+        can += w.apart || (!ok[i] && !w.guessed);
+    }
+    int extra = n - want;
+    // more than 16 slots may be a 24-word page that was taken for 12 (few
+    // words found): its unread pieces are words, not extras
+    if (extra <= 0 || can < extra || (want == 12 && n > 16)) return n;
+    // what goes first: unread and set apart, unread, then read and set apart
+    auto rank = [&](int i) {
+        const PageWord &w = page->words[pieces[i]];
+        return ok[i] ? 2 : w.apart ? 0 : 1;
+    };
+    for (; extra > 0; extra--) {
+        int drop = -1;
+        for (int i = 0; i < n; i++) {
+            const PageWord &w = page->words[pieces[i]];
+            if (!keep[i] || (!w.apart && (ok[i] || w.guessed))) continue;
+            if (drop < 0) { drop = i; continue; }
+            const PageWord &d = page->words[pieces[drop]];
+            int ri = rank(i), rd = rank(drop);
+            if (ri != rd ? ri < rd : w.u1 - w.u0 < d.u1 - d.u0) drop = i;
+        }
+        keep[drop] = false;
+    }
+    return want;
+}
