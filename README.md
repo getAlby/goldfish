@@ -48,7 +48,7 @@ the website has [a prompt to hand your own coding agent](https://goldfish.getalb
 
 1. Scan your written words (12 or 24): hold the paper
    still in front of the camera, then check each word the device read
-   against it. Or type the words; a SeedQR scans too. The device shows
+   against it (block capitals read best). Or type the words; a SeedQR scans too. The device shows
    the seed's fingerprint so you can match it with your wallet. New seed
    makes a seed from dice rolls, coin flips or words you draw (the last
    word from coin flips), warns when the rolls or flips look made up
@@ -71,7 +71,8 @@ the website has [a prompt to hand your own coding agent](https://goldfish.getalb
    words, a Standard SeedQR for a phone wallet, or a Compact one for a
    signing device.
 6. Multisig: in Wallet options, Show my key gives this seed's key for a new
-   wallet; Load multisig takes the wallet's descriptor QR to check on the
+   wallet; Load multisig takes the wallet's descriptor QR (or a Coldcard-style
+   multisig setup file) to check on the
    device. Then sign that wallet's transactions as one of its cosigners
    (native segwit `wsh(sortedmulti)`).
 

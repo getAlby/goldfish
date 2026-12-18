@@ -315,10 +315,24 @@ must match `ui/`.
     and sending still go through the node. Settings and the sync card say which.
   - Not yet: other script types.
 - Multisig: link from the wallet's descriptor (`<0;1>`, `{0,1}` or `0`
-  children, checksum checked when present) or from the cosigners' keys plus
-  the signatures needed; Goldfish's key from Multisig -> Show public key (`Vpub`) is
-  one of them. "Connect your signers" shows the descriptor for Goldfish's Scan
-  QR (a text QR, or an animated `bytes` UR when long); Goldfish keeps it in
+  children, checksum checked when present, kept in its order) or from the
+  cosigners' keys plus the signatures needed (listed in the descriptor in
+  Sparrow's order, by each one's first receive key, so both apps show the
+  same text and checksum whatever order the keys were added in); Goldfish's key from Multisig -> Show public key (`Vpub`) is
+  one of them, and Scan a key or descriptor also reads a key the ways
+  SeedSigner shows it for Export Xpub: a `crypto-account` UR, in parts or
+  as one QR, the key's text (`[fingerprint/48'/0'/0'/2']Zpub…`) in one QR, or that text in `p1of3 …` pieces (Specter legacy); each lands in the list spelled the same,
+  `[fingerprint/48h/0h/0h/2h]xpub…`. The
+  single-sig Scan QR reads the same forms. Tested with what SeedSigner's own
+  encoder makes for each (`src-tauri/tests/fixtures/seedsigner_keys.json`),
+  and a new multisig was set up with a Goldfish and a SeedSigner. "Connect your signers" shows the descriptor for Goldfish's Scan
+  QR, and for SeedSigner's (always an animated `crypto-output` UR, written
+  as Sparrow writes it, without children: one QR of even a 2-of-2's
+  descriptor is too dense for Goldfish's camera, and SeedSigner doesn't take
+  a descriptor as a `bytes` UR; like the PSBT, it plays in 25-byte parts, 33
+  modules a side, and in bigger parts, up to the 256 bytes Goldfish reads,
+  only when it would pass 40; scanned with a Goldfish and a SeedSigner);
+  Goldfish keeps it in
   RAM only, so it is connected again whenever it is plugged in. Each
   cosigner's signed PSBT is merged in, and the QR then carries the
   signatures so far for the next one; Broadcast once enough have signed.
@@ -382,7 +396,7 @@ must match `ui/`.
 |---|---|
 | core: wallet logic, no UI (BDK, Electrum and Esplora, descriptors, PSBTs, UR codec, QR rendering) | `src-tauri/src/lib.rs` |
 | firmware update: GitHub release download, SHA256SUMS and UF2 checks, the RP2350 drive (tests inside) | `src-tauri/src/firmware.rs` |
-| app: Tauri commands, webcam QR reader (V4L2 on Linux, nokhwa on macOS and Windows; MJPEG at 1280x720 or YUYV at 640x480, read with rxing, a port of ZXing, the reader Sparrow uses; in Rust because WebKitGTK's `getUserMedia` is unreliable; scanning Goldfish's screen on Linux it turns autofocus off, sets a short exposure, steps the focus to where most frames read and starts there next time, and puts the camera's settings back after), the page (plain HTML/JS, no build step) | `src-tauri/src/main.rs`, `src-tauri/src/camera.rs`, `ui/` |
+| app: Tauri commands, webcam QR reader (a picker under the preview when there is more than one camera, remembered; V4L2 on Linux, nokhwa on macOS and Windows; MJPEG at 1280x720 or YUYV at 640x480, read with rxing, a port of ZXing, the reader Sparrow uses; in Rust because WebKitGTK's `getUserMedia` is unreliable; scanning Goldfish's screen on Linux it turns autofocus off, sets a short exposure, steps the focus to where most frames read and starts there next time, and puts the camera's settings back after), the page (plain HTML/JS, no build step) | `src-tauri/src/main.rs`, `src-tauri/src/camera.rs`, `ui/` |
 | tests for core | `#[cfg(test)]` in `lib.rs` |
 | e2e: round trips with the firmware simulator, over QR codes both ways | `e2e/`, driving `src-tauri/src/bin/cli.rs` |
 
@@ -405,7 +419,7 @@ friends) and libclang (the V4L2 bindings are generated at build time).
 
 ```bash
 cd src-tauri
-cargo run                 # the app; GOLDFISH_CAMERA=/dev/video2 for another camera (a number on macOS and Windows)
+cargo run                 # the app; with more than one camera, pick one under the preview (GOLDFISH_CAMERA=/dev/video2, or a number on macOS and Windows, sets the default)
 cargo test                # logic tests; the regtest ones need bitcoind and bitcoin-cli on PATH
 cd .. && uv run --with-requirements ../firmware/e2e/requirements.txt pytest e2e   # with the simulator
 ```
