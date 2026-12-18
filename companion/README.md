@@ -250,13 +250,16 @@ must match `ui/`.
   an incoming payment shows once it is in a block. Fee suggestions are
   what the last three blocks paid on average, at least 0.1 sat/vB. Each sync, broadcast and fee
   lookup runs only for as long as it needs.
-- Your own Bitcoin Core over its RPC (`src/node.rs`), pruned or not, with
-  no Electrum, Esplora or Core wallet in between (nothing is imported, the
-  node never rescans): `bitcoind://127.0.0.1:8332`, logging in with the
-  node's cookie file (the default data folder for the key's network, or
-  `?cookie=/path/.cookie`) or `bitcoind://user:password@host:port`. The
-  node needs `server=1`. The node itself is always reached directly, at any
-  address, never over Tor (so not at an .onion); Use Tor covers the other
+- Your own Bitcoin Core or RBitcoin over its RPC (`src/node.rs`), pruned or
+  not, with no Electrum, Esplora or node wallet in between (nothing is
+  imported, the node never rescans). For Core, use
+  `bitcoind://127.0.0.1:8332` with its default cookie, add
+  `?cookie=/path/.cookie`, or use `bitcoind://user:password@host:port`.
+  For RBitcoin, use `bitcoind://host:port?token=HEX` with contents of its
+  `rpc.token` file (Bearer authentication). Core needs `server=1`;
+  RBitcoin needs its TCP RPC listener enabled. RPC uses plain HTTP, so
+  use a trusted network or secure tunnel for a remote node. The node
+  itself is always reached directly, never over Tor; Use Tor covers the other
   peers it needs. Where `p2p://` treats your node as a peer (no
   login; its filters only with `peerblockfilters=1`, else other peers'),
   `bitcoind://` uses its filter index with `blockfilterindex=1` alone,

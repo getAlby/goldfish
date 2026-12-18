@@ -268,12 +268,12 @@ enum Filters {
 
 struct Rpc {
     url: String,
-    auth: String,
+    auth_header: String,
 }
 
-/// `bitcoind://[user:password@]host[:port][?cookie=/path/to/.cookie]`. With
-/// no user, the cookie file: given, or in the default data folder for
-/// `network`.
+/// `bitcoind://[user:password@]host[:port][?cookie=/path|token=HEX]`.
+/// Bitcoin Core uses Basic authentication; RBitcoin accepts a Bearer token.
+/// Without credentials, reads Bitcoin Core's default cookie for `network`.
 pub fn parse_url(url: &str, network: Network) -> Res<(String, String)> {
     let rest = url.strip_prefix("bitcoind://").ok_or("a node's address starts with bitcoind://")?;
     let (rest, query) = rest.split_once('?').map(|(r, q)| (r, Some(q))).unwrap_or((rest, None));
@@ -285,12 +285,24 @@ pub fn parse_url(url: &str, network: Network) -> Res<(String, String)> {
     let has_port = hostport.rsplit_once(':').is_some_and(|(_, p)| p.chars().all(|c| c.is_ascii_digit())) && !hostport.ends_with(']');
     let hostport = if has_port { hostport.to_string() } else { format!("{hostport}:{}", default_port(network)) };
     let cookie = query.and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("cookie=")));
-    let userpass = match (creds, cookie) {
-        (Some(c), _) => c.to_string(),
-        (None, Some(path)) => read_cookie(std::path::Path::new(path))?,
-        (None, None) => read_cookie(&default_cookie(network)?)?,
+    let token = query.and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("token=")));
+    if token.is_some() && (creds.is_some() || cookie.is_some()) {
+        return Err("use either an RPC token or a user/password or cookie, not both".into());
+    }
+    let auth_header = if let Some(token) = token {
+        if token.is_empty() || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("the RPC token must be a nonempty hex string".into());
+        }
+        format!("Bearer {token}")
+    } else {
+        let userpass = match (creds, cookie) {
+            (Some(c), _) => c.to_string(),
+            (None, Some(path)) => read_cookie(std::path::Path::new(path))?,
+            (None, None) => read_cookie(&default_cookie(network)?)?,
+        };
+        format!("Basic {}", B64.encode(userpass))
     };
-    Ok((format!("http://{hostport}/"), userpass))
+    Ok((format!("http://{hostport}/"), auth_header))
 }
 
 /// The chain's usual peer-to-peer port.
@@ -357,14 +369,14 @@ struct RpcError {
 impl Rpc {
     fn post(&self, body: &Value) -> Res<Value> {
         let resp = minreq::post(&self.url)
-            .with_header("Authorization", format!("Basic {}", B64.encode(&self.auth)))
+            .with_header("Authorization", &self.auth_header)
             .with_header("Content-Type", "application/json")
             .with_timeout(RPC_TIMEOUT_S)
             .with_body(body.to_string())
             .send()
-            .map_err(|e| format!("Can't reach your node at {} ({e}). Is bitcoind running with server=1?", self.url))?;
+            .map_err(|e| format!("Can't reach your node at {} ({e}). Is its RPC listener running?", self.url))?;
         match resp.status_code {
-            401 | 403 => return Err("Your node refused the login: check the cookie file, or the user and password".into()),
+            401 | 403 => return Err("Your node refused the login: check the RPC token, cookie file, or user and password".into()),
             _ => {}
         }
         serde_json::from_slice(resp.as_bytes()).map_err(|e| format!("the node's answer isn't JSON-RPC (HTTP {}): {e}", resp.status_code))
@@ -491,18 +503,18 @@ impl Node {
         }
     }
 
-    /// Your Bitcoin Core over its RPC (`bitcoind://`). `proxy` is how other
+    /// Your Bitcoin Core or RBitcoin over RPC (`bitcoind://`). `proxy` is how other
     /// peers are reached (see [`peers_of`]); the node itself always directly.
     pub fn connect(url: &str, proxy: &str, network: Network) -> Res<Node> {
-        let (url, auth) = parse_url(url, network)?;
-        Ok(Node { rpc: Some(Rpc { url, auth }), ..Node::blank(peers_of(proxy)?, proxy) })
+        let (url, auth_header) = parse_url(url, network)?;
+        Ok(Node { rpc: Some(Rpc { url, auth_header }), ..Node::blank(peers_of(proxy)?, proxy) })
     }
 
     /// A node whose filters and pruned blocks come from `peers`, directly, at
     /// once (one of them enough for filters). Not private: for tests.
     pub fn with_direct_peers(url: &str, network: Network, peers: Vec<String>) -> Res<Node> {
-        let (url, auth) = parse_url(url, network)?;
-        Ok(Node { rpc: Some(Rpc { url, auth }), decoys: 1, filter_peers: 1, ..Node::blank(Peers::Direct(peers), "") })
+        let (url, auth_header) = parse_url(url, network)?;
+        Ok(Node { rpc: Some(Rpc { url, auth_header }), decoys: 1, filter_peers: 1, ..Node::blank(Peers::Direct(peers), "") })
     }
 
     /// A sync from peers alone, no RPC ([`crate::p2p`]): the block hashes
@@ -3732,7 +3744,7 @@ mod tests {
     #[test]
     fn node_urls() {
         let (url, auth) = parse_url("bitcoind://alice:pw@127.0.0.1:18443", Network::Regtest).unwrap();
-        assert_eq!((url.as_str(), auth.as_str()), ("http://127.0.0.1:18443/", "alice:pw"));
+        assert_eq!((url.as_str(), auth.as_str()), ("http://127.0.0.1:18443/", "Basic YWxpY2U6cHc="));
         let (url, _) = parse_url("bitcoind://u:p@node.local", Network::Bitcoin).unwrap();
         assert_eq!(url, "http://node.local:8332/");
         let (url, _) = parse_url("bitcoind://u:p@[::1]", Network::Signet).unwrap();
@@ -3740,9 +3752,41 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("companion-cookie-{}", std::process::id()));
         std::fs::write(&dir, "__cookie__:abc\n").unwrap();
         let (_, auth) = parse_url(&format!("bitcoind://127.0.0.1?cookie={}", dir.display()), Network::Signet).unwrap();
-        assert_eq!(auth, "__cookie__:abc");
+        assert_eq!(auth, format!("Basic {}", B64.encode("__cookie__:abc")));
         std::fs::remove_file(&dir).unwrap();
         assert!(parse_url("bitcoind://127.0.0.1?cookie=/nonexistent/.cookie", Network::Signet).unwrap_err().contains("cookie"));
+        let (url, auth) = parse_url("bitcoind://192.168.1.18?token=abcdef012345", Network::Testnet).unwrap();
+        assert_eq!((url.as_str(), auth.as_str()), ("http://192.168.1.18:18332/", "Bearer abcdef012345"));
+        assert!(parse_url("bitcoind://node?token=", Network::Bitcoin).is_err());
+        assert!(parse_url("bitcoind://node?token=not-hex", Network::Bitcoin).is_err());
+        assert!(parse_url("bitcoind://u:p@node?token=abcdef", Network::Bitcoin).is_err());
+        assert!(parse_url("bitcoind://node?cookie=/tmp/.cookie&token=abcdef", Network::Bitcoin).is_err());
+    }
+
+    #[test]
+    fn rpc_sends_bearer_token() {
+        use std::io::BufRead;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+            let mut headers = Vec::new();
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line == "\r\n" { break; }
+                headers.push(line);
+            }
+            assert!(headers.iter().any(|line| line.eq_ignore_ascii_case("authorization: Bearer abcdef012345\r\n")), "{headers:?}");
+            let body = r#"{"result":1,"error":null,"id":0}"#;
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        });
+        let (url, auth_header) = parse_url(&format!("bitcoind://{addr}?token=abcdef012345"), Network::Regtest).unwrap();
+        let rpc = Rpc { url, auth_header };
+        assert_eq!(rpc.call("getblockcount", json!([])).unwrap(), json!(1));
+        server.join().unwrap();
     }
 
     /// More addresses are tested from where those near the end were first
