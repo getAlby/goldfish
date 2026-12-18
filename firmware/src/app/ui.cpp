@@ -426,10 +426,12 @@ static void build_home() {
     lv_obj_align(text(scr, "goldfish", &rethink_32, TEXT), LV_ALIGN_TOP_MID, 0, 88);
     lv_obj_align(para(scr, "Sign and forget."), LV_ALIGN_TOP_MID, 0, 128);
     // Which build this is, to compare with the one the flasher offers.
-    // Tapping it opens Update firmware: the case has no BOOT button.
-    lv_obj_t *ver = text(scr, FW_VERSION, &inter_13, TEXT_3);
-    lv_obj_align(ver, LV_ALIGN_TOP_RIGHT, -8, 6);
+    // Tapping it opens Update firmware: the case has no BOOT button, so it is
+    // a chip, to look like something to tap.
+    lv_obj_t *ver = chip(scr, FW_VERSION, TEXT_2, SURFACE_2);
+    lv_obj_align(ver, LV_ALIGN_TOP_RIGHT, -6, 3);
     lv_obj_add_flag(ver, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(ver, BORDER, LV_STATE_PRESSED);
     lv_obj_set_ext_click_area(ver, 12);
     lv_obj_add_event_cb(ver, go_cb, LV_EVENT_CLICKED, GO(UI_UPDATE));
     // The board has no Wi-Fi or Bluetooth hardware, and this firmware has no USB stack
