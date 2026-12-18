@@ -1319,13 +1319,17 @@ pub fn fund_for_demo(wallet: &mut Wallet, sat: u64) {
 /// the multisig descriptor): 25 bytes, which keeps each QR at 33 modules a
 /// side (version 4), easy for its 240x180 view.
 pub const UR_FRAGMENT_LEN: usize = 25;
-/// Longer animations take bigger parts instead of more of them: a cycle
-/// stays about ten seconds, and well inside the 128 parts Goldfish accepts.
+/// Longer animations take bigger parts instead of more of them, so a cycle
+/// stays about ten seconds.
 pub const UR_MAX_PARTS: usize = 40;
+/// The largest fragment Goldfish reads (`ur.cpp`); past 40 of these an
+/// animation gets more parts instead, up to the 64 its largest message
+/// (16384 bytes) needs, inside the 128 it accepts.
+pub const UR_MAX_FRAGMENT_LEN: usize = 256;
 
 /// The fragment length for a message of `len` bytes.
 fn fragment_len(len: usize) -> usize {
-    len.div_ceil(UR_MAX_PARTS).max(UR_FRAGMENT_LEN)
+    len.div_ceil(UR_MAX_PARTS).clamp(UR_FRAGMENT_LEN, UR_MAX_FRAGMENT_LEN)
 }
 
 fn cbor_bytes(data: &[u8]) -> Vec<u8> {
@@ -1755,10 +1759,9 @@ impl TextScanner {
                 .and_then(|b| String::from_utf8(b.to_vec()).ok())
                 .ok_or_else(|| "That QR isn't a key or descriptor Dove can read.".to_string())
         };
-        if got.is_err() {
-            // read whole and no good: the next parts start over
-            *self = Self::default();
-        }
+        // read whole, good or not: the next parts start over, so another
+        // key with as many parts isn't answered with this one
+        *self = Self::default();
         got.map(Some)
     }
 }
@@ -2267,11 +2270,22 @@ mod tests {
             let part = encoder.next_part().unwrap().to_uppercase();
             assert_eq!(qrcode::QrCode::with_error_correction_level(&part, qrcode::EcLevel::L).unwrap().width(), 33);
         }
-        // a long one takes bigger parts, never more than Goldfish accepts (128, of up to 256 bytes read)
-        for len in [1_200usize, 1_201, 5_000, 10_000] {
+        // a long one takes bigger parts, up to the 256 bytes Goldfish reads, then more
+        // parts, never past the 128 it accepts, up to its largest message (16384 bytes)
+        for len in [1_200usize, 1_201, 5_000, 10_000, 10_240, 10_241, 11_000, 16_384] {
             let parts = len.div_ceil(fragment_len(len));
-            assert!(parts <= UR_MAX_PARTS && fragment_len(len) <= 256, "{len}: {parts} parts of {}", fragment_len(len));
+            assert!(parts <= 128 && fragment_len(len) <= 256, "{len}: {parts} parts of {}", fragment_len(len));
+            assert_eq!(parts <= UR_MAX_PARTS, len <= 10_240, "{len}: {parts} parts");
         }
+        assert_eq!((fragment_len(11_000), 11_000usize.div_ceil(256), 16_384 / 256), (256, 43, 64));
+        // such a PSBT's parts are ones a UR decoder puts back together
+        let cbor = cbor_bytes(&vec![7u8; 11_000]);
+        let mut encoder = ur::Encoder::new(&cbor, fragment_len(cbor.len()), "crypto-psbt").unwrap();
+        let mut decoder = ur::Decoder::default();
+        while !decoder.complete() {
+            decoder.receive(&encoder.next_part().unwrap()).unwrap();
+        }
+        assert_eq!(decoder.message().unwrap().unwrap(), cbor);
         assert_eq!((fragment_len(400), fragment_len(1_000), fragment_len(4_000)), (25, 25, 100));
     }
 

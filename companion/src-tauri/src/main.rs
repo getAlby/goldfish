@@ -1297,6 +1297,16 @@ mod tests {
         let said = scan["parts"].as_array().unwrap().iter().find_map(|p| scan_key(&mut app, &mut texts, p.as_str().unwrap()));
         assert!(said.unwrap().err().unwrap().contains("multisig key"));
         assert!(app.account.is_none());
+        // then the single-sig key, in as many parts, on the same scan: that one is linked,
+        // not the multisig key answered again
+        let parts = scan["parts"].as_array().unwrap().len();
+        let next = scans
+            .iter()
+            .find(|s| s["multisig"] == false && s["testnet"] == scan["testnet"] && s["name"].as_str().unwrap().starts_with("UrXpub") && s["parts"].as_array().unwrap().len() == parts)
+            .unwrap();
+        let linked = next["parts"].as_array().unwrap().iter().find_map(|p| scan_key(&mut app, &mut texts, p.as_str().unwrap()));
+        assert!(linked.unwrap().is_ok());
+        assert!(app.account.as_ref().unwrap().descriptor.starts_with("wpkh([73c5da0a/84h/"));
     }
 
     #[test]
