@@ -118,7 +118,9 @@ must match `ui/`.
   Your own server or node gets the same: sent through it, the node would
   tell its peers from its own IP address unless it runs over Tor, which
   Umbrel's, say, doesn't by default. Only regtest gets it straight from the
-  server, since its peers are only local.
+  server, since its peers are only local, and a custom signet like
+  Mutinynet (signet's genesis block, another block 1, checked when the
+  server is saved), whose peers aren't signet's.
 - Sent shows the transaction ID with a Copy button and no block explorer
   link: opening one from this computer right after the broadcast would tie
   its IP to the transaction. Activity shows it confirm.
@@ -449,9 +451,11 @@ Goldfish's, whose tags are `v*`. These builds aren't reproducible, unlike the
 firmware.
 
 ```bash
-gh attestation verify dove-0.3.2-amd64.deb --repo getAlby/goldfish \
-  --signer-workflow getAlby/goldfish/.github/workflows/companion-release.yml --source-ref refs/tags/dove-v0.2.0
+gh attestation verify dove-0.3.2-amd64.deb --repo getAlby/goldfish --cert-identity-regex "^https://github\.com/getAlby/goldfish/\.github/workflows/companion-release\.yml@refs/tags/dove-v"
 ```
+
+It passes for a file that workflow built from any `dove-v*` tag; the release's
+`SHA256SUMS` says which release a file belongs to.
 
 To try a change before a release: `.github/workflows/companion-build.yml` builds a
 `.deb` (amd64) on every `master` and pull request run that changes `companion/` and keeps it under
