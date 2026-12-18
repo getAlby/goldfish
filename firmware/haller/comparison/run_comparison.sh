@@ -2,7 +2,7 @@
 # Goldfish's handwriting reader and Haller-2 lite on the same pictures, from public sources only.
 #
 # Needs: git, a C/C++ compiler, make, curl, Python 3 with uv, PlatformIO (pio, for Goldfish's library downloads),
-# about 6 GB of disk (gptimage2 is 3.4 GB). No GPU. Every step runs on a computer; nothing touches a board.
+# several GB of disk for all sets (gptimage2 alone is 3.4 GB; the supports set installs torchvision for EMNIST). No GPU. Every step runs on a computer; nothing touches a board.
 #
 #   ./run_comparison.sh WORKDIR [JOBS]
 #   SETS="library regression" ./run_comparison.sh WORKDIR [JOBS]     (only some of the sets)
@@ -101,7 +101,8 @@ for s in $SETS; do
   $PY "$HERE/compare.py" haller sets/$s res/$s.fullres.jsonl --cli "$HW/out/haller_cli_full" --weights "$WEIGHTS" --full --jobs $JOBS
 done
 # The library and regression pages have no word boxes, so Goldfish's rule frames the whole photo. Two closer framings,
-# one from each reader's words found on the whole photo at full resolution:
+# around the words found on the whole photo by the full Haller-2 (at the photo's resolution) or by Goldfish's
+# page_cli (photo shrunk to 1000 px):
 for s in library regression; do
   has $s || continue
   $PY "$HERE/compare.py" goldfish sets/$s res/$s.gf1000.jsonl --firmware "$FW" --side 1000 --jobs $JOBS

@@ -32,7 +32,8 @@ Test sets:
 ## What you need
 
 `git`, a C and C++ compiler, `make`, `curl`, Python 3 with [uv](https://docs.astral.sh/uv/), PlatformIO (`pio`,
-used only to download Goldfish's libraries), and about 6 GB of disk for all four sets. No GPU and no board.
+used only to download Goldfish's libraries), and several GB of disk for all four sets (gptimage2 alone is 3.4 GB; the `supports` set installs torchvision
+to download EMNIST). No GPU and no board.
 
 ## How to run it
 
@@ -60,7 +61,8 @@ For each set and each reader (the full definitions are in the docstring of `comp
 - words right, words wrong, wrong words shown without a doubt flag, pages with no result;
 - for Haller: pages marked **Verified** (the words agree with the fingerprint written on the page) and wrong
   Verified, which must be 0;
-- exact pages by writing style (capitals, lowercase, cursive);
+- exact pages by writing style (capitals, lowercase, cursive, or mixed for the `supports` pages);
+- for the `library` pages that carry a deliberate error (scored apart): how many Haller marked Verified, which must be 0;
 - a paired comparison of Goldfish and Haller-2 lite: pages exact by both, by one only, by neither, the difference
   with its 95 % interval, and the McNemar p-value.
 

@@ -10,10 +10,14 @@ handwriting/out/board_cli (its board path: 240x180 still, 102-row bands, strip s
     python3 compare.py prepare-library LIBRARY_DIR OUT_DIR          (index.json and img/ of hallerseed.org/library)
     python3 compare.py prepare-regression CASES_DIR OUT_DIR         (tests/handwriting_regression of the engine)
     python3 compare.py prepare-supports SUPPORTS_PAGES_DIR OUT_DIR  (output of handwriting/support_pages.py)
-    python3 compare.py goldfish SET_DIR OUT.jsonl --firmware FIRMWARE_DIR [--frame-from READINGS.jsonl] [--jobs 8]
+    python3 compare.py goldfish SET_DIR OUT.jsonl --firmware FIRMWARE_DIR [--frame-from READINGS.jsonl] [--side N]
+        [--jobs N]
     python3 compare.py haller SET_DIR OUT.jsonl --cli HALLER_CLI --weights HALLER_BIN [--beam 64] [--full]
-        [--frame-from READINGS.jsonl] [--jobs 8]            (HW8_MODEL in the environment for an 8-bit build)
-    python3 compare.py score SET_DIR NAME=READINGS.jsonl ... [--pair NAME_A NAME_B] [--markdown]
+        [--frame-from READINGS.jsonl] [--jobs N]            (HW8_MODEL in the environment for an 8-bit build)
+    python3 compare.py score SET_DIR NAME=READINGS.jsonl ... [--pair NAME_A NAME_B] [--markdown] [--where KEY=VALUE]
+        [--ids FILE]
+--jobs: parallel readers (default: half the CPU count). --side N: Goldfish's page_cli on the whole photo shrunk to N
+pixels (not the board path).
 
 A prepared set is a folder with labels.json in eval_pages.py's format ("file", "seed", "words" with "text" and
 "box"), plus "truth" (the seed's 12 or 24 full BIP39 words), "style" (capitals, lowercase, cursive or mixed), "id" and,
@@ -137,7 +141,7 @@ def prepare_regression(src, out):
 
 
 def prepare_supports(src, out):
-    """support_pages.py's labels.json; style from its layout ("..., capitals", "..., lowercase", "..., mixed")."""
+    """support_pages.py's labels.json; style from the end of its layout ("caps", "lower" or "mixed")."""
     words = wordlist()
     entries = []
     for e in json.load(open(os.path.join(src, "labels.json"))):
