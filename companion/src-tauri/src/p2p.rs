@@ -548,8 +548,17 @@ impl P2p {
         let through_proxy = self.proxy.is_some() && !self.local;
         let timeout = if through_proxy { PROXY_RESPONSE_TIMEOUT } else { RESPONSE_TIMEOUT };
         let mut b = NodeBuilder::new(self.network).response_timeout(timeout).chain_state(ChainState::Checkpoint(from)).headers_only_sync();
-        if let Some(peer) = self.peer.clone() {
-            b = b.add_peer(peer).whitelist_only().required_peers(1);
+        // Kyoto requires NETWORK service for header sync. A pruned node may
+        // still have old headers, but advertises NETWORK_LIMITED instead.
+        // Filters and recent blocks can still come from the configured node;
+        // old blocks fall back to other peers.
+        let services = self.own_services().and_then(Result::ok).unwrap_or(ServiceFlags::NONE);
+        let full_node = services.has(ServiceFlags::NETWORK);
+        if full_node {
+            if let Some(mut peer) = self.peer.clone() {
+                peer.set_services(services);
+                b = b.add_peer(peer).whitelist_only().required_peers(1);
+            }
         } else {
             b = b.add_peers(seed_peers(self.network, &self.proxy_setting).into_iter().map(TrustedPeer::from_ip));
         }
