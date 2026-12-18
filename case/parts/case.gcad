@@ -65,5 +65,37 @@ plane XZ offset=oh/2
 rect usbw usbt-usbb at=0,(usbt+usbb)/2 r=2.5
 usb: cut t+pd
 chamfer 0.5 usb.side&<Y
+let fl=zb+t wi=oh/2-t cx=-0.25 fy=19.8 ft=-8.13 fz=-10.68 fw=18.6 fm=17.6 sy=9.6 rt=-8.6
+let pt=-7.83 pb=-11.63 dy=28 dz=-12.03 pkw=2*(1.5*6.754+1.2-0.05*6.754)+0.8 pk=3.2 pr=0.45
+plane XY offset=fl
+rect fw+3 wi+0.5-fy at=cx,(wi+0.5+fy)/2
+funnelblock: extrude ft+0.4-fl
+plane XY offset=fl
+rect pkw+2.4 wi+0.5-(24.1+oy+clr) at=cx,(wi+0.5+24.1+oy+clr)/2
+tailblock: extrude ft+1-fl
+plane XY offset=fl
+rect fm+1.6 fy+0.2-sy at=cx,(fy+0.2+sy)/2
+shelf: extrude fz-fl
+plane XY offset=fz
+rect 0.8 fy+0.2-sy at=cx-fm/2-0.4,(fy+0.2+sy)/2
+rect 0.8 fy+0.2-sy at=cx+fm/2+0.4,(fy+0.2+sy)/2
+shelfrails: extrude rt-fz
+plane XZ offset=-(oh/2-pk+0.2)
+rect fm pt-pb at=cx,(pt+pb)/2
+section
+plane XZ offset=-fy
+rect fm ft-fz at=cx,(ft+fz)/2
+section
+funnel: loft mode=cut
+plane >Y
+rect pkw pt-pb at=0,(pt+pb)/2 r=pr
+tailpocket: cut pk
+chamfer 0.3 tailpocket.side&>Y
+plane YZ offset=5.6
+circle 2 at=dy,dz
+clickridge: extrude 4
+plane YZ offset=-9.6
+circle 2 at=dy,dz
+clickridge2: extrude 4
 color #1c1c1c
 material pla

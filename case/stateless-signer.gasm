@@ -1,5 +1,7 @@
 part case parts/case.gcad
 part board parts/board.gcad
+part tray parts/tray.gcad
 explode board.main 0,0,25
 explode board.cam 0,0,12
+explode board.card 0,0,25
 interference none
