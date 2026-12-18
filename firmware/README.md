@@ -489,8 +489,7 @@ workflow and tag. CI prints the hash of each commit's build in the run
 summary. Check a downloaded file:
 
 ```bash
-gh attestation verify firmware.uf2 --repo getAlby/goldfish \
-  --signer-workflow getAlby/goldfish/.github/workflows/release.yml --source-ref refs/tags/v0.1.0
+gh attestation verify firmware.uf2 --repo getAlby/goldfish --signer-workflow getAlby/goldfish/.github/workflows/release.yml --source-ref refs/tags/v0.1.0
 ```
 
 Without `--signer-workflow` and `--source-ref` any workflow run in the repo,
