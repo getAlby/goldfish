@@ -280,6 +280,12 @@ impl Account {
         self.descriptor.starts_with("wsh(")
     }
 
+    /// Single-sig: its key's derivation path, "m/84h/0h/0h".
+    pub fn key_path(&self) -> Option<String> {
+        let origin = self.descriptor.strip_prefix("wpkh([")?.split(']').next()?;
+        Some(format!("m/{}", origin.split_once('/')?.1))
+    }
+
     /// "2 of 3 multisig", the way Goldfish says it.
     pub fn kind(&self) -> String {
         if self.is_multisig() {
@@ -2678,6 +2684,8 @@ mod tests {
         let account = parse_wallet(vectors[2].1).unwrap();
         assert!(account.descriptor.starts_with("wpkh([73c5da0a/84h/0h/0h]xpub6CatW"));
         assert_eq!(account.network, Network::Bitcoin);
+        assert_eq!(account.key_path().as_deref(), Some("m/84h/0h/0h"));
+        assert_eq!(multisig_from_keys(2, &[vectors[1].1, &three_cosigners()[0].1]).unwrap().key_path(), None);
         // and says what it is among multisig keys
         assert!(multisig_from_keys(2, &[vectors[2].1, vectors[0].1]).unwrap_err().contains("isn't a multisig key"));
 
