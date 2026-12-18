@@ -285,13 +285,22 @@ listen("preview", ({ payload: p }) => {
   }
 });
 
-// An Activity row's title is its label, or Received / Sent; a click edits
-// the label in place (Enter or leaving keeps it, Escape doesn't).
+// An Activity row's title is its label, or Received / Sent; a click (or
+// Enter) edits the label in place (Enter or leaving keeps it, Escape
+// doesn't). A label that comes from the address it paid is cleared there.
 function noteable(title, t) {
   const what = (t.net_sat >= 0 ? "Received" : "Sent") + (t.confirmed ? "" : " · pending");
   title.textContent = t.label ? t.label + (t.confirmed ? "" : " · pending") : what;
   title.className = "note-title";
   title.title = "Add a label";
+  title.tabIndex = 0;
+  title.setAttribute("role", "button");
+  title.onkeydown = (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      title.onclick();
+    }
+  };
   title.onclick = () => {
     const input = document.createElement("input");
     input.className = "note";
@@ -306,8 +315,9 @@ function noteable(title, t) {
       const label = input.value.trim();
       if (keep && label !== (t.label || "")) {
         try {
-          await call("set_label", { kind: "tx", reference: t.txid, label });
-          t.label = label || null;
+          if (!label && t.label_from) await call("set_label", { kind: "addr", reference: t.label_from, label });
+          else await call("set_label", { kind: "tx", reference: t.txid, label });
+          [t.label, t.label_from] = [label || null, null];
         } catch (_) {}
       }
       input.replaceWith(title);
@@ -842,7 +852,7 @@ $("r-new").onclick = async () => {
 };
 function showReceive(r) {
   $("r-label").textContent = `Address #${r.index}`;
-  $("r-note").value = r.label || "";
+  $("r-note").value = $("r-note").dataset.saved = r.label || "";
   $("r-note").dataset.address = r.address;
   renderAddress(r, "r-qr", "r-addr");
   $("r-copy").dataset.text = r.address;
@@ -862,7 +872,16 @@ function renderAddress(r, qr, addr) {
   );
 }
 // the address's label, kept as it's typed; a payment to it shows it in Activity
-$("r-note").onchange = () => call("set_label", { kind: "addr", reference: $("r-note").dataset.address, label: $("r-note").value });
+// (a save that fails puts the saved one back)
+$("r-note").onchange = async () => {
+  const note = $("r-note");
+  try {
+    await call("set_label", { kind: "addr", reference: note.dataset.address, label: note.value });
+    note.dataset.saved = note.value;
+  } catch (_) {
+    note.value = note.dataset.saved;
+  }
+};
 $("w-send").onclick = () => {
   show("send");
   sendAll(false);
@@ -1253,10 +1272,9 @@ $("s-form").onsubmit = async (ev) => {
     amountSat: all ? null : Number($("s-amount").value),
     satPerVb: Number($("s-fee").value),
     coins: pickedCoins().map((c) => c.outpoint),
+    // put on the transaction once it's broadcast
+    label: $("s-note").value,
   });
-  // the label goes on the transaction: its txid stays the same once signed
-  const note = $("s-note").value.trim();
-  if (note) await call("set_label", { kind: "tx", reference: r.txid, label: note });
   showReview(r);
 };
 
@@ -1613,6 +1631,7 @@ async function broadcast(via = "") {
     const txid = await invoke("broadcast_signed", { via });
     if (run !== sendRun) return;
     waiting = null;
+    $("s-note").value = ""; // the next payment gets its own
     show("sent");
     $("sent-txid").textContent = groups(txid);
     $("sent-copy").dataset.text = txid;
@@ -1798,7 +1817,7 @@ $("lb-import").onclick = async () => {
     if (!path) return;
     const [count, o] = await call("import_labels", { path });
     renderOverview(o);
-    saidOnButton($("lb-import"), count === 1 ? "1 label imported" : `${count} labels imported`);
+    saidOnButton($("lb-import"), !count ? "No labels for this wallet" : count === 1 ? "1 label imported" : `${count} labels imported`);
   } catch (e) {
     error(e);
   }

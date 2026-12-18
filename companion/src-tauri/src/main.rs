@@ -141,6 +141,10 @@ struct App {
     locked: bool,
     /// kept while the app runs, to lock the settings again on each save
     password: Option<SecretString>,
+    /// the label for the transaction on screen (its txid, the label, and
+    /// the txid it replaces on Speed up): saved once it's broadcast, so a
+    /// send that's never sent leaves no label behind
+    pending_label: Option<(String, String, Option<String>)>,
     /// the checked firmware.uf2, waiting for the board's drive
     firmware: Option<Vec<u8>>,
     /// set to stop the p2p sync running now
@@ -747,7 +751,8 @@ fn import_labels(path: String, handle: AppHandle, state: State<Shared>) -> Res<(
         let mut app = state.lock().unwrap();
         unlocked(&app)?;
         loaded(&mut app)?;
-        let count = app.settings.labels.import(&text)?;
+        let descriptor = app.account.as_ref().unwrap().descriptor.clone();
+        let count = app.settings.labels.import(&text, Some(&descriptor))?;
         let App { account, wallet, settings, .. } = &*app;
         (count, overview(account.as_ref().unwrap(), wallet.as_ref().unwrap(), &settings.labels))
     };
@@ -763,13 +768,17 @@ fn payment_request(text: String, state: State<Shared>) -> Res<PaymentRequest> {
     parse_payment(&text, w.network())
 }
 
-/// `amount_sat` none sends everything (of `coins`, or of the wallet).
+/// `amount_sat` none sends everything (of `coins`, or of the wallet);
+/// `label` goes on the transaction once it's broadcast.
 #[tauri::command]
-fn create_send(to: String, amount_sat: Option<u64>, sat_per_vb: f64, coins: Vec<String>, state: State<Shared>) -> Res<Review> {
+fn create_send(to: String, amount_sat: Option<u64>, sat_per_vb: f64, coins: Vec<String>, label: String, state: State<Shared>) -> Res<Review> {
     let mut app = state.lock().unwrap();
     let (_, w) = loaded(&mut app)?;
     let psbt = build_spend(w, &to, amount_sat, sat_per_vb, &coins)?;
-    to_sign(&mut app, psbt)
+    let review = to_sign(&mut app, psbt)?;
+    let label = label.trim().to_string();
+    app.pending_label = Some((review.txid.clone(), label, None)).filter(|p| !p.1.is_empty());
+    Ok(review)
 }
 
 /// Replace pending `txid` with the same payment at `sat_per_vb` (RBF).
@@ -778,7 +787,11 @@ fn create_bump(txid: String, sat_per_vb: f64, state: State<Shared>) -> Res<Revie
     let mut app = state.lock().unwrap();
     let (_, w) = loaded(&mut app)?;
     let psbt = build_bump(w, &txid, sat_per_vb)?;
-    to_sign(&mut app, psbt)
+    let review = to_sign(&mut app, psbt)?;
+    // the replacement keeps the label of the payment it replaces
+    let label = app.settings.labels.get("tx", &txid).map(str::to_string);
+    app.pending_label = label.map(|l| (review.txid.clone(), l, Some(txid)));
+    Ok(review)
 }
 
 /// Make `psbt` the transaction on screen for Goldfish to sign.
@@ -791,6 +804,7 @@ fn to_sign(app: &mut App, psbt: Psbt) -> Res<Review> {
     app.encoder = Some(encoder);
     app.scanner = PsbtScanner::default();
     app.signed = None;
+    app.pending_label = None;
     app.sigs = Signatures { needed: app.account.as_ref().map(|a| a.threshold).unwrap_or(1), ..Default::default() };
     // start Tor while the PSBT goes to the signer and back, so Broadcast
     // doesn't wait for it; only once a payment is on the way, not for
@@ -1166,6 +1180,12 @@ fn broadcast_signed(via: String, handle: AppHandle, state: State<Shared>) -> Res
     if ours {
         app.signed = None;
         app.unsigned = None;
+    }
+    if let Some((id, label, replaces)) = app.pending_label.take_if(|p| p.0 == txid.to_string()) {
+        let _ = app.settings.labels.set("tx", &id, &label);
+        if let Some(old) = replaces {
+            let _ = app.settings.labels.set("tx", &old, "");
+        }
     }
     keep_changes(&mut app);
     drop(app);

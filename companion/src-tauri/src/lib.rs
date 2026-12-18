@@ -816,6 +816,8 @@ pub struct TxRow {
     pub txid: String,
     /// its own label, else the label of the address of ours it paid
     pub label: Option<String>,
+    /// that address, when the label is its: clearing the label clears it there
+    pub label_from: Option<String>,
     pub net_sat: i64,
     pub confirmed: bool,
     /// sat/vB it pays, when the wallet knows all its inputs
@@ -849,9 +851,11 @@ pub fn overview(account: &Account, wallet: &Wallet, labels: &Labels) -> Overview
                 bdk_wallet::chain::ChainPosition::Confirmed { anchor, .. } => Some(anchor.confirmation_time),
                 bdk_wallet::chain::ChainPosition::Unconfirmed { first_seen, last_seen } => first_seen.or(*last_seen),
             };
+            let (label, label_from) = tx_label(wallet, labels, &t.tx_node.tx);
             TxRow {
                 txid: t.tx_node.txid.to_string(),
-                label: tx_label(wallet, labels, &t.tx_node.tx),
+                label,
+                label_from,
                 net_sat: received.to_sat() as i64 - sent.to_sat() as i64,
                 confirmed,
                 fee_rate: wallet.calculate_fee_rate(&t.tx_node.tx).ok().map(sat_per_vb),
@@ -1116,18 +1120,26 @@ impl Labels {
     /// Take in a BIP-329 file (one JSON record a line), as Sparrow and other
     /// wallets export it: a record replaces this wallet's for the same
     /// thing. Nothing is taken unless every line reads; records of a type
-    /// BIP-329 doesn't have are left out. How many of those that came in
+    /// BIP-329 doesn't have, and with `descriptor`, records whose `origin`
+    /// is another wallet's, are left out. How many of those that came in
     /// carry a label (Sparrow also lists every address, unlabelled).
-    pub fn import(&mut self, text: &str) -> Res<usize> {
+    pub fn import(&mut self, text: &str, descriptor: Option<&str>) -> Res<usize> {
+        let ours = descriptor.map(origin_keys);
         let mut got = Vec::new();
-        for (n, line) in text.lines().enumerate() {
+        // a byte-order mark, as some Windows editors save, isn't part of line 1
+        for (n, line) in text.trim_start_matches('\u{feff}').lines().enumerate() {
             let line = line.trim();
             if line.is_empty() {
                 continue;
             }
             let l: Label = serde_json::from_str(line)
                 .map_err(|_| format!("Line {} isn't a BIP-329 label. Is this a labels file?", n + 1))?;
-            if LABEL_TYPES.contains(&l.kind.as_str()) {
+            let other_wallet = match (&ours, l.other.get("origin").and_then(|o| o.as_str())) {
+                (Some(ours), Some(origin)) => origin_keys(origin) != *ours,
+                // an xpub record has no origin: it's ours if the key is
+                _ => l.kind == "xpub" && descriptor.is_some_and(|d| !d.contains(&l.reference)),
+            };
+            if LABEL_TYPES.contains(&l.kind.as_str()) && !other_wallet {
                 got.push(l);
             }
         }
@@ -1148,15 +1160,31 @@ impl Labels {
 }
 
 /// What the Activity row calls `tx`: its own label, else the label of the
-/// first address of ours it pays (labelled when it was handed out).
-pub fn tx_label(wallet: &Wallet, labels: &Labels, tx: &Transaction) -> Option<String> {
-    labels.get("tx", &tx.compute_txid().to_string()).map(str::to_string).or_else(|| {
-        tx.output
-            .iter()
-            .filter(|o| wallet.is_mine(o.script_pubkey.clone()))
-            .filter_map(|o| Address::from_script(&o.script_pubkey, wallet.network()).ok())
-            .find_map(|a| labels.get("addr", &a.to_string()).map(str::to_string))
-    })
+/// first address of ours it pays (labelled when it was handed out), with
+/// that address.
+pub fn tx_label(wallet: &Wallet, labels: &Labels, tx: &Transaction) -> (Option<String>, Option<String>) {
+    if let Some(l) = labels.get("tx", &tx.compute_txid().to_string()) {
+        return (Some(l.to_string()), None);
+    }
+    tx.output
+        .iter()
+        .filter(|o| wallet.is_mine(o.script_pubkey.clone()))
+        .filter_map(|o| Address::from_script(&o.script_pubkey, wallet.network()).ok())
+        .find_map(|a| labels.get("addr", &a.to_string()).map(|l| (Some(l.to_string()), Some(a.to_string()))))
+        .unwrap_or_default()
+}
+
+/// A BIP-329 `origin` (or a descriptor) as its script type and key origins,
+/// `h` and `'` alike: `wsh(sortedmulti(2,[8b218e81/48h/1h/0h/2h],...))`.
+fn origin_keys(s: &str) -> (String, std::collections::BTreeSet<String>) {
+    let script = s.split('(').next().unwrap_or("").to_ascii_lowercase();
+    let keys = s
+        .split('[')
+        .skip(1)
+        .filter_map(|k| k.split(']').next())
+        .map(|k| k.to_ascii_lowercase().replace('\'', "h"))
+        .collect();
+    (script, keys)
 }
 
 /// Where a scanned QR or pasted link asks to pay: the address, and the amount if it names one.
@@ -3270,7 +3298,7 @@ mod tests {
 "#;
         let mut l = Labels::default();
         l.set("addr", "bc1q34aq5drpuwy3wgl9lhup9892qp6svr8ldzyy7c", "Old").unwrap();
-        assert_eq!(l.import(file).unwrap(), 4);
+        assert_eq!(l.import(file, None).unwrap(), 4);
         assert_eq!(l.0.len(), 5);
         assert_eq!(l.get("addr", "bc1q34aq5drpuwy3wgl9lhup9892qp6svr8ldzyy7c"), Some("Address"));
         // fields Dove doesn't use go out again as they came in
@@ -3278,14 +3306,14 @@ mod tests {
         assert!(out.contains(r#""origin":"wpkh([d0ff6c5f/84'/0'/0'])""#));
         assert!(out.contains(r#""spendable":false"#));
         let mut again = Labels::default();
-        again.import(&out).unwrap();
+        again.import(&out, None).unwrap();
         assert_eq!(again, l);
         // relabelling keeps the rest of the record; clearing it too
         l.set("output", "f91d0a8a78462bc59398f2c5d7a84fcff491c26ba54c4833478b202796c8aafd:0", "").unwrap();
         assert!(l.export().contains(r#""spendable":false"#));
         // a file that isn't one changes nothing
         let before = l.clone();
-        assert!(l.import("{\"type\":\"tx\",\"ref\":\"a\"}\nnot json").is_err());
+        assert!(l.import("{\"type\":\"tx\",\"ref\":\"a\"}\nnot json", None).is_err());
         assert_eq!(l, before);
     }
 
@@ -3299,13 +3327,34 @@ mod tests {
         l.set("addr", &addr, "From Alice").unwrap();
         let o = overview(&a, &w, &l);
         assert_eq!(o.txs[0].label.as_deref(), Some("From Alice"));
+        assert_eq!(o.txs[0].label_from.as_deref(), Some(addr.as_str()));
         assert_eq!(coins(&w, &l)[0].label.as_deref(), Some("From Alice"));
         // the transaction's own label wins, and the coin's own over both
         let txid = o.txs[0].txid.clone();
         l.set("tx", &txid, "Invoice 12").unwrap();
         assert_eq!(overview(&a, &w, &l).txs[0].label.as_deref(), Some("Invoice 12"));
+        assert_eq!(overview(&a, &w, &l).txs[0].label_from, None);
         assert_eq!(coins(&w, &l)[0].label.as_deref(), Some("From Alice"));
         l.set("output", &coins(&w, &l)[0].outpoint, "Savings").unwrap();
         assert_eq!(coins(&w, &l)[0].label.as_deref(), Some("Savings"));
+    }
+
+    #[test]
+    fn an_import_skips_other_wallets_and_a_byte_order_mark() {
+        let ours = "wsh(sortedmulti(2,[8b218e81/48h/1h/0h/2h]tpubA/<0;1>/*,[acf204d1/48'/1'/0'/2']tpubB/<0;1>/*))";
+        // Sparrow's origin: same keys, other order and spelling
+        let file = "\u{feff}{\"type\":\"tx\",\"ref\":\"aa\",\"label\":\"Ours\",\"origin\":\"wsh(sortedmulti(2,[acf204d1/48h/1h/0h/2h],[8b218e81/48'/1'/0'/2']))\"}
+{\"type\":\"tx\",\"ref\":\"bb\",\"label\":\"Theirs\",\"origin\":\"wpkh([d4ff2c22/84h/1h/0h])\"}
+{\"type\":\"tx\",\"ref\":\"cc\",\"label\":\"No origin\"}
+{\"type\":\"xpub\",\"ref\":\"tpubB\",\"label\":\"Our key\"}
+{\"type\":\"xpub\",\"ref\":\"tpubC\",\"label\":\"Their key\"}
+";
+        let mut l = Labels::default();
+        assert_eq!(l.import(file, Some(ours)).unwrap(), 3);
+        assert_eq!(l.get("xpub", "tpubB"), Some("Our key"));
+        assert_eq!(l.get("xpub", "tpubC"), None);
+        assert_eq!(l.get("tx", "aa"), Some("Ours"));
+        assert_eq!(l.get("tx", "bb"), None);
+        assert_eq!(l.get("tx", "cc"), Some("No origin"));
     }
 }
