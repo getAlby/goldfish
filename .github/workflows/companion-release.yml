@@ -179,10 +179,10 @@ jobs:
           $(cat dist/SHA256SUMS)
           \`\`\`
 
-          Check a file before running it:
+          Check a file before running it, with its name in place of FILE:
 
           \`\`\`bash
-          gh attestation verify <file> --repo $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/companion-release.yml --source-ref $GITHUB_REF
+          gh attestation verify FILE --repo $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/companion-release.yml --source-ref $GITHUB_REF
           \`\`\`
           EOF
           # Draft first, then publish: an immutable release can't take assets once published.

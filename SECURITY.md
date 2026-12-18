@@ -64,7 +64,8 @@ gh attestation verify firmware.uf2 --repo getAlby/goldfish --cert-identity-regex
 It passes only for a file that `release.yml` built from a `v*` tag, so it
 works unchanged for every release. It doesn't say which release: to be sure
 you have the one you meant, compare the file's hash with that release's
-`SHA256SUMS` too.
+`SHA256SUMS` too, or add `--source-ref refs/tags/` and its tag (e.g.
+`--source-ref refs/tags/v0.5.2`), which fails for any other release.
 
 The build is reproducible: building the tag in the pinned Docker image
 [`firmware/Dockerfile`](firmware/Dockerfile), which the release is built in
