@@ -1682,6 +1682,8 @@ pub struct TextScanner {
     total: usize,
     /// the `pXofY` pieces read so far
     pieces: Vec<Option<String>>,
+    /// the pieces made no key once already, and were read again from the newest on
+    reread: bool,
 }
 
 /// A key as SeedSigner's text spells it, `[fingerprint/84'/0'/0']zpub…`,
@@ -1715,11 +1717,21 @@ impl TextScanner {
                 *self = Self { pieces: vec![None; n], ..Self::default() };
             }
             self.pieces[i - 1] = Some(piece.to_string());
-            let whole = self.pieces.iter().cloned().collect::<Option<Vec<_>>>().map(|p| seedsigner_text(&p.concat()));
-            if whole.is_some() {
-                *self = Self::default();
+            let Some(whole) = self.pieces.iter().cloned().collect::<Option<Vec<_>>>().map(|p| p.concat()) else {
+                return Ok(None);
+            };
+            // Pieces of two keys with as many pieces (the signer went on to
+            // another key mid-scan) make no key: keep the newest, which is the
+            // key shown now, and read the rest again. If that makes no key
+            // either, it is what the QR says: hand it on, to be told so.
+            if Key::parse(&whole).is_err() && !self.reread {
+                let mut pieces = vec![None; n];
+                pieces[i - 1] = Some(piece.to_string());
+                *self = Self { pieces, reread: true, ..Self::default() };
+                return Ok(None);
             }
-            return Ok(whole);
+            *self = Self::default();
+            return Ok(Some(seedsigner_text(&whole)));
         }
         let lower = t.to_lowercase();
         let account = lower.starts_with("ur:crypto-account/");
@@ -2571,7 +2583,25 @@ mod tests {
         let mut scanner = TextScanner::default();
         assert_eq!(scanner.receive("p1of3 [73c5").unwrap(), None);
         assert_eq!(scanner.receive("p2of2 cd").unwrap(), None);
-        assert_eq!(scanner.receive("p1of2 ab").unwrap().as_deref(), Some("abcd"));
+        // pieces that make no key are read once more from the newest on, then handed on as they are
+        assert_eq!(scanner.receive("p1of2 ab").unwrap(), None);
+        assert_eq!(scanner.receive("p2of2 cd").unwrap().as_deref(), Some("abcd"));
+        // a piece of one key, then another key in as many pieces: the stale piece
+        // doesn't end the scan as a broken key; the key shown now is read whole
+        let pieces = |key: &str, version| -> Vec<String> {
+            let chars: Vec<char> = slip132(key, version).chars().collect();
+            let n = chars.len().div_ceil(40);
+            chars.chunks(40).enumerate().map(|(i, c)| format!("p{}of{n} {}", i + 1, c.iter().collect::<String>())).collect()
+        };
+        let (first, second) = (pieces(single.1, ZPUB), pieces(multi.1, ZPUB_MS));
+        assert_eq!((first.len(), second.len()), (4, 4));
+        assert_eq!(scanner.receive(&first[3]).unwrap(), None);
+        for piece in &second[..3] {
+            assert_eq!(scanner.receive(piece).unwrap(), None);
+        }
+        assert_eq!(scanner.receive(&second[3]).unwrap(), None);
+        assert_eq!(scanner.receive(&second[0]).unwrap(), None);
+        assert_eq!(scanner.receive(&second[1]).unwrap().as_deref(), Some(multi.1));
         // Goldfish's own keys and a descriptor stay as they are shown
         for text in [
             slip132(single.1, ZPUB).replace('\'', "h"),
