@@ -54,7 +54,8 @@ Only the latest release is fixed.
 
 Each `v*` tag gets a GitHub release built by
 [`release.yml`](.github/workflows/release.yml), with `firmware.uf2`,
-`SHA256SUMS` and a build provenance attestation:
+`SHA256SUMS` and a build provenance attestation (from v0.2.0 on; v0.1.0 has
+none, so check it against its `SHA256SUMS` or rebuild it):
 
 ```bash
 gh attestation verify firmware.uf2 --repo getAlby/goldfish --cert-identity-regex "^https://github\.com/getAlby/goldfish/\.github/workflows/release\.yml@refs/tags/v"
