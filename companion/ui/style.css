@@ -429,7 +429,6 @@ main > #v-wallet { min-height: 0; }
 .wallet-id { display: inline-flex; align-items: center; gap: 6px; }
 .pill:not(.mono) { font: 600 13px/1 var(--sans); }
 .wide-only { display: none; }
-button.settings { gap: 6px; }
 /* how Dove finds payments: green Private, blue your own node, amber (with a
    border, so it isn't missed) a public server that sees the addresses */
 button.conn { height: auto; padding: 6px 12px; border-radius: 999px; gap: 6px; border: 1px solid transparent; font: 600 13px/1 var(--sans); }
@@ -447,7 +446,7 @@ button.conn svg { color: inherit; }
   }
   .appbar::after { content: ""; position: absolute; left: -100vmax; right: -100vmax; bottom: 0; height: 1px; background: var(--border); }
   .appbar .top-right { gap: 16px; }
-  button.settings { width: auto; height: 36px; padding: 0 12px; border-radius: 10px; color: var(--text-2); font-size: 14px; font-weight: 500; }
+  button.settings { width: 36px; height: 36px; border-radius: 10px; }
   button.settings:hover { background: var(--surface-2); }
   .wallet-side .balance .label { margin-top: 0; }
   .wallet-main .list-head { margin-top: 0; }
