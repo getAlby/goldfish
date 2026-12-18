@@ -507,20 +507,46 @@ def test_signed_qr_size_too_coarse_says_so(dev):
 
 
 def test_24_words_by_hand(dev):
-    """Enter words asks for the backup's length first; a 24-word one loads
-    like any other."""
+    """Enter words starts at 12. A 12th word that doesn't fit asks whether
+    the backup has 24 words; Keep going carries on to word 13 of 24, and the
+    seed loads like any other. By hand ("My backup has 24 words" on word 12)
+    is load_by_words'."""
     words = "zoo " * 23 + "vote"
-    load_by_words(dev, words)
+    dev.tap("Enter words")
+    type_words(dev, " ".join(words.split()[:12]))   # zoo x12 isn't a 12-word seed
+    assert "Does your backup have 24 words?" in dev.text()
+    dev.tap("Keep going")
+    assert "Word 13 of 24" in dev.text()
+    type_words(dev, " ".join(words.split()[12:]))
+    assert dev.screen == "WALLET"
     assert fingerprint_on_screen(dev) == Seed(words).fingerprint
 
 
+def test_12th_word_typo(dev):
+    """A typo in the 12th word of a 12-word backup gets the same question;
+    Cancel goes back to the word, still in the field, to fix it."""
+    words = "crew marble private differ race truly blush basket crater affair prepare".split()
+    dev.tap("Enter words")
+    type_words(dev, " ".join(words))
+    assert "Word 12 of 12" in dev.text() and "My backup has 24 words" in dev.texts()
+    type_words(dev, "zoo")
+    assert "Does your backup have 24 words?" in dev.text()
+    dev.tap("Cancel")
+    assert "Word 12 of 12" in dev.text() and "zo_" in dev.texts()   # as typed: "zoo" was offered at "zo"
+    for _ in "zo":
+        dev.key("Del")
+    type_words(dev, "unique")
+    assert dev.screen == "WALLET"
+
+
 def test_new_24_word_seed(dev):
-    """New seed's 12 | 24 switch: 24 words take 99 rolls, Back keeps the
+    """New seed's "Make it 24 words": 24 words take 99 rolls, Back keeps the
     length, Home starts at 12 again, and the 24 words written down load."""
     dev.tap("Create new seed")
     assert "50 rolls of one die" in dev.texts()
-    dev.tap("24 words")
+    dev.tap("Make it 24 words")
     assert "99 rolls of one die" in dev.texts() and "256 coin flips" in dev.texts()
+    assert "12 words instead" in dev.texts()
     dev.tap("Dice rolls")
     dev.back()
     assert dev.screen == "NEW_SEED" and "99 rolls of one die" in dev.texts()
@@ -528,7 +554,7 @@ def test_new_24_word_seed(dev):
     dev.tap("Create new seed")
     assert "50 rolls of one die" in dev.texts()
 
-    dev.tap("24 words")
+    dev.tap("Make it 24 words")
     dev.tap("Dice rolls")
     for roll in "645222226616263614466115246463416352633156361233613126524335632154262342652453525216233656242341433":
         dev.tap_icon("DICE_" + roll)
@@ -557,7 +583,6 @@ def test_keyboard_types_on_release(dev):
     next key as it lifts still types the key it was holding. Del is a key like
     the letters: one character on release, however long it is held."""
     dev.tap("Enter words")
-    dev.tap("12 words")
     key = lambda k: next(w for w in dev.widgets() if w.kind == "key" and w.text == k)
     mid = lambda k: ((key(k).x1 + key(k).x2) // 2, (key(k).y1 + key(k).y2) // 2)
     press = lambda k: dev.cmd("press %d %d" % mid(k))
@@ -644,7 +669,6 @@ def test_back_shows_the_word_entered_there(dev):
     one, and going forward again shows the words already entered after it.
     Leaving from the first word asks before the words are forgotten."""
     dev.tap("Enter words")
-    dev.tap("12 words")
     field = lambda: next(t for t in dev.texts() if t.endswith("_"))
     type_words(dev, "crew marble private")
     assert "Word 4 of 12" in dev.text() and field() == "_"
@@ -674,11 +698,9 @@ def test_back_shows_the_word_entered_there(dev):
     assert dev.screen == "ENTER_WORDS" and field() == "crew_"
     dev.back()
     dev.tap("Discard")
-    assert dev.screen == "WORD_COUNT"            # back to the length, to pick again
-    dev.tap("12 words")                          # nothing is kept
+    assert dev.screen == "HOME"
+    dev.tap("Enter words")                       # nothing is kept
     assert field() == "_"
-    dev.back()
-    assert dev.screen == "WORD_COUNT"
     dev.back()
     assert dev.screen == "HOME"
 

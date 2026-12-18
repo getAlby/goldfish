@@ -470,13 +470,15 @@ static int run_shots(const char *dir) {
     // Restore from words: loads straight away, then "Back up as QR" with an
     // optional card check.
     ui_goto(UI_HOME);
-    ui_seed_entry(UI_WORD_COUNT, 12); pump(300); save(dir, "25b_word_count");
     ui_seed_entry(UI_ENTER_WORDS, 12); pump(300); save(dir, "26_restore");
     const char *words[] = {"crew", "marble", "private", "differ", "race", "truly", "blush", "basket", "crater", "affair", "prepare"};
     for (const char *w : words)
         if (!ui_enter_word(w)) { fprintf(stderr, "word %s refused\n", w); return 1; }
     pump(300); save(dir, "27_words_last");
-    if (ui_enter_word("zoo")) { fprintf(stderr, "invalid last word accepted\n"); return 1; }
+    // A 12th word that doesn't fit asks whether the backup has 24 words; Cancel: back to it.
+    if (!ui_enter_word("zoo") || ui_current() != UI_ENTER_WORDS) { fprintf(stderr, "12th word refused\n"); return 1; }
+    pump(300); save(dir, "27b_words_24");
+    ui_confirm(false);
     if (!ui_enter_word("unique") || ui_current() != UI_WALLET) { fprintf(stderr, "words did not load\n"); return 1; }
     ui_goto(UI_WALLET_OPTIONS); pump(300); save(dir, "28_menu_backup");
     ui_backup_loaded();

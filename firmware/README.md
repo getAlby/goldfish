@@ -122,9 +122,13 @@ about, blowing the odd bubble and now and then thinking out loud ("Where was
 I?"), with the backlight at 10% (or the setting, if lower), which also hides the fingerprint.
 A tap brings the screen back at the set brightness and presses nothing.
 
-Enter words restores from a words backup: first pick 12 words or 24 words,
-then type each word. The keyboard only offers letters that lead to a word and, on the last
-word, only words with a valid checksum. The seed loads right away. Back shows
+Enter words restores from a words backup: type each word. It starts at 12;
+when the 12th word doesn't fit as the last of 12, it asks "Does your backup
+have 24 words?" (Keep going: word 13 of 24; Cancel: back to the word, a
+typo). Word 12 also has "My backup has 24 words", for the 1 in 16 24-word
+backups whose first 12 words happen to fit as 12. The keyboard only offers letters that lead to a word and, on word 24, only
+words with a valid checksum (word 12 takes any word, since one that doesn't
+fit may mean 24). The seed loads right away. Back shows
 the word entered on the screen before, to accept again or change, and going
 forward again shows the words already entered after it; Back from the first
 word asks before they are forgotten.
@@ -239,8 +243,8 @@ then all use the passphrase wallet. Back up as QR still writes the seed alone:
 the passphrase is never part of a backup. Characters outside ASCII and a
 passphrase QR aren't supported.
 
-New seed is a tool: it makes a seed of 12 or 24 words (a switch at the top,
-12 when opened from Home) and its backup, but
+New seed is a tool: it makes a 12-word seed ("Make it 24 words" under
+the rows for 24; 12 again when opened from Home) and its backup, but
 doesn't load it. To use the seed, load it like any other (Scan QR or Enter
 words). The device has no RNG of any kind, not even in tests: every bit
 comes from the user and can be re-checked offline.
