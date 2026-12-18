@@ -1090,7 +1090,8 @@ impl Labels {
     /// Take in a BIP-329 file (one JSON record a line), as Sparrow and other
     /// wallets export it: a record replaces this wallet's for the same
     /// thing. Nothing is taken unless every line reads; records of a type
-    /// BIP-329 doesn't have are left out. How many records came in.
+    /// BIP-329 doesn't have are left out. How many of those that came in
+    /// carry a label (Sparrow also lists every address, unlabelled).
     pub fn import(&mut self, text: &str) -> Res<usize> {
         let mut got = Vec::new();
         for (n, line) in text.lines().enumerate() {
@@ -1104,7 +1105,7 @@ impl Labels {
                 got.push(l);
             }
         }
-        let count = got.len();
+        let count = got.iter().filter(|l| l.label.as_deref().is_some_and(|t| !t.is_empty())).count();
         for l in got {
             match self.0.iter_mut().find(|o| o.kind == l.kind && o.reference == l.reference) {
                 Some(o) => *o = l,
@@ -3213,12 +3214,13 @@ mod tests {
 
 {"type":"output","ref":"f91d0a8a78462bc59398f2c5d7a84fcff491c26ba54c4833478b202796c8aafd:0","label":"Output","spendable":false}
 {"type":"xpub","ref":"xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8","label":"Extended Public Key"}
+{"keypath":"/0/1","heights":[],"type":"addr","ref":"tb1pzhqhazrlyelk0tn62hynslpfhjwnc06wv9sq6y2qwsvgjf0jaces3lfa3g","origin":"tr([d4ff2c22/86h/1h/0h])"}
 {"type":"future","ref":"x","label":"?"}
 "#;
         let mut l = Labels::default();
         l.set("addr", "bc1q34aq5drpuwy3wgl9lhup9892qp6svr8ldzyy7c", "Old").unwrap();
         assert_eq!(l.import(file).unwrap(), 4);
-        assert_eq!(l.0.len(), 4);
+        assert_eq!(l.0.len(), 5);
         assert_eq!(l.get("addr", "bc1q34aq5drpuwy3wgl9lhup9892qp6svr8ldzyy7c"), Some("Address"));
         // fields Dove doesn't use go out again as they came in
         let out = l.export();
