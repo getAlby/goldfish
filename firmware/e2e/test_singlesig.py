@@ -507,36 +507,25 @@ def test_signed_qr_size_too_coarse_says_so(dev):
 
 
 def test_24_words_by_hand(dev):
-    """Enter words starts at 12. A 12th word that doesn't fit asks whether
-    the backup has 24 words; Keep going carries on to word 13 of 24, and the
-    seed loads like any other. By hand ("My backup has 24 words" on word 12)
-    is load_by_words'."""
-    words = "zoo " * 23 + "vote"
+    """Enter words starts at 12; the 12 | 24 switch in the top bar changes the
+    length at any word and keeps the words entered. Back to 12 past word 12
+    goes to word 12. A 24-word seed loads like any other."""
+    words = ("zoo " * 23 + "vote").split()
+    field = lambda: next(t for t in dev.texts() if t.endswith("_"))
     dev.tap("Enter words")
-    type_words(dev, " ".join(words.split()[:12]))   # zoo x12 isn't a 12-word seed
-    assert "Does your backup have 24 words?" in dev.text()
-    dev.tap("Keep going")
-    assert "Word 13 of 24" in dev.text()
-    type_words(dev, " ".join(words.split()[12:]))
+    type_words(dev, " ".join(words[:5]))
+    assert "Word 6 of 12" in dev.text()
+    dev.tap("24")
+    assert "Word 6 of 24" in dev.text()
+    type_words(dev, " ".join(words[5:14]))
+    assert "Word 15 of 24" in dev.text()
+    dev.tap("12")
+    assert "Word 12 of 12" in dev.text()
+    dev.tap("24")
+    assert "Word 12 of 24" in dev.text() and field() == "zoo_"   # recalled: kept to word 12
+    type_words(dev, " ".join(words[11:]))
     assert dev.screen == "WALLET"
-    assert fingerprint_on_screen(dev) == Seed(words).fingerprint
-
-
-def test_12th_word_typo(dev):
-    """A typo in the 12th word of a 12-word backup gets the same question;
-    Cancel goes back to the word, still in the field, to fix it."""
-    words = "crew marble private differ race truly blush basket crater affair prepare".split()
-    dev.tap("Enter words")
-    type_words(dev, " ".join(words))
-    assert "Word 12 of 12" in dev.text() and "My backup has 24 words" in dev.texts()
-    type_words(dev, "zoo")
-    assert "Does your backup have 24 words?" in dev.text()
-    dev.tap("Cancel")
-    assert "Word 12 of 12" in dev.text() and "zo_" in dev.texts()   # as typed: "zoo" was offered at "zo"
-    for _ in "zo":
-        dev.key("Del")
-    type_words(dev, "unique")
-    assert dev.screen == "WALLET"
+    assert fingerprint_on_screen(dev) == Seed(" ".join(words)).fingerprint
 
 
 def test_new_24_word_seed(dev):

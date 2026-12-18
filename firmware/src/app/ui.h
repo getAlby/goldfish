@@ -24,9 +24,8 @@
 //        -> back to where the scanner came from; Scan QR now takes its transactions / addresses
 //        One at a time: while one is in use the scanner refuses another. Not one of its keys
 //        and no passphrase set: asks once whether there is one (-> Passphrase -> the scanner)
-//   Home -> Enter words -> one screen per word (Back shows the word entered there) -> Wallet;
-//        word 12 that doesn't fit as the last of 12 asks "Does your backup have 24 words?"
-//        (Keep going: word 13 of 24); word 12 also has "My backup has 24 words"
+//   Home -> Enter words (12; a 12 | 24 switch in the top bar, words kept) -> one screen
+//        per word (Back shows the word entered there) -> Wallet
 //   Scan seed -> held still on written words (a photo of the backup)
 //        -> (hold still: a second, sharper picture) -> Words found (the photo, each
 //        word boxed) -> Read (or Retake: back to Scan seed) -> Reading words -> Check words (12 or 24, from how many were found): the

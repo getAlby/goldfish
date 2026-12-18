@@ -23,12 +23,9 @@ def type_words(dev, mnemonic):
 
 def load_by_words(dev, mnemonic):
     dev.tap("Enter words")
-    words = mnemonic.split()
-    if len(words) == 24:   # by hand on word 12: 1 in 16 backups' first 12 words fit as 12
-        type_words(dev, " ".join(words[:11]))
-        dev.tap("My backup has 24 words")
-        words = words[11:]
-    type_words(dev, " ".join(words))
+    if len(mnemonic.split()) == 24:
+        dev.tap("24")              # the 12 | 24 switch in the top bar
+    type_words(dev, mnemonic)
     assert dev.screen == "WALLET", dev.text()
 
 
