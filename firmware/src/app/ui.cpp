@@ -3330,11 +3330,11 @@ static void build_seed_ready() {
     lv_obj_align(para(scr, note, &inter_13, TEXT_3), LV_ALIGN_TOP_MID, 0, 180);
     if (child_seed) bottom_pair(btn_ghost(scr, "Done", to_home_cb, nullptr, TEXT), btn_primary(scr, "Use it", seed_use_cb));
     else {
-        // Two halves: "Enter words" doesn't fit the usual narrow left button.
+        // "Enter words" needs more than the usual narrow left button; "Use it" needs little.
         lv_obj_t *words = btn_ghost(scr, "Enter words", restore_cb, nullptr, TEXT), *use = btn_primary(scr, "Use it", seed_use_cb);
         bottom_pair(words, use);
-        lv_obj_set_width(words, (CW - 8) / 2);
-        lv_obj_set_width(use, (CW - 8) / 2);
+        lv_obj_set_width(words, 120);
+        lv_obj_set_width(use, CW - 120 - 8);
     }
     show(scr);
 }
