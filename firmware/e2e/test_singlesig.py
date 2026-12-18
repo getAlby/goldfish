@@ -507,11 +507,46 @@ def test_signed_qr_size_too_coarse_says_so(dev):
 
 
 def test_24_words_by_hand(dev):
-    """Enter words starts at 12; "24 words" on the first word switches for a
-    24-word backup, and the seed loads like any other."""
+    """Enter words asks for the backup's length first; a 24-word one loads
+    like any other."""
     words = "zoo " * 23 + "vote"
     load_by_words(dev, words)
     assert fingerprint_on_screen(dev) == Seed(words).fingerprint
+
+
+def test_new_24_word_seed(dev):
+    """New seed's 12 | 24 switch: 24 words take 99 rolls, Back keeps the
+    length, Home starts at 12 again, and the 24 words written down load."""
+    dev.tap("Create new seed")
+    assert "50 rolls of one die" in dev.texts()
+    dev.tap("24 words")
+    assert "99 rolls of one die" in dev.texts() and "256 coin flips" in dev.texts()
+    dev.tap("Dice rolls")
+    dev.back()
+    assert dev.screen == "NEW_SEED" and "99 rolls of one die" in dev.texts()
+    dev.back()
+    dev.tap("Create new seed")
+    assert "50 rolls of one die" in dev.texts()
+
+    dev.tap("24 words")
+    dev.tap("Dice rolls")
+    for roll in "645222226616263614466115246463416352633156361233613126524335632154262342652453525216233656242341433":
+        dev.tap_icon("DICE_" + roll)
+    assert "Keep it offline" in dev.text()
+    dev.tap("I understand")
+    texts = dev.texts()
+    words = [texts[i + 1] for i, t in enumerate(texts) if t.isdigit()]
+    for _ in range(6):
+        dev.scroll_down()
+        dev.wait(500)
+    dev.tap("Written down")
+    mnemonic = " ".join(words)
+    assert len(words) == 24 and bip39.mnemonic_is_valid(mnemonic)
+    assert fingerprint_on_screen(dev) == Seed(mnemonic).fingerprint
+    dev.tap("Done")
+
+    load_by_words(dev, mnemonic)
+    assert fingerprint_on_screen(dev) == Seed(mnemonic).fingerprint
 
 
 def test_keyboard_types_on_release(dev):
@@ -522,6 +557,7 @@ def test_keyboard_types_on_release(dev):
     next key as it lifts still types the key it was holding. Del is a key like
     the letters: one character on release, however long it is held."""
     dev.tap("Enter words")
+    dev.tap("12 words")
     key = lambda k: next(w for w in dev.widgets() if w.kind == "key" and w.text == k)
     mid = lambda k: ((key(k).x1 + key(k).x2) // 2, (key(k).y1 + key(k).y2) // 2)
     press = lambda k: dev.cmd("press %d %d" % mid(k))
@@ -608,6 +644,7 @@ def test_back_shows_the_word_entered_there(dev):
     one, and going forward again shows the words already entered after it.
     Leaving from the first word asks before the words are forgotten."""
     dev.tap("Enter words")
+    dev.tap("12 words")
     field = lambda: next(t for t in dev.texts() if t.endswith("_"))
     type_words(dev, "crew marble private")
     assert "Word 4 of 12" in dev.text() and field() == "_"
@@ -631,16 +668,17 @@ def test_back_shows_the_word_entered_there(dev):
     for _ in range(3):
         dev.back()
     assert "Word 1 of 12" in dev.text() and field() == "crew_"
-    assert "24 words" not in dev.texts()         # switching length would drop them unasked
     dev.back()
     assert "Discard these words?" in dev.text() and dev.screen == "ENTER_WORDS"
     dev.tap("Cancel")
     assert dev.screen == "ENTER_WORDS" and field() == "crew_"
     dev.back()
     dev.tap("Discard")
-    assert dev.screen == "HOME"
-    dev.tap("Enter words")                       # nothing is kept
+    assert dev.screen == "WORD_COUNT"            # back to the length, to pick again
+    dev.tap("12 words")                          # nothing is kept
     assert field() == "_"
+    dev.back()
+    assert dev.screen == "WORD_COUNT"
     dev.back()
     assert dev.screen == "HOME"
 

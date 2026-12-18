@@ -122,8 +122,8 @@ about, blowing the odd bubble and now and then thinking out loud ("Where was
 I?"), with the backlight at 10% (or the setting, if lower), which also hides the fingerprint.
 A tap brings the screen back at the set brightness and presses nothing.
 
-Enter words restores from a words backup: type each word. It starts at 12
-words; a 24-word backup taps "24 words" on the first word. The keyboard only offers letters that lead to a word and, on the last
+Enter words restores from a words backup: first pick 12 words or 24 words,
+then type each word. The keyboard only offers letters that lead to a word and, on the last
 word, only words with a valid checksum. The seed loads right away. Back shows
 the word entered on the screen before, to accept again or change, and going
 forward again shows the words already entered after it; Back from the first
@@ -239,7 +239,8 @@ then all use the passphrase wallet. Back up as QR still writes the seed alone:
 the passphrase is never part of a backup. Characters outside ASCII and a
 passphrase QR aren't supported.
 
-New seed is a tool: it makes a 12-word seed and its backup, but
+New seed is a tool: it makes a seed of 12 or 24 words (a switch at the top,
+12 when opened from Home) and its backup, but
 doesn't load it. To use the seed, load it like any other (Scan QR or Enter
 words). The device has no RNG of any kind, not even in tests: every bit
 comes from the user and can be re-checked offline.
@@ -247,11 +248,11 @@ comes from the user and can be re-checked offline.
 - A dice, coin or number key keeps its pressed colour for half a second after
   the finger lifts: the finger covers the key until then, and this shows which
   one registered.
-- Dice: 50 rolls; coins: 128 flips (heads = 1). The input
+- Dice: 50 rolls for 12 words, 99 for 24; coins: 128 or 256 flips (heads = 1). The input
   string is hashed with SHA256, same as SeedSigner and bitcoiner.guide/seed,
   so the result can be checked there.
-- Draw words: e.g. from a box. Type the first 11 words, then flip a
-  coin for each of the 7 free bits of the last word. The
+- Draw words: e.g. from a box. Type the first 11 words (23 for 24), then flip a
+  coin for each of the 7 free bits of the last word (3 for 24). The
   flips are the bits themselves, so the last word can be checked by hand.
 
 Once the last roll or flip is in (not before: stats shown while typing nudge
@@ -288,7 +289,7 @@ and row numbers like the card's grid (21×21 splits 5+5+5+6, so no thin
 edge parts). Each part shows one ring of its neighbours greyed, to line up
 with what is already on the card; squares a card template pre-prints (the finder
 squares, the timing lines, the fixed dark module, and the alignment square on
-25×25) are hatched. The blank 12-word cards in [`cards/`](../cards) come with
+25×25) are hatched. The blank cards in [`cards/`](../cards) (12 or 24 words) come with
 them printed. Scanning the finished card checks it.
 
 Child seed derives a [BIP-85](https://github.com/bitcoin/bips/blob/master/bip-0085.mediawiki)

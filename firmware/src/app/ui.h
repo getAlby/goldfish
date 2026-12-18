@@ -24,7 +24,7 @@
 //        -> back to where the scanner came from; Scan QR now takes its transactions / addresses
 //        One at a time: while one is in use the scanner refuses another. Not one of its keys
 //        and no passphrase set: asks once whether there is one (-> Passphrase -> the scanner)
-//   Home -> Enter words (12, or 24 from the first word) -> one screen per word (Back shows the
+//   Home -> Enter words -> 12 words | 24 words -> one screen per word (Back shows the
 //        word entered there) -> Wallet
 //   Scan seed -> held still on written words (a photo of the backup)
 //        -> (hold still: a second, sharper picture) -> Words found (the photo, each
@@ -32,7 +32,7 @@
 //        words in order, "?" where unread; tap one -> its picture -> Change /
 //        Remove / Add a word before (keyboard, then back to the list) -> "Matches
 //        my backup" once there are 12/24 words with a valid checksum -> Wallet
-//   Home -> New seed (12 words) -> dice rolls | coin flips | draw words + coins for the last
+//   Home -> New seed (12 | 24 words) -> dice rolls | coin flips | draw words + coins for the last
 //        -> (rolls or flips look made up? start over, or "I really rolled these")
 //        -> offline warning -> write down the words -> Seed ready (not loaded) -> Home
 //   Wallet options -> Back up as QR -> a QR card: whole SeedQR, each block,
@@ -62,10 +62,11 @@ enum UiScreen {
     UI_PSBT_SIGN,
     UI_PSBT_SIGNED,
     UI_VERIFY_RESULT,    // shows progress while searching, then the result
-    UI_NEW_SEED,         // how to make a 12-word seed
+    UI_NEW_SEED,         // how to make a seed of 12 or 24 words
     UI_ENTROPY_DICE,
     UI_ENTROPY_COINS,
     UI_ENTROPY_SUSPECT,  // all rolls/flips in and they look made up: start over, or use them anyway
+    UI_WORD_COUNT,       // Enter words: 12 or 24, before word 1
     UI_ENTER_WORDS,      // one screen per word
     UI_BACKUP_WARNING,
     UI_BACKUP_WORDS,     // all the words on one scrolling list
