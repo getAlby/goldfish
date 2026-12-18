@@ -8,8 +8,8 @@ can run on the Goldfish board (Waveshare RP2350-Touch-LCD-2: RP2350A, 520 KB of 
 
 "Haller-2 lite" is Haller-2 with 8-bit integer networks and memory-saving options in the engine, so that it fits
 in the memory a microcontroller can spare. Nothing here is used by the signer firmware: the Goldfish word reader is
-unchanged and the signer builds to the same binary as before. Nothing here has been proposed to the Goldfish
-project.
+unchanged and the signer builds to the same binary as before. It is proposed to the Goldfish project as a
+draft pull request; nothing is merged.
 
 ## Status
 
@@ -21,7 +21,7 @@ Not yet run on a real board. Where each statement comes from:
   do. The self test feeds pseudo-random pictures and strips: it shows that the bits match, not how well Haller reads.
   The detector takes the picture one row at a time from a callback, as a camera would deliver it, and holds only its
   own work area (about 61 KB at the board's picture size).
-- **Accuracy** (measured on our test sets with the desktop build of the same engine; these results are not
+- **Accuracy** (measured on my test sets with the desktop build of the same engine; these results are not
   published yet): the memory-saving options give the same readings, page for page, as the engine without them. The
   8-bit networks and the board's smaller picture keep the number of seeds read exactly within about 1 % of the full
   engine, and no wrong seed was ever marked "Verified" (Verified: the words agree with the fingerprint or the Word
@@ -33,7 +33,7 @@ Not yet run on a real board. Where each statement comes from:
   without any change to Goldfish (the camera frame, the preview buffer and the free heap). The engine needs 84 KB of
   working memory, a cache of 48 to 64 KB, and about 108 KB for the word search on a typical page, more on crowded
   pages. Gathering a few buffers that are idle during a reading into one block would be enough for about 90 % of
-  the pages of our test sets; the rest needs a mode of the engine that stops cleanly and lets the user type the
+  the pages of my test sets; the rest needs a mode of the engine that stops cleanly and lets the user type the
   words, which is not written yet.
 - **Not done yet**: the rest of the engine (layout, decoding, search) built for the board; the reading screen and
   the camera flow; any change to the signer firmware; tests on a real board.
