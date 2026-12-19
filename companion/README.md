@@ -51,6 +51,10 @@ must match `ui/`.
   the app's data folder (`~/.local/share/dev.goldfish.companion/` on Linux),
   so the wallet reopens on start with its history. Settings → Forget this
   wallet removes the key and the history.
+- The fingerprint pill in the top bar opens Wallet details: for single-sig
+  the fingerprint, path (`m/84h/0h/0h`), first address and the public key
+  as Goldfish's Connect wallet shows it (zpub/vpub), with a Copy button, to check
+  against the signer; for multisig, "Connect your signers".
 - Optional password (offered in the first-use wizard after the server, or
   Settings → Password): the settings then go to
   `settings.age` instead, encrypted in the [age](https://age-encryption.org)
@@ -127,7 +131,9 @@ must match `ui/`.
   Your own server or node gets the same: sent through it, the node would
   tell its peers from its own IP address unless it runs over Tor, which
   Umbrel's, say, doesn't by default. Only regtest gets it straight from the
-  server, since its peers are only local.
+  server, since its peers are only local, and a custom signet like
+  Mutinynet (signet's genesis block, another block 1, checked when the
+  server is saved), whose peers aren't signet's.
 - Sent shows the transaction ID with a Copy button and no block explorer
   link: opening one from this computer right after the broadcast would tie
   its IP to the transaction. Activity shows it confirm.
@@ -369,6 +375,13 @@ must match `ui/`.
   choose. All sends everything in them (or the whole wallet) less the fee,
   with no change. To merge coins into one, tick them, pick All and send to
   your own receive address; Goldfish shows it as a send to yourself.
+- Labels (BIP-329): click an Activity row's title to label it, give an
+  address a label on Receive (a payment to it shows that label) or the
+  payment one on Send; coins in Send show theirs. Saved with the wallet,
+  locked with it under a password. Settings → Labels imports and exports
+  the BIP-329 file Sparrow and other wallets use; records Dove doesn't show
+  (xpub, input, `spendable`: Dove freezes no coins) go back out as they
+  came in.
 - Send pays P2PKH, P2SH, P2WPKH, P2WSH and P2TR addresses only. Other segwit
   versions and lengths (`bc1z…`, a `bc1p…` that isn't 32 bytes) parse as
   addresses but have no spending rules yet, so coins sent there are any
@@ -452,9 +465,11 @@ Goldfish's, whose tags are `v*`. These builds aren't reproducible, unlike the
 firmware.
 
 ```bash
-gh attestation verify dove-0.3.2-amd64.deb --repo getAlby/goldfish \
-  --signer-workflow getAlby/goldfish/.github/workflows/companion-release.yml --source-ref refs/tags/dove-v0.2.0
+gh attestation verify dove-0.3.2-amd64.deb --repo getAlby/goldfish --cert-identity-regex "^https://github\.com/getAlby/goldfish/\.github/workflows/companion-release\.yml@refs/tags/dove-v"
 ```
+
+It passes for a file that workflow built from any `dove-v*` tag; the release's
+`SHA256SUMS` says which release a file belongs to.
 
 To try a change before a release: `.github/workflows/companion-build.yml` builds a
 `.deb` (amd64) on every `master` and pull request run that changes `companion/` and keeps it under
@@ -463,6 +478,6 @@ it is for testing only.
 
 ## Not done yet
 
-Android/iOS builds, CPFP, coin control and labels, multisig descriptors as
+Android/iOS builds, CPFP, multisig descriptors as
 `crypto-output` UR (only text is read), swaps and buying. With your own
 Bitcoin Core: Dove running `bitcoind` itself.
