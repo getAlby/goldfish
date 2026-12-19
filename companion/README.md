@@ -91,7 +91,9 @@ must match `ui/`.
   connection open and reads the server's change notices; on one, the page
   refreshes by itself, so a payment shows once it reaches the server's
   mempool. Transactions the wallet has already are never downloaded again.
-  A dropped connection is opened again on the next sync. Esplora still
+  A dropped connection, or a first sync that didn't finish (stopped too),
+  is opened again on the next sync; after a server was too slow for a
+  first sync, that one subscribes one address per request. Esplora still
   scans every address on each sync.
 - Receive shows the newest address handed out until coins reach it, then
   the next one; New address hands out a fresh one for each payer, so two

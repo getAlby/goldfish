@@ -28,8 +28,9 @@ type Id = (KeychainKind, u32);
 
 /// Addresses per subscribe request. electrs answers a batch once all of it
 /// is done, and works out each address's whole history to subscribe it: a
-/// long batch of busy addresses can outlast the client's timeout.
-const BATCH: usize = 10;
+/// long batch of busy addresses can outlast the client's timeout (then the
+/// next watch subscribes one at a time, see [`Watch::new`]).
+pub const BATCH: usize = 10;
 
 pub struct Watch {
     /// the server, proxy and wallet this watches: another one needs a new Watch
@@ -42,10 +43,16 @@ pub struct Watch {
     cached: AtomicBool,
     /// the connection dropped, or a call failed: don't use this one again
     broken: AtomicBool,
+    /// a first sync went through: every address in `subscribed` is in the wallet
+    ready: AtomicBool,
+    /// addresses per subscribe request
+    batch: usize,
 }
 
 impl Watch {
-    pub fn new(key: String, client: BdkElectrumClient<electrum_client::Client>) -> Watch {
+    /// `batch` addresses per subscribe request: [`BATCH`], or 1 for a server
+    /// that was too slow for a batch.
+    pub fn new(key: String, client: BdkElectrumClient<electrum_client::Client>, batch: usize) -> Watch {
         Watch {
             key,
             client,
@@ -53,11 +60,18 @@ impl Watch {
             changed: Default::default(),
             cached: AtomicBool::new(false),
             broken: AtomicBool::new(false),
+            ready: AtomicBool::new(false),
+            batch: batch.max(1),
         }
     }
 
     pub fn broken(&self) -> bool {
         self.broken.load(Ordering::Relaxed)
+    }
+
+    /// Whether a first sync went through.
+    pub fn ready(&self) -> bool {
+        self.ready.load(Ordering::Relaxed)
     }
 
     /// Marks the watch broken when `r` failed.
@@ -69,38 +83,50 @@ impl Watch {
     }
 
     /// Read what the server said meanwhile (a ping, which also keeps the
-    /// connection open): whether an address changed since the last sync.
+    /// connection open): whether an address changed that wasn't known to
+    /// have changed before (one a failed sync left is not news again).
     pub fn poll(&self) -> Res<bool> {
         let r = self.client.inner.ping();
         self.check(r)?;
-        self.take_pushes()?;
+        let news = self.take_pushes()?;
         // new blocks: the addresses they touch are in the notices already
         while let Ok(Some(_)) = self.client.inner.block_headers_pop() {}
-        Ok(!self.changed.lock().unwrap().is_empty())
+        Ok(news)
     }
 
-    /// The server's change notices, read with the last answer, into `changed`.
-    fn take_pushes(&self) -> Res<()> {
+    /// The server's change notices, read with the last answer, into
+    /// `changed`: whether one was for an address not in it yet.
+    fn take_pushes(&self) -> Res<bool> {
         let subscribed = self.subscribed.lock().unwrap().clone();
         let mut changed = self.changed.lock().unwrap();
+        let mut news = false;
         for (id, spk) in &subscribed {
             loop {
                 // NotSubscribed: the client reconnected on its own, without the subscriptions
                 match self.check(self.client.inner.script_pop(spk))? {
-                    Some(_) => {
-                        changed.insert(*id);
-                    }
+                    Some(_) => news |= changed.insert(*id),
                     None => break,
                 }
             }
         }
-        Ok(())
+        Ok(news)
     }
 
     /// Bring the wallet up to date: subscribe to addresses not subscribed
     /// yet, then sync the ones that have history or changed, until no more
-    /// addresses come into the gap.
+    /// addresses come into the gap. A first sync that fails (stopped, too)
+    /// leaves the watch broken: its subscriptions aren't all in the wallet.
     pub fn sync(&self, t: &mut dyn SyncTarget) -> Res<()> {
+        let r = self.sync_all(t);
+        match &r {
+            Ok(()) => self.ready.store(true, Ordering::Relaxed),
+            Err(_) if !self.ready() => self.broken.store(true, Ordering::Relaxed),
+            Err(_) => {}
+        }
+        r
+    }
+
+    fn sync_all(&self, t: &mut dyn SyncTarget) -> Res<()> {
         if !self.cached.load(Ordering::Relaxed) {
             t.with(&mut |w, _| {
                 self.client.populate_tx_cache(w.tx_graph().full_txs().map(|tx| tx.tx.clone()));
@@ -128,7 +154,7 @@ impl Watch {
                 }
                 Ok(())
             })?;
-            for chunk in new.chunks(BATCH) {
+            for chunk in new.chunks(self.batch) {
                 let statuses = self.client.inner.batch_script_subscribe(chunk.iter().map(|(_, s)| s.as_script()));
                 let statuses = self.check(statuses)?;
                 let mut subscribed = self.subscribed.lock().unwrap();
@@ -158,40 +184,43 @@ impl Watch {
                     return Ok(());
                 }
             }
-            let subscribed = self.subscribed.lock().unwrap().clone();
-            let mut request = None;
-            t.with(&mut |w, _| {
-                let spks: Vec<(Id, ScriptBuf)> = changed.iter().filter_map(|id| Some((*id, subscribed.get(id)?.clone()))).collect();
-                let wanted: BTreeSet<&ScriptBuf> = spks.iter().map(|(_, s)| s).collect();
-                // unconfirmed ones the server no longer has are marked gone
-                let expected: Vec<_> = w
-                    .tx_graph()
-                    .list_expected_spk_txids(w.local_chain(), w.local_chain().tip().block_id(), w.spk_index(), ..)
-                    .filter(|(s, _)| wanted.contains(s))
-                    .collect();
-                request = Some(
-                    SyncRequest::builder()
-                        .chain_tip(w.local_chain().tip())
-                        .spks_with_indexes(spks.clone())
-                        .expected_spk_txids(expected)
-                        .build(),
-                );
-                Ok(())
-            })?;
-            let request = request.ok_or("no wallet")?;
-            // the server's answer, with no lock held over the network
-            let update = self.client.sync(request, 10, true);
-            let update = match self.check(update) {
-                Ok(u) => u,
-                Err(e) => {
-                    // asked again next time
-                    self.changed.lock().unwrap().extend(changed);
-                    return Err(e);
-                }
-            };
-            let mut update = Some(update);
-            t.with(&mut |w, _| w.apply_update(Update::from(update.take().ok_or("applied twice")?)).map_err(|e| e.to_string()))?;
+            if let Err(e) = self.sync_some(&changed, t) {
+                // asked again next time
+                self.changed.lock().unwrap().extend(changed);
+                return Err(e);
+            }
             synced = true;
         }
+    }
+
+    /// Sync `changed` (none: only the new blocks) into the wallet.
+    fn sync_some(&self, changed: &BTreeSet<Id>, t: &mut dyn SyncTarget) -> Res<()> {
+        let subscribed = self.subscribed.lock().unwrap().clone();
+        let mut request = None;
+        t.with(&mut |w, _| {
+            let spks: Vec<(Id, ScriptBuf)> = changed.iter().filter_map(|id| Some((*id, subscribed.get(id)?.clone()))).collect();
+            let wanted: BTreeSet<&ScriptBuf> = spks.iter().map(|(_, s)| s).collect();
+            // unconfirmed ones the server no longer has are marked gone
+            let expected: Vec<_> = w
+                .tx_graph()
+                .list_expected_spk_txids(w.local_chain(), w.local_chain().tip().block_id(), w.spk_index(), ..)
+                .filter(|(s, _)| wanted.contains(s))
+                .collect();
+            request = Some(
+                SyncRequest::builder()
+                    .chain_tip(w.local_chain().tip())
+                    .spks_with_indexes(spks.clone())
+                    .expected_spk_txids(expected)
+                    .build(),
+            );
+            Ok(())
+        })?;
+        let request = request.ok_or("no wallet")?;
+        // the server's answer, with no lock held over the network
+        let update = self.client.sync(request, 10, true);
+        let update = self.check(update)?;
+        let mut update = Some(update);
+        t.with(&mut |w, _| w.apply_update(Update::from(update.take().ok_or("applied twice")?)).map_err(|e| e.to_string()))?;
+        Ok(())
     }
 }

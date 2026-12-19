@@ -153,6 +153,9 @@ struct App {
     /// an Electrum server kept open across refreshes, with the wallet's
     /// addresses subscribed: dropped when the wallet starts over
     electrum: Option<std::sync::Arc<companion::electrum::Watch>>,
+    /// the key of an Electrum server whose first sync failed: the next watch
+    /// on it subscribes one address at a time
+    electrum_slow: Option<String>,
 }
 
 type Shared = Mutex<App>;
@@ -616,10 +619,22 @@ fn sync_holding(handle: &AppHandle, state: &State<Shared>, stop: &std::sync::Arc
     let mut backend = match backend(state)? {
         // kept open from now on, its addresses subscribed
         Backend::Electrum(client) => {
-            let watch = std::sync::Arc::new(companion::electrum::Watch::new(electrum_key(&mut state.lock().unwrap())?, client));
+            let (key, batch) = {
+                let mut app = state.lock().unwrap();
+                let key = electrum_key(&mut app)?;
+                let batch = if app.electrum_slow.as_ref() == Some(&key) { 1 } else { companion::electrum::BATCH };
+                (key, batch)
+            };
+            let watch = std::sync::Arc::new(companion::electrum::Watch::new(key.clone(), client, batch));
             state.lock().unwrap().electrum = Some(watch.clone());
             watch_electrum(handle.clone(), std::sync::Arc::downgrade(&watch));
-            watch.sync(&mut target()?)?;
+            if let Err(e) = watch.sync(&mut target()?) {
+                // the server, not a stop: next time one address per request
+                if !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    state.lock().unwrap().electrum_slow = Some(key);
+                }
+                return Err(e);
+            }
             return finish_sync(handle, state, stop);
         }
         b => b,

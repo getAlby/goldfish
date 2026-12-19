@@ -799,10 +799,12 @@ listen("sync-progress", ({ payload }) => {
   renderEmpty();
   renderSyncPop();
 });
-// the Electrum server says a payment came or was mined: refresh (one running
-// now leaves it for the next notice, 15 s on)
+// the Electrum server says a payment came or was mined: refresh, or once the
+// one running now is done
+let syncAgain = false;
 listen("wallet-changed", () => {
-  if (syncState !== "syncing") sync();
+  if (syncState === "syncing") syncAgain = true;
+  else sync();
 });
 let inflight = null;
 let syncRun = 0; // a newer sync supersedes (and stops) an older one
@@ -815,6 +817,7 @@ function took(ms) {
 }
 async function sync() {
   const run = ++syncRun;
+  syncAgain = false; // this one sees the change
   // on the network a sync can take long: its button opens the progress instead
   button($("w-sync"), onNetwork() ? "Syncing…" : "Refreshing…", !onNetwork());
   progress = null;
@@ -847,6 +850,10 @@ async function sync() {
     if (run === syncRun) {
       button($("w-sync"), "Refresh", false);
       renderSyncPop();
+      if (syncAgain) {
+        syncAgain = false;
+        sync();
+      }
     }
   }
 }
