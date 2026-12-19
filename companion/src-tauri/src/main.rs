@@ -243,15 +243,15 @@ struct WalletKey {
     first_address: String,
 }
 
-/// Single-sig: the key Dove watches, as Goldfish's Connect wallet gave it,
+/// Single-sig: the key Dove watches, as Goldfish's Connect wallet shows it,
 /// to check against the signer.
 #[tauri::command]
 fn wallet_key(state: State<Shared>) -> Res<WalletKey> {
     let mut app = state.lock().unwrap();
     let (a, w) = loaded(&mut app)?;
-    let path = a.key_path().ok_or("not a single-sig wallet")?;
+    let (path, key) = a.single_key().ok_or("not a single-sig wallet")?;
     Ok(WalletKey {
-        key: a.saved.clone(),
+        key,
         fingerprint: a.fingerprints[0].clone(),
         path,
         first_address: w.peek_address(KeychainKind::External, 0).address.to_string(),

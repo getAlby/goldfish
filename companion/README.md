@@ -53,7 +53,7 @@ must match `ui/`.
   wallet removes the key and the history.
 - The fingerprint pill in the top bar opens Wallet details: for single-sig
   the fingerprint, path (`m/84h/0h/0h`), first address and the public key
-  as Goldfish's Connect wallet gave it, with a Copy button, to check
+  as Goldfish's Connect wallet shows it (zpub/vpub), with a Copy button, to check
   against the signer; for multisig, "Connect your signers".
 - Optional password (offered in the first-use wizard after the server, or
   Settings → Password): the settings then go to
