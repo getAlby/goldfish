@@ -908,6 +908,8 @@ pub struct TxDetails {
     /// when the wallet knows all its inputs
     pub fee_sat: Option<u64>,
     pub vsize: u64,
+    /// a block reward: its input is newly mined coins, not another wallet's
+    pub coinbase: bool,
     pub height: Option<u32>,
     pub confirmations: u32,
     pub inputs: Vec<TxPart>,
@@ -947,6 +949,7 @@ pub fn tx_details(wallet: &Wallet, txid: &str) -> Res<TxDetails> {
     Ok(TxDetails {
         fee_sat: wallet.calculate_fee(tx).ok().map(|f| f.to_sat()),
         vsize: tx.vsize() as u64,
+        coinbase: tx.is_coinbase(),
         height,
         confirmations: height.map_or(0, |h| tip.saturating_sub(h) + 1),
         inputs,
@@ -2336,7 +2339,7 @@ mod tests {
     fn pending_send_can_be_bumped() {
         let mut w = signing_wallet();
         fund_for_demo(&mut w, 100_000);
-        let to = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl"; // someone else
+        let to = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl"; // this seed's own first address: a send to yourself
         let mut psbt = build_psbt(&mut w, to, 30_000, 1.5).unwrap();
         #[allow(deprecated)]
         let signed = w.sign(&mut psbt, SignOptions { trust_witness_utxo: true, ..Default::default() }).unwrap();
@@ -2389,7 +2392,7 @@ mod tests {
         let funding = w.transactions().find(|t| t.chain_position.is_confirmed()).unwrap().tx_node.txid;
         let d = tx_details(&w, &funding.to_string()).unwrap();
         assert_eq!((d.height, d.confirmations, d.fee_sat), (Some(1000), 1, None));
-        assert!(!d.inputs[0].mine && d.inputs[0].sat.is_none());
+        assert!(!d.inputs[0].mine && d.inputs[0].sat.is_none() && !d.coinbase);
         assert!(d.outputs[0].mine && !d.outputs[0].change);
     }
 

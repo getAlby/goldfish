@@ -326,7 +326,10 @@ function noteable(title, t, changed) {
     };
     input.onkeydown = (e) => {
       if (e.key === "Enter") finish(true);
-      if (e.key === "Escape") finish(false);
+      if (e.key === "Escape") {
+        e.stopPropagation(); // the edit only, not the dialog it's in
+        finish(false);
+      }
     };
     input.onblur = () => finish(true);
     title.replaceWith(input);
@@ -391,21 +394,31 @@ function renderOverview(o) {
 const TX_DATE = { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" };
 // "bc1q w508 d6qe … f3t4", the whole address on hover
 const shortAddr = (a) => (a.length > 24 ? groups(a.slice(0, 12)) + " … " + a.slice(-4) : a);
-async function openTx(t) {
+let openTxid = null;
+// again: the same transaction after a sync, kept where it was scrolled to
+async function openTx(t, again) {
   const d = await call("tx_details", { txid: t.txid });
-  show("tx");
+  if (again && (currentView !== "tx" || openTxid !== t.txid)) return; // closed meanwhile
+  openTxid = t.txid;
+  const scroll = again && $("v-tx").scrollTop;
+  if (!again) show("tx");
   const incoming = t.net_sat >= 0;
   $("tx-ic").classList.toggle("in", incoming);
   $("tx-ic").querySelector("use").setAttribute("href", incoming ? "#i-in" : "#i-out");
   $("tx-amt").textContent = (incoming ? "+" : "−") + btc(t.net_sat);
   $("tx-amt").classList.toggle("in", incoming);
   $("tx-btc").textContent = inBtc(Math.abs(t.net_sat));
-  noteable($("tx-label"), t, () => renderOverview(current));
+  noteable($("tx-label"), t, () => {
+    // a sync since may have replaced the row Activity draws from
+    const row = current.txs.find((x) => x.txid === t.txid);
+    if (row) [row.label, row.label_from] = [t.label, t.label_from];
+    renderOverview(current);
+  });
   const rows = [
     ["Status", t.confirmed ? "Confirmed" : "Pending", t.confirmed ? "ok" : "pending"],
     [t.confirmed ? "Date" : "First seen", t.time ? new Date(t.time * 1000).toLocaleString("en-GB", TX_DATE) : "Unknown"],
     d.height !== null && ["Block", `${d.height.toLocaleString("en-US")} · ${d.confirmations.toLocaleString("en-US")} confirmation${d.confirmations === 1 ? "" : "s"}`],
-    d.fee_sat !== null && ["Fee", `${btc(d.fee_sat)} · ${t.fee_rate.toFixed(1)} ₿/vB`],
+    d.fee_sat !== null && ["Fee", `${btc(d.fee_sat)} · ${(d.fee_sat / d.vsize).toFixed(1)} ₿/vB`],
     ["Size", `${d.vsize.toLocaleString("en-US")} vB`],
     ["Transaction ID", shortId(t.txid), "mono"],
   ].filter(Boolean);
@@ -435,19 +448,23 @@ async function openTx(t) {
   );
   // inputs from coins that were never this wallet's: one line says so
   const outside = d.inputs.filter((p) => p.sat === null).length;
-  const fromOutside = outside ? [{ address: outside === 1 ? "Another wallet" : `${outside} coins from another wallet`, sat: null }] : [];
+  const fromOutside = d.coinbase
+    ? [{ address: "Newly mined coins", sat: null }]
+    : outside ? [{ address: outside === 1 ? "Another wallet" : `${outside} coins from another wallet`, sat: null }] : [];
   folded($("tx-in"), [...d.inputs.filter((p) => p.sat !== null), ...fromOutside]);
   folded($("tx-out"), d.outputs);
   // folded away; drawn when opened, at the width it then has
-  $("tx-more").open = false;
+  if (!again) $("tx-more").open = false;
   $("tx-flow").replaceChildren();
   $("tx-more").ontoggle = () => {
     const open = $("tx-more").open;
     $("tx-more").querySelector("summary").textContent = open ? "Hide diagram" : "Show diagram";
     if (open) $("tx-flow").innerHTML = txFlow(d, incoming);
   };
+  if ($("tx-more").open) $("tx-more").ontoggle();
   $("tx-bump").hidden = !t.can_bump;
   $("tx-bump").onclick = () => openBump(t);
+  if (again) $("v-tx").scrollTop = scroll;
 }
 // A big transaction (a batch payout) has hundreds of outputs: lists and the
 // diagram show this wallet's on top, up to FOLD in all, and the rest as one
@@ -499,7 +516,9 @@ function txFlow(d, incoming) {
   const unknown = d.inputs.filter((p) => p.sat === null).length;
   if (unknown) {
     const v = Math.max(total - ins.reduce((s, x) => s + x.v, 0), 1);
-    ins.push({ v, c: "f-other", name: "Another wallet", amt: unknown > 1 ? `${unknown} coins` : "", t: "Coins from another wallet" });
+    ins.push(d.coinbase
+      ? { v, c: "f-other", name: "Newly mined", amt: "", t: "Newly mined coins" }
+      : { v, c: "f-other", name: "Another wallet", amt: unknown > 1 ? `${unknown} coins` : "", t: "Coins from another wallet" });
   }
   // room for every bar's label, and more for the amounts to show in
   const n = Math.max(ins.length, outs.length);
@@ -1016,6 +1035,13 @@ async function sync() {
     $("w-synced").title = `Finished at ${new Date().toLocaleTimeString()}`;
     $("w-synced").hidden = false;
     renderOverview(o);
+    // an open transaction shows what the sync found (confirmed, or replaced
+    // by a Speed up), unless its label is being edited
+    if (currentView === "tx" && !$("v-tx").querySelector("input.note")) {
+      const row = o.txs.find((x) => x.txid === openTxid);
+      if (row) openTx(row, true);
+      else show("wallet");
+    }
     // payments just found may move Receive on, or allow more new addresses
     if (currentView === "receive") call("receive_address").then(showReceive, () => {});
     if (currentView === "send") loadCoins(true); // spent coins go, new ones come
