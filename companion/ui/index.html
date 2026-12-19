@@ -327,9 +327,12 @@
       <div class="set-page" id="sp-created" data-title="Wallet created" hidden>
         <form id="bd-form">
           <p class="hint">The first sync looks for payments from this date on. Not sure? Pick an earlier one.</p>
-          <label class="field"><span>Date</span><input id="bd-date" type="date" min="2017-08-01" placeholder="YYYY-MM-DD" spellcheck="false" autocomplete="off"></label>
+          <div class="field">
+            <div class="field-head"><label for="bd-date">Date</label><button type="button" id="bd-clear" class="link" hidden>Clear</button></div>
+            <input id="bd-date" type="date" min="2017-08-01" placeholder="YYYY-MM-DD" spellcheck="false" autocomplete="off">
+          </div>
+          <p class="field-hint" id="bd-clear-hint" hidden>Tap Clear again: the blocks from 2017 up to the old date are checked, which can take a long time.</p>
           <button id="bd-save" class="secondary wide"><span>Save date</span></button>
-          <button type="button" id="bd-clear" class="link" hidden>Clear date</button>
           <p class="ok" id="bd-ok" hidden></p>
         </form>
         <div id="bd-rescan" hidden>

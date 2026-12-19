@@ -945,7 +945,8 @@ function bdReset() {
   $("set-rescan-hint").textContent = "Missing a payment? Dove can forget what syncs found and look again from the date above.";
   $("bd-clear").dataset.sure = "";
   $("bd-clear").classList.remove("danger");
-  $("bd-clear").textContent = "Clear date";
+  $("bd-clear").textContent = "Clear";
+  $("bd-clear-hint").hidden = true;
   $("bd-save").dataset.sure = "";
   $("bd-save").querySelector("span").textContent = "Save date";
 }
@@ -954,7 +955,8 @@ $("bd-clear").onclick = () => {
   if (scanned && $("bd-clear").dataset.sure !== "1") {
     $("bd-clear").dataset.sure = "1";
     $("bd-clear").classList.add("danger");
-    $("bd-clear").textContent = "Tap again to clear: the blocks from 2017 up to the old date are checked, which can take a long time";
+    $("bd-clear").textContent = "Tap again";
+    $("bd-clear-hint").hidden = false;
     return;
   }
   bdReset();
