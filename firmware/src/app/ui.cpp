@@ -28,6 +28,7 @@
 #ifdef HALLER_READER
 #include "../haller/haller_glue.h"
 #include "../haller/jpeg_rows.h"
+#include "../haller/jpeg_regray.h"
 #endif
 
 using namespace th;
@@ -2535,13 +2536,21 @@ static int hl_count;
 static int16_t hl_words[HALLER_MAX_WORDS];   // the words read, for "Verified" while the list is unchanged
 static uint32_t hl_doubtful;   // bit k: Haller was not sure of word k (shown amber until changed)
 static lv_obj_t *hl_bar, *hl_stage, *hl_detail;
-// The camera's JPEG of the picture, in the UR decoder's memory (≈ 41 KB): a
-// seed is scanned with no seed loaded, so no animated QR is in progress and no
-// signed PSBT is kept there. Quality 90 reads as well as the raw picture;
-// 80 when 90 doesn't fit (a page with much detail). Wiped when the reading ends.
+// The picture the reading takes: the camera's JPEG re-encoded as a gray JPEG
+// with a restart marker per row of blocks (src/haller/jpeg_regray.c), in the
+// UR decoder's memory (≈ 41 KB): a seed is scanned with no seed loaded, so no
+// animated QR is in progress and no signed PSBT is kept there. Quality 90 reads
+// as well as the raw picture; 80 when 90 doesn't fit (a page with much
+// detail). Wiped when the reading ends.
 static uint8_t *const hl_jpeg = reinterpret_cast<uint8_t *>(&ur_dec);
 static size_t hl_jpeg_n;
 static int hl_jpeg_q;
+#ifdef SIM_X11
+static jpeg_regray_use hl_regray;   // what the re-encode used, for the reports
+#define HL_REGRAY_USE (&hl_regray)
+#else
+#define HL_REGRAY_USE nullptr
+#endif
 
 static void haller_flow_wipe() {
     if (hl_jpeg_n) ur_decoder_reset(&ur_dec);
@@ -2630,9 +2639,23 @@ static bool haller_page_start() {
     int pw, ph;
     ur_decoder_reset(&ur_dec);
     hl_jpeg_n = 0;
-    static const int qualities[] = {90, 80};
-    for (int q : qualities)
-        if (!hl_jpeg_n && (hl_jpeg_n = platform_camera_jpeg(q, hl_jpeg, sizeof(ur_dec)))) hl_jpeg_q = q;
+    size_t cam_n = 0;
+    const uint8_t *cam = platform_camera_jpeg(&cam_n);
+    if (cam) {
+        // the decoder, the encoder and one row of MCUs, from the LVGL pool for the re-encode only (≈ 13 KB)
+        const size_t work_n = jpeg_regray_work_bytes(page_w * CAM_ZOOM);
+        void *work = lv_malloc(work_n);
+        int qualities[] = {90, 80};
+#ifdef SIM_X11
+        if (const char *e = getenv("SIM_HALLER_QUALITY")) qualities[0] = qualities[1] = atoi(e);   // the reports' choice
+#endif
+        for (int q : qualities)
+            if (work && !hl_jpeg_n &&
+                (hl_jpeg_n = jpeg_regray(cam, cam_n, q, hl_jpeg, sizeof(ur_dec), work, work_n, HL_REGRAY_USE)))
+                hl_jpeg_q = q;
+        if (work) lv_free(work);   // wiped by jpeg_regray
+        if (!hl_jpeg_n) ur_decoder_reset(&ur_dec);
+    }
     if (!hl_jpeg_n && !platform_camera_picture(&pw, &ph)) return false;
     platform_camera_stop();   // one picture is enough; the still stays (it is lent to the reading)
     hl_active = true;
@@ -2716,6 +2739,9 @@ static void haller_page_tick() {
         fprintf(stderr, "haller: picture %s %dx%d jpeg %zu q%d band %zu rows decoded %ld; LVGL pool free %zu, largest %zu\n",
                 pic.rows ? "jpeg" : "whole", pic.w, pic.h, pic.rows ? hl_jpeg_n : (size_t)0, hl_jpeg_q, pic.band.n,
                 jr ? jr->decoded_rows : 0L, (size_t)pool.free_size, (size_t)pool.free_biggest_size);
+        if (pic.rows)
+            fprintf(stderr, "haller: re-encode work %zu (state %zu, decoder %zu, band %zu) of %zu\n", hl_regray.total,
+                    hl_regray.state, hl_regray.decoder, hl_regray.band, jpeg_regray_work_bytes(pic.w));
     }
 #endif
     store_used = 0;

@@ -1,7 +1,8 @@
 // The board's side of the Haller reading. The whole picture is not kept (480x360 bytes, more than the RAM the
-// signer can lend beside the engine's blocks): the reading is meant to take the camera's own JPEG of the picture and
-// decode it a band of rows at a time (haller/README.md). The camera's JPEG mode is not written yet, so both hooks
-// have no picture and the signer reads the page with its own word reader.
+// signer can lend beside the engine's blocks): the reading is meant to take the camera's own JPEG of the picture (in
+// the camera's frame buffer), re-encoded by the app as a gray JPEG with restart markers and decoded a band of rows at
+// a time (haller/README.md). The camera's JPEG mode is not written yet, so both hooks have no picture and the signer
+// reads the page with its own word reader.
 #include <stddef.h>
 #include <stdint.h>
 #include <pico/time.h>
@@ -16,4 +17,7 @@ const uint8_t *platform_camera_picture(int *width, int *height) {
     return nullptr;
 }
 
-size_t platform_camera_jpeg(int, uint8_t *, size_t) { return 0; }
+const uint8_t *platform_camera_jpeg(size_t *size) {
+    *size = 0;
+    return nullptr;
+}

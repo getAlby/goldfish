@@ -6,9 +6,10 @@ user checks every word; Haller never skips that. When Haller reads no seed,
 or the page needs more memory than the device has, the screen says so and
 offers to type the words.
 
-The simulator gives the reading its picture as the board will: a JPEG of
-quality 90, decoded a band of rows at a time (src/sim/jpeg_gray.c, the
-camera's own JPEG on the board). A JPEG is not the raw picture, so a page can
+The simulator gives the reading its picture as the board will: the camera's
+color JPEG (YCbCr 4:2:2, made by the simulator), re-encoded once as a gray
+JPEG of quality 90 with restart markers (src/haller/jpeg_regray.c), decoded a
+band of rows at a time. A JPEG is not the raw picture, so a page can
 read differently from it: the tests of the screens that need a given reading
 take the raw picture (SIM_HALLER_PICTURE=whole), and one test checks that
 the rows of the JPEG give the same reading as the JPEG decoded whole.
@@ -169,7 +170,8 @@ def test_jpeg_rows_read_as_the_decoded_picture(tmp_path, monkeypatch, capfd):
     """The reading from the JPEG's rows (a band of 32 rows, decoded as the
     engine asks for them) is the reading of the same JPEG decoded whole, bit
     for bit; the JPEG is held in the UR decoder's memory and the band in the
-    LVGL pool."""
+    LVGL pool. The gray JPEG is the camera's JPEG re-encoded, in one pass,
+    with a work block of at most 13 KB."""
     monkeypatch.setattr(device, "BINARY", HALLER_BINARY)
     results = {}
     for mode in ("jpeg", "decoded"):
@@ -186,4 +188,6 @@ def test_jpeg_rows_read_as_the_decoded_picture(tmp_path, monkeypatch, capfd):
             m = re.search(r"haller: picture jpeg 480x360 jpeg (\d+) q90 band (\d+) rows decoded (\d+)", err)
             assert m, err
             assert 0 < int(m[1]) <= 41884 and int(m[2]) == 32 * 480 and int(m[3]) > 360, m[0]
+            m = re.search(r"haller: re-encode work (\d+) \(state \d+, decoder \d+, band (\d+)\) of (\d+)", err)
+            assert m and 0 < int(m[1]) <= int(m[3]) <= 13 * 1024 and int(m[2]) == 8 * 480, err
     assert len(results["jpeg"]) == 1 and results["jpeg"] == results["decoded"], results

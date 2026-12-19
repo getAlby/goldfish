@@ -45,7 +45,13 @@ Not yet run on a real board. Where each statement comes from:
 - **The picture** (measured in the simulator): the engine never holds the whole 480 x 360 picture (172,800 bytes).
   It asks for rows as it needs them, 16 at a time, and keeps the last ones in a band of 32 rows (15,360 bytes). The
   picture is kept as a gray JPEG of quality 90 with a restart marker after every row of 8 x 8 blocks, so any band
-  is decoded on its own (`src/haller/jpeg_rows.c`, with TJpgDec). The JPEG goes into the memory of the animated-QR
+  is decoded on its own (`src/haller/jpeg_rows.c`, with TJpgDec). That JPEG is made once, before the reading, from
+  the camera's own JPEG (color YCbCr 4:2:2 on the OV5640, which writes no restart markers), held in the camera
+  frame: one pass decodes its luma a row of MCUs at a time and encodes it again (`src/haller/jpeg_regray.c`,
+  `src/haller/jpeg_gray.c`), with about 9 KB of work from the LVGL pool (decoder 3 KB, encoder and state 5.3 KB,
+  one row of MCUs 3.8 KB; 13 KB are lent), given back before the reading. The gray JPEG is, byte for byte, the one
+  the luma decoded whole would give. On my test sets, a camera JPEG compressed once more this way reads as the gray
+  JPEG alone. The JPEG goes into the memory of the animated-QR
   decoder (41,884 bytes on the board), which is idle while a seed is scanned; a page whose JPEG doesn't fit is
   encoded again at quality 80. The band and the decoder's own state (4,920 bytes) come from the LVGL pool, which
   still has about 39 KB free during the reading. On my test sets, quality 90 reads as well as the raw picture, and
@@ -58,8 +64,8 @@ Not yet run on a real board. Where each statement comes from:
   pages of the engine's regression cases read exactly as with one large block, and none runs out of memory; on my
   test sets, a 43,200-byte cache gives the same reading as a 64 KB one on every page.
 - **Reading a page in the simulator**: with `sim_haller`, Scan seed takes the picture as usual (the simulator encodes
-  it as a JPEG, as the board's camera will: `src/sim/jpeg_gray.c`; `SIM_HALLER_PICTURE=whole` gives the raw picture
-  instead), Haller reads the whole page from it, then the words go to the same Check words list as with the Goldfish word reader. Words Haller
+  it as a color JPEG, as the board's camera will, of quality `SIM_CAMERA_QUALITY` (95), and the app re-encodes it;
+  `SIM_HALLER_PICTURE=whole` gives the raw picture instead), Haller reads the whole page from it, then the words go to the same Check words list as with the Goldfish word reader. Words Haller
   is not sure of are shown in amber. The list says "Verified" only when the fingerprint written on the page matches
   the words, and only while the list is still the words read; otherwise it says "Not verified: check each word".
   In every case you compare the words with your backup and confirm them: Haller never skips that. When Haller reads
@@ -70,8 +76,8 @@ Not yet run on a real board. Where each statement comes from:
   digit of the fingerprint wrong ("Not verified").
 - **Not done yet**:
   - the camera's JPEG on the board (`platform_camera_jpeg` in `src/haller/board.cpp` has none yet): the OV5640's
-    JPEG mode at the picture's size, gray or with its Y read, with a restart marker after every row of blocks; its
-    quality scale and tables against those measured here. Until then the board build with Haller (`rp2350_haller`)
+    JPEG mode at the picture's size, into the camera frame; its quality scale and tables against those measured
+    here, and the time of the re-encode on the board. Until then the board build with Haller (`rp2350_haller`)
     compiles, links (6.4 MB of flash with the weights) and keeps Goldfish's heap budget (`heap_check.py`), but falls
     back to the Goldfish word reader;
   - the fingerprint on Goldfish's own word card is written one digit per box; Haller does not read that layout, so
@@ -90,7 +96,9 @@ All paths are relative to `firmware/`.
 | envs `sim_haller`, `rp2350_haller` | Goldfish with Haller reading the page, in the simulator and on the board (`-DHALLER_READER`) |
 | `e2e/test_haller_reading.py` | end-to-end tests of the reading in the simulator |
 | `src/haller/jpeg_rows.c`, `src/haller/tjpgd/` | rows of a JPEG picture decoded on demand: the reading's picture (TJpgDec R0.03 by ChaN, as shipped with LVGL, with its grayscale output restored) |
-| `src/sim/jpeg_gray.c` | a small baseline JPEG encoder for gray pictures: the simulator's stand-in for the camera's JPEG |
+| `src/haller/jpeg_regray.c` | the camera's JPEG re-encoded, in one pass, as the gray JPEG with restart markers that the reading takes |
+| `src/haller/jpeg_gray.c` | a small baseline JPEG encoder for gray pictures, a row of blocks at a time; also the simulator's stand-in for the camera's color JPEG |
+| `haller/tests/test_jpeg_regray.py` | the re-encode equals decoding the luma whole then encoding it, for 4:2:2 and 4:2:0 camera JPEGs; its work is wiped |
 | `haller/tests/test_jpeg_rows.py` | every band of rows equals the whole picture decoded at once, with and without restart markers |
 | `haller/vendor.sh` | makes the copy and records the git tree id of the copied directory |
 | `haller/weights.py` | downloads, checks and converts the weights (below) |

@@ -29,7 +29,8 @@
 #ifdef HALLER_READER
 #include "../haller/haller_glue.h"
 #include "../haller/jpeg_rows.h"
-#include "jpeg_gray.h"
+#include "../haller/jpeg_gray.h"
+#include "../haller/jpeg_regray.h"
 #endif
 #include <wally_core.h>
 #include "../../test/fixtures/multisig_vectors.h"   // SeedSigner's public 2-of-3 test wallet
@@ -266,12 +267,15 @@ bool platform_camera_band(int y0, int rows, uint8_t *buf) {
 }
 
 #ifdef HALLER_READER
-// The picture the Haller reading takes, as on the board: the sharper picture as a JPEG, the camera's own output
-// there, made here by a small encoder (SIM_HALLER_QUALITY: its quality instead of the app's). SIM_HALLER_PICTURE picks
-// another one: "whole" the sharper picture itself (no JPEG), "decoded" the JPEG of quality 90 (or SIM_HALLER_QUALITY)
-// decoded whole: the same pixels as the JPEG's rows, so the readings of "decoded" and of the JPEG must be the same,
-// bit for bit.
+// The picture the Haller reading takes, as on the board: the camera's own JPEG of the sharper picture, made here by a
+// small encoder as a YCbCr 4:2:2 JPEG without restart markers (the OV5640's output; neutral chroma: the simulator's
+// picture is gray) of quality SIM_CAMERA_QUALITY (95), in a buffer the size of the board camera's frame; the app
+// re-encodes it as the gray JPEG the reading takes (SIM_HALLER_QUALITY: that JPEG's quality instead of the app's).
+// SIM_HALLER_PICTURE picks another picture: "whole" the sharper picture itself (no JPEG), "decoded" the same gray JPEG
+// (quality 90 or SIM_HALLER_QUALITY) decoded whole: the same pixels as the JPEG's rows, so the readings of "decoded"
+// and of the JPEG must be the same, bit for bit.
 static uint8_t *decoded;
+static uint8_t camera_frame[86400];   // the board camera's frame buffer (240x180x2), where its JPEG would be
 
 static const char *picture_mode() {
     const char *m = getenv("SIM_HALLER_PICTURE");
@@ -283,10 +287,18 @@ static int jpeg_quality(int q) {
     return e ? atoi(e) : q;
 }
 
-size_t platform_camera_jpeg(int quality, uint8_t *out, size_t cap) {
-    if (strcmp(picture_mode(), "jpeg") || !zoomed) return 0;
+// the camera's JPEG into camera_frame; its size, or 0 if it doesn't fit
+static size_t camera_jpeg() {
+    const char *e = getenv("SIM_CAMERA_QUALITY");
     const int zw = still_w * CAM_ZOOM, zh = still_h * CAM_ZOOM;
-    return jpeg_gray_encode(zoomed, zw, zh, zw, jpeg_quality(quality), out, cap);
+    return jpeg_camera_encode(zoomed, zw, zh, zw, e ? atoi(e) : 95, camera_frame, sizeof(camera_frame));
+}
+
+const uint8_t *platform_camera_jpeg(size_t *size) {
+    *size = 0;
+    if (strcmp(picture_mode(), "jpeg") || !zoomed) return nullptr;
+    *size = camera_jpeg();
+    return *size ? camera_frame : nullptr;
 }
 
 // The whole sharper picture: the simulator keeps it beside the still (the board can't).
@@ -299,7 +311,11 @@ const uint8_t *platform_camera_picture(int *width, int *height) {
             static jpeg_rows j;
             const size_t n = (size_t)*width * *height;
             uint8_t *jpeg = (uint8_t *)__real_malloc(2 * n);
-            size_t jn = jpeg ? jpeg_gray_encode(zoomed, *width, *height, *width, jpeg_quality(90), jpeg, 2 * n) : 0;
+            const size_t cn = camera_jpeg(), wn = jpeg_regray_work_bytes(*width);
+            void *work = __real_malloc(wn);
+            size_t jn = jpeg && cn && work ? jpeg_regray(camera_frame, cn, jpeg_quality(90), jpeg, 2 * n, work, wn, nullptr) : 0;
+            __real_free(work);
+            memset(camera_frame, 0, sizeof(camera_frame));
             decoded = (uint8_t *)__real_malloc(n);
             if (decoded && (!jn || jpeg_rows_open(&j, jpeg, jn) || j.width != *width || j.height != *height ||
                             jpeg_rows_read(&j, 0, *height, decoded))) {
@@ -320,6 +336,7 @@ void platform_camera_still_free() {
     still = zoomed = nullptr;
 #ifdef HALLER_READER
     if (decoded) { memset(decoded, 0, (size_t)still_w * still_h * CAM_ZOOM * CAM_ZOOM); __real_free(decoded); }
+    memset(camera_frame, 0, sizeof(camera_frame));
     decoded = nullptr;
 #endif
 }

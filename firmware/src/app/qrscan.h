@@ -54,12 +54,14 @@ uint8_t *platform_camera_still(int *width, int *height, size_t *room);
 // CAM_ZOOM times its size, whole (width x height, rows contiguous), kept as
 // long as the still; nullptr where the platform can't hold it (the board).
 const uint8_t *platform_camera_picture(int *width, int *height);
-// The same picture as a baseline JPEG of the given quality (gray, or color: its Y
-// is read), best with a restart marker after every row of MCUs, into out (cap
-// bytes), while the camera still runs. Its size, or 0 if it doesn't fit or the
-// platform has no JPEG. The reading takes it before the whole picture: it then
-// holds only a band of rows, decoded as it asks for them.
-size_t platform_camera_jpeg(int quality, uint8_t *out, size_t cap);
+// The camera's own JPEG of the same picture (baseline; color YCbCr 4:2:2 on
+// the OV5640, restart markers not needed), held where the camera wrote it (the
+// board: its frame buffer, lent to the reading afterwards), its size in *size;
+// the camera no longer writes there. nullptr if the platform has none. The app
+// re-encodes it at once (src/haller/jpeg_regray.c) into the gray JPEG the
+// reading takes: the reading then holds only a band of rows, decoded as it asks
+// for them.
+const uint8_t *platform_camera_jpeg(size_t *size);
 #endif
 bool platform_camera_band(int y0, int rows, uint8_t *buf);
 void platform_camera_still_free();
