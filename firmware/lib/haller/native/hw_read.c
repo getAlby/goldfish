@@ -14,6 +14,7 @@
 
 /* ---------- tables of the CTC lattices of the fingerprint and of the Word Check Code ---------- */
 
+#if !defined(HW_LEAN_SEARCH) || defined(HW_MEMORY_STATS)
 /* class of the reader of a character a-z or 0-9 */
 static int class_of(char c)
 {
@@ -58,6 +59,42 @@ static void lattice_tables(hw_lattice_tables *t, const char *const *prefixes, in
     }
 }
 
+#endif
+
+#ifdef HW_LEAN_SEARCH
+/* the tables as constant data (flash on a microcontroller); bench builds check them against lattice_tables */
+#include "hw_lattice_data.h"
+#ifdef HW_MEMORY_STATS
+static int same_tables(const hw_lattice_tables *a, const hw_lattice_tables *b)
+{
+    return a->count == b->count && a->longest == b->longest && a->length == b->length
+        && !memcmp(a->labels, b->labels, sizeof a->labels) && !memcmp(a->valid, b->valid, sizeof a->valid)
+        && !memcmp(a->differs, b->differs, sizeof a->differs) && !memcmp(a->last, b->last, sizeof a->last)
+        && !memcmp(a->same_as_last, b->same_as_last, sizeof a->same_as_last)
+        && !memcmp(a->classes, b->classes, sizeof a->classes);
+}
+#endif
+
+static void ensure_tables(void)
+{
+#ifdef HW_MEMORY_STATS
+    static int checked;
+    if (!checked) {
+        static hw_lattice_tables t;
+        lattice_tables(&t, FP_PREFIXES, 5, FP_SYMBOLS, FP_LENGTH);
+        int same = same_tables(&t, &FP_TABLES);
+        lattice_tables(&t, CODE_PREFIXES, 6, CODE_SYMBOLS, CODE_LENGTH);
+        same &= same_tables(&t, &CODE_TABLES);
+        lattice_tables(&t, FP_PREFIXES, 5, FP_SYMBOLS, FP_LENGTH - 1);
+        same &= same_tables(&t, &FP7_TABLES);
+        lattice_tables(&t, FP_PREFIXES, 5, FP_SYMBOLS, FP_LENGTH + 1);
+        same &= same_tables(&t, &FP9_TABLES);
+        fprintf(stderr, "LATTICETABLES %s\n", same ? "same" : "DIFFER");
+        checked = 1;
+    }
+#endif
+}
+#else
 static hw_lattice_tables FP_TABLES, CODE_TABLES, FP7_TABLES, FP9_TABLES;
 static int tables_ready;
 
@@ -71,6 +108,8 @@ static void ensure_tables(void)
         tables_ready = 1;
     }
 }
+
+#endif
 
 /* the tables of the fingerprint lattice of `length` digits (7, 8 or 9), or of the Word Check Code (length 6) */
 const hw_lattice_tables *hw_lattice(int length)
@@ -116,11 +155,16 @@ int hw_ctx_photo(hw_ctx *ctx, const uint8_t *photo, int pw, int ph)
     ctx->fitted = NULL;
     ctx->search_gen = 1;
     ctx->analysis_whole = 0;
+#ifdef HW_LEAN_SEARCH
+    ctx->analysis_keep = 0;
+#endif
     ctx->tried_lines = 0;
     ctx->fill = 0;
     ctx->nboxes = 0;
+    ctx->det_boxes = 0;
     ctx->box_capacity = HW_BOX_CAPACITY;
 #ifdef HW_LEAN_SEARCH
+    ctx->ndirs = 0;
     /* box 0 in the last slot of the search part; the slots are taken from the arena's end by hw_box_new */
     if (!ctx->search_base || ctx->search_size < sizeof(hw_obox))
         return -1;
@@ -186,8 +230,14 @@ static int word_scores(hw_ctx *ctx, const float *lp, int frames, float *out)
     hw_arena a = hw_scratch(ctx);
     const int n = e->words;
     float *raw = hw_take(&a, (size_t)(n + e->abbreviated) * sizeof(float));
+#ifdef HW_LEAN_SEARCH
+    /* board: the forms and leads taken once the decoder is done, in place of its work */
+    uint8_t *after_raw = a.next;
+    float *shortf = NULL, *lead = NULL;
+#else
     float *shortf = hw_take(&a, (size_t)n * sizeof(float));
     float *lead = hw_take(&a, (size_t)n * sizeof(float));
+#endif
     void *work = hw_take(&a, hw_decoder_work_size(e->trie) + 8);
     if (a.failed)
         return -1;
@@ -205,6 +255,13 @@ static int word_scores(hw_ctx *ctx, const float *lp, int frames, float *out)
         hw_word_scores(e->trie, in, frames, e->beam, work, raw);
     else
         hw_word_scores_classes(e->trie, in, classes, frames, e->beam, work, raw);
+#ifdef HW_LEAN_SEARCH
+    hw_rewind(&a, after_raw);
+    shortf = hw_take(&a, (size_t)n * sizeof(float));
+    lead = hw_take(&a, (size_t)n * sizeof(float));
+    if (a.failed)
+        return -1;
+#endif
     for (int i = 0; i < n; i++)
         shortf[i] = -__builtin_inff();
     for (int k = 0; k < e->abbreviated; k++)
@@ -274,7 +331,15 @@ static int new_memo(hw_ctx *ctx, const uint8_t *pixels, int w, int h, uint64_t h
            bench (int8 or int16) runs in its own buffer */
         static void *own;   /* bench only: kept between calls, grown when needed */
         static size_t own_size;
-        void *nwork = hw_take(&b, hw8_bench_reader_work(width) + 8);
+        const size_t nsize = hw8_bench_reader_work(width) + 8;
+        void *nwork = hw_take(&b, nsize);
+#ifdef HW8_IN_PLACE
+        /* a device build: the int8 reader runs in that work (0: no int8 reader, the engine's own below) */
+        m.frames = nwork ? hw8_bench_reader_logits(m.ink, width, m.log_probs, nwork, nsize) : -1;
+        if (m.frames < 0)
+            return -1;
+        if (m.frames == 0) {
+#endif
         const size_t need = hw_network_work_size(e->net, width) + 8;
         if (need > own_size) {
             free(own);
@@ -284,6 +349,9 @@ static int new_memo(hw_ctx *ctx, const uint8_t *pixels, int w, int h, uint64_t h
         if (!nwork || !own)
             return -1;
         m.frames = hw_network_logits(e->net, m.ink, width, own, m.log_probs);
+#ifdef HW8_IN_PLACE
+        }
+#endif
 #else
         void *nwork = hw_take(&b, hw_network_work_size(e->net, width) + 8);
         if (!nwork)

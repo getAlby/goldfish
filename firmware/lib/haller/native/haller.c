@@ -2,7 +2,7 @@
  * The implementation of haller.h: one entry point to the reading of a seed (hw_read_seed, hw_seed.c), a context on
  * the memory of the caller, a plain result, and the corrections of the user computed on the readings kept.
  */
-#if !defined(ESP_PLATFORM) && !defined(_POSIX_C_SOURCE)
+#if !defined(ESP_PLATFORM) && !defined(HALLER_PLATFORM_CLOCK) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 199309L   /* clock_gettime: the pace of the progress, display only */
 #endif
 #include "haller.h"
@@ -16,6 +16,10 @@
 #endif
 #ifdef ESP_PLATFORM
 #include "esp_timer.h"
+#elif defined(HALLER_PLATFORM_CLOCK)
+/* a platform without clock_gettime (newlib on a microcontroller): the caller defines this monotonic clock in
+   microseconds, e.g. with time_us_64() of the Pico SDK */
+int64_t haller_platform_clock_us(void);
 #else
 #include <time.h>
 #endif
@@ -60,6 +64,12 @@ _Static_assert((uint64_t)HALLER_MAX_SIDE * HALLER_MAX_SIDE <= INT32_MAX && HALLE
 #define REVIEW_BYTES ((size_t)512 << 10)
 #endif
 #define ALIGN(n) (((n) + 15) & ~(size_t)15)
+/* the smallest cache haller_init_parts takes: a word entry needs its outputs, its two score arrays and the table of
+   the entries at once; below the floor measured on the benches some pages return HALLER_ERR_MEMORY. A build that
+   measured a smaller floor sets it (-DMEMO_FLOOR=...). */
+#ifndef MEMO_FLOOR
+#define MEMO_FLOOR MEMO_BYTES
+#endif
 
 size_t haller_review_memory_size(void)
 {
@@ -333,6 +343,36 @@ int haller_init(haller_ctx **ctx, const haller_model *model, void *memory, size_
     return HALLER_OK;
 }
 
+size_t haller_ctx_memory_size(void)
+{
+    return ALIGN(sizeof(struct haller_ctx));
+}
+
+int haller_init_parts(haller_ctx **ctx, const haller_model *model, void *ctx_memory, size_t ctx_size, void *memo,
+                      size_t memo_size, void *scratch, size_t scratch_size, void *search, size_t search_size)
+{
+    if (!ctx || !model || !ctx_memory || !memo || !scratch || !search
+        || (((uintptr_t)ctx_memory | (uintptr_t)memo | (uintptr_t)scratch | (uintptr_t)search) & 15))
+        return HALLER_ERR_ARGUMENT;
+    if (ctx_size < haller_ctx_memory_size() || memo_size < MEMO_FLOOR || scratch_size < SCRATCH_BYTES)
+        return HALLER_ERR_MEMORY;
+    haller_ctx *c = ctx_memory;
+    memset(c, 0, sizeof *c);
+    c->model = model;
+    c->settings = hw_settings_default;
+    c->parts = 1;
+    c->part[0] = memo, c->part_size[0] = memo_size;
+    c->part[1] = scratch, c->part_size[1] = scratch_size;
+    c->part[2] = search, c->part_size[2] = search_size;
+    /* the memory of a review (the end of haller_read, haller_confirm, haller_choices): the largest block, free
+       once the reading is done */
+    c->review_part = memo_size > scratch_size && memo_size > search_size ? 0 : scratch_size > search_size ? 1 : 2;
+    c->memory = c->part[c->review_part];
+    c->size = c->part_size[c->review_part];
+    *ctx = c;
+    return HALLER_OK;
+}
+
 void haller_set_fingerprint(haller_ctx *ctx, haller_fingerprint_fn fn, void *user)
 {
     if (!ctx)
@@ -345,18 +385,32 @@ void haller_set_fingerprint(haller_ctx *ctx, haller_fingerprint_fn fn, void *use
    the copy of the photo followed by its objects */
 #define SCRATCH_AT MEMO_BYTES
 #define PHOTO_AT (MEMO_BYTES + SCRATCH_BYTES)
-static uint8_t *memo_start(const haller_ctx *c) { return c->memory; }
-static uint8_t *scratch_start(const haller_ctx *c) { return c->memory + SCRATCH_AT; }
-static uint8_t *photo_start(const haller_ctx *c) { return c->memory + PHOTO_AT; }
-
-/* the bytes of the block from offset `at` to `end` (a mark), cleared */
-static void clear_part(const haller_ctx *c, size_t at, const uint8_t *end)
+static uint8_t *memo_start(const haller_ctx *c) { return c->parts ? c->part[0] : c->memory; }
+static uint8_t *scratch_start(const haller_ctx *c) { return c->parts ? c->part[1] : c->memory + SCRATCH_AT; }
+static uint8_t *photo_start(const haller_ctx *c) { return c->parts ? c->part[2] : c->memory + PHOTO_AT; }
+static inline uint8_t *part_start(const haller_ctx *c, int k)
 {
-    if (!end || at >= c->size)
+    return k == 0 ? memo_start(c) : k == 1 ? scratch_start(c) : photo_start(c);
+}
+
+/* the bytes of part k from its start to `end` (a mark), cleared */
+static void clear_part(const haller_ctx *c, int k, const uint8_t *end)
+{
+    static const size_t at[3] = {0, SCRATCH_AT, PHOTO_AT};
+    if (!end)
+        return;
+    if (c->parts) {
+        uint8_t *p = c->part[k];
+        const size_t stop = end > p ? ((size_t)(end - p) < c->part_size[k] ? (size_t)(end - p) : c->part_size[k]) : 0;
+        if (stop)
+            memset(p, 0, stop);
+        return;
+    }
+    if (at[k] >= c->size)
         return;
     const size_t stop = (size_t)(end - c->memory) < c->size ? (size_t)(end - c->memory) : c->size;
-    if (at < stop)
-        memset(c->memory + at, 0, stop - at);
+    if (at[k] < stop)
+        memset(c->memory + at[k], 0, stop - at[k]);
 }
 
 #ifdef HW_MEMORY_STATS
@@ -384,7 +438,36 @@ static hw_marks *stat_marks;
 static const uint8_t *stat_base[3];
 static const hw_ctx *stat_hw;
 static size_t stat_total, stat_total_nomemo;
+/* the search part's exact need: the highest sum, at one time, of its live requests and of the box table */
 static const char *stat_stage = "start";
+static size_t stat_search_need, stat_need_boxes;
+static const char *stat_need_stage = "-";
+static stat_req stat_need_live[STAT_DEPTH];   /* the live requests of the search part at its need's peak */
+static int stat_need_n;
+#ifdef HW_LEAN_SEARCH
+typedef struct { const char *file; int line; } stat_site;
+static stat_site stat_box_site[HW_BOX_CAPACITY], stat_need_box[HW_BOX_CAPACITY];
+static int stat_need_nbox;
+void hw_stat_box_site(int box, const char *file, int line)
+{
+    if (box >= 0 && box < HW_BOX_CAPACITY)
+        stat_box_site[box].file = file, stat_box_site[box].line = line;
+}
+#endif
+static void stat_need_keep(size_t need)
+{
+#ifdef HW_LEAN_SEARCH
+    stat_need_nbox = stat_hw ? stat_hw->nboxes : 0;
+    for (int b = 0; b < stat_need_nbox; b++)
+        stat_need_box[b] = b < stat_hw->det_boxes || !stat_box_site[b].file ? (stat_site){"detection", 0}
+                                                                              : stat_box_site[b];
+#endif
+    stat_search_need = need;
+    stat_need_boxes = stat_hw ? (size_t)stat_hw->nboxes : 0;
+    stat_need_stage = stat_stage;
+    stat_need_n = stat_part[2].nlive;
+    memcpy(stat_need_live, stat_part[2].live, (size_t)stat_need_n * sizeof(stat_req));
+}
 
 static int stat_part_of(uint8_t **high)
 {
@@ -418,6 +501,8 @@ void hw_stat_take(uint8_t **high, const uint8_t *start, size_t bytes, const char
         if (stat_hw)
             sum[2] += (size_t)stat_hw->nboxes * sizeof(hw_obox);
 #endif
+        if (sum[2] > stat_search_need)
+            stat_need_keep(sum[2]);
         if (sum[0] + sum[1] + sum[2] > stat_total)
             stat_total = sum[0] + sum[1] + sum[2];
         if (sum[1] + sum[2] > stat_total_nomemo)
@@ -431,11 +516,44 @@ void hw_stat_take(uint8_t **high, const uint8_t *start, size_t bytes, const char
     }
 }
 
+/* a box added to the table (HW_LEAN_SEARCH): the search part's need with the live requests of the search */
+void hw_stat_box(void)
+{
+#ifdef HW_LEAN_SEARCH
+    if (!stat_hw || !stat_base[2])
+        return;
+    size_t need = (size_t)stat_hw->nboxes * sizeof(hw_obox);
+    if (stat_part[2].nlive) {
+        const stat_req *t = &stat_part[2].live[stat_part[2].nlive - 1];
+        if (t->start + t->bytes > stat_base[2])
+            need += (size_t)(t->start + t->bytes - stat_base[2]);
+    }
+    if (need > stat_search_need)
+        stat_need_keep(need);
+#endif
+}
+
+void hw_stat_rewind(uint8_t **high, const uint8_t *mark)
+{
+    const int k = stat_part_of(high);
+    if (k < 0)
+        return;
+    stat_stack *P = &stat_part[k];
+    while (P->nlive && P->live[P->nlive - 1].start >= mark)
+        P->nlive--;
+    if (P->nlive && P->live[P->nlive - 1].start + P->live[P->nlive - 1].bytes > mark)
+        P->live[P->nlive - 1].bytes = (size_t)(mark - P->live[P->nlive - 1].start);
+}
+
 void hw_stat_shrink(uint8_t **high, const uint8_t *start, size_t kept)
 {
     const int k = stat_part_of(high);
-    if (k >= 0 && stat_part[k].nlive && stat_part[k].live[stat_part[k].nlive - 1].start == start)
-        stat_part[k].live[stat_part[k].nlive - 1].bytes = kept;
+    if (k >= 0 && stat_part[k].nlive && stat_part[k].live[stat_part[k].nlive - 1].start == start) {
+        if (kept)
+            stat_part[k].live[stat_part[k].nlive - 1].bytes = kept;
+        else
+            stat_part[k].nlive--;   /* given back */
+    }
 }
 
 /* one line per call site live at the peak of each part (requests of the same site that follow each other are
@@ -448,7 +566,7 @@ static void stat_print(const haller_ctx *ctx)
     const long pid = (long)getpid();
     reading++;
     static const char *names[3] = {"memo", "scratch", "search"};
-    const uint8_t *base[3] = {ctx->memory, ctx->memory + SCRATCH_AT, ctx->memory + PHOTO_AT};
+    const uint8_t *base[3] = {part_start(ctx, 0), part_start(ctx, 1), part_start(ctx, 2)};
     for (int k = 0; k < 3; k++) {
         stat_stack *P = &stat_part[k];
         for (int i = 0; i < P->npeak;) {
@@ -468,6 +586,12 @@ static void stat_print(const haller_ctx *ctx)
 }
 #endif
 
+/* the end of the box table: the end of the search part (a review may have moved hw.search elsewhere since) */
+static inline uint8_t *boxes_end(const haller_ctx *ctx)
+{
+    return ctx->parts ? ctx->part[2] + ctx->part_size[2] / 8 * 8 : ctx->hw.search_base + ctx->hw.search_size / 8 * 8;
+}
+
 void haller_wipe(haller_ctx *ctx)
 {
     if (!ctx)
@@ -481,27 +605,61 @@ void haller_wipe(haller_ctx *ctx)
     /* the box table at the end of the search part: its largest size added to the search part's peak (an upper bound:
        the two ends may not reach their highest at the same time) and printed apart */
     const long box_bytes = ctx->marks.boxes
-        ? (long)(ctx->hw.search_base + ctx->hw.search_size / 8 * 8 - ctx->marks.boxes) : 0L;
+        ? (long)(boxes_end(ctx) - ctx->marks.boxes) : 0L;
     fprintf(stderr, "BOXTABLE %ld\n", box_bytes);
 #else
     const long box_bytes = 0;
 #endif
     if (ctx->marks.memo || ctx->marks.scratch || ctx->marks.search)
-        fprintf(stderr, "MEMPEAK %ld %ld %ld\n", ctx->marks.memo ? (long)(ctx->marks.memo - ctx->memory) : 0L,
-                ctx->marks.scratch ? (long)(ctx->marks.scratch - (ctx->memory + SCRATCH_AT)) : 0L,
-                (ctx->marks.search ? (long)(ctx->marks.search - (ctx->memory + PHOTO_AT)) : 0L) + box_bytes);
+        fprintf(stderr, "MEMPEAK %ld %ld %ld\n", ctx->marks.memo ? (long)(ctx->marks.memo - part_start(ctx, 0)) : 0L,
+                ctx->marks.scratch ? (long)(ctx->marks.scratch - part_start(ctx, 1)) : 0L,
+                (ctx->marks.search ? (long)(ctx->marks.search - part_start(ctx, 2)) : 0L) + box_bytes);
     fprintf(stderr, "BOXES %d MEMOS %d CROPS %d\n", ctx->hw.nboxes, ctx->hw.memos, ctx->hw.ncrops);
     fprintf(stderr, "MEMTOTAL %zu %zu\n", stat_total, stat_total_nomemo);
+    /* the search part's need, the process, the boxes in the table and the stage of the reading at that time */
+    fprintf(stderr, "SEARCHNEED %zu %ld %zu %s\n", stat_search_need, (long)getpid(), stat_need_boxes, stat_need_stage);
+    /* NEEDSITE bytes file:line pid: the search requests live at the need's peak (requests of the same site that
+       follow each other summed) */
+    for (int i = 0; i < stat_need_n;) {
+        int j = i + 1;
+        size_t sum = stat_need_live[i].bytes;
+        while (j < stat_need_n && stat_need_live[j].line == stat_need_live[i].line
+               && !strcmp(stat_need_live[j].file, stat_need_live[i].file))
+            sum += stat_need_live[j++].bytes;
+        fprintf(stderr, "NEEDSITE %zu %s:%d %ld\n", sum, stat_need_live[i].file, stat_need_live[i].line, (long)getpid());
+        i = j;
+    }
+#ifdef HW_LEAN_SEARCH
+    /* NEEDBOX count file:line pid: the boxes in the table at the need's peak, per call site of their copy */
+    for (int i = 0; i < stat_need_nbox; i++) {
+        if (!stat_need_box[i].file)
+            continue;
+        int count = 0;
+        const char *f = stat_need_box[i].file;
+        const int l = stat_need_box[i].line;
+        for (int j = i; j < stat_need_nbox; j++)
+            if (stat_need_box[j].file && stat_need_box[j].line == l && !strcmp(stat_need_box[j].file, f)) {
+                count++;
+                if (j > i)
+                    stat_need_box[j].file = NULL;
+            }
+        fprintf(stderr, "NEEDBOX %d %s:%d %ld\n", count, f, l, (long)getpid());
+    }
+    stat_need_nbox = 0;
+#endif
+    stat_search_need = stat_need_boxes = 0;
+    stat_need_n = 0;
+    stat_need_stage = "-";
     fprintf(stderr, "READER %ld %ld\n", ctx->hw.reader_runs, ctx->hw.reader_columns);
     stat_total = stat_total_nomemo = 0;
     stat_print(ctx);
 #endif
     clear_part(ctx, 0, ctx->marks.memo);
-    clear_part(ctx, SCRATCH_AT, ctx->marks.scratch);
-    clear_part(ctx, PHOTO_AT, ctx->marks.search);
+    clear_part(ctx, 1, ctx->marks.scratch);
+    clear_part(ctx, 2, ctx->marks.search);
 #ifdef HW_LEAN_SEARCH
     if (ctx->marks.boxes)   /* the box table, at the end of the search part */
-        memset(ctx->marks.boxes, 0, (size_t)(ctx->hw.search_base + ctx->hw.search_size / 8 * 8 - ctx->marks.boxes));
+        memset(ctx->marks.boxes, 0, (size_t)(boxes_end(ctx) - ctx->marks.boxes));
 #endif
     __asm__ __volatile__("" : : "r"(ctx->memory) : "memory");
     volatile uint8_t *q = (volatile uint8_t *)ctx;
@@ -516,6 +674,8 @@ static int64_t now_us(void)
 {
 #ifdef ESP_PLATFORM
     return esp_timer_get_time();
+#elif defined(HALLER_PLATFORM_CLOCK)
+    return haller_platform_clock_us();
 #else
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -668,9 +828,17 @@ static void use_review_memory(haller_ctx *c)
     c->hw.search_base = c->memory;
     c->hw.search_size = c->size;
     c->hw.search = hw_arena_of(c->memory, c->size);
-    if (!c->marks.memo)
-        c->marks.memo = memo_start(c);
-    c->hw.search.high = &c->marks.memo;   /* the start of the block: the part of the cache */
+    if (c->parts) {   /* the largest block: its mark records what the review writes there */
+        uint8_t **mark = c->review_part == 0 ? &c->marks.memo : c->review_part == 1 ? &c->marks.scratch
+                         : &c->marks.search;
+        if (!*mark)
+            *mark = c->memory;
+        c->hw.search.high = mark;
+    } else {
+        if (!c->marks.memo)
+            c->marks.memo = memo_start(c);
+        c->hw.search.high = &c->marks.memo;   /* the start of the block: the part of the cache */
+    }
     c->hw.analysis_whole = 1;   /* one analysis: its state where it is computed, within REVIEW_BYTES */
 }
 
@@ -786,7 +954,9 @@ static int start_reading(haller_ctx *ctx, const uint8_t *rows, int width, int he
                          haller_progress_fn progress, void *user)
 {
     uint8_t *memo = memo_start(ctx), *scratch = scratch_start(ctx), *search = photo_start(ctx) + copy;
-    const size_t search_size = ctx->size - MEMO_BYTES - SCRATCH_BYTES - copy;
+    const size_t search_size = ctx->parts ? ctx->part_size[2] : ctx->size - MEMO_BYTES - SCRATCH_BYTES - copy;
+    const size_t memo_size = ctx->parts ? ctx->part_size[0] : MEMO_BYTES;
+    const size_t scratch_size = ctx->parts ? ctx->part_size[1] : SCRATCH_BYTES;
     hw_marks *m = &ctx->marks;
     if (!m->memo)
         m->memo = memo;
@@ -794,8 +964,8 @@ static int start_reading(haller_ctx *ctx, const uint8_t *rows, int width, int he
         m->scratch = scratch;
     if (!m->search || m->search < search)
         m->search = search;   /* the copy of the photo, written before (haller_read) */
-    if (hw_ctx_init(&ctx->hw, &ctx->settings, &ctx->model->engine, memo, MEMO_BYTES, search, search_size, scratch,
-                    SCRATCH_BYTES))
+    if (hw_ctx_init(&ctx->hw, &ctx->settings, &ctx->model->engine, memo, memo_size, search, search_size, scratch,
+                    scratch_size))
         return HALLER_ERR_MEMORY;
 #ifdef HW_MEMORY_STATS
     stat_marks = m;
@@ -898,7 +1068,9 @@ static int read_photo(haller_ctx *ctx, const uint8_t *gray, int width, int heigh
         return HALLER_ERR_ARGUMENT;
     const size_t pixels = (size_t)width * height;
     const size_t copy = stride != width ? ALIGN(pixels) : 0;   /* a copy of a photo whose rows are not contiguous */
-    if (ctx->size < MEMO_BYTES + SCRATCH_BYTES + SEARCH_BYTES + SEARCH_PER_PIXEL * pixels + copy)
+    if (ctx->parts && copy)
+        return HALLER_ERR_ARGUMENT;   /* parts: the rows of the photo must be contiguous */
+    if (!ctx->parts && ctx->size < MEMO_BYTES + SCRATCH_BYTES + SEARCH_BYTES + SEARCH_PER_PIXEL * pixels + copy)
         return HALLER_ERR_MEMORY;
     const uint8_t *rows = gray;
     if (copy) {
@@ -929,6 +1101,8 @@ static int read_photo(haller_ctx *ctx, const uint8_t *gray, int width, int heigh
         lines_of(ctx, &s, result, &st);
         memcpy(result->state, &st, sizeof st);
         done = finish(ctx, result);
+        if (done < 0)
+            memset(result, 0, sizeof *result);   /* no part of the reading is left on an error */
     } else {
         not_found(&nf, result);
     }

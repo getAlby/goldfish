@@ -1699,7 +1699,12 @@ size_t hw_fp_forward_work_size(int frames, int batch, int length, int count, int
     return ((size_t)HW_NUM_CLASSES * frames + (size_t)count * (1 + 2 * longest)
             + 2 * (size_t)count * batch * length * 16
             + (size_t)count * (batch * length * 17 + 16 + longest) + (size_t)count * 16
-            + 2 * (size_t)count * longest + (size_t)batch * length * 16) * sizeof(double);   /* copies of the tables in float */
+            + 2 * (size_t)count * longest + (size_t)batch * length * 16)
+#ifdef HW_LEAN_SEARCH
+           * sizeof(float);    /* board: every part of the work is in float (the tables copied in float too) */
+#else
+           * sizeof(double);   /* copies of the tables in float */
+#endif
 }
 
 void hw_fp_forward(const float *lp, int classes, int frames, const double *mask, int batch, int length, int count,
@@ -1790,6 +1795,7 @@ void hw_number_ctc(const float *lp, int frames, int count, const int32_t *labels
 
 typedef struct {
     int n, rs, os, width, compensated, m, nvalid, status, nmarked;
+    int compacted;   /* HW_LEAN_SEARCH: 1 once made compact, the arrays read only by the run left out */
     double min_alternative, chance, total, confidence;
 } an_head;
 
@@ -1803,10 +1809,16 @@ typedef struct {
 } an_view;
 
 /* the arrays of the state, cut in the same order for the same sizes from `base` (offsets only if base is NULL);
-   returns the bytes needed */
-static size_t an_layout(uint8_t *base, int n, int rs, int os, int width, an_view *v)
+   returns the bytes needed. compacted (HW_LEAN_SEARCH): oj, ologq, p and valid, read only by the run, take no room */
+static size_t an_layout(uint8_t *base, int n, int rs, int os, int width, int compacted, an_view *v)
 {
     size_t at = 0;
+#ifdef HW_LEAN_SEARCH
+    const size_t run = compacted ? 0 : 1;
+#else
+    const size_t run = 1;
+    (void)compacted;
+#endif
 #define AN_TAKE(member, bytes) (v->member = base ? (void *)(base + at) : NULL, at += ((size_t)(bytes) + 7) & ~(size_t)7)
     const size_t nr = (size_t)n * rs, no = (size_t)n * os, cand = (size_t)rs + 1;
     const size_t scratch = (size_t)(rs > width ? rs : width) > (size_t)n ? (size_t)(rs > width ? rs : width) : (size_t)n;
@@ -1817,12 +1829,12 @@ static size_t an_layout(uint8_t *base, int n, int rs, int os, int width, an_view
     AN_TAKE(best, n * sizeof(int32_t));
     AN_TAKE(ocount, n * sizeof(int32_t));
     AN_TAKE(oid, no * sizeof(int32_t));
-    AN_TAKE(oj, no * sizeof(int32_t));
-    AN_TAKE(ologq, no * sizeof(double));
+    AN_TAKE(oj, run * no * sizeof(int32_t));
+    AN_TAKE(ologq, run * no * sizeof(double));
     AN_TAKE(logp, width * sizeof(double));
-    AN_TAKE(p, width * sizeof(double));
+    AN_TAKE(p, run * width * sizeof(double));
     AN_TAKE(opt, (size_t)width * n * sizeof(int32_t));
-    AN_TAKE(valid, width);
+    AN_TAKE(valid, run * width);
     AN_TAKE(vsum, no * sizeof(double));
     AN_TAKE(bsum, no * sizeof(double));
     AN_TAKE(vidx, width * sizeof(int32_t));
@@ -1847,7 +1859,7 @@ size_t hw_analysis_size(int n, int stride, int max_readings, int width)
     if (n < 1 || stride < 1 || max_readings < 1 || width < 1)
         return 0;
     an_view v;
-    return an_layout(NULL, n, stride, max_readings < stride ? max_readings : stride, width, &v);
+    return an_layout(NULL, n, stride, max_readings < stride ? max_readings : stride, width, 0, &v);
 }
 
 
@@ -2024,9 +2036,9 @@ int hw_analysis_run(void *state, size_t size, int n, int stride, const int32_t *
             return -1;
     const int os = s->max_readings < stride ? s->max_readings : stride;
     an_view v;
-    if (!state || an_layout(NULL, n, stride, os, s->width, &v) > size)
+    if (!state || an_layout(NULL, n, stride, os, s->width, 0, &v) > size)
         return -1;
-    an_layout(state, n, stride, os, s->width, &v);
+    an_layout(state, n, stride, os, s->width, 0, &v);
     double *work = v.w;
     an_head *h = v.h;
     memset(h, 0, sizeof *h);
@@ -2137,7 +2149,7 @@ int hw_analysis_run(void *state, size_t size, int n, int stride, const int32_t *
 static void an_view_of(void *state, an_view *v)
 {
     const an_head *h = state;
-    an_layout(state, h->n, h->rs, h->os, h->width, v);
+    an_layout(state, h->n, h->rs, h->os, h->width, h->compacted, v);
 }
 
 /* the state of a run made compact in place: the beams that are not valid seeds left out of logp, p, opt,
@@ -2148,18 +2160,25 @@ size_t hw_analysis_compact(void *state)
 {
     an_head *h = state;
     an_view src, dst;
-    an_layout(state, h->n, h->rs, h->os, h->width, &src);
+    an_layout(state, h->n, h->rs, h->os, h->width, h->compacted, &src);
     const int n = h->n, nvalid = h->nvalid, width = nvalid > 0 ? nvalid : 1;
     const size_t no = (size_t)n * h->os, cand = (size_t)h->rs + 1;
-    an_layout(state, n, h->rs, h->os, width, &dst);
+#ifdef HW_LEAN_SEARCH
+    const int lean = 1;
+#else
+    const int lean = 0;
+#endif
+    an_layout(state, n, h->rs, h->os, width, lean, &dst);
     for (int i = 0; i < nvalid; i++)
         dst.logp[i] = src.logp[src.vidx[i]];
-    for (int i = 0; i < nvalid; i++)
-        dst.p[i] = src.p[src.vidx[i]];
+    if (!lean)
+        for (int i = 0; i < nvalid; i++)
+            dst.p[i] = src.p[src.vidx[i]];
     for (int i = 0; i < nvalid; i++)
         memmove(dst.opt + (size_t)i * n, src.opt + (size_t)src.vidx[i] * n, (size_t)n * sizeof(int32_t));
-    for (int i = 0; i < nvalid; i++)
-        dst.valid[i] = src.valid[src.vidx[i]];
+    if (!lean)
+        for (int i = 0; i < nvalid; i++)
+            dst.valid[i] = src.valid[src.vidx[i]];
     memmove(dst.vsum, src.vsum, no * sizeof(double));
     memmove(dst.bsum, src.bsum, no * sizeof(double));
     for (int i = 0; i < nvalid; i++)
@@ -2176,6 +2195,7 @@ size_t hw_analysis_compact(void *state)
     memmove(dst.q_out, src.q_out, cand * sizeof(double));
     h->width = width;
     h->m = nvalid;
+    h->compacted = lean;
     return (size_t)((uint8_t *)dst.w - (uint8_t *)state);
 }
 
@@ -2397,11 +2417,19 @@ int hw_principal_moments(const hw_px *pixels, int n, double *work, double *out)
 {
     if (n < 1)
         return -1;
-    double *x = work, *y = work + n, *t = work + 2 * (size_t)n;
+    double *x = work, *y = work + n;
     for (int i = 0; i < n; i++) {
         y[i] = (double)pixels[2 * i];
         x[i] = (double)pixels[2 * i + 1];
     }
+    return hw_principal_moments_filled(n, work, out);
+}
+
+int hw_principal_moments_filled(int n, double *work, double *out)
+{
+    if (n < 1)
+        return -1;
+    double *x = work, *y = work + n, *t = work + 2 * (size_t)n;
     const double mx = hw_mean_np(x, n), my = hw_mean_np(y, n);
     for (int i = 0; i < n; i++) {
         x[i] -= mx;
@@ -3061,7 +3089,94 @@ int hw_card_of(double x, double y, int count, const double *centers, const int32
     return -1;
 }
 
-double hw_link_score(const hw_link_t *link, int h, int w, double ax, double ay, double bx, double by,
+#ifdef HW_LINK_CODED
+static unsigned link_zigzag(int d) { return d >= 0 ? 2u * (unsigned)d : 2u * (unsigned)(-d) - 1u; }
+
+static void link_put(uint8_t *out, size_t *bit, unsigned v, int n)
+{
+    for (int i = n - 1; i >= 0; i--, (*bit)++)
+        if (out && ((v >> i) & 1u))
+            out[*bit >> 3] |= (uint8_t)(0x80u >> (*bit & 7));
+}
+
+size_t hw_link_encode(const hw_link_t *raw, int h, int w, uint8_t *out)
+{
+    if (h <= 0 || w <= 0 || (size_t)h * ((size_t)w + 1) > 65535)
+        return 0;
+    size_t at = 0;   /* bytes of the rows written */
+    for (int y = 0; y < h; y++) {
+        const hw_link_t *r = raw + (size_t)y * w;
+        /* the mode with the fewest bits: Rice 0 to 7, else 15 (8 bits per code) */
+        int mode = 15;
+        size_t best = (size_t)8 * (w - 1);
+        for (int k = 0; k < 8; k++) {
+            size_t bits = 0;
+            for (int x = 1; x < w; x++)
+                bits += (link_zigzag(r[x] - r[x - 1]) >> k) + 1 + (size_t)k;
+            if (bits < best)
+                best = bits, mode = k;
+        }
+        const size_t bytes = (4 + 8 + best + 7) / 8;
+        if (out) {
+            out[2 * (size_t)y] = (uint8_t)(at & 0xFF);
+            out[2 * (size_t)y + 1] = (uint8_t)(at >> 8);
+            uint8_t *row = out + 2 * (size_t)h + at;
+            memset(row, 0, bytes);
+            size_t bit = 0;
+            link_put(row, &bit, (unsigned)mode, 4);
+            link_put(row, &bit, (uint8_t)r[0], 8);
+            for (int x = 1; x < w; x++) {
+                if (mode == 15) {
+                    link_put(row, &bit, (uint8_t)r[x], 8);
+                    continue;
+                }
+                const unsigned u = link_zigzag(r[x] - r[x - 1]);
+                for (unsigned q = u >> mode; q; q--)
+                    link_put(row, &bit, 1u, 1);
+                link_put(row, &bit, 0u, 1);
+                link_put(row, &bit, u & ((1u << mode) - 1u), mode);
+            }
+        }
+        at += bytes;
+    }
+    return 2 * (size_t)h + at;
+}
+
+static unsigned link_get(const uint8_t *row, size_t *bit, int n)
+{
+    unsigned v = 0;
+    for (int i = 0; i < n; i++, (*bit)++)
+        v = (v << 1) | ((row[*bit >> 3] >> (7 - (*bit & 7))) & 1u);
+    return v;
+}
+
+int hw_link_code_at(const hw_link_map *code, int h, int y, int x, hw_link_cursor *cur)
+{
+    const uint8_t *row = code + 2 * (size_t)h + (code[2 * (size_t)y] | (size_t)code[2 * (size_t)y + 1] << 8);
+    if (cur->y != y || x < cur->x) {
+        cur->y = y;
+        cur->x = 0;
+        cur->bit = 0;
+        cur->mode = (int)link_get(row, &cur->bit, 4);
+        cur->value = (int8_t)link_get(row, &cur->bit, 8);
+    }
+    while (cur->x < x) {
+        if (cur->mode == 15)
+            cur->value = (int8_t)link_get(row, &cur->bit, 8);
+        else {
+            unsigned q = 0;
+            while (link_get(row, &cur->bit, 1))
+                q++;
+            const unsigned u = (q << cur->mode) | link_get(row, &cur->bit, cur->mode);
+            cur->value += u & 1u ? -(int)((u + 1) / 2) : (int)(u / 2);
+        }
+        cur->x++;
+    }
+    return cur->value;
+}
+#endif
+
+double hw_link_score(const hw_link_map *link, int h, int w, double ax, double ay, double bx, double by,
                      void *work)
 {
     int ok;
@@ -3069,7 +3184,16 @@ double hw_link_score(const hw_link_t *link, int h, int w, double ax, double ay, 
     float *values = work;
     const int div = n - 1;
     const double dx = bx - ax, dy = by - ay, sx = dx / div, sy = dy / div;
+#ifdef HW_LINK_CODED
+    /* the points taken by increasing column (from b to a when b is on the left), so that each row is decoded once
+       from its start; each value goes to its own place, the sum below is the same */
+    hw_link_cursor cur = {-1, 0, 0, 0, 0};
+    const int back = bx < ax;
+    for (int t = 0; t < n; t++) {
+        const int i = back ? n - 1 - t : t;
+#else
     for (int i = 0; i < n; i++) {
+#endif
         /* n points evenly spaced from a to b (np.linspace: i * step + start, the last one exactly b), truncated
          * toward zero, clipped to the map */
         double px = sx == 0 ? ((double)i / div) * dx + ax : i * sx + ax;
@@ -3079,7 +3203,11 @@ double hw_link_score(const hw_link_t *link, int h, int w, double ax, double ay, 
         int okx, oky, ix = py_int(px, &okx), iy = py_int(py, &oky);
         ix = !okx ? (px < 0 ? 0 : w - 1) : ix < 0 ? 0 : ix > w - 1 ? w - 1 : ix;
         iy = !oky ? (py < 0 ? 0 : h - 1) : iy < 0 ? 0 : iy > h - 1 ? h - 1 : iy;
+#ifdef HW_LINK_CODED
+        values[i] = hw_link_load((hw_link_t)hw_link_code_at(link, h, iy, ix, &cur));
+#else
         values[i] = hw_link_load(link[(size_t)iy * w + ix]);
+#endif
     }
     hw_sigmoid_f(values, (size_t)n, values);
     return (double)(float)((double)hw_sum_f_np(values, (size_t)n) / (double)n);
@@ -3134,7 +3262,7 @@ static int nb_cmp_pair(const void *pa, const void *pb, const void *context)
     return a->j < b->j ? -1 : a->j > b->j;
 }
 
-int hw_link_numbers(const double *lines, int nl, const double *numbers, int nn, const hw_link_t *link, int h, int w,
+int hw_link_numbers(const double *lines, int nl, const double *numbers, int nn, const hw_link_map *link, int h, int w,
                     int link_channel, double link_threshold, double number_gap, double same_line,
                     int32_t *out, void *work, size_t work_size)
 {
@@ -3239,6 +3367,42 @@ int hw_split_at_numbers(const double *words, const int64_t *pixels, int nw, cons
 #define CC_POLY 0x1053
 #define CC_VERSION_TAG 0x5C1
 
+#ifdef HW_LEAN_SEARCH
+/* board: the field computed without tables (the code has 2 parity symbols and a few dozen positions, so a few hundred
+   products per decoding; the tables would take 24 KB of RAM). The same values as the tables below: a product by
+   shifts reduced by CC_POLY, powers of the generator 2 by squaring; the quotient by 0 gives a, as the tables do
+   (log of 0 left at 0) */
+static void cc_init(void) {}
+static int cc_mul(int a, int b)
+{
+    int r = 0;
+    while (a && b) {
+        if (b & 1)
+            r ^= a;
+        b >>= 1;
+        a <<= 1;
+        if (a & CC_Q)
+            a ^= CC_POLY;
+    }
+    return r;
+}
+static int cc_mod(long v) { v %= CC_Q - 1; return (int)(v < 0 ? v + CC_Q - 1 : v); }   /* modulo, never negative */
+static int cc_pow(int a, int k)   /* a^k for k taken modulo the order of the group, as by the logarithms */
+{
+    if (a == 0)
+        return 0;
+    int r = 1, e = cc_mod(k);
+    while (e) {
+        if (e & 1)
+            r = cc_mul(r, a);
+        a = cc_mul(a, a);
+        e >>= 1;
+    }
+    return r;
+}
+#define CC_EXP(j) cc_pow(2, (j))
+static int cc_div(int a, int b) { return a == 0 ? 0 : b == 0 ? a : cc_mul(a, cc_pow(b, CC_Q - 2)); }
+#else
 static uint16_t cc_exp[2 * CC_Q], cc_log[CC_Q];
 static int cc_ready;
 
@@ -3259,10 +3423,12 @@ static void cc_init(void)
     cc_ready = 1;
 }
 
+#define CC_EXP(j) cc_exp[j]
 static int cc_mul(int a, int b) { return a == 0 || b == 0 ? 0 : cc_exp[cc_log[a] + cc_log[b]]; }
 static int cc_mod(long v) { v %= CC_Q - 1; return (int)(v < 0 ? v + CC_Q - 1 : v); }   /* modulo, never negative */
 static int cc_pow(int a, int k) { return a == 0 ? 0 : cc_exp[cc_mod((long)cc_log[a] * k)]; }
 static int cc_div(int a, int b) { return a == 0 ? 0 : cc_exp[cc_mod((long)cc_log[a] - cc_log[b])]; }
+#endif
 
 /* the message: version tag, number of words, word indices; then the symbols */
 static int cc_codeword(const int32_t *idx, int n, const int32_t *sym, int r, int32_t *c)
@@ -3284,7 +3450,7 @@ int hw_cc_parity(const int32_t *idx, int n, int r, int32_t *out)
     int32_t g[9] = {1}, ng[9], rem[2 + 64 + 8];   /* g: r + 1 coefficients */
     int gl = 1;
     for (int j = 1; j <= r; j++) {   /* g(x) = (x - a)...(x - a^r) */
-        const int root = cc_exp[j];
+        const int root = CC_EXP(j);
         for (int i = 0; i <= gl; i++)
             ng[i] = (i < gl ? g[i] : 0) ^ cc_mul(root, i > 0 ? g[i - 1] : 0);
         gl++;
@@ -3304,7 +3470,7 @@ int hw_cc_parity(const int32_t *idx, int n, int r, int32_t *out)
 static void cc_syndromes(const int32_t *c, int len, int r, int32_t *out)
 {
     for (int j = 1; j <= r; j++) {
-        const int a = cc_exp[j];
+        const int a = CC_EXP(j);
         int s = 0;
         for (int i = 0; i < len; i++)
             s = cc_mul(s, a) ^ c[i];
@@ -3419,7 +3585,7 @@ int hw_cc_decode(const int32_t *idx, int n, const int32_t *symbols_in, int r, co
             continue;
         int32_t X[8], e[8], a[8][9];
         for (int i = 0; i < np_; i++)
-            X[i] = cc_exp[N - 1 - pos[i]];
+            X[i] = CC_EXP(N - 1 - pos[i]);
         for (int j = 1; j <= np_; j++) {
             for (int i = 0; i < np_; i++)
                 a[j - 1][i] = cc_pow(X[i], j);

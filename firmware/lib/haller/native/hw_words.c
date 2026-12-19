@@ -98,7 +98,17 @@ static hw_ids flatten(hw_ctx *ctx, const hw_cols *c)
 
 /* ---------- the detection: words too small, sides of a card cut by the frame, points on a card ---------- */
 
+#ifdef HW_LEAN_SEARCH
 static int too_small(hw_ctx *ctx, const hw_det *d)
+{
+    (void)ctx;
+    return d->too_small;
+}
+
+int hw_det_too_small(hw_ctx *ctx, const hw_det *d)
+#else
+static int too_small(hw_ctx *ctx, const hw_det *d)
+#endif
 {
     const hw_settings *s = ctx->s;
     const hw_maps *mp = d->maps;
@@ -127,6 +137,17 @@ static int too_small(hw_ctx *ctx, const hw_det *d)
 /* the sides of the photo (indices of frame) touched by the card; returns their count */
 static int cut_sides(hw_ctx *ctx, const hw_det *d, int card, int *sides)
 {
+#ifdef HW_LEAN_SEARCH
+    const hw_run *p = d->card_runs + (card ? d->card_ends[card - 1] : 0);
+    const int np = d->card_ends[card] - (card ? d->card_ends[card - 1] : 0);
+    intptr_t ymin = p[0].y, ymax = p[0].y, xmin = p[0].x0, xmax = p[0].x1;
+    for (int i = 1; i < np; i++) {
+        if (p[i].y < ymin) ymin = p[i].y;
+        if (p[i].y > ymax) ymax = p[i].y;
+        if (p[i].x0 < xmin) xmin = p[i].x0;
+        if (p[i].x1 > xmax) xmax = p[i].x1;
+    }
+#else
     const hw_px *p = d->card_pixels + 2 * (size_t)(card ? d->card_ends[card - 1] : 0);
     const int np = d->card_ends[card] - (card ? d->card_ends[card - 1] : 0);
     intptr_t ymin = p[0], ymax = p[0], xmin = p[1], xmax = p[1];
@@ -136,6 +157,7 @@ static int cut_sides(hw_ctx *ctx, const hw_det *d, int card, int *sides)
         if (p[2 * i + 1] < xmin) xmin = p[2 * i + 1];
         if (p[2 * i + 1] > xmax) xmax = p[2 * i + 1];
     }
+#endif
     /* the component of the card area holding this card kernel and no other */
     hw_arena a = hw_scratch(ctx);
     hw_px *px;
@@ -374,11 +396,13 @@ static int count_document(hw_ctx *ctx, const hw_det *d, documents *docs, int g, 
     const hw_ids numbers = numbers_of(ctx, docs, g);
     if (!hw_valid_count(ctx, n) && numbers.n >= s->min_anchor_numbers) {
         hw_anchored an;
+        HW_TRIAL_MARK(slots);
         const int f = hw_anchored_slots(ctx, d, &boxes, &numbers, 1, fill_slots, &an);
         if (f < 0)
             return HW_FAIL;
         if (f && hw_valid_count(ctx, an.count))
             n = an.count;
+        HW_TRIAL_BACK(slots);   /* only the count is read: the slots and their copies are not kept */
     }
     int cut = 0;
     if (g >= 0) {
@@ -507,6 +531,7 @@ static int choose_layout(hw_ctx *ctx, const hw_det *d, const hw_ids *boxes, cons
     if (numbers->n >= s->min_anchor_numbers) {
         fill_slots = !crossed && !hw_valid_count(ctx, count);
         hw_anchored an;
+        HW_TRIAL_MARK(slots);
         const int f = hw_anchored_slots(ctx, d, boxes, numbers, 1, fill_slots, &an);
         if (f < 0)
             return HW_FAIL;
@@ -516,6 +541,8 @@ static int choose_layout(hw_ctx *ctx, const hw_det *d, const hw_ids *boxes, cons
             layout_of(&l, an.columns, an.count);
             l.anchored = 1;
             l.an = an;
+        } else {
+            HW_TRIAL_BACK(slots);   /* slots not taken: not kept */
         }
     }
     if (l.anchored && !crossed) {
@@ -588,6 +615,7 @@ static int choose_layout(hw_ctx *ctx, const hw_det *d, const hw_ids *boxes, cons
             for (int t = 0; t < 3; t++) {
                 layout o;
                 int have = 0;
+                HW_TRIAL_MARK(other);
                 if (t == 0) {
                     if (numbers->n < s->min_anchor_numbers)
                         continue;
@@ -611,8 +639,10 @@ static int choose_layout(hw_ctx *ctx, const hw_det *d, const hw_ids *boxes, cons
                         have = 1;
                     }
                 }
-                if (!have)
+                if (!have) {
+                    HW_TRIAL_BACK(other);
                     continue;
+                }
                 const int n_other = hw_word_count(&o.columns);
                 if (hw_valid_count(ctx, n_other) && n_other > l.count && o.columns.n > l.columns.n) {
                     const hw_anchored an = o.an;
@@ -622,23 +652,28 @@ static int choose_layout(hw_ctx *ctx, const hw_det *d, const hw_ids *boxes, cons
                     l.an = an;
                     break;
                 }
+                HW_TRIAL_BACK(other);   /* a layout found but not taken: not kept */
             }
         }
     }
     if (!l.anchored && !crossed) {
         /* a title or a fingerprint written across the columns */
         hw_cols bridged, rows;
+        HW_TRIAL_MARK(bridged);
         const int bc = hw_bridged_columns(ctx, boxes, &bridged, &rows);
         if (bc < 0)
             return HW_FAIL;
         if (bc && (!hw_valid_count(ctx, l.count) || bridged.n > l.columns.n)) {
             layout_of(&l, bridged, hw_word_count(&bridged));
             l.bridged_rows = rows;
+        } else {
+            HW_TRIAL_BACK(bridged);   /* not taken: not kept */
         }
     }
     if (g < 0 && !l.anchored && !hw_valid_count(ctx, l.count)) {
         for (int chained = 0; chained < 2; chained++) {
             hw_cols rows;
+            HW_TRIAL_MARK(rows);
             const int rc = hw_row_words_boxes(ctx, boxes, chained, &rows);
             if (rc < 0)
                 return HW_FAIL;
@@ -649,6 +684,7 @@ static int choose_layout(hw_ctx *ctx, const hw_det *d, const hw_ids *boxes, cons
                 l.in_rows = 1;
                 break;
             }
+            HW_TRIAL_BACK(rows);   /* not taken: not kept */
         }
     }
     if (g < 0 && !hw_valid_count(ctx, l.count) && l.columns.n > 1) {
@@ -683,11 +719,14 @@ static int choose_layout(hw_ctx *ctx, const hw_det *d, const hw_ids *boxes, cons
     if (!hw_valid_count(ctx, l.count) && numbers->n) {
         /* columns too close for a corridor whose numbers were partly missed */
         hw_cols banded;
+        HW_TRIAL_MARK(banded);
         const int f = hw_numbered_columns(ctx, found && found->n ? found : boxes, numbers, &banded);
         if (f < 0)
             return HW_FAIL;
         if (f && hw_valid_count(ctx, hw_word_count(&banded)))
             layout_of(&l, banded, hw_word_count(&banded));
+        else
+            HW_TRIAL_BACK(banded);   /* columns not taken: not kept */
     }
     *out = l;
     return 0;
@@ -918,7 +957,7 @@ static int cut_card(hw_ctx *ctx, const hw_det *d, int g, const hw_ids *lines, in
     if (ns <= 0)
         return ns;
     static const int normal[4][2] = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}};
-    const double ux = HW_BOX(ctx, lines->id[0]).ux, uy = HW_BOX(ctx, lines->id[0]).uy;
+    const double ux = HW_UX(&HW_BOX(ctx, lines->id[0])), uy = HW_UY(&HW_BOX(ctx, lines->id[0]));
     const double h = hw_median_height(ctx, lines);
     double longest = 0;
     for (int i = 0; i < s->seed_lengths_count; i++)
@@ -982,7 +1021,11 @@ static hw_ids line_boxes(hw_ctx *ctx, const hw_det *d)
                 v.n = -1;
                 return v;
             }
+#ifdef HW_LEAN_SEARCH
+            HW_BOX(ctx, c).on_line = 0;
+#else
             memset(HW_BOX(ctx, c).cover, 0, sizeof HW_BOX(ctx, c).cover);
+#endif
             v.id[v.n++] = c;
         }
     return v;
@@ -1030,6 +1073,10 @@ int hw_find_words(hw_ctx *ctx, int crossed, int merged, hw_layout *out, hw_not_f
         return HW_FAIL;
     if (!first->reassigned)
         return HW_FAIL;   /* a detector without reassigned channels (Haller-1) is not supported */
+#ifdef HW_LEAN_SEARCH
+    /* board: the box copies of an earlier search are read by that search only: their slots go back */
+    hw_boxes_back(ctx, ctx->det_boxes);
+#endif
     stage(ctx, "lines", -1, -1);
     hw_det *d = hw_take(&ctx->search, sizeof(hw_det));
     if (!d)
@@ -1085,7 +1132,11 @@ int hw_find_words(hw_ctx *ctx, int crossed, int merged, hw_layout *out, hw_not_f
     for (int i = 0; i < d->words.n; i++) {
         const hw_obox *b = &HW_BOX(ctx, d->words.id[i]);
         for (int r = 0; r < HW_LINE_ROLES; r++)
+#ifdef HW_LEAN_SEARCH
+            if ((b->on_line >> r) & 1) {
+#else
             if (b->cover[r] > s->cover_share) {
+#endif
                 ids_append(&optional, d->words.id[i]);
                 break;
             }
@@ -1332,7 +1383,7 @@ int hw_find_words(hw_ctx *ctx, int crossed, int merged, hw_layout *out, hw_not_f
             return HW_FAIL;
         for (int k = 0; k < count; k++)
             values[k] = 0;
-        const hw_link_t *link = d->maps->link;
+        const hw_link_map *link = HW_DET_LINK(d);
         for (int i = 0; i < nr.nread; i++) {
             const int k = nr.order_read[i];
             const double *p = nr.read[k];
@@ -1348,7 +1399,7 @@ int hw_find_words(hw_ctx *ctx, int crossed, int merged, hw_layout *out, hw_not_f
                 double nx, ny, bx, by;
                 hw_box_center(n, &nx, &ny);
                 if ((n->a0 + n->a1) / 2 < b->a0)
-                    bx = b->a0 * b->ux - b->c * b->uy, by = b->a0 * b->uy + b->c * b->ux;   /* start of the box */
+                    bx = b->a0 * HW_UX(b) - b->c * HW_UY(b), by = b->a0 * HW_UY(b) + b->c * HW_UX(b);   /* start of the box */
                 else
                     hw_box_center(b, &bx, &by);
                 linked = hw_link_score(link, d->mh, d->mw, nx, ny, bx, by, work)
