@@ -30,7 +30,7 @@
 //! been tested against which blocks, so a restart picks up where it stopped
 //! and an old wallet is never scanned twice.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::sync::Mutex;
@@ -695,7 +695,7 @@ impl Node {
         let magic = self.magic()?;
         let block = match self.with_own(|s| request_block(s, magic, *hash)) {
             Ok(block) => block,
-            Err(e) if e == "the peer doesn't have that block" => return Ok(None),
+            Err(e) if e == NO_BLOCK => return Ok(None),
             Err(e) => return Err(e),
         };
         check_block(&block, *hash)?;
@@ -720,7 +720,7 @@ impl Node {
             }
             match f(conn.as_mut().unwrap()) {
                 Ok(v) => return Ok(v),
-                Err(e) if e == "the peer doesn't have that block" => return Err(e),
+                Err(e) if e == NO_BLOCK => return Err(e),
                 Err(e) if attempt == 0 => {
                     eprintln!("companion: your node: {e}; connecting again");
                     *conn = None;
@@ -1732,6 +1732,8 @@ fn reachable(addr: &str) -> bool {
 }
 
 const HUNG_UP: &str = "the peer hung up";
+/// A peer's `notfound` for a block (a pruned one's, for an old block).
+const NO_BLOCK: &str = "the peer doesn't have that block";
 
 type Encrypted = V2Protocol<std::io::BufReader<TcpStream>, TcpStream>;
 
@@ -1807,23 +1809,40 @@ fn io(e: std::io::Error) -> String {
     }
 }
 
+/// Nodes of yours ([`endpoint`]) that speak only the old v1 transport: v2
+/// failed and their version message doesn't offer it. Kept while Dove runs,
+/// so each later connection skips the wait for a v2 handshake to fail (up
+/// to [`CONNECT_TIMEOUT_S`] over Tor, and a circuit).
+static V1_ONLY: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
 /// A connection to `peer`, through its own Tor circuit, or directly,
-/// handshaken; the peer must offer `need`.
+/// handshaken; the peer must offer `need`. `v2_first` (your own node) tries
+/// BIP324's encrypted transport before v1, unless the node is known not to
+/// have it ([`V1_ONLY`]). One that offers v2 is never taken for such a node:
+/// v2 failed by chance then, or the node was updated since, so the next
+/// connection tries v2 again rather than staying in plaintext.
 fn connect(peers: &Peers, peer: &str, magic: Magic, need: ServiceFlags, v2_first: bool) -> Res<PeerConn> {
-    if v2_first {
+    let ready = |mut s: PeerConn| -> Res<PeerConn> {
+        s.services = handshake(&mut s, magic, need)?;
+        s.socket().set_read_timeout(Some(Duration::from_secs(PEER_TIMEOUT_S))).map_err(io)?;
+        Ok(s)
+    };
+    if v2_first && !V1_ONLY.lock().unwrap().contains(&endpoint(peer)) {
         let s = dial(peers, peer)?;
-        match PeerConn::v2(s, magic).and_then(|mut s| {
-            s.services = handshake(&mut s, magic, need)?;
-            s.socket().set_read_timeout(Some(Duration::from_secs(PEER_TIMEOUT_S))).map_err(io)?;
-            Ok(s)
-        }) {
+        match PeerConn::v2(s, magic).and_then(ready) {
             Ok(s) => return Ok(s),
             Err(e) => eprintln!("companion: v2 connection to {peer}: {e}; trying v1"),
         }
     }
-    let mut s = PeerConn::v1(dial(peers, peer)?);
-    s.services = handshake(&mut s, magic, need)?;
-    s.socket().set_read_timeout(Some(Duration::from_secs(PEER_TIMEOUT_S))).map_err(io)?;
+    let s = ready(PeerConn::v1(dial(peers, peer)?))?;
+    if v2_first {
+        let mut v1_only = V1_ONLY.lock().unwrap();
+        if s.services.has(ServiceFlags::P2P_V2) {
+            v1_only.remove(&endpoint(peer));
+        } else {
+            v1_only.insert(endpoint(peer));
+        }
+    }
     Ok(s)
 }
 
@@ -3180,7 +3199,7 @@ fn request_block(stream: &mut PeerConn, magic: Magic, hash: BlockHash) -> Res<Bl
     loop {
         match receive(stream)? {
             Msg::Block(b) if b.block_hash() == hash => return Ok(*b),
-            Msg::NotFound => return Err("the peer doesn't have that block".into()),
+            Msg::NotFound => return Err(NO_BLOCK.into()),
             Msg::Ping(n) => send(stream, magic, NetworkMessage::Pong(n))?,
             _ => {}
         }
@@ -3449,12 +3468,84 @@ mod tests {
         addr
     }
 
+    /// A v1 peer offering `services`, which hangs up on a v2 handshake, and
+    /// how many of those it got: the first bytes of a v1 message are the
+    /// network's magic, of a v2 handshake a random key.
+    fn v1_peer(magic: Magic, services: ServiceFlags) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let tries = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let n = tries.clone();
+        std::thread::spawn(move || {
+            for s in listener.incoming() {
+                let Ok(mut s) = s else { return };
+                let mut first = [0u8; 4];
+                if s.peek(&mut first).is_err() || first != magic.to_bytes() {
+                    n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    continue;
+                }
+                std::thread::spawn(move || {
+                    let nowhere = PeerAddress::new(&"0.0.0.0:0".parse().unwrap(), ServiceFlags::NONE);
+                    let v = VersionMessage::new(services, 0, nowhere.clone(), nowhere, 1, "/v1/".into(), 0);
+                    let _ = send(&mut s, magic, NetworkMessage::Version(v)).and_then(|_| send(&mut s, magic, NetworkMessage::Verack));
+                    while receive(&mut s).is_ok() {}
+                });
+            }
+        });
+        (addr, tries)
+    }
+
+    /// Your own node without v2 is reached over v1, and v2 isn't tried on it
+    /// again; one that offers v2 but failed at it gets v2 first every time.
     #[test]
-    fn own_peer_falls_back_to_v1() {
+    fn own_peer_falls_back_to_v1_and_is_remembered() {
+        use std::sync::atomic::Ordering::SeqCst;
         let network = Network::Regtest;
-        let address = fake_handshaking_peer(Magic::from(network));
-        let services = peer_services(&address, None, network).unwrap();
-        assert!(services.has(ServiceFlags::COMPACT_FILTERS));
+        let (old, tries) = v1_peer(Magic::from(network), ServiceFlags::COMPACT_FILTERS);
+        for _ in 0..3 {
+            assert!(peer_services(&old, None, network).unwrap().has(ServiceFlags::COMPACT_FILTERS));
+        }
+        assert_eq!(tries.load(SeqCst), 1);
+
+        let (glitchy, tries) = v1_peer(Magic::from(network), ServiceFlags::COMPACT_FILTERS | ServiceFlags::P2P_V2);
+        for _ in 0..3 {
+            peer_services(&glitchy, None, network).unwrap();
+        }
+        assert_eq!(tries.load(SeqCst), 3);
+
+        // updated since: the v1 connection says so, and the next tries v2
+        V1_ONLY.lock().unwrap().insert(endpoint(&glitchy));
+        peer_services(&glitchy, None, network).unwrap();
+        assert_eq!(tries.load(SeqCst), 3);
+        peer_services(&glitchy, None, network).unwrap();
+        assert_eq!(tries.load(SeqCst), 4);
+    }
+
+    /// Blocks your own pruned node no longer has come from other peers
+    /// through the proxy, also when your node is at a local address and so
+    /// dialed directly: those peers never see this computer's IP address.
+    #[test]
+    fn pruned_blocks_go_through_the_proxy_for_a_local_node() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        let counting = || {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let (addr, seen) = (listener.local_addr().unwrap().to_string(), std::sync::Arc::new(AtomicUsize::new(0)));
+            let n = seen.clone();
+            std::thread::spawn(move || {
+                for s in listener.incoming() {
+                    n.fetch_add(1, SeqCst);
+                    drop(s);
+                }
+            });
+            (addr, seen)
+        };
+        let ((proxy, proxied), (own, _), (other, dialed)) = (counting(), counting(), counting());
+        let hash = bdk_wallet::bitcoin::constants::genesis_block(Network::Regtest).block_hash();
+        let node = Node::from_peers(Network::Regtest, (0, vec![hash]), &format!("socks5://{proxy}"), Some((own, ServiceFlags::NETWORK_LIMITED))).unwrap();
+        node.seeds.set(vec![other]).unwrap();
+        assert!(node.fetch_pruned(&[BlockId { height: 0, hash }], 0, 1, |_, _| Ok(())).is_err());
+        assert!(proxied.load(SeqCst) > 0);
+        assert_eq!(dialed.load(SeqCst), 0);
     }
 
     /// A long sync drops more filter peers than the address book has: the

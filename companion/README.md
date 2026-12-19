@@ -214,7 +214,9 @@ must match `ui/`.
   are kept.
   `p2p://host:8333` is your own node as a peer. Before each sync (and on
   saving it in Settings, which then says what it found) Dove asks the node
-  what it offers, from its version message. It always gives the headers.
+  what it offers, from its version message; a node that can't be reached
+  is an error, and no other peer is asked in its place. It always gives
+  the headers, pruned or not.
   With filters (`blockfilterindex=1` and `peerblockfilters=1`) it gives
   those too, as they come (it's yours); with every block, the blocks, so
   the sync runs on it alone. Otherwise other peers send what it lacks: the
@@ -237,9 +239,12 @@ must match `ui/`.
   peers 15 seconds to connect rather than kyoto's 2, which a new Tor
   circuit often needs), and each connection gets its own circuit and
   exit, so no one exit relays more than one of the sync's peers (exits
-  run by one operator can still sit on different circuits). Peers are
-  spoken to in plaintext (v1), not BIP324's encrypted v2 transport (kyoto
-  uses v2 with peers that offer it, but only without a proxy), so an exit,
+  run by one operator can still sit on different circuits). Your own
+  node is asked for BIP324's encrypted v2 transport first, then spoken to
+  in plaintext (v1) if it doesn't have it, which Dove remembers until it's
+  closed. Other peers are spoken to in v1 (kyoto, for headers and
+  broadcasts, uses v2 with peers that offer it, but only without a
+  proxy), so an exit,
   or directly anyone on the path, sees which blocks are fetched and a
   broadcast transaction; filters are all fetched, so they tell nothing.
   Proxy `tor` works for Electrum servers as well. A wallet's first sync

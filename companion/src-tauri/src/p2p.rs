@@ -543,22 +543,17 @@ impl P2p {
     /// A headers-only node from `from`: on your own node alone when there
     /// is one (dialed directly at a local address), else on peers the DNS
     /// seeds give, looked up ahead (kept a while). Peers needn't serve
-    /// filters for headers.
-    fn header_node(&self, from: HashCheckpoint) -> NodeBuilder {
+    /// filters for headers, nor keep every block: a pruned node has them
+    /// all. `own` is what your node offers ([`P2p::own_services`]): the
+    /// caller asks, and stops when the node can't be reached.
+    fn header_node(&self, from: HashCheckpoint, own: Option<ServiceFlags>) -> NodeBuilder {
         let through_proxy = self.proxy.is_some() && !self.local;
         let timeout = if through_proxy { PROXY_RESPONSE_TIMEOUT } else { RESPONSE_TIMEOUT };
         let mut b = NodeBuilder::new(self.network).response_timeout(timeout).chain_state(ChainState::Checkpoint(from)).headers_only_sync();
-        // Kyoto requires NETWORK service for header sync. A pruned node may
-        // still have old headers, but advertises NETWORK_LIMITED instead.
-        // Filters and recent blocks can still come from the configured node;
-        // old blocks fall back to other peers.
-        let services = self.own_services().and_then(Result::ok).unwrap_or(ServiceFlags::NONE);
-        let full_node = services.has(ServiceFlags::NETWORK);
-        if full_node {
-            if let Some(mut peer) = self.peer.clone() {
-                peer.set_services(services);
-                b = b.add_peer(peer).whitelist_only().required_peers(1);
-            }
+        if let Some(mut peer) = self.peer.clone() {
+            // with BIP324's v2 transport when it offers it
+            peer.set_services(own.unwrap_or(ServiceFlags::NONE));
+            b = b.add_peer(peer).whitelist_only().required_peers(1);
         } else {
             b = b.add_peers(seed_peers(self.network, &self.proxy_setting).into_iter().map(TrustedPeer::from_ip));
         }
@@ -634,7 +629,7 @@ impl P2p {
             Some(f) => f,
             None => self.header_start(t, new_wallet)?,
         };
-        let headers = self.headers_kept(from, via, t)?;
+        let headers = self.headers_kept(from, own.as_ref().map(|(_, s)| *s), via, t)?;
         let mut n = Node::from_peers(self.network, headers, &self.proxy_setting, own)?;
         if let Some(peers) = &self.direct {
             n = n.direct_peers(peers.clone());
@@ -685,9 +680,9 @@ impl P2p {
 
     /// [`P2p::headers`], starting near the end of the kept ones when they
     /// reach back to `from`, and keeping the result for next time.
-    fn headers_kept(&self, from: HashCheckpoint, via: &'static str, t: &mut dyn SyncTarget) -> Res<(u32, Vec<BlockHash>)> {
+    fn headers_kept(&self, from: HashCheckpoint, own: Option<ServiceFlags>, via: &'static str, t: &mut dyn SyncTarget) -> Res<(u32, Vec<BlockHash>)> {
         if !self.keeps_headers() {
-            return self.headers(from, via, t);
+            return self.headers(from, own, via, t);
         }
         let kept = read_headers(self.network);
         // the kept ones from `from` on, without their last few (a reorg may
@@ -700,16 +695,16 @@ impl P2p {
             }
             _ => (from, vec![]),
         };
-        let newer = from_kept_or_not(start, from, &mut hashes, |at| self.headers(at, via, t).map(|(_, h)| h))?;
+        let newer = from_kept_or_not(start, from, &mut hashes, |at| self.headers(at, own, via, t).map(|(_, h)| h))?;
         hashes.extend(newer);
         write_headers(self.network, kept, from.height, &hashes);
         Ok((from.height, hashes))
     }
 
     /// The block hashes from `from` to the tip, from a headers-only node,
-    /// telling `t` how far it is.
-    fn headers(&self, from: HashCheckpoint, via: &'static str, t: &mut dyn SyncTarget) -> Res<(u32, Vec<BlockHash>)> {
-        let builder = self.header_node(from);
+    /// telling `t` how far it is. `own` is what your own node offers.
+    fn headers(&self, from: HashCheckpoint, own: Option<ServiceFlags>, via: &'static str, t: &mut dyn SyncTarget) -> Res<(u32, Vec<BlockHash>)> {
+        let builder = self.header_node(from, own);
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (tx, rx) = std::sync::mpsc::channel::<Heard>();
         let tip = tip_estimate(self.network).max(from.height + 1);
@@ -784,7 +779,8 @@ impl P2p {
         Fut: std::future::Future<Output = Res<T>>,
     {
         let start = self.start.unwrap_or_else(|| anchor(self.network));
-        let (node, client) = self.header_node(start).build();
+        let own = self.own_services().transpose()?;
+        let (node, client) = self.header_node(start, own).build();
         let bip157::Client { requester, info_rx, warn_rx, mut event_rx } = client;
         tokio::spawn(log(info_rx, warn_rx));
         let running = tokio::spawn(node.run());
@@ -1164,6 +1160,54 @@ mod tests {
         let desc = "wpkh([9122d9e0/84'/1'/0']tpubDCYVtmaSaDzTxcgvoP5AHZNbZKZzrvoNH9KARep88vESc6MxRqAp4LmePc2eeGX6XUxBcdhAmkthWTDqygPz2wLAyHWisD299Lkdrj5egY6/<0;1>/*)";
         let w = Wallet::create_from_two_path_descriptor(desc.to_string()).network(network).create_wallet_no_persist().unwrap();
         T { w, scan: None, steps: vec![], stop: Default::default() }
+    }
+
+    /// A listener that counts who connects to it and hangs up on them.
+    fn counting() -> (SocketAddr, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let (addr, seen) = (listener.local_addr().unwrap(), std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+        let n = seen.clone();
+        std::thread::spawn(move || {
+            for s in listener.incoming() {
+                n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                drop(s);
+            }
+        });
+        (addr, seen)
+    }
+
+    /// Your own node that can't be reached is an error that says so: no
+    /// other peer is looked up or dialed in its place.
+    #[test]
+    fn an_unreachable_own_node_is_an_error() {
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        let (proxy, seen) = counting();
+        let (other, dialed) = counting();
+        let mut p = P2p::new(Network::Regtest, &closed.to_string(), &format!("socks5://{proxy}")).unwrap().other_peers(vec![other.to_string()]);
+        p.start = Some(HashCheckpoint::from_genesis(Network::Regtest));
+        let said = format!("Can't reach your node at {closed}");
+        let e = p.sync(&mut target(Network::Regtest), false).unwrap_err();
+        assert!(e.starts_with(&said), "{e}");
+        let e = p.fee_rates().unwrap_err();
+        assert!(e.starts_with(&said), "{e}");
+        assert_eq!((seen.load(std::sync::atomic::Ordering::SeqCst), dialed.load(std::sync::atomic::Ordering::SeqCst)), (0, 0));
+    }
+
+    /// Headers come from your own node alone, pruned or not, and directly
+    /// when it's at a local address: no other peer, and no proxy, is asked.
+    #[test]
+    fn headers_come_from_your_own_node_even_when_its_pruned() {
+        use std::sync::atomic::Ordering::SeqCst;
+        for offers in [ServiceFlags::NETWORK, ServiceFlags::NETWORK_LIMITED] {
+            let ((proxy, proxied), (node, asked), (other, dialed)) = (counting(), counting(), counting());
+            let p = P2p::new(Network::Regtest, &node.to_string(), &format!("socks5://{proxy}")).unwrap().other_peers(vec![other.to_string()]);
+            let mut t = target(Network::Regtest);
+            let e = p.headers(HashCheckpoint::from_genesis(Network::Regtest), Some(offers), "pruned_node", &mut t).unwrap_err();
+            assert!(e.starts_with("Your node at "), "{e}");
+            assert!(asked.load(SeqCst) > 0);
+            assert_eq!((dialed.load(SeqCst), proxied.load(SeqCst)), (0, 0));
+            assert!(t.steps.iter().all(|s| s.route == Route::Direct && s.via.is_empty()), "{:?}", t.steps);
+        }
     }
 
     /// Against signet's real peers: `cargo test p2p -- --ignored --nocapture`.
