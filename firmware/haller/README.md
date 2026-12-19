@@ -75,6 +75,8 @@ All paths are relative to `firmware/`.
 | `src/haller/` | the reading in Goldfish: the blocks lent to the engine, the fingerprint check, the weights in flash |
 | envs `sim_haller`, `rp2350_haller` | Goldfish with Haller reading the page, in the simulator and on the board (`-DHALLER_READER`) |
 | `e2e/test_haller_reading.py` | end-to-end tests of the reading in the simulator |
+| `src/haller/jpeg_rows.c`, `src/haller/tjpgd/` | rows of a JPEG picture decoded on demand, for the board's picture kept as a JPEG (TJpgDec R0.03 by ChaN, as shipped with LVGL, with its grayscale output restored); not used by a reading yet |
+| `haller/tests/test_jpeg_rows.py` | every band of rows equals the whole picture decoded at once, with and without restart markers |
 | `haller/vendor.sh` | makes the copy and records the git tree id of the copied directory |
 | `haller/weights.py` | downloads, checks and converts the weights (below) |
 | `haller/pio_weights.py` | PlatformIO pre-build script of the envs `haller_selftest`, `sim_haller` and `rp2350_haller`: makes the weights at build time |
