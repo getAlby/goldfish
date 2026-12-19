@@ -572,5 +572,5 @@ button.link.danger { color: var(--red); padding: 4px 0; font-size: 14px; justify
 .examples button + button { border-top: 1px solid var(--border); }
 .examples button:hover { background: var(--bg); }
 .examples button > code { font: 500 13px/1.4 var(--mono); color: var(--text); overflow-wrap: anywhere; }
-.examples small { color: var(--text-2); font-size: 13px; line-height: 1.4; }
+.examples small { color: var(--text-3); font-size: 13px; line-height: 1.4; }
 .examples small code { font: 12px var(--mono); background: var(--surface-2); padding: 1px 4px; border-radius: 4px; }
