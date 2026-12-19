@@ -717,15 +717,43 @@ $("fp-pill").onclick = async () => {
       return [dt, dd];
     }),
   );
+  quantumCheck("k-quantum");
   $("k-key").textContent = k.key;
   $("k-copy").dataset.text = k.key;
 };
+
+// Quantum check: an address shows only a hash of its key until a payment
+// spends from it, which puts the key on the chain. Coins paid to it after
+// that sit under a public key; moving them to a fresh address hides it again.
+function quantumCheck(box) {
+  const exposed = current.exposed_sat;
+  const card = document.createElement("div");
+  card.className = "card q-card" + (exposed ? " exposed" : "");
+  card.innerHTML = `<span class="q-ic"><svg><use href="#${exposed ? "i-eye" : "i-shield"}"/></svg></span>
+    <span class="q-text"><b></b><small></small></span>`;
+  card.querySelector("b").textContent = exposed ? `${btc(exposed)} sits on a public key` : "Your keys are hidden";
+  card.querySelector("small").textContent = exposed
+    ? "You spent from its address before, so its key is on the chain, where a future quantum computer could use it. Move these coins to a fresh address of yours to hide it again."
+    : "Each coin sits on an address that shows only a hash of its key. A quantum computer would need the key itself.";
+  const head = document.createElement("p");
+  head.className = "label";
+  head.textContent = "Quantum check";
+  $(box).replaceChildren(head, card);
+  if (exposed) {
+    const move = document.createElement("button");
+    move.className = "secondary wide";
+    move.innerHTML = '<svg><use href="#i-out"/></svg><span>Move these coins</span>';
+    move.onclick = () => openSend(true);
+    $(box).append(move);
+  }
+}
 
 // ---- show the multisig wallet to Goldfish
 $("w-show").onclick = async () => {
   const w = await call("wallet_descriptor");
   show("show");
   showDescriptor(w, "sh-qr", "sh-kv");
+  quantumCheck("sh-quantum");
 };
 function showDescriptor(w, qr, kv) {
   const rows = [
@@ -903,12 +931,14 @@ $("r-note").onchange = async () => {
     note.value = note.dataset.saved;
   }
 };
-$("w-send").onclick = () => {
+$("w-send").onclick = () => openSend(false);
+// exposed: tick the coins whose key is public, to move them to a fresh address
+function openSend(exposed) {
   show("send");
   sendAll(false);
   loadRates("s-rates", "s-fee");
-  loadCoins(false);
-};
+  loadCoins(false, exposed);
+}
 // Settings is a list of rows; each opens its own page, filled afresh from
 // what is saved, so a page left without saving shows what holds.
 let setPage = "list";
@@ -1338,7 +1368,7 @@ let coinList = [];
 let coinsLoading = false;
 let coinsAsked = 0; // the newest request; an older answer is stale
 // keepTicks: after a sync, ticks stay on the coins that are still there
-async function loadCoins(keepTicks) {
+async function loadCoins(keepTicks, tickExposed = false) {
   const ask = ++coinsAsked;
   const keep = new Set(keepTicks ? pickedCoins().map((c) => c.outpoint) : []);
   // Review waits for the list: submitted meanwhile, old or missing ticks
@@ -1368,7 +1398,7 @@ async function loadCoins(keepTicks) {
       const li = document.createElement("li");
       const box = document.createElement("input");
       box.type = "checkbox";
-      box.checked = keep.has(c.outpoint);
+      box.checked = keep.has(c.outpoint) || (tickExposed && c.exposed);
       box.onchange = coinsChanged;
       const what = document.createElement("span");
       what.className = "what";
@@ -1376,7 +1406,7 @@ async function loadCoins(keepTicks) {
       amt.className = "amt";
       amt.textContent = btc(c.sat);
       const sub = document.createElement("small");
-      sub.textContent = [c.label, shortId(c.address), c.change ? "change" : "", c.confirmed ? "" : "pending"].filter(Boolean).join(" · ");
+      sub.textContent = [c.label, shortId(c.address), c.change ? "change" : "", c.exposed ? "key public" : "", c.confirmed ? "" : "pending"].filter(Boolean).join(" · ");
       what.append(amt, sub);
       const label = document.createElement("label");
       label.append(box, what);
@@ -1386,6 +1416,7 @@ async function loadCoins(keepTicks) {
   );
   // with one coin there's nothing to pick or merge
   $("s-coins").hidden = coinList.length < 2;
+  if (tickExposed) $("s-coins").open = !$("s-coins").hidden;
   coinsChanged();
 }
 function pickedCoins() {

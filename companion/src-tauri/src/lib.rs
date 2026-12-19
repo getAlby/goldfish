@@ -847,6 +847,8 @@ pub struct Overview {
     pub fingerprints: Vec<String>,
     pub confirmed_sat: u64,
     pub pending_sat: u64,
+    /// unspent, on addresses whose key a spend already showed (quantum check)
+    pub exposed_sat: u64,
     pub txs: Vec<TxRow>,
 }
 
@@ -884,6 +886,10 @@ pub fn overview(account: &Account, wallet: &Wallet, labels: &Labels) -> Overview
         fingerprints: account.fingerprints.clone(),
         confirmed_sat: b.confirmed.to_sat(),
         pending_sat: (b.trusted_pending + b.untrusted_pending).to_sat(),
+        exposed_sat: {
+            let shown = key_shown(wallet);
+            wallet.list_unspent().filter(|u| shown.contains(&u.txout.script_pubkey)).map(|u| u.txout.value.to_sat()).sum()
+        },
         txs,
     }
 }
@@ -1028,10 +1034,27 @@ pub struct Coin {
     pub change: bool,
     /// its own label, else its address's, else its transaction's
     pub label: Option<String>,
+    /// its address was spent from before, so its key (every cosigner's, in a
+    /// multisig) is on the chain: what a quantum computer would need
+    pub exposed: bool,
+}
+
+/// Our scripts that a spend has put the key of on the chain. Until then a
+/// P2WPKH or P2WSH output shows only a hash; spending shows the key (for
+/// P2WSH the script, with every key in it). An address paid again after
+/// that has its coins under a public key.
+pub fn key_shown(wallet: &Wallet) -> std::collections::HashSet<ScriptBuf> {
+    wallet
+        .transactions()
+        .flat_map(|t| t.tx_node.tx.input.iter().map(|i| i.previous_output).collect::<Vec<_>>())
+        .filter_map(|prev| wallet.tx_graph().get_txout(prev).map(|o| o.script_pubkey.clone()))
+        .filter(|s| wallet.is_mine(s.clone()))
+        .collect()
 }
 
 /// Unspent coins, confirmed first, biggest first.
 pub fn coins(wallet: &Wallet, labels: &Labels) -> Vec<Coin> {
+    let shown = key_shown(wallet);
     let mut coins: Vec<Coin> = wallet
         .list_unspent()
         .map(|u| {
@@ -1050,6 +1073,7 @@ pub fn coins(wallet: &Wallet, labels: &Labels) -> Vec<Coin> {
                 confirmed: u.chain_position.is_confirmed(),
                 change: u.keychain == KeychainKind::Internal,
                 label,
+                exposed: shown.contains(&u.txout.script_pubkey),
             }
         })
         .collect();
@@ -2292,6 +2316,30 @@ mod tests {
         assert_eq!(bump.unsigned_tx.input[0].previous_output, old_input);
         assert!(bump.fee().unwrap() > old_fee);
         assert!(build_bump(&mut w, &txid.to_string(), 0.0).is_err());
+    }
+
+    #[test]
+    fn coins_on_spent_from_addresses_have_their_key_shown() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        let exposed = |w: &Wallet| overview(&abandon_account(), w, &Labels::default()).exposed_sat;
+        assert_eq!(exposed(&w), 0, "a hash until it's spent from");
+
+        // spending from address 0 shows its key, even before a block
+        let to = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx"; // BIP-173's, not ours
+        let mut psbt = build_psbt(&mut w, to, 30_000, 1.0).unwrap();
+        #[allow(deprecated)]
+        let signed = w.sign(&mut psbt, SignOptions { trust_witness_utxo: true, ..Default::default() }).unwrap();
+        assert!(signed);
+        w.apply_unconfirmed_txs([(psbt.extract_tx().unwrap(), 2)]);
+        assert_eq!(exposed(&w), 0, "the change goes to a fresh address");
+
+        // paid again to address 0: that coin sits under a public key
+        fund_for_demo(&mut w, 50_000);
+        assert_eq!(exposed(&w), 50_000);
+        let flagged: Vec<_> = coins(&w, &Labels::default()).into_iter().map(|c| (c.sat, c.exposed)).collect();
+        assert!(flagged.contains(&(50_000, true)), "{flagged:?}");
+        assert_eq!(flagged.iter().filter(|c| c.1).count(), 1, "{flagged:?}");
     }
 
     #[test]

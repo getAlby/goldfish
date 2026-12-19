@@ -366,6 +366,16 @@ must match `ui/`.
   choose. All sends everything in them (or the whole wallet) less the fee,
   with no change. To merge coins into one, tick them, pick All and send to
   your own receive address; Goldfish shows it as a send to yourself.
+- Quantum check: a P2WPKH or P2WSH address shows only a hash of its key
+  until a payment spends from it; that spend puts the key (in a multisig,
+  every cosigner's) on the chain, where a large enough quantum computer
+  could use it. A Quantum check section under Wallet details (the
+  fingerprint pill; for multisig, the screen it opens) says "Your keys are
+  hidden", or how much sits on an address that was spent from before, with
+  Move these coins: Send with those coins ticked, for a send to a fresh
+  address of your own. Send's coin list tags them "key public". It goes by the
+  wallet's own history; every coin's key is also seen while its spend
+  waits in the mempool, which no check can help.
 - Labels (BIP-329): click an Activity row's title to label it, give an
   address a label on Receive (a payment to it shows that label) or the
   payment one on Send; coins in Send show theirs. Saved with the wallet,
