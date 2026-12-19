@@ -280,6 +280,7 @@ static void qr_set(lv_obj_t *canvas, const char *s, lv_obj_t *also = nullptr,
 // ---------------------------------------------------------------- home
 static lv_obj_t *quiet_link(lv_obj_t *parent, const char *s, lv_event_cb_t cb, void *ud);
 static void restore_cb(lv_event_t *);
+static void new_seed_cb(lv_event_t *);
 static void child_start_cb(lv_event_t *);
 
 // The keys are narrower than a fingertip, so every key (KB_CHAR: characters,
@@ -448,7 +449,7 @@ static void build_home() {
     lv_obj_t *scan = btn_primary(scr, ICON_CAMERA "   Scan", go_cb, GO(UI_SCAN_SEED));
     lv_obj_align(scan, LV_ALIGN_BOTTOM_MID, 0, -40);
     // Making a new seed is a different job, so it sits apart and quieter.
-    lv_obj_align(quiet_link(scr, ICON_DICE "  Create new seed", go_cb, GO(UI_NEW_SEED)), LV_ALIGN_BOTTOM_MID, 0, -4);
+    lv_obj_align(quiet_link(scr, ICON_DICE "  Create new seed", new_seed_cb, nullptr), LV_ALIGN_BOTTOM_MID, 0, -4);
     show(scr);
 }
 
@@ -1658,7 +1659,7 @@ static void build_update() {
 // new seed is never loaded: the user loads it like any other, by Scan seed or
 // Enter words. Enter words loads straight away. "Back up as QR" runs the card
 // flow for the loaded seed.
-static int new_words = 12;               // 12; Enter words can switch to 24
+static int new_words = 12;               // 12 or 24: picked on New seed, or before Enter words
 static char entropy_in[257];             // dice '1'..'6' or coins '1'/'0' so far
 static int entropy_n;
 static bool entropy_dice;
@@ -1797,13 +1798,19 @@ void ui_seed_entry(UiScreen method, int words, bool draw) {
     ui_goto(method);
 }
 
-// New seeds are always 12 words; 24 only exists for entering an existing seed.
-static void method_cb(lv_event_t *e) { ui_seed_entry((UiScreen)(intptr_t)lv_event_get_user_data(e), 12); }
-static void draw_cb(lv_event_t *) { ui_seed_entry(UI_ENTER_WORDS, 12, true); }
-static void to_new_seed_cb(lv_event_t *) { ui_seed_entry(UI_NEW_SEED, 12); }
+// New seed makes 12 words unless "Make it 24 words" was tapped; Home starts at
+// 12, Back keeps what was picked. Enter words starts at 12; the 12 | 24 switch
+// in its top bar changes it at any word (words_length_cb).
+static void method_cb(lv_event_t *e) { ui_seed_entry((UiScreen)(intptr_t)lv_event_get_user_data(e), new_words); }
+static void draw_cb(lv_event_t *) { ui_seed_entry(UI_ENTER_WORDS, new_words, true); }
+static void to_new_seed_cb(lv_event_t *) { ui_seed_entry(UI_NEW_SEED, new_words); }
+static void new_seed_cb(lv_event_t *) { ui_seed_entry(UI_NEW_SEED, 12); }
 static void restore_cb(lv_event_t *) { ui_seed_entry(UI_ENTER_WORDS, 12); }
-// "24 words" / "12 words" on the first word screen of Enter words.
-static void restore_length_cb(lv_event_t *) { ui_seed_entry(UI_ENTER_WORDS, new_words == 12 ? 24 : 12); }
+// "Make it 24 words" / "12 words instead" under New seed's rows.
+static void new_length_cb(lv_event_t *) {
+    new_words = new_words == 12 ? 24 : 12;
+    ui_goto(UI_NEW_SEED);
+}
 
 void ui_backup_loaded() {
     new_seed_wipe();
@@ -1838,6 +1845,9 @@ static void build_new_seed() {
     snprintf(draw, sizeof(draw), "%d from a hat", new_words);
     lv_obj_t *r3 = list_row(c, ICON_KEYBOARD, "Draw words", draw, draw_cb);
     lv_obj_align(r3, LV_ALIGN_TOP_MID, 0, 126);
+    // 12 words is the default and enough; 24 stays out of the way for those who want it.
+    lv_obj_align(quiet_link(scr, new_words == 12 ? "Make it 24 words" : "12 words instead", new_length_cb, nullptr),
+                 LV_ALIGN_TOP_MID, 0, BAR + 4 + 3 * 62 + 4 + 8);
     show(scr);
 }
 
@@ -2075,6 +2085,27 @@ static void word_recall() {
         snprintf(word_prefix, sizeof(word_prefix), "%s", seed_word(word_idx[word_n]));
 }
 
+static void last_ok_fill() {
+    memset(last_ok, 0, sizeof(last_ok));
+    uint16_t last[128];
+    int n = seed_valid_last_words(word_idx, new_words, last);
+    for (int i = 0; i < n; i++) last_ok[last[i] >> 3] |= 1 << (last[i] & 7);
+    secure_zero(last, sizeof(last));
+}
+
+// The 12 | 24 switch in the top bar: the length can change at any word and
+// the words entered stay (a backup's first words are the same either way).
+// Back to 12 from word 13 or later goes to word 12, and the words after it
+// stay too, so a tap by mistake is undone by tapping 24 (load_words takes
+// the first 12 and wipes the rest).
+static void words_length_cb(lv_event_t *) {
+    new_words = new_words == 12 ? 24 : 12;
+    if (word_n > new_words - 1) word_n = new_words - 1;
+    if (word_is_last()) last_ok_fill();
+    word_recall();
+    ui_goto(UI_ENTER_WORDS);
+}
+
 static bool word_accept(int idx) {
     if (edit_slot >= 0) return page_set_word(idx);   // the keyboard was opened from the list
     if (idx < 0 || !word_allowed(idx)) return false;
@@ -2088,13 +2119,7 @@ static bool word_accept(int idx) {
         return true;
     }
     if (word_n == new_words) return load_words();
-    if (word_is_last()) {
-        memset(last_ok, 0, sizeof(last_ok));
-        uint16_t last[128];
-        int n = seed_valid_last_words(word_idx, new_words, last);
-        for (int i = 0; i < n; i++) last_ok[last[i] >> 3] |= 1 << (last[i] & 7);
-        secure_zero(last, sizeof(last));
-    }
+    if (word_is_last()) last_ok_fill();
     word_recall();
     ui_goto(UI_ENTER_WORDS);
     return true;
@@ -2151,7 +2176,33 @@ static void build_enter_words() {
     char title[24];
     snprintf(title, sizeof(title), "Word %d of %d", (edit_slot >= 0 ? edit_slot : word_n) + 1,
              drawing ? new_words - 1 : new_words);
-    topbar(scr, title, words_back_cb);
+    lv_obj_t *bar = topbar(scr, title, words_back_cb);
+    if (!drawing && edit_slot < 0) {
+        // 12 | 24, right of the title: one button, a tap anywhere on it switches.
+        // The title moves left to make room ("Word 12 of 24" is ~110 px).
+        lv_obj_align(lv_obj_get_child(bar, 0), LV_ALIGN_CENTER, -16, 2);
+        lv_obj_t *sw = lv_button_create(bar);
+        lv_obj_remove_style_all(sw);
+        lv_obj_set_size(sw, 56, 28);
+        lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -6, 2);
+        lv_obj_set_ext_click_area(sw, 10);
+        lv_obj_set_style_radius(sw, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(sw, SURFACE_2, 0);
+        lv_obj_set_style_bg_opa(sw, LV_OPA_COVER, 0);
+        lv_obj_add_event_cb(sw, words_length_cb, LV_EVENT_CLICKED, nullptr);
+        for (int i = 0; i < 2; i++) {
+            const bool on = (i ? 24 : 12) == new_words;
+            lv_obj_t *k = lv_obj_create(sw);
+            lv_obj_remove_style_all(k);
+            lv_obj_remove_flag(k, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_set_size(k, 26, 24);
+            lv_obj_align(k, i ? LV_ALIGN_RIGHT_MID : LV_ALIGN_LEFT_MID, i ? -2 : 2, 0);
+            lv_obj_set_style_radius(k, LV_RADIUS_CIRCLE, 0);
+            lv_obj_set_style_bg_color(k, ACCENT_DIM, 0);
+            lv_obj_set_style_bg_opa(k, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+            lv_obj_center(text(k, i ? "24" : "12", &inter_13, on ? ACCENT : TEXT_3));
+        }
+    }
     lv_obj_t *f = card(scr, CW, 40);
     lv_obj_set_style_pad_ver(f, 0, 0);
     lv_obj_align(f, LV_ALIGN_TOP_MID, 0, BAR + 2);
@@ -2183,11 +2234,6 @@ static void build_enter_words() {
     lv_buttonmatrix_set_button_width(word_kb, 26, 2);   // "Del" spans two keys
     for (int b = 0; b <= 26; b++) lv_buttonmatrix_set_button_ctrl(word_kb, b, lv_buttonmatrix_ctrl_t(KB_CHAR));   // Del too
     lv_obj_add_event_cb(word_kb, kb_cb, LV_EVENT_VALUE_CHANGED, nullptr);
-    // Enter words starts at 12; a seed with 24 switches here, before the first word.
-    if (!drawing && !word_have && edit_slot < 0)   // not while fixing one word of a page, nor once words are in
-        lv_obj_align(quiet_link(scr, new_words == 12 ? "24 words" : "12 words", restore_length_cb, nullptr),
-                     LV_ALIGN_TOP_MID, 0, BAR + 92);
-    lv_obj_move_foreground(word_kb);   // its key balloons go over the link
     words_refresh();
     show(scr);
 }
