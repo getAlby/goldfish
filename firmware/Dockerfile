@@ -10,7 +10,7 @@
 # toolchain builds give another file. On ARM, Docker runs it emulated.
 
 # python:3.12.16-slim-trixie
-FROM python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+FROM python:3.15.3-slim-trixie@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d
 
 # git, for version.py and the clone of the checkout. Not pinned: it only reads
 # the tag, and nothing of it ends up in the firmware.
