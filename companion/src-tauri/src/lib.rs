@@ -849,6 +849,8 @@ pub struct Overview {
     pub pending_sat: u64,
     /// unspent, on addresses whose key a spend already showed (quantum check)
     pub exposed_sat: u64,
+    /// how many addresses that is on
+    pub exposed_addresses: usize,
     pub txs: Vec<TxRow>,
 }
 
@@ -878,6 +880,8 @@ pub fn overview(account: &Account, wallet: &Wallet, labels: &Labels) -> Overview
         .collect();
     // pending first, then newest first
     txs.sort_by_key(|t| (t.confirmed, std::cmp::Reverse(t.time.unwrap_or(u64::MAX))));
+    let shown = key_shown(wallet);
+    let exposed: Vec<_> = wallet.list_unspent().filter(|u| shown.contains(&u.txout.script_pubkey)).collect();
     Overview {
         network: account.network.to_string(),
         kind: account.kind(),
@@ -886,10 +890,8 @@ pub fn overview(account: &Account, wallet: &Wallet, labels: &Labels) -> Overview
         fingerprints: account.fingerprints.clone(),
         confirmed_sat: b.confirmed.to_sat(),
         pending_sat: (b.trusted_pending + b.untrusted_pending).to_sat(),
-        exposed_sat: {
-            let shown = key_shown(wallet);
-            wallet.list_unspent().filter(|u| shown.contains(&u.txout.script_pubkey)).map(|u| u.txout.value.to_sat()).sum()
-        },
+        exposed_sat: exposed.iter().map(|u| u.txout.value.to_sat()).sum(),
+        exposed_addresses: exposed.iter().map(|u| &u.txout.script_pubkey).collect::<std::collections::HashSet<_>>().len(),
         txs,
     }
 }
@@ -2337,6 +2339,7 @@ mod tests {
         // paid again to address 0: that coin sits under a public key
         fund_for_demo(&mut w, 50_000);
         assert_eq!(exposed(&w), 50_000);
+        assert_eq!(overview(&abandon_account(), &w, &Labels::default()).exposed_addresses, 1);
         let flagged: Vec<_> = coins(&w, &Labels::default()).into_iter().map(|c| (c.sat, c.exposed)).collect();
         assert!(flagged.contains(&(50_000, true)), "{flagged:?}");
         assert_eq!(flagged.iter().filter(|c| c.1).count(), 1, "{flagged:?}");

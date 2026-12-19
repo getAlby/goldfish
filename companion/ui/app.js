@@ -731,10 +731,17 @@ function quantumCheck(box) {
   card.className = "card q-card" + (exposed ? " exposed" : "");
   card.innerHTML = `<span class="q-ic"><svg><use href="#${exposed ? "i-eye" : "i-shield"}"/></svg></span>
     <span class="q-text"><b></b><small></small></span>`;
-  card.querySelector("b").textContent = exposed ? `${btc(exposed)} sits on a public key` : "Your keys are hidden";
-  card.querySelector("small").textContent = exposed
-    ? "You spent from its address before, so its key is on the chain, where a future quantum computer could use it. Move these coins to a fresh address of yours to hide it again."
-    : "Each coin sits on an address that shows only a hash of its key. A quantum computer would need the key itself.";
+  const many = current.exposed_addresses > 1;
+  card.querySelector("b").textContent = !exposed
+    ? "Your keys are hidden"
+    : many
+      ? `${btc(exposed)} sits on ${current.exposed_addresses} public keys`
+      : `${btc(exposed)} sits on a public key`;
+  card.querySelector("small").textContent = !exposed
+    ? "Each coin sits on an address that shows only a hash of its key. A quantum computer would need the key itself."
+    : many
+      ? "You spent from these addresses before, so their keys are on the chain, where a future quantum computer could use them. Move these coins to a fresh address of yours to hide them again."
+      : "You spent from its address before, so its key is on the chain, where a future quantum computer could use it. Move these coins to a fresh address of yours to hide it again.";
   const head = document.createElement("p");
   head.className = "label";
   head.textContent = "Quantum check";
