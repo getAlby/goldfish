@@ -58,12 +58,13 @@ Not yet run on a real board. Where each statement comes from:
   still has about 39 KB free during the reading. On my test sets, quality 90 reads as well as the raw picture, and
   2 % of the pages need quality 80, with no loss either; no wrong seed was marked "Verified". The engine decodes
   8 to 12 pictures' worth of rows per page (3,000 to 4,000 rows on the samples, 4,500 at the median of my test
-  sets, 8,000 at most on the regression pages). The reading from the rows of the JPEG is the same, bit for bit, as the reading of the same JPEG decoded
-  whole, on the samples and on the 54 pictures of the engine's regression cases, and so are the word pictures of Check words.
+  sets, 8,700 at most on the regression pages). The reading from the rows of the JPEG is the same, bit for bit, as the reading of the same JPEG decoded
+  whole, on the samples and on the 57 pictures of the engine's regression folder (53 JPEG, 4 PNG: the 56 pages its
+  cases read and one more card picture), and so are the word pictures of Check words.
   In the simulator, on the three handwritten samples of `sim/samples`, the reading uses at most 84 KB of the frame,
-  73 KB of the heap block and all of the cache (a cache fills by design). With three separate blocks, the 53 synthetic
-  pages of the engine's regression cases read exactly as with one large block, and none runs out of memory; on my
-  test sets, a 43,200-byte cache gives the same reading as a 64 KB one on every page.
+  73 KB of the heap block and all of the cache (a cache fills by design). With three separate blocks, each of the 53
+  synthetic pages then read by the engine's regression cases gives the same reading as with one large block, and none
+  runs out of memory; on my test sets, a 43,200-byte cache gives the same reading as a 64 KB one on every page.
 - **Reading a page in the simulator**: with `sim_haller`, Scan seed takes the picture as usual (the simulator encodes
   it as a color JPEG, as the board's camera will, of quality `SIM_CAMERA_QUALITY` (95), and the app re-encodes it;
   `SIM_HALLER_PICTURE=whole` gives the raw picture instead), Haller reads the whole page from it, then the words go to the same Check words list as with the Goldfish word reader. Words Haller
