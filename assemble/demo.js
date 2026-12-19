@@ -288,14 +288,23 @@ function buildCase() {
   return g;
 }
 
+// The USB-C cable: a plug with a steel shell of fully rounded ends, its dark mouth, a rounded overmold.
 function buildCable() {
   const g = new THREE.Group(), ink = std('#1b2a33', 0.55);
-  const tip = box(8.3, 6.5, 2.4, std('#c9ced4', 0.4, 0.25)); tip.position.y = -3.25;
-  const grip = box(11, 15, 6, ink); grip.position.y = -14;
+  const along = (shape, y0, d, mat, bevel = 0) => {   // a shape in XZ, run along +y from y0
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: d, curveSegments: 12, bevelEnabled: bevel > 0,
+      bevelSize: bevel, bevelThickness: bevel, bevelSegments: 4 });
+    geo.rotateX(-Math.PI / 2);
+    const m = new THREE.Mesh(geo, mat); m.position.y = y0 + bevel; m.castShadow = true; m.receiveShadow = true; g.add(m); return m;
+  };
+  along(rr(8.25, 2.4, 1.2), -6.5, 6.5, std('#c9ced4', 0.35, 0.6));        // the shell
+  along(rr(7.65, 1.8, 0.9), -0.5, 0.52, std('#111417', 0.5));             // its mouth
+  along(rr(6.2, 0.5, 0.25), -0.5, 0.54, std('#2a2c30', 0.45));            // the paddle inside
+  along(rr(9.4, 4.4, 2.2), -21.5, 13.4, ink, 0.8);                         // the overmold
   const relief = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 2.6, 9, 20), ink); relief.position.y = -26;
   const wire = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.7, 400, 16), ink); wire.position.y = -230;
   for (const m of [relief, wire]) m.castShadow = true;
-  g.add(tip, grip, relief, wire);
+  g.add(relief, wire);
   return g;
 }
 
