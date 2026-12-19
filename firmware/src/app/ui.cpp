@@ -2520,7 +2520,7 @@ static void page_oom(const char *what) {
 #ifdef HALLER_READER
 // ---- Haller-2 lite (haller/README.md): the whole page read from one picture,
 // in the memory the signer doesn't use while it reads (haller_glue.h): the
-// camera's frame (the still), one block of the heap and one of the LVGL pool.
+// camera's frame (the still), one block of the heap and the preview buffer.
 // The words then go to the same list as the word reader's, to be checked
 // against the backup; Haller never skips that. The picture is the camera's
 // JPEG, kept in the UR decoder's memory and decoded a band of rows at a time
