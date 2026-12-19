@@ -19,15 +19,19 @@ Only the latest release is fixed.
 
 ## What it protects, and what it doesn't
 
-- Nothing is written to flash. The seed, the passphrase-derived key and the
+- No secret is written to flash. The seed, the passphrase-derived key and the
   multisig descriptor live in RAM and go when the board is unplugged or wiped.
-  While it's powered they are in RAM.
+  While it's powered they are in RAM. The only thing ever written is a
+  firmware update from the microSD card, staged in a LittleFS partition until
+  the bootloader installs it.
 - The board has no Wi-Fi or Bluetooth hardware, and the firmware has no USB
   stack. It is still USB-powered, and its ROM bootloader stays reachable over
   USB.
-- There is no secure boot: the bootloader takes any UF2. Whoever can hold
-  BOOT and plug the board in can flash other firmware. The firmware doesn't use
-  the RP2350's secure boot or lock its debug port.
+- There is no secure boot: whoever has the board can install other firmware,
+  by holding BOOT while plugging it in, or from the home screen with Update
+  firmware (Restart as USB drive, or From card with a file on a microSD card).
+  None checks a signature. The firmware doesn't use the RP2350's secure
+  boot or lock its debug port.
 - PSBT review follows SeedSigner's rules: every input must belong to the
   loaded seed, an output counts as change only if the seed re-derives that
   exact script, and multisig scripts come from the confirmed descriptor, never
