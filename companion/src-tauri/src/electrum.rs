@@ -83,8 +83,8 @@ impl Watch {
     }
 
     /// Read what the server said meanwhile (a ping, which also keeps the
-    /// connection open): whether an address changed that wasn't known to
-    /// have changed before (one a failed sync left is not news again).
+    /// connection open): whether it sent a change notice. Addresses a failed
+    /// sync put back don't count until the server says something new.
     pub fn poll(&self) -> Res<bool> {
         let r = self.client.inner.ping();
         self.check(r)?;
@@ -95,7 +95,7 @@ impl Watch {
     }
 
     /// The server's change notices, read with the last answer, into
-    /// `changed`: whether one was for an address not in it yet.
+    /// `changed`: whether there was one.
     fn take_pushes(&self) -> Res<bool> {
         let subscribed = self.subscribed.lock().unwrap().clone();
         let mut changed = self.changed.lock().unwrap();
@@ -104,7 +104,10 @@ impl Watch {
             loop {
                 // NotSubscribed: the client reconnected on its own, without the subscriptions
                 match self.check(self.client.inner.script_pop(spk))? {
-                    Some(_) => news |= changed.insert(*id),
+                    Some(_) => {
+                        changed.insert(*id);
+                        news = true;
+                    }
                     None => break,
                 }
             }

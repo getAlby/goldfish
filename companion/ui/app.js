@@ -30,6 +30,8 @@ const CONN = {
   direct: ["i-shield", "Private", "Payments are found on the Bitcoin network, without Tor. No server sees your addresses, but peers see your IP address."],
   own: ["i-server", "Your node", "Payments are found through your own node or server. Whoever runs it sees your addresses."],
   public: ["i-eye", "Public server", "This public server sees your addresses. Pick Private in Settings to stop that."],
+  // p2p:// through a proxy of your own (an older setting): Private, not a server
+  proxied: ["i-shield", "Private · proxy", "Payments are found on the Bitcoin network through your proxy. No server sees your addresses."],
 };
 // The host a server address names, for the top bar: no scheme, port, path,
 // and never a login (bitcoind://user:password@host).
@@ -40,14 +42,15 @@ function hostOf(url) {
 }
 function renderConn() {
   const mode = modeOf(server);
-  let [icon, label, tip] = CONN[mode === "private" && !torOf(server) ? "direct" : mode];
+  const proxied = mode === "own" && server.url === PRIVATE.url;
+  let [icon, label, tip] = CONN[proxied ? "proxied" : mode === "private" && !torOf(server) ? "direct" : mode];
   const host = mode === "own" && hostOf(server.url);
   if (host) {
     // a long .onion name by its start
     label = host.endsWith(".onion") && host.length > 20 ? `${host.slice(0, 8)}….onion` : host;
     tip = `Payments are found through ${host}. Whoever runs it sees your addresses.`;
   }
-  $("conn").className = `pill conn ${mode}`;
+  $("conn").className = `pill conn ${proxied ? "private" : mode}`;
   $("conn").title = tip;
   $("conn").setAttribute("aria-label", `${label}: ${tip}`);
   $("conn").querySelector("use").setAttribute("href", `#${icon}`);

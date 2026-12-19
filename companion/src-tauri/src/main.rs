@@ -628,12 +628,15 @@ fn sync_holding(handle: &AppHandle, state: &State<Shared>, stop: &std::sync::Arc
             let watch = std::sync::Arc::new(companion::electrum::Watch::new(key.clone(), client, batch));
             state.lock().unwrap().electrum = Some(watch.clone());
             watch_electrum(handle.clone(), std::sync::Arc::downgrade(&watch));
-            if let Err(e) = watch.sync(&mut target()?) {
-                // the server, not a stop: next time one address per request
-                if !stop.load(std::sync::atomic::Ordering::Relaxed) {
+            match watch.sync(&mut target()?) {
+                // the server too slow to answer a batch in time: next time
+                // one address per request
+                Err(e) if timed_out(&e) && !stop.load(std::sync::atomic::Ordering::Relaxed) => {
                     state.lock().unwrap().electrum_slow = Some(key);
+                    return Err(e);
                 }
-                return Err(e);
+                Err(e) => return Err(e),
+                Ok(()) => state.lock().unwrap().electrum_slow = None,
             }
             return finish_sync(handle, state, stop);
         }
@@ -685,6 +688,13 @@ fn finish_sync(handle: &AppHandle, state: &State<Shared>, stop: &std::sync::Arc<
 fn electrum_key(app: &mut App) -> Res<String> {
     let server = serde_json::to_string(&app.settings.server).map_err(|e| e.to_string())?;
     Ok(format!("{server} {}", loaded(app)?.0.descriptor))
+}
+
+/// A read that waited past the client's timeout: "Resource temporarily
+/// unavailable" on Linux and macOS, "timed out" on Windows (also inside
+/// the client's "all attempts errored").
+fn timed_out(e: &str) -> bool {
+    e.contains("temporarily unavailable") || e.contains("timed out")
 }
 
 /// The Electrum server kept open, if it's still for this server and wallet.
