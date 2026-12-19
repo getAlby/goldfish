@@ -730,6 +730,11 @@ listen("sync-progress", ({ payload }) => {
   renderEmpty();
   renderSyncPop();
 });
+// the Electrum server says a payment came or was mined: refresh (one running
+// now leaves it for the next notice, 15 s on)
+listen("wallet-changed", () => {
+  if (syncState !== "syncing") sync();
+});
 let inflight = null;
 let syncRun = 0; // a newer sync supersedes (and stops) an older one
 // "45 s", "4 min 12 s", "1 h 5 min"

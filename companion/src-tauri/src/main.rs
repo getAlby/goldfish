@@ -110,6 +110,7 @@ fn open_settings(app: &mut App, settings: Settings) {
     if let Some(key) = settings.key.clone() {
         if let Ok(account) = parse_wallet(&key) {
             app.wallet = account.wallet_from(settings.chain.clone()).ok();
+            app.electrum = None;
             if let (Some(w), Some(i)) = (app.wallet.as_mut(), settings.receive_index) {
                 let _ = w.reveal_addresses_to(KeychainKind::External, i);
             }
@@ -142,6 +143,9 @@ struct App {
     firmware: Option<Vec<u8>>,
     /// set to stop the p2p sync running now
     stop_sync: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// an Electrum server kept open across refreshes, with the wallet's
+    /// addresses subscribed: dropped when the wallet starts over
+    electrum: Option<std::sync::Arc<companion::electrum::Watch>>,
 }
 
 type Shared = Mutex<App>;
@@ -479,6 +483,7 @@ fn rescan_all(handle: AppHandle, state: State<Shared>) -> Res<()> {
             let _ = wallet.reveal_addresses_to(KeychainKind::External, i);
         }
         app.wallet = Some(wallet);
+        app.electrum = None;
         (app.settings.chain, app.settings.node_scan) = (None, None);
         app.settings.new_wallet = false;
         p2p::forget_headers(account.network);
@@ -557,10 +562,32 @@ fn sync(handle: AppHandle, state: State<Shared>) -> Res<Overview> {
 }
 
 fn sync_holding(handle: &AppHandle, state: &State<Shared>, stop: &std::sync::Arc<std::sync::atomic::AtomicBool>) -> Res<Overview> {
-    let mut backend = backend(state)?;
     let target = || -> Res<AppTarget> {
         let mut app = state.lock().unwrap();
         Ok(AppTarget { handle, descriptor: loaded(&mut app)?.0.descriptor.clone(), stop: stop.clone() })
+    };
+    // an Electrum server already open for this wallet: only what changed
+    if let Some(watch) = electrum_watch(state) {
+        match watch.sync(&mut target()?) {
+            Ok(()) => return finish_sync(handle, state, stop),
+            // dropped meanwhile (a sleep, the server restarted): a new one below
+            Err(e) if watch.broken() && !stop.load(std::sync::atomic::Ordering::Relaxed) => {
+                eprintln!("companion: the Electrum server's connection broke ({e}): connecting again");
+                state.lock().unwrap().electrum = None;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    let mut backend = match backend(state)? {
+        // kept open from now on, its addresses subscribed
+        Backend::Electrum(client) => {
+            let watch = std::sync::Arc::new(companion::electrum::Watch::new(electrum_key(&mut state.lock().unwrap())?, client));
+            state.lock().unwrap().electrum = Some(watch.clone());
+            watch_electrum(handle.clone(), std::sync::Arc::downgrade(&watch));
+            watch.sync(&mut target()?)?;
+            return finish_sync(handle, state, stop);
+        }
+        b => b,
     };
     match &mut backend {
         // headers from the network, then the same scan as a node's: filters
@@ -585,6 +612,10 @@ fn sync_holding(handle: &AppHandle, state: &State<Shared>, stop: &std::sync::Arc
             keep_changes(&mut app);
         }
     }
+    finish_sync(handle, state, stop)
+}
+
+fn finish_sync(handle: &AppHandle, state: &State<Shared>, stop: &std::sync::Arc<std::sync::atomic::AtomicBool>) -> Res<Overview> {
     let overview = {
         let mut app = state.lock().unwrap();
         if stop.load(std::sync::atomic::Ordering::Relaxed) {
@@ -596,6 +627,54 @@ fn sync_holding(handle: &AppHandle, state: &State<Shared>, stop: &std::sync::Arc
     };
     save_settings(handle)?;
     Ok(overview)
+}
+
+/// What an Electrum [`companion::electrum::Watch`] is for: the server
+/// setting and the wallet.
+fn electrum_key(app: &mut App) -> Res<String> {
+    let server = serde_json::to_string(&app.settings.server).map_err(|e| e.to_string())?;
+    Ok(format!("{server} {}", loaded(app)?.0.descriptor))
+}
+
+/// The Electrum server kept open, if it's still for this server and wallet.
+fn electrum_watch(state: &State<Shared>) -> Option<std::sync::Arc<companion::electrum::Watch>> {
+    let mut app = state.lock().unwrap();
+    let key = electrum_key(&mut app).ok()?;
+    match &app.electrum {
+        Some(w) if w.key == key && !w.broken() => Some(w.clone()),
+        _ => {
+            app.electrum = None;
+            None
+        }
+    }
+}
+
+/// Seconds between pings to a kept-open Electrum server: they keep the
+/// connection open and read its change notices.
+const ELECTRUM_POLL_S: u64 = 15;
+
+/// While `watch` is the app's, ping its server now and then; when an
+/// address changed, the page refreshes ("wallet-changed").
+fn watch_electrum(handle: AppHandle, watch: std::sync::Weak<companion::electrum::Watch>) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(ELECTRUM_POLL_S));
+        let Some(w) = watch.upgrade() else { return };
+        // replaced (another server, a wallet that started over)
+        let current = handle.state::<Shared>().lock().unwrap().electrum.as_ref().is_some_and(|c| std::sync::Arc::ptr_eq(c, &w));
+        if !current || w.broken() {
+            return;
+        }
+        match w.poll() {
+            Ok(true) => {
+                let _ = handle.emit("wallet-changed", ());
+            }
+            Ok(false) => {}
+            Err(e) => {
+                eprintln!("companion: the Electrum server's connection broke ({e}); the next refresh connects again");
+                return;
+            }
+        }
+    });
 }
 
 /// The wallet and its scan state, for a filter sync (`bitcoind://`, `p2p://`) that runs
