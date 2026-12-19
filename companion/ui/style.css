@@ -557,7 +557,7 @@ button.link.danger { color: var(--red); padding: 4px 0; font-size: 14px; justify
    behind the fish and the line (Dove's own hints stay grey) */
 :root { --gf-wash: rgba(255, 122, 47, .09); --gf-edge: rgba(255, 122, 47, .22); }
 .gf-hint { background: var(--gf-wash); border: 1px solid var(--gf-edge); color: var(--text-2); }
-#sign-part, #sh-part { font-variant-numeric: tabular-nums; }
+#sign-part { font-variant-numeric: tabular-nums; }
 .caption.gf-cap { width: fit-content; margin: 10px auto 0; padding: 6px 14px 6px 10px; border-radius: 999px;
   background: var(--gf-wash); border: 1px solid var(--gf-edge); color: var(--text-2); font-size: 13px; }
 

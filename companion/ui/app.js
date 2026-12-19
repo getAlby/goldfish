@@ -646,10 +646,9 @@ async function showDone() {
   $("done-addr").hidden = ms;
   $("done-kv").hidden = !ms;
   $("done-qr").innerHTML = "";
-  $("done-part").hidden = true;
   if (ms) {
     const w = await call("wallet_descriptor");
-    if (wzStep === "done" && currentView === "link") showDescriptor(w, "done-qr", "done-part", "done-kv");
+    if (wzStep === "done" && currentView === "link") showDescriptor(w, "done-qr", "done-kv");
     return;
   }
   const r = await call("receive_address");
@@ -726,9 +725,9 @@ $("fp-pill").onclick = async () => {
 $("w-show").onclick = async () => {
   const w = await call("wallet_descriptor");
   show("show");
-  showDescriptor(w, "sh-qr", "sh-part", "sh-kv");
+  showDescriptor(w, "sh-qr", "sh-kv");
 };
-function showDescriptor(w, qr, part, kv) {
+function showDescriptor(w, qr, kv) {
   const rows = [
     ["Wallet", w.kind],
     ...w.fingerprints.map((fp, i) => [i ? "" : "Cosigners", fingerprint(fp)]),
@@ -750,11 +749,9 @@ function showDescriptor(w, qr, part, kv) {
       return [dt, dd];
     }),
   );
-  $(part).hidden = false;
   const tick = async () => {
     const f = await invoke("next_wallet_frame");
     $(qr).innerHTML = f.svg; // SVG made by the qrcode crate from our own descriptor
-    $(part).textContent = `Animated · ${partOf(f)}`;
   };
   tick();
   clearInterval(showTimer);
