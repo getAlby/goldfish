@@ -28,6 +28,8 @@
 #include "../app/ur.h"
 #ifdef HALLER_READER
 #include "../haller/haller_glue.h"
+#include "../haller/jpeg_rows.h"
+#include "jpeg_gray.h"
 #endif
 #include <wally_core.h>
 #include "../../test/fixtures/multisig_vectors.h"   // SeedSigner's public 2-of-3 test wallet
@@ -264,11 +266,50 @@ bool platform_camera_band(int y0, int rows, uint8_t *buf) {
 }
 
 #ifdef HALLER_READER
+// The picture the Haller reading takes, as on the board: the sharper picture as a JPEG, the camera's own output
+// there, made here by a small encoder (SIM_HALLER_QUALITY: its quality instead of the app's). SIM_HALLER_PICTURE picks
+// another one: "whole" the sharper picture itself (no JPEG), "decoded" the JPEG of quality 90 (or SIM_HALLER_QUALITY)
+// decoded whole: the same pixels as the JPEG's rows, so the readings of "decoded" and of the JPEG must be the same,
+// bit for bit.
+static uint8_t *decoded;
+
+static const char *picture_mode() {
+    const char *m = getenv("SIM_HALLER_PICTURE");
+    return m ? m : "jpeg";
+}
+
+static int jpeg_quality(int q) {
+    const char *e = getenv("SIM_HALLER_QUALITY");
+    return e ? atoi(e) : q;
+}
+
+size_t platform_camera_jpeg(int quality, uint8_t *out, size_t cap) {
+    if (strcmp(picture_mode(), "jpeg") || !zoomed) return 0;
+    const int zw = still_w * CAM_ZOOM, zh = still_h * CAM_ZOOM;
+    return jpeg_gray_encode(zoomed, zw, zh, zw, jpeg_quality(quality), out, cap);
+}
+
 // The whole sharper picture: the simulator keeps it beside the still (the board can't).
 const uint8_t *platform_camera_picture(int *width, int *height) {
     if (!zoomed) return nullptr;
     *width = still_w * CAM_ZOOM;
     *height = still_h * CAM_ZOOM;
+    if (!strcmp(picture_mode(), "decoded")) {
+        if (!decoded) {
+            static jpeg_rows j;
+            const size_t n = (size_t)*width * *height;
+            uint8_t *jpeg = (uint8_t *)__real_malloc(2 * n);
+            size_t jn = jpeg ? jpeg_gray_encode(zoomed, *width, *height, *width, jpeg_quality(90), jpeg, 2 * n) : 0;
+            decoded = (uint8_t *)__real_malloc(n);
+            if (decoded && (!jn || jpeg_rows_open(&j, jpeg, jn) || j.width != *width || j.height != *height ||
+                            jpeg_rows_read(&j, 0, *height, decoded))) {
+                __real_free(decoded);
+                decoded = nullptr;
+            }
+            if (jpeg) { memset(jpeg, 0, 2 * n); __real_free(jpeg); }
+        }
+        return decoded;
+    }
     return zoomed;
 }
 #endif
@@ -277,6 +318,10 @@ void platform_camera_still_free() {
     if (still) { memset(still, 0, (size_t)still_w * still_h * 2); __real_free(still); }
     if (zoomed) { memset(zoomed, 0, (size_t)still_w * still_h * CAM_ZOOM * CAM_ZOOM); __real_free(zoomed); }
     still = zoomed = nullptr;
+#ifdef HALLER_READER
+    if (decoded) { memset(decoded, 0, (size_t)still_w * still_h * CAM_ZOOM * CAM_ZOOM); __real_free(decoded); }
+    decoded = nullptr;
+#endif
 }
 
 void platform_camera_long_exposure(bool) {}

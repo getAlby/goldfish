@@ -6,12 +6,20 @@ user checks every word; Haller never skips that. When Haller reads no seed,
 or the page needs more memory than the device has, the screen says so and
 offers to type the words.
 
+The simulator gives the reading its picture as the board will: a JPEG of
+quality 90, decoded a band of rows at a time (src/sim/jpeg_gray.c, the
+camera's own JPEG on the board). A JPEG is not the raw picture, so a page can
+read differently from it: the tests of the screens that need a given reading
+take the raw picture (SIM_HALLER_PICTURE=whole), and one test checks that
+the rows of the JPEG give the same reading as the JPEG decoded whole.
+
 The pages are synthetic test seeds (sim/samples/README.md). Never real funds.
 For the "Verified" path, HALLER_REGRESSION_DIR names a checkout's
 tests/handwriting_regression of haller-project/seedsigner-haller (synthetic
 pages, MIT): without it that test is skipped.
 """
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -74,6 +82,10 @@ def test_demo_card_is_read_whole_and_checked(hdev):
     sign_demo_transaction(hdev)
 
 
+WHOLE = {"SIM_HALLER_PICTURE": "whole"}   # the raw picture, not the JPEG
+
+
+@pytest.mark.parametrize("hdev", [WHOLE], indirect=True)
 def test_24_word_page_one_word_to_fix(hdev):
     """A 24-word page: Haller reads 23 words right and one wrong (word 12),
     each shown as read (amber: not sure). The checksum catches the wrong one;
@@ -134,6 +146,7 @@ REGRESSION = os.environ.get("HALLER_REGRESSION_DIR")
 
 
 @pytest.mark.skipif(not REGRESSION, reason="HALLER_REGRESSION_DIR not set")
+@pytest.mark.parametrize("hdev", [WHOLE], indirect=True)
 def test_fingerprint_on_the_page_verifies(hdev):
     """A synthetic page of Haller's regression cases with the fingerprint
     written after the last word: the list says the fingerprint matches, while
@@ -150,3 +163,27 @@ def test_fingerprint_on_the_page_verifies(hdev):
     type_words(hdev, "glass")
     hdev.wait_for(lambda: hdev.screen == "PAGE_REVIEW", what="the list to come back")
     assert "Verified" not in hdev.text(), hdev.text()
+
+
+def test_jpeg_rows_read_as_the_decoded_picture(tmp_path, monkeypatch, capfd):
+    """The reading from the JPEG's rows (a band of 32 rows, decoded as the
+    engine asks for them) is the reading of the same JPEG decoded whole, bit
+    for bit; the JPEG is held in the UR decoder's memory and the band in the
+    LVGL pool."""
+    monkeypatch.setattr(device, "BINARY", HALLER_BINARY)
+    results = {}
+    for mode in ("jpeg", "decoded"):
+        (tmp_path / mode).mkdir()
+        d = Device(tmp_path / mode, env={"SIM_HALLER_PICTURE": mode})
+        try:
+            read_page(d, SAMPLES / "handwritten_page.png")
+            assert d.screen == "PAGE_REVIEW", d.text()
+        finally:
+            d.close()
+        err = capfd.readouterr().err
+        results[mode] = re.findall(r"haller: error 0 .* result ([0-9a-f]{8})", err)
+        if mode == "jpeg":
+            m = re.search(r"haller: picture jpeg 480x360 jpeg (\d+) q90 band (\d+) rows decoded (\d+)", err)
+            assert m, err
+            assert 0 < int(m[1]) <= 41884 and int(m[2]) == 32 * 480 and int(m[3]) > 360, m[0]
+    assert len(results["jpeg"]) == 1 and results["jpeg"] == results["decoded"], results

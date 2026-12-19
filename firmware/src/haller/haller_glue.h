@@ -34,16 +34,30 @@ struct HallerUse {
 
 size_t haller_small_bytes();
 
-// Reads the picture (w x h gray, rows contiguous) in the blocks given. small: haller_small_bytes() bytes, 16-byte
-// aligned. Returns HALLER_OK and fills r (status HALLER_NOT_FOUND when no seed was found), or a HALLER_ERR_*:
-// HALLER_ERR_MEMORY when the page needs more memory than this device has. Every block is wiped before it returns.
-int haller_page_read(const uint8_t *pic, int w, int h, void *small, HallerBlock memo, HallerBlock search,
+// The picture a reading takes: whole (w x h gray, rows contiguous), or row by row from a source, as on the board
+// where it is kept as the camera's JPEG and decoded a band of rows at a time (jpeg_rows.h). With a source the engine
+// holds only `band`, the last rows it asked for (at least 16 rows of w; HALLER_BAND_ROWS rows are enough), and asks
+// again for rows it needs again: the same reading, bit for bit, as from the whole picture.
+#define HALLER_BAND_ROWS 32
+struct HallerPicture {
+    const uint8_t *pixels;     // the whole picture, or nullptr for a source
+    haller_rows_fn rows;       // the source: rows [y0, y1) into out, width bytes each; 0, or non-zero on failure
+    void *rows_user;
+    int w, h;
+    HallerBlock band;
+};
+
+// Reads the picture in the blocks given. small: haller_small_bytes() bytes, 16-byte aligned. Returns HALLER_OK and
+// fills r (status HALLER_NOT_FOUND when no seed was found), or a HALLER_ERR_*: HALLER_ERR_MEMORY when the page needs
+// more memory than this device has, HALLER_ERR_HOST when the source failed. Every block is wiped before it returns.
+int haller_page_read(const HallerPicture &pic, void *small, HallerBlock memo, HallerBlock search,
                      haller_progress_fn progress, void *user, haller_result *r, HallerUse *use);
 
 // Platform hook: the reading's progress, after the screen is drawn (the simulator's SIM_SHOTS takes a screenshot);
 // a weak no-op elsewhere.
 void platform_haller_progress(const haller_progress *p);
 
-// The picture of word k of r, rectified, ow x oh gray bytes.
-bool haller_page_word_image(const uint8_t *pic, int w, int h, const haller_result *r, int k, uint8_t *out, int ow,
-                            int oh);
+// The picture of word k of r, rectified, ow x oh gray bytes. From a source, the rows around the word are decoded into
+// work first (as many as it holds: the word is cut to them, the rest filled with the paper's gray); work is wiped.
+bool haller_page_word_image(const HallerPicture &pic, const haller_result *r, int k, uint8_t *out, int ow, int oh,
+                            HallerBlock work);

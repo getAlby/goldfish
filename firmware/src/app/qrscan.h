@@ -54,6 +54,12 @@ uint8_t *platform_camera_still(int *width, int *height, size_t *room);
 // CAM_ZOOM times its size, whole (width x height, rows contiguous), kept as
 // long as the still; nullptr where the platform can't hold it (the board).
 const uint8_t *platform_camera_picture(int *width, int *height);
+// The same picture as a baseline JPEG of the given quality (gray, or color: its Y
+// is read), best with a restart marker after every row of MCUs, into out (cap
+// bytes), while the camera still runs. Its size, or 0 if it doesn't fit or the
+// platform has no JPEG. The reading takes it before the whole picture: it then
+// holds only a band of rows, decoded as it asks for them.
+size_t platform_camera_jpeg(int quality, uint8_t *out, size_t cap);
 #endif
 bool platform_camera_band(int y0, int rows, uint8_t *buf);
 void platform_camera_still_free();

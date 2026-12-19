@@ -27,6 +27,7 @@
 #include "src/stdlib/builtin/lv_tlsf.h"
 #ifdef HALLER_READER
 #include "../haller/haller_glue.h"
+#include "../haller/jpeg_rows.h"
 #endif
 
 using namespace th;
@@ -2520,8 +2521,11 @@ static void page_oom(const char *what) {
 // in the memory the signer doesn't use while it reads (haller_glue.h): the
 // camera's frame (the still), one block of the heap and one of the LVGL pool.
 // The words then go to the same list as the word reader's, to be checked
-// against the backup; Haller never skips that. Where the platform has no
-// whole picture (the board, for now), the signer's own reader reads the page.
+// against the backup; Haller never skips that. The picture is the camera's
+// JPEG, kept in the UR decoder's memory and decoded a band of rows at a time
+// as the reading asks for them, or the whole picture where the platform has no
+// JPEG. Where it has neither (the board, for now), the signer's own reader
+// reads the page.
 static bool hl_active;          // the page is Haller's: reading, or its words on Check words
 static const char *hl_msg, *hl_sub;   // no words to check: why, on "Not read"
 static haller_status hl_status;
@@ -2531,8 +2535,17 @@ static int hl_count;
 static int16_t hl_words[HALLER_MAX_WORDS];   // the words read, for "Verified" while the list is unchanged
 static uint32_t hl_doubtful;   // bit k: Haller was not sure of word k (shown amber until changed)
 static lv_obj_t *hl_bar, *hl_stage, *hl_detail;
+// The camera's JPEG of the picture, in the UR decoder's memory (≈ 41 KB): a
+// seed is scanned with no seed loaded, so no animated QR is in progress and no
+// signed PSBT is kept there. Quality 90 reads as well as the raw picture;
+// 80 when 90 doesn't fit (a page with much detail). Wiped when the reading ends.
+static uint8_t *const hl_jpeg = reinterpret_cast<uint8_t *>(&ur_dec);
+static size_t hl_jpeg_n;
+static int hl_jpeg_q;
 
 static void haller_flow_wipe() {
+    if (hl_jpeg_n) ur_decoder_reset(&ur_dec);
+    hl_jpeg_n = 0;
     hl_active = false;
     hl_msg = hl_sub = nullptr;
     hl_status = HALLER_NOT_FOUND;
@@ -2611,11 +2624,16 @@ static void build_haller_scene(lv_obj_t *scr) {
     lv_obj_align(note, LV_ALIGN_TOP_MID, 0, BAR + 170);
 }
 
-// The still was just taken: Haller reads the page if the platform has the
-// whole picture. False: the signer's own reader goes on.
+// The still was just taken: Haller reads the page if the platform has its
+// picture. False: the signer's own reader goes on.
 static bool haller_page_start() {
     int pw, ph;
-    if (!platform_camera_picture(&pw, &ph)) return false;
+    ur_decoder_reset(&ur_dec);
+    hl_jpeg_n = 0;
+    static const int qualities[] = {90, 80};
+    for (int q : qualities)
+        if (!hl_jpeg_n && (hl_jpeg_n = platform_camera_jpeg(q, hl_jpeg, sizeof(ur_dec)))) hl_jpeg_q = q;
+    if (!hl_jpeg_n && !platform_camera_picture(&pw, &ph)) return false;
     platform_camera_stop();   // one picture is enough; the still stays (it is lent to the reading)
     hl_active = true;
     page_step = PAGE_HALLER;
@@ -2624,15 +2642,17 @@ static bool haller_page_start() {
     return true;
 }
 
-// A word's picture for Check words: cut from the whole picture into the
-// still's memory (the strips' store), as wide as the word for its height.
-static void haller_store_word(const uint8_t *pic, int pw, int ph, const haller_result *r, int k) {
+// A word's picture for Check words: cut from the picture into the still's
+// memory (the strips' store), as wide as the word for its height. From the
+// JPEG, its rows are decoded into preview_buf first (free until the list).
+static void haller_store_word(const HallerPicture &pic, const haller_result *r, int k) {
     const haller_point *o = r->words[k].outline;
     float a = hypotf(o[1].x - o[0].x, o[1].y - o[0].y), b = hypotf(o[2].x - o[1].x, o[2].y - o[1].y);
     int sw = b > 0 ? int(WR_H * a / b + 0.5f) : WR_W;
     sw = sw < 16 ? 16 : sw > WR_W ? WR_W : sw;
     memset(page_strip_buf, r->words[k].paper, sizeof(page_strip_buf));
-    if (haller_page_word_image(pic, pw, ph, r, k, page_still + page_room - (size_t)WR_H * sw, sw, WR_H) &&
+    if (haller_page_word_image(pic, r, k, page_still + page_room - (size_t)WR_H * sw, sw, WR_H,
+                               {preview_buf, sizeof(preview_buf)}) &&
         store_used + (size_t)WR_H * sw <= page_room - (size_t)WR_H * sw) {
         for (int y = 0; y < WR_H; y++) memcpy(page_strip_buf + y * WR_W, page_still + page_room - (size_t)WR_H * sw + y * sw, sw);
         page_store(k, sw);
@@ -2654,8 +2674,19 @@ static void haller_fail(const char *msg, const char *sub) {
 static void haller_page_tick() {
     lv_timer_delete(page_timer);
     page_timer = nullptr;
-    int pw, ph;
-    const uint8_t *pic = platform_camera_picture(&pw, &ph);
+    // the picture: the camera's JPEG with its decoder and the reading's band of rows (from the LVGL pool), or
+    // the whole picture
+    HallerPicture pic = {};
+    jpeg_rows *jr = hl_jpeg_n ? (jpeg_rows *)lv_malloc(sizeof(jpeg_rows)) : nullptr;
+    if (jr && jpeg_rows_open(jr, hl_jpeg, hl_jpeg_n) == 0) {
+        pic.rows = jpeg_rows_read;
+        pic.rows_user = jr;
+        pic.w = jr->width, pic.h = jr->height;
+        pic.band.n = (size_t)HALLER_BAND_ROWS * pic.w;
+        pic.band.p = (uint8_t *)lv_malloc(pic.band.n);
+    } else if (!hl_jpeg_n) {
+        pic.pixels = platform_camera_picture(&pic.w, &pic.h);
+    }
     size_t small_n = haller_small_bytes();
     void *small_raw = lv_malloc(small_n + 15), *small = (void *)(((uintptr_t)small_raw + 15) & ~(uintptr_t)15);
     haller_result *r = (haller_result *)lv_malloc(sizeof(haller_result));
@@ -2663,8 +2694,13 @@ static void haller_page_tick() {
     if (word_reader_holds(preview_buf)) word_reader_free();
     uint8_t *memo = preview_buf;
     HallerUse use;
-    int err = !pic ? HALLER_ERR_ARGUMENT : !small_raw || !r ? HALLER_ERR_MEMORY
-              : haller_page_read(pic, pw, ph, small, {memo, sizeof(preview_buf)}, {page_still, page_room}, haller_progress_cb,
+#ifdef SIM_X11
+    lv_mem_monitor_t pool;   // the LVGL pool left during the reading, for the reports
+    lv_mem_monitor(&pool);
+#endif
+    int err = !pic.pixels && !pic.rows ? HALLER_ERR_ARGUMENT
+              : !small_raw || !r || (pic.rows && !pic.band.p) ? HALLER_ERR_MEMORY
+              : haller_page_read(pic, small, {memo, sizeof(preview_buf)}, {page_still, page_room}, haller_progress_cb,
                                  nullptr, r, &use);
     hl_bar = hl_stage = hl_detail = nullptr;
 #ifdef SIM_X11
@@ -2677,6 +2713,9 @@ static void haller_page_tick() {
                 err == HALLER_OK ? (int)r->fingerprint : -1, err == HALLER_OK ? r->fingerprint_text : "",
                 err == HALLER_OK ? (int)r->check_code : -1, hash, use.memo, use.memo_n, use.scratch, use.scratch_n,
                 use.search, use.search_n);
+        fprintf(stderr, "haller: picture %s %dx%d jpeg %zu q%d band %zu rows decoded %ld; LVGL pool free %zu, largest %zu\n",
+                pic.rows ? "jpeg" : "whole", pic.w, pic.h, pic.rows ? hl_jpeg_n : (size_t)0, hl_jpeg_q, pic.band.n,
+                jr ? jr->decoded_rows : 0L, (size_t)pool.free_size, (size_t)pool.free_biggest_size);
     }
 #endif
     store_used = 0;
@@ -2694,7 +2733,7 @@ static void haller_page_tick() {
         for (int k = 0; k < r->count; k++) {
             const haller_word &w = r->words[k];
             hl_words[k] = int16_t(w.word);
-            haller_store_word(pic, pw, ph, r, k);
+            haller_store_word(pic, r, k);
             // every word goes on the list; a doubtful one is shown amber, to compare first
             slots[nslots++] = {int16_t(w.word), int16_t(k), false};
             if (w.doubtful) hl_doubtful |= 1u << k;
@@ -2720,6 +2759,10 @@ static void haller_page_tick() {
     secure_zero(preview_buf, sizeof(preview_buf));   // the cache (haller_page_read wiped it too)
     if (r) { secure_zero(r, sizeof(*r)); lv_free(r); }
     if (small_raw) { secure_zero(small_raw, small_n + 15); lv_free(small_raw); }
+    if (pic.band.p) { secure_zero(pic.band.p, pic.band.n); lv_free(pic.band.p); }
+    if (jr) { secure_zero(jr, sizeof(*jr)); lv_free(jr); }
+    ur_decoder_reset(&ur_dec);   // the JPEG
+    hl_jpeg_n = 0;
     if (msg) haller_fail(msg, sub);
     else ui_goto(UI_PAGE_REVIEW);
 }

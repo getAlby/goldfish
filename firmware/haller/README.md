@@ -42,27 +42,41 @@ Not yet run on a real board. Where each statement comes from:
     (the same readings as with 64 KB, at about the same speed; with its table of 32 entries the floor is 36 KB, below
     which some pages fail).
 
+- **The picture** (measured in the simulator): the engine never holds the whole 480 x 360 picture (172,800 bytes).
+  It asks for rows as it needs them, 16 at a time, and keeps the last ones in a band of 32 rows (15,360 bytes). The
+  picture is kept as a gray JPEG of quality 90 with a restart marker after every row of 8 x 8 blocks, so any band
+  is decoded on its own (`src/haller/jpeg_rows.c`, with TJpgDec). The JPEG goes into the memory of the animated-QR
+  decoder (41,884 bytes on the board), which is idle while a seed is scanned; a page whose JPEG doesn't fit is
+  encoded again at quality 80. The band and the decoder's own state (4,920 bytes) come from the LVGL pool, which
+  still has about 39 KB free during the reading. On my test sets, quality 90 reads as well as the raw picture, and
+  2 % of the pages need quality 80, with no loss either; no wrong seed was marked "Verified". The engine decodes
+  8 to 12 pictures' worth of rows per page (3,000 to 4,000 rows on the samples, 4,500 at the median of my test
+  sets, 8,000 at most on the regression pages). The reading from the rows of the JPEG is the same, bit for bit, as the reading of the same JPEG decoded
+  whole, on the samples and on the 54 pictures of the engine's regression cases, and so are the word pictures of Check words.
   In the simulator, on the three handwritten samples of `sim/samples`, the reading uses at most 78 KB of the frame,
   89 KB of the heap block and all of the cache (a cache fills by design). With three separate blocks, the 53 synthetic
   pages of the engine's regression cases read exactly as with one large block, and none runs out of memory; on my
   test sets, a 43,200-byte cache gives the same reading as a 64 KB one on every page.
-- **Reading a page in the simulator**: with `sim_haller`, Scan seed takes the picture as usual, Haller reads the
-  whole page from it, then the words go to the same Check words list as with the Goldfish word reader. Words Haller
+- **Reading a page in the simulator**: with `sim_haller`, Scan seed takes the picture as usual (the simulator encodes
+  it as a JPEG, as the board's camera will: `src/sim/jpeg_gray.c`; `SIM_HALLER_PICTURE=whole` gives the raw picture
+  instead), Haller reads the whole page from it, then the words go to the same Check words list as with the Goldfish word reader. Words Haller
   is not sure of are shown in amber. The list says "Verified" only when the fingerprint written on the page matches
   the words, and only while the list is still the words read; otherwise it says "Not verified: check each word".
   In every case you compare the words with your backup and confirm them: Haller never skips that. When Haller reads
   no seed, or a page needs more memory than the device has, the screen says why and offers to type the words. The
   readings in the simulator are the same, bit for bit, as those of the engine built for a computer on the same
-  picture.
+  picture. A JPEG is not the raw picture, so a page can read differently from it: on the regression page with a
+  fingerprint after the last word, the raw picture is "Verified" and the quality-90 JPEG of the simulator reads one
+  digit of the fingerprint wrong ("Not verified").
 - **Not done yet**:
-  - on the board, the engine needs the whole 480 x 360 picture (172,800 bytes), which the board cannot keep beside
-    the three blocks. The board build with Haller (`rp2350_haller`) compiles, links (6.4 MB of flash with the
-    weights) and keeps Goldfish's heap budget (`heap_check.py`), but it falls back to the Goldfish word reader until the engine can ask for the rows of the picture as
-    it needs them. One way I am looking at: the camera's own JPEG output kept in memory (about 30 KB for a typical
-    page at quality 90, which reads as well as the raw picture on my test sets) and decoded row by row;
+  - the camera's JPEG on the board (`platform_camera_jpeg` in `src/haller/board.cpp` has none yet): the OV5640's
+    JPEG mode at the picture's size, gray or with its Y read, with a restart marker after every row of blocks; its
+    quality scale and tables against those measured here. Until then the board build with Haller (`rp2350_haller`)
+    compiles, links (6.4 MB of flash with the weights) and keeps Goldfish's heap budget (`heap_check.py`), but falls
+    back to the Goldfish word reader;
   - the fingerprint on Goldfish's own word card is written one digit per box; Haller does not read that layout, so
     a reading of that card is never "Verified";
-  - tests on a real board: reading time, memory and the camera flow.
+  - tests on a real board: reading time (with the JPEG decoded 8 to 12 times per page), memory and the camera flow.
 
 ## Layout
 
@@ -75,7 +89,8 @@ All paths are relative to `firmware/`.
 | `src/haller/` | the reading in Goldfish: the blocks lent to the engine, the fingerprint check, the weights in flash |
 | envs `sim_haller`, `rp2350_haller` | Goldfish with Haller reading the page, in the simulator and on the board (`-DHALLER_READER`) |
 | `e2e/test_haller_reading.py` | end-to-end tests of the reading in the simulator |
-| `src/haller/jpeg_rows.c`, `src/haller/tjpgd/` | rows of a JPEG picture decoded on demand, for the board's picture kept as a JPEG (TJpgDec R0.03 by ChaN, as shipped with LVGL, with its grayscale output restored); not used by a reading yet |
+| `src/haller/jpeg_rows.c`, `src/haller/tjpgd/` | rows of a JPEG picture decoded on demand: the reading's picture (TJpgDec R0.03 by ChaN, as shipped with LVGL, with its grayscale output restored) |
+| `src/sim/jpeg_gray.c` | a small baseline JPEG encoder for gray pictures: the simulator's stand-in for the camera's JPEG |
 | `haller/tests/test_jpeg_rows.py` | every band of rows equals the whole picture decoded at once, with and without restart markers |
 | `haller/vendor.sh` | makes the copy and records the git tree id of the copied directory |
 | `haller/weights.py` | downloads, checks and converts the weights (below) |

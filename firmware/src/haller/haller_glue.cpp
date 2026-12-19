@@ -62,7 +62,7 @@ static size_t used_both_ends(const uint8_t *p, size_t n) {
     return n - best;
 }
 
-int haller_page_read(const uint8_t *pic, int w, int h, void *small, HallerBlock memo, HallerBlock search,
+int haller_page_read(const HallerPicture &pic, void *small, HallerBlock memo, HallerBlock search,
                      haller_progress_fn progress, void *user, haller_result *r, HallerUse *use) {
     static bool int8_open;
     if (!int8_open) {   // the 8-bit networks, once: their arrays in flash
@@ -92,7 +92,10 @@ int haller_page_read(const uint8_t *pic, int w, int h, void *small, HallerBlock 
                             search.p, search.n);
     if (err == HALLER_OK) {
         haller_set_fingerprint(ctx, fingerprint, nullptr);
-        err = haller_read(ctx, pic, w, h, w, progress, user, r);
+        err = pic.pixels ? haller_read(ctx, pic.pixels, pic.w, pic.h, pic.w, progress, user, r)
+              : pic.rows ? haller_read_rows(ctx, pic.rows, pic.rows_user, pic.w, pic.h, pic.band.p, pic.band.n, progress,
+                                            user, r)
+                         : HALLER_ERR_ARGUMENT;
         use->memo = used_from_start(memo.p, memo.n);
         use->scratch = used_from_start(scratch.p, scratch.n);
         use->search = used_both_ends(search.p, search.n);
@@ -107,8 +110,27 @@ int haller_page_read(const uint8_t *pic, int w, int h, void *small, HallerBlock 
     return err;
 }
 
-bool haller_page_word_image(const uint8_t *pic, int w, int h, const haller_result *r, int k, uint8_t *out, int ow,
-                            int oh) {
+bool haller_page_word_image(const HallerPicture &pic, const haller_result *r, int k, uint8_t *out, int ow, int oh,
+                            HallerBlock work) {
     if (k < 0 || k >= r->count) return false;
-    return haller_word_image(pic, w, h, w, &r->words[k], out, ow, oh) == HALLER_OK;
+    if (pic.pixels) return haller_word_image(pic.pixels, pic.w, pic.h, pic.w, &r->words[k], out, ow, oh) == HALLER_OK;
+    // from a source: the rows the word's outline spans (and a row more for the interpolation), in groups of 16 as the
+    // engine asks for them, centered on the word when work holds fewer
+    haller_word word = r->words[k];
+    float top = word.outline[0].y, bottom = top;
+    for (const haller_point &p : word.outline) top = p.y < top ? p.y : top, bottom = p.y > bottom ? p.y : bottom;
+    const int room = pic.w > 0 ? int(work.n / (size_t)pic.w) / 16 * 16 : 0;
+    if (!pic.rows || room < 16) return false;
+    int y0 = (int(top) - 1) / 16 * 16, y1 = int(bottom) + 2;
+    if (y0 < 0) y0 = 0;
+    if (y1 > pic.h) y1 = pic.h;
+    if (y1 - y0 > room) y0 = ((int(top + bottom) / 2 - room / 2) / 16) * 16, y0 = y0 < 0 ? 0 : y0, y1 = y0 + room;
+    if (y1 > pic.h) y1 = pic.h;
+    if (y1 <= y0) return false;
+    bool ok = pic.rows(pic.rows_user, y0, y1, work.p) == 0;
+    for (haller_point &p : word.outline) p.y -= float(y0);
+    ok = ok && haller_word_image(work.p, pic.w, y1 - y0, pic.w, &word, out, ow, oh) == HALLER_OK;
+    secure_zero(work.p, work.n);
+    secure_zero(&word, sizeof(word));
+    return ok;
 }
