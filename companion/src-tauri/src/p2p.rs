@@ -551,9 +551,16 @@ impl P2p {
         let timeout = if through_proxy { PROXY_RESPONSE_TIMEOUT } else { RESPONSE_TIMEOUT };
         let mut b = NodeBuilder::new(self.network).response_timeout(timeout).chain_state(ChainState::Checkpoint(from)).headers_only_sync();
         if let Some(mut peer) = self.peer.clone() {
-            // with BIP324's v2 transport when it offers it
-            peer.set_services(own.unwrap_or(ServiceFlags::NONE));
-            b = b.add_peer(peer).whitelist_only().required_peers(1);
+            b = b.whitelist_only().required_peers(1);
+            // BIP324's v2 transport when it offers it. Kyoto gives up on a
+            // peer whose v2 handshake fails, so the same node is there twice,
+            // as a v1 peer too: it takes the last one added first, the other
+            // only if that fails. Through a proxy kyoto speaks v1 anyway.
+            if !through_proxy && own.is_some_and(|s| s.has(ServiceFlags::P2P_V2)) {
+                b = b.add_peer(peer.clone());
+                peer.set_services(ServiceFlags::P2P_V2);
+            }
+            b = b.add_peer(peer);
         } else {
             b = b.add_peers(seed_peers(self.network, &self.proxy_setting).into_iter().map(TrustedPeer::from_ip));
         }
@@ -1191,6 +1198,22 @@ mod tests {
         let e = p.fee_rates().unwrap_err();
         assert!(e.starts_with(&said), "{e}");
         assert_eq!((seen.load(std::sync::atomic::Ordering::SeqCst), dialed.load(std::sync::atomic::Ordering::SeqCst)), (0, 0));
+    }
+
+    /// A node that offers v2 but fails at it gives its headers over v1, as it
+    /// answers [`P2p::own_services`]; v2 is tried first.
+    #[test]
+    fn headers_fall_back_to_v1_when_v2_fails() {
+        let offers = ServiceFlags::NETWORK | ServiceFlags::P2P_V2;
+        let (node, v2_tries) = crate::node::tests::v1_peer(Network::Regtest.into(), offers);
+        let p = P2p::new(Network::Regtest, &node, "").unwrap();
+        let own = p.own_services().unwrap().unwrap();
+        assert!(own.has(ServiceFlags::P2P_V2));
+        let start = HashCheckpoint::from_genesis(Network::Regtest);
+        let got = p.headers(start, Some(own), "", &mut target(Network::Regtest));
+        assert_eq!(got, Ok((0, vec![start.hash])));
+        // once for what it offers, once for the headers
+        assert_eq!(v2_tries.load(std::sync::atomic::Ordering::SeqCst), 2);
     }
 
     /// Headers come from your own node alone, pruned or not, and directly

@@ -3245,7 +3245,7 @@ fn handshake(stream: &mut PeerConn, magic: Magic, need: ServiceFlags) -> Res<Ser
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -3470,8 +3470,9 @@ mod tests {
 
     /// A v1 peer offering `services`, which hangs up on a v2 handshake, and
     /// how many of those it got: the first bytes of a v1 message are the
-    /// network's magic, of a v2 handshake a random key.
-    fn v1_peer(magic: Magic, services: ServiceFlags) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    /// network's magic, of a v2 handshake a random key. Asked for headers,
+    /// it has none to add (said to every message it doesn't know).
+    pub(crate) fn v1_peer(magic: Magic, services: ServiceFlags) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
         let tries = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -3486,9 +3487,14 @@ mod tests {
                 }
                 std::thread::spawn(move || {
                     let nowhere = PeerAddress::new(&"0.0.0.0:0".parse().unwrap(), ServiceFlags::NONE);
-                    let v = VersionMessage::new(services, 0, nowhere.clone(), nowhere, 1, "/v1/".into(), 0);
+                    let mut v = VersionMessage::new(services, 0, nowhere.clone(), nowhere, 1, "/v1/".into(), 0);
+                    v.version = 70016; // the oldest kyoto takes
                     let _ = send(&mut s, magic, NetworkMessage::Version(v)).and_then(|_| send(&mut s, magic, NetworkMessage::Verack));
-                    while receive(&mut s).is_ok() {}
+                    while let Ok(m) = receive(&mut s) {
+                        if matches!(m, Msg::Other) {
+                            let _ = send(&mut s, magic, NetworkMessage::Headers(vec![]));
+                        }
+                    }
                 });
             }
         });
