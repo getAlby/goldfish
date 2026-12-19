@@ -7,8 +7,9 @@ handwritten words with its own word reader; this folder and `lib/haller/` are an
 can run on the Goldfish board (Waveshare RP2350-Touch-LCD-2: RP2350A, 520 KB of SRAM, no PSRAM, 16 MB of flash).
 
 "Haller-2 lite" is Haller-2 with 8-bit integer networks and memory-saving options in the engine, so that it fits
-in the memory a microcontroller can spare. Nothing here is used by the signer firmware: the Goldfish word reader is
-unchanged and the signer builds to the same binary as before. It is proposed to the Goldfish project as a
+in the memory a microcontroller can spare. The signer firmware does not use it: the Goldfish word reader is
+unchanged and the signer builds to the same binary as before. Two extra build environments, `sim_haller` and
+`rp2350_haller`, build Goldfish with Haller reading the page (below). It is proposed to the Goldfish project as a
 draft pull request; nothing is merged.
 
 ## Status
@@ -29,14 +30,37 @@ Not yet run on a real board. Where each statement comes from:
   [haller-2 release](https://github.com/haller-project/haller/releases/tag/haller-2) (`EVALUATION.md`).
 - **Time to read a page**: an estimate from the emulator (instruction counts and the cycle costs of the
   Cortex-M33): about 11 to 15 s for a 24-word page on both cores at 150 MHz. Not measured on the board.
-- **Memory**: also an estimate, from reading the Goldfish sources. About 218 KB could be reused during a reading
-  without any change to Goldfish (the camera frame, the preview buffer and the free heap). The engine needs 84 KB of
-  working memory, a cache of 48 to 64 KB, and about 108 KB for the word search on a typical page, more on crowded
-  pages. Gathering a few buffers that are idle during a reading into one block would be enough for about 90 % of
-  the pages of my test sets; the rest needs a mode of the engine that stops cleanly and lets the user type the
-  words, which is not written yet.
-- **Not done yet**: the rest of the engine (layout, decoding, search) built for the board; the reading screen and
-  the camera flow; any change to the signer firmware; tests on a real board.
+- **Memory** (measured with the engine's memory counters on my test sets, and in the simulator): Haller needs no
+  memory of its own. During a reading it borrows three blocks that Goldfish does not use at that time, and wipes them
+  before it gives them back:
+  - the camera frame (86,400 bytes), for what the reading finds on the page: 68 KB on a typical page, 94 KB for
+    99 % of the pages, 114 KB at most. The frame alone holds 96.6 % of the pages of my test sets; 128 KB would hold
+    all of them. A page that needs more stops with a clear error, never with a wrong reading;
+  - one block of the heap, for the work of one step (75 KB) and, at the end of a 24-word reading, the analysis of
+    the words read (89 KB);
+  - one block of the LVGL memory pool, free while the reading screen is all it draws: a cache of the network
+    outputs, 64 KB, or 48 KB when the pool has less (the same readings, slower; below 48 KB some pages fail).
+
+  In the simulator, on the three handwritten samples of `sim/samples`, the reading uses at most 78 KB of the frame,
+  89 KB of the heap block and 48 KB of the cache. With these three blocks, the 53 synthetic pages of the engine's
+  regression cases read exactly as with one large block, and none runs out of memory.
+- **Reading a page in the simulator**: with `sim_haller`, Scan seed takes the picture as usual, Haller reads the
+  whole page from it, then the words go to the same Check words list as with the Goldfish word reader. Words Haller
+  is not sure of are shown in amber. The list says "Verified" only when the fingerprint written on the page matches
+  the words, and only while the list is still the words read; otherwise it says "Not verified: check each word".
+  In every case you compare the words with your backup and confirm them: Haller never skips that. When Haller reads
+  no seed, or a page needs more memory than the device has, the screen says why and offers to type the words. The
+  readings in the simulator are the same, bit for bit, as those of the engine built for a computer on the same
+  picture.
+- **Not done yet**:
+  - on the board, the engine needs the whole 480 x 360 picture (172,800 bytes), which the board cannot keep beside
+    the three blocks. The board build with Haller (`rp2350_haller`) compiles, links (6.4 MB of flash with the
+    weights) and keeps Goldfish's heap budget (`heap_check.py`), but it falls back to the Goldfish word reader until the engine can ask for the rows of the picture as
+    it needs them. One way I am looking at: the camera's own JPEG output kept in memory (about 30 KB for a typical
+    page at quality 90, which reads as well as the raw picture on my test sets) and decoded row by row;
+  - the fingerprint on Goldfish's own word card is written one digit per box; Haller does not read that layout, so
+    a reading of that card is never "Verified";
+  - tests on a real board: reading time, memory and the camera flow.
 
 ## Layout
 
@@ -45,10 +69,13 @@ All paths are relative to `firmware/`.
 | Path | What it is |
 |---|---|
 | `lib/haller/native/` | the Haller engine, copied unchanged from [seedsigner-haller](https://github.com/haller-project/seedsigner-haller), branch `haller-2-lite` (`lib/haller/SOURCE`) |
-| `lib/haller/library.json` | PlatformIO library: only the 8-bit networks (`native/int8/hw8.c`) are built for now |
+| `lib/haller/library.json` | PlatformIO library: the whole engine; the env that uses it sets the engine's options (`[haller]` in `platformio.ini`) |
+| `src/haller/` | the reading in Goldfish: the blocks lent to the engine, the fingerprint check, the weights in flash |
+| envs `sim_haller`, `rp2350_haller` | Goldfish with Haller reading the page, in the simulator and on the board (`-DHALLER_READER`) |
+| `e2e/test_haller_reading.py` | end-to-end tests of the reading in the simulator |
 | `haller/vendor.sh` | makes the copy and records the git tree id of the copied directory |
 | `haller/weights.py` | downloads, checks and converts the weights (below) |
-| `haller/pio_weights.py` | PlatformIO pre-build script of the env `haller_selftest`: makes the weights at build time |
+| `haller/pio_weights.py` | PlatformIO pre-build script of the envs `haller_selftest`, `sim_haller` and `rp2350_haller`: makes the weights at build time |
 | `haller/selftest/` | self test of the networks, shared by the computer, QEMU and board builds; `expected.txt` holds its hashes |
 | `src/haller_selftest/`, env `haller_selftest` | the self test as a board program |
 | `haller/tests/` | tests run on a computer |
@@ -87,6 +114,17 @@ On an emulated Cortex-M33 (Arm GNU Toolchain `arm-none-eabi-gcc` with newlib-nan
 ```bash
 python haller/weights.py                        # weights into .pio/haller
 haller/selftest/run_qemu.sh                     # builds, runs under QEMU, compares with expected.txt
+```
+
+Goldfish with Haller reading the page:
+
+```bash
+pio run -e sim_haller && .pio/build/sim_haller/program     # the simulator (needs libx11-dev)
+uv run --with-requirements e2e/requirements.txt pytest e2e/test_haller_reading.py
+# the "Verified" test and screenshot use a synthetic page of the Haller regression cases (seedsigner-haller):
+HALLER_REGRESSION_DIR=.../tests/handwriting_regression uv run --with-requirements e2e/requirements.txt pytest e2e/test_haller_reading.py
+SIM_SHOTS=DIR .pio/build/sim_haller/program              # screenshots of the reading (PPM) into DIR
+pio run -e rp2350_haller                                    # the board firmware: builds, not usable yet (above)
 ```
 
 On the board:

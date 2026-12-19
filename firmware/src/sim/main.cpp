@@ -26,6 +26,9 @@
 #include "../app/address_verify.h"
 #include "../app/seed_create.h"
 #include "../app/ur.h"
+#ifdef HALLER_READER
+#include "../haller/haller_glue.h"
+#endif
 #include <wally_core.h>
 #include "../../test/fixtures/multisig_vectors.h"   // SeedSigner's public 2-of-3 test wallet
 #include "src/libs/qrcode/qrcodegen.h"
@@ -242,6 +245,14 @@ uint8_t *platform_camera_still(int *width, int *height, size_t *room) {
     *width = still_w;
     *height = still_h;
     *room = (size_t)still_w * still_h * 2;
+#ifdef HALLER_READER
+    // a device with a smaller camera frame than the board's: the Haller reading has less room (tests of the
+    // "needs more memory" path)
+    if (const char *r = getenv("SIM_STILL_ROOM")) {
+        size_t n = (size_t)atol(r);
+        if (n >= (size_t)still_w * still_h && n < *room) *room = n;
+    }
+#endif
     return still;
 }
 
@@ -251,6 +262,16 @@ bool platform_camera_band(int y0, int rows, uint8_t *buf) {
     memcpy(buf, zoomed + (size_t)y0 * zw, (size_t)rows * zw);
     return true;
 }
+
+#ifdef HALLER_READER
+// The whole sharper picture: the simulator keeps it beside the still (the board can't).
+const uint8_t *platform_camera_picture(int *width, int *height) {
+    if (!zoomed) return nullptr;
+    *width = still_w * CAM_ZOOM;
+    *height = still_h * CAM_ZOOM;
+    return zoomed;
+}
+#endif
 
 void platform_camera_still_free() {
     if (still) { memset(still, 0, (size_t)still_w * still_h * 2); __real_free(still); }
@@ -304,8 +325,76 @@ static void headless_display() {
     lv_display_set_flush_cb(shot_disp, [](lv_display_t *d, const lv_area_t *, uint8_t *) { lv_display_flush_ready(d); });
 }
 
+#ifdef HALLER_READER
+// The Haller reading's progress, for SIM_SHOTS: one screenshot mid-way.
+static const char *haller_shot_dir, *haller_shot_name;
+void platform_haller_progress(const haller_progress *p) {
+    if (haller_shot_dir && haller_shot_name && p->fraction >= 0.45f) {
+        save(haller_shot_dir, haller_shot_name);
+        haller_shot_name = nullptr;
+    }
+}
+
+// Holds a page up to the camera until Haller has read it: the screen it ends on.
+static UiScreen haller_read_page(const char *path, const char *dir, const char *held, const char *reading) {
+    wallet_wipe();
+    ui_goto(UI_HOME);
+    cam_override = false;
+    setenv("SIM_CAMERA", path, 1);
+    ui_goto(UI_SCAN_SEED);
+    pump(1850);
+    if (held) save(dir, held);
+    haller_shot_dir = dir;
+    haller_shot_name = reading;
+    for (int i = 0; i < 400 && (ui_current() == UI_SCAN_SEED || ui_current() == UI_PAGE_READING); i++) pump(20);
+    haller_shot_name = nullptr;
+    pump(300);
+    return ui_current();
+}
+
+// SIM_SHOTS with Haller (env sim_haller): the reading of a written page, its word list, and the "Not read" screen.
+static int run_haller_shots(const char *dir) {
+    headless_display();
+    ui_build();
+    pump(300);
+    if (haller_read_page("sim/samples/handwritten_page_demo.png", dir, "h1_scan_card", "h2_reading") != UI_PAGE_REVIEW) {
+        fprintf(stderr, "the demo card was not read (screen %d)\n", ui_current());
+        return 1;
+    }
+    save(dir, "h3_card_list");
+    if (haller_read_page("sim/samples/handwritten_page.png", dir, nullptr, nullptr) != UI_PAGE_REVIEW) {
+        fprintf(stderr, "the 24-word page was not read (screen %d)\n", ui_current());
+        return 1;
+    }
+    save(dir, "h4_page_list");
+    ui_page_open(11);   // word 12, "vendor" on the page
+    pump(300);
+    save(dir, "h5_page_word");
+    // a page whose fingerprint matches (SIM_HALLER_VERIFIED_PAGE: a synthetic page of Haller's regression cases)
+    if (const char *v = getenv("SIM_HALLER_VERIFIED_PAGE")) {
+        if (haller_read_page(v, dir, nullptr, nullptr) != UI_PAGE_REVIEW) {
+            fprintf(stderr, "%s was not read (screen %d)\n", v, ui_current());
+            return 1;
+        }
+        save(dir, "h7_verified_list");
+    }
+    setenv("SIM_STILL_ROOM", "65536", 1);   // a smaller frame than the board's: this page doesn't fit
+    UiScreen end = haller_read_page("sim/samples/handwritten_page.png", dir, nullptr, nullptr);
+    unsetenv("SIM_STILL_ROOM");
+    if (end != UI_PAGE_FOUND) {
+        fprintf(stderr, "no memory message (screen %d)\n", ui_current());
+        return 1;
+    }
+    save(dir, "h6_not_read");
+    return 0;
+}
+#endif
+
 // Walk the flow: home, scan a 12-word written backup, wallet, options, xpub, wipe.
 static int run_shots(const char *dir) {
+#ifdef HALLER_READER
+    return run_haller_shots(dir);
+#endif
     headless_display();
 
     setenv("SIM_CAMERA", "sim/samples/does-not-exist.png", 1);

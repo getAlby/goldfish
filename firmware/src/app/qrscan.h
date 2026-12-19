@@ -49,6 +49,12 @@ void platform_camera_stop();
 //   if no picture came.
 #define CAM_ZOOM 2
 uint8_t *platform_camera_still(int *width, int *height, size_t *room);
+#ifdef HALLER_READER
+// Platform hook of the Haller reading (haller/README.md): the still's view at
+// CAM_ZOOM times its size, whole (width x height, rows contiguous), kept as
+// long as the still; nullptr where the platform can't hold it (the board).
+const uint8_t *platform_camera_picture(int *width, int *height);
+#endif
 bool platform_camera_band(int y0, int rows, uint8_t *buf);
 void platform_camera_still_free();
 // Platform hook: Scan seed holds a seed still (a SeedQR or a written page), so
