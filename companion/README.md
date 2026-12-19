@@ -78,7 +78,7 @@ must match `ui/`.
   (`.lan`, a bare name) go the way Use Tor says. Settings lists each kind of
   server with its usual address on the wallet's network (RPC 8332, peer
   8333, Electrum 50002/50001, Esplora `…/api`); picking one fills it in
-  with the host selected, to type over. Under My own node, `p2p://` needs
+  with the host selected, to type over. Under A node or server I pick, `p2p://` needs
   your node's `host:port`: with none it's Private's setting. TLS isn't checked against a domain on
   .onion, .local and private addresses, where self-signed certificates are
   normal. Public server (saved as `public`) is a public Electrum server
@@ -140,7 +140,7 @@ must match `ui/`.
   link: opening one from this computer right after the broadcast would tie
   its IP to the transaction. Activity shows it confirm.
 - Finding payments, in Settings: Private (the peer-to-peer network below,
-  `p2p://`), My own node (the fields above) or Public server, and a Use Tor
+  `p2p://`), A node or server I pick (the fields above) or Public server, and a Use Tor
   switch, on by default ("Hides your IP address from peers and servers, but
   syncing is slower"), for how all three reach peers and servers: the
   built-in Tor (proxy `tor` in the settings file), or with it off directly
