@@ -1647,7 +1647,11 @@ static void reboot_cb(lv_event_t *) { platform_reboot_to_bootloader(); }
 static const char *update_err;           // why the last card update failed, shown once
 static lv_obj_t *update_title, *update_para, *update_btns[3];
 
+static int update_shown;                 // last percent drawn
+
 static void update_progress(int percent) {
+    if (percent == update_shown) return;   // one redraw per percent, not per chunk
+    update_shown = percent;
     char s[24];
     snprintf(s, sizeof(s), "Updating" "\xE2\x80\xA6" " %d%%", percent);
     lv_label_set_text(update_title, s);
@@ -1660,6 +1664,7 @@ static void card_update_cb(lv_event_t *) {
     lv_label_set_text(update_para, "Keep it plugged in. It restarts when it's done.");
     lv_obj_set_style_text_color(update_para, TEXT_2, 0);
     lv_refr_now(nullptr);
+    update_shown = -1;
     switch (platform_update_from_card(update_progress)) {
     case FW_OK: return;   // restarting
     case FW_NO_CARD: update_err = "No card found. Push it in, label away from the screen, until it clicks."; break;

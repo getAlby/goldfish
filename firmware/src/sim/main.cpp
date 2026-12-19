@@ -232,7 +232,7 @@ FwResult platform_update_from_card(void (*progress)(int)) {
     fseek(f, 0, SEEK_END);
     long n = ftell(f);
     fseek(f, 0, SEEK_SET);
-    if (n <= 0 || n > 4 * 1024 * 1024) { fclose(f); return FW_BAD_FILE; }   // the board's 4 MB LittleFS
+    if (n <= 0 || n > 4 * 1024 * 1024 - 8 * 4096) { fclose(f); return FW_BAD_FILE; }   // as the board: its 4 MB LittleFS less 8 blocks
     static uint8_t chunk[1024];
     long done = 0;
     for (size_t k; (k = fread(chunk, 1, sizeof(chunk), f)) > 0;) {

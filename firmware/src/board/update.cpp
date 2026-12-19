@@ -1,6 +1,7 @@
 // Firmware update from the microSD card (fw_update.h): copy FW_FILE into
 // LittleFS, then hand that copy to the core's OTA bootloader, which writes it
-// over this firmware on restart.
+// over this firmware on restart. The copy is read back against the card first,
+// so a bad flash write or card read never gets flashed.
 #include <Arduino.h>
 #include <SdFat.h>
 #include <LittleFS.h>
@@ -19,6 +20,7 @@ struct CardUpdate {
     SdSpiCard card;
     FatVolume vol;
     uint8_t chunk[1024];
+    uint8_t back[1024];   // the staged copy, read back
 };
 
 static FwResult update(CardUpdate &u, void (*progress)(int percent));
@@ -40,17 +42,16 @@ static FwResult update(CardUpdate &u, void (*progress)(int percent)) {
     SPI1.setSCK(PIN_SD_SCK);
     SPI1.setTX(PIN_SD_MOSI);
     if (!card.begin(SdSpiConfig(PIN_SD_CS, DEDICATED_SPI, SD_SCK_MHZ(12), &SPI1)) || !vol.begin(&card)) {
-        card.end();
         return FW_NO_CARD;
     }
     FatFile in;
-    if (!in.open(&vol, FW_FILE, O_RDONLY)) { card.end(); return FW_NO_FILE; }
+    if (!in.open(&vol, FW_FILE, O_RDONLY)) return FW_NO_FILE;
     uint32_t n = in.fileSize();
-    if (!LittleFS.begin()) { in.close(); card.end(); return FW_WRITE_FAILED; }
+    if (!LittleFS.begin()) { in.close(); return FW_WRITE_FAILED; }
     FSInfo fs;
     LittleFS.info(fs);
     if (n == 0 || n > fs.totalBytes - 8 * fs.blockSize) {
-        in.close(); card.end(); LittleFS.end();
+        in.close(); LittleFS.end();
         return FW_BAD_FILE;
     }
     File out = LittleFS.open(STAGED, "w");
@@ -60,11 +61,22 @@ static FwResult update(CardUpdate &u, void (*progress)(int percent)) {
         if (k <= 0) { wrote = false; break; }
         wrote = out.write(chunk, k) == (size_t)k;
         done += k;
-        if (progress) progress((int)((uint64_t)done * 100 / n));
+        if (progress) progress((int)((uint64_t)done * 50 / n));
     }
     if (out) out.close();
+    // Read back: the card again and the staged copy, byte for byte.
+    if (wrote) {
+        File back = LittleFS.open(STAGED, "r");
+        wrote = back && back.size() == n && in.seekSet(0);
+        for (uint32_t done = 0; wrote && done < n;) {
+            int k = in.read(chunk, sizeof(u.chunk));
+            wrote = k > 0 && back.read(u.back, k) == (size_t)k && memcmp(chunk, u.back, k) == 0;
+            done += k > 0 ? k : 0;
+            if (progress) progress(50 + (int)((uint64_t)done * 50 / n));
+        }
+        if (back) back.close();
+    }
     in.close();
-    card.end();
     if (!wrote) {
         LittleFS.remove(STAGED);
         LittleFS.end();

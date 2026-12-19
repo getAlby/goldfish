@@ -804,8 +804,8 @@ Update firmware → From card reads `goldfish.bin` from the root of a FAT
 microSD card (in the slot with its label away from the screen, gold contacts
 toward the board) (SPI1, GPIO 24–27, from Waveshare's schematic). That file is
 the board's `firmware.bin`, renamed. The board copies it into a 4 MB LittleFS
-partition at the end of flash and hands that copy to the Arduino core's OTA
-bootloader, which writes it over the firmware on restart. The LittleFS
+partition at the end of flash, reads it back against the card, and hands that
+copy to the Arduino core's OTA bootloader, which writes it over the firmware on restart. The LittleFS
 partition only ever holds firmware, and the card never sees a seed. As with
 the USB drive, there is no signature check.
 
