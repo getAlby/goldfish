@@ -51,6 +51,10 @@ must match `ui/`.
   the app's data folder (`~/.local/share/dev.goldfish.companion/` on Linux),
   so the wallet reopens on start with its history. Settings → Forget this
   wallet removes the key and the history.
+- The fingerprint pill in the top bar opens Wallet details: for single-sig
+  the fingerprint, path (`m/84h/0h/0h`), first address and the public key
+  as Goldfish's Connect wallet shows it (zpub/vpub), with a Copy button, to check
+  against the signer; for multisig, "Connect your signers".
 - Optional password (offered in the first-use wizard after the server, or
   Settings → Password): the settings then go to
   `settings.age` instead, encrypted in the [age](https://age-encryption.org)
@@ -118,7 +122,9 @@ must match `ui/`.
   Your own server or node gets the same: sent through it, the node would
   tell its peers from its own IP address unless it runs over Tor, which
   Umbrel's, say, doesn't by default. Only regtest gets it straight from the
-  server, since its peers are only local.
+  server, since its peers are only local, and a custom signet like
+  Mutinynet (signet's genesis block, another block 1, checked when the
+  server is saved), whose peers aren't signet's.
 - Sent shows the transaction ID with a Copy button and no block explorer
   link: opening one from this computer right after the broadcast would tie
   its IP to the transaction. Activity shows it confirm.
@@ -321,10 +327,24 @@ must match `ui/`.
     and sending still go through the node. Settings and the sync card say which.
   - Not yet: other script types.
 - Multisig: link from the wallet's descriptor (`<0;1>`, `{0,1}` or `0`
-  children, checksum checked when present) or from the cosigners' keys plus
-  the signatures needed; Goldfish's key from Multisig -> Show public key (`Vpub`) is
-  one of them. "Connect your signers" shows the descriptor for Goldfish's Scan
-  QR (a text QR, or an animated `bytes` UR when long); Goldfish keeps it in
+  children, checksum checked when present, kept in its order) or from the
+  cosigners' keys plus the signatures needed (listed in the descriptor in
+  Sparrow's order, by each one's first receive key, so both apps show the
+  same text and checksum whatever order the keys were added in); Goldfish's key from Multisig -> Show public key (`Vpub`) is
+  one of them, and Scan a key or descriptor also reads a key the ways
+  SeedSigner shows it for Export Xpub: a `crypto-account` UR, in parts or
+  as one QR, the key's text (`[fingerprint/48'/0'/0'/2']Zpub…`) in one QR, or that text in `p1of3 …` pieces (Specter legacy); each lands in the list spelled the same,
+  `[fingerprint/48h/0h/0h/2h]xpub…`. The
+  single-sig Scan QR reads the same forms. Tested with what SeedSigner's own
+  encoder makes for each (`src-tauri/tests/fixtures/seedsigner_keys.json`),
+  and a new multisig was set up with a Goldfish and a SeedSigner. "Connect your signers" shows the descriptor for Goldfish's Scan
+  QR, and for SeedSigner's (always an animated `crypto-output` UR, written
+  as Sparrow writes it, without children: one QR of even a 2-of-2's
+  descriptor is too dense for Goldfish's camera, and SeedSigner doesn't take
+  a descriptor as a `bytes` UR; like the PSBT, it plays in 25-byte parts, 33
+  modules a side, and in bigger parts, up to the 256 bytes Goldfish reads,
+  only when it would pass 40; scanned with a Goldfish and a SeedSigner);
+  Goldfish keeps it in
   RAM only, so it is connected again whenever it is plugged in. Each
   cosigner's signed PSBT is merged in, and the QR then carries the
   signatures so far for the next one; Broadcast once enough have signed.
@@ -354,6 +374,13 @@ must match `ui/`.
   choose. All sends everything in them (or the whole wallet) less the fee,
   with no change. To merge coins into one, tick them, pick All and send to
   your own receive address; Goldfish shows it as a send to yourself.
+- Labels (BIP-329): click an Activity row's title to label it, give an
+  address a label on Receive (a payment to it shows that label) or the
+  payment one on Send; coins in Send show theirs. Saved with the wallet,
+  locked with it under a password. Settings → Labels imports and exports
+  the BIP-329 file Sparrow and other wallets use; records Dove doesn't show
+  (xpub, input, `spendable`: Dove freezes no coins) go back out as they
+  came in.
 - Send pays P2PKH, P2SH, P2WPKH, P2WSH and P2TR addresses only. Other segwit
   versions and lengths (`bc1z…`, a `bc1p…` that isn't 32 bytes) parse as
   addresses but have no spending rules yet, so coins sent there are any
@@ -388,7 +415,7 @@ must match `ui/`.
 |---|---|
 | core: wallet logic, no UI (BDK, Electrum and Esplora, descriptors, PSBTs, UR codec, QR rendering) | `src-tauri/src/lib.rs` |
 | firmware update: GitHub release download, SHA256SUMS and UF2 checks, the RP2350 drive (tests inside) | `src-tauri/src/firmware.rs` |
-| app: Tauri commands, webcam QR reader (V4L2 on Linux, nokhwa on macOS and Windows; MJPEG at 1280x720 or YUYV at 640x480, read with rxing, a port of ZXing, the reader Sparrow uses; in Rust because WebKitGTK's `getUserMedia` is unreliable; scanning Goldfish's screen on Linux it turns autofocus off, sets a short exposure, steps the focus to where most frames read and starts there next time, and puts the camera's settings back after), the page (plain HTML/JS, no build step) | `src-tauri/src/main.rs`, `src-tauri/src/camera.rs`, `ui/` |
+| app: Tauri commands, webcam QR reader (a picker under the preview when there is more than one camera, remembered; V4L2 on Linux, nokhwa on macOS and Windows; MJPEG at 1280x720 or YUYV at 640x480, read with rxing, a port of ZXing, the reader Sparrow uses; in Rust because WebKitGTK's `getUserMedia` is unreliable; scanning Goldfish's screen on Linux it turns autofocus off, sets a short exposure, steps the focus to where most frames read and starts there next time, and puts the camera's settings back after), the page (plain HTML/JS, no build step) | `src-tauri/src/main.rs`, `src-tauri/src/camera.rs`, `ui/` |
 | tests for core | `#[cfg(test)]` in `lib.rs` |
 | e2e: round trips with the firmware simulator, over QR codes both ways | `e2e/`, driving `src-tauri/src/bin/cli.rs` |
 
@@ -411,7 +438,7 @@ friends) and libclang (the V4L2 bindings are generated at build time).
 
 ```bash
 cd src-tauri
-cargo run                 # the app; GOLDFISH_CAMERA=/dev/video2 for another camera (a number on macOS and Windows)
+cargo run                 # the app; with more than one camera, pick one under the preview (GOLDFISH_CAMERA=/dev/video2, or a number on macOS and Windows, sets the default)
 cargo test                # logic tests; the regtest ones need bitcoind and bitcoin-cli on PATH
 cd .. && uv run --with-requirements ../firmware/e2e/requirements.txt pytest e2e   # with the simulator
 ```
@@ -436,9 +463,11 @@ Goldfish's, whose tags are `v*`. These builds aren't reproducible, unlike the
 firmware.
 
 ```bash
-gh attestation verify dove-0.3.2-amd64.deb --repo getAlby/goldfish \
-  --signer-workflow getAlby/goldfish/.github/workflows/companion-release.yml --source-ref refs/tags/dove-v0.2.0
+gh attestation verify dove-0.3.2-amd64.deb --repo getAlby/goldfish --cert-identity-regex "^https://github\.com/getAlby/goldfish/\.github/workflows/companion-release\.yml@refs/tags/dove-v"
 ```
+
+It passes for a file that workflow built from any `dove-v*` tag; the release's
+`SHA256SUMS` says which release a file belongs to.
 
 To try a change before a release: `.github/workflows/companion-build.yml` builds a
 `.deb` (amd64) on every `master` and pull request run that changes `companion/` and keeps it under
@@ -447,6 +476,6 @@ it is for testing only.
 
 ## Not done yet
 
-Android/iOS builds, CPFP, coin control and labels, multisig descriptors as
+Android/iOS builds, CPFP, multisig descriptors as
 `crypto-output` UR (only text is read), swaps and buying. With your own
 Bitcoin Core: Dove running `bitcoind` itself.

@@ -1,6 +1,6 @@
 [package]
 name = "goldfish-companion"
-version = "0.3.2"
+version = "0.4.0"
 edition = "2021"
 default-run = "goldfish-companion"
 publish = false
@@ -41,7 +41,7 @@ base64 = "0.22"
 bdk_electrum = "0.24"
 tauri-plugin-opener = "2.7"
 age = { version = "0.11", default-features = false }
-minreq = { version = "2.14", features = ["https-rustls", "proxy"] }
+minreq = { version = "3.0", features = ["https-rustls", "proxy"] }
 # kyoto, as released: the header sync, broadcasts and fee rates (p2p.rs)
 bip157 = "0.9"
 bip324 = "0.10"

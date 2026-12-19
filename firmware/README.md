@@ -188,7 +188,13 @@ be read (a piece as narrow as a stray, kept for a short word that reaches up
 and down like "day", is listed only if read, unless it sits where a word is
 missing); such a word's screen still offers its best reading as a one-tap
 "Best guess, if it matches" (in poor light the reader is often right but not
-sure enough to fill it in itself). A word too faint to be found at all still gets its place: a column
+sure enough to fill it in itself). When more pieces are found than the seed has
+words, those that can't be words of it go first, so the words keep their
+places: unread pieces (those set apart from the columns first, then the
+narrowest), then a word read apart from the columns (a title, a note). A word
+read in a column, or a row where a word is missing, always stays; if dropping
+the others isn't enough, nothing goes, nor on a page taken for 12 words with
+more than 16 pieces (it may hold 24). A word too faint to be found at all still gets its place: a column
 whose rows skip one (or a shorter column next to longer ones) gets a "?" row
 there, with that part of the photo as its picture, when the page has fewer
 words than the backup. Tap a word to see its own picture from the photo and
@@ -203,11 +209,13 @@ its picture among only those, when one leads clearly. A last word that was read
 (or typed) gets no such offer: the misread could be any word, and a word that
 merely fits would make one wrong word a valid seed with two. Scan seed has a "Written
 words instead?" link for anyone who points the QR scanner at paper. The
-reader's own test (`handwriting/`, 175 words in 9 web photos of demo seeds,
-put through the board's steps with the words filling the view) reads 49%,
-none wrong, the rest left to fix (on 24-word pages the last strips often don't
-fit in memory); real text that isn't a seed word is sometimes
-read as one. The simulator, which does as the board does (the image file fitted into
+reader's own test (`handwriting/`: 60 shots of cards with 12 test words
+written by hand, taken with the board's own camera and put through its steps)
+puts 62% of the words in their place. In bright light or daylight that is 95%
+for block capitals and 22% for joined-up lowercase; in dim light 34%. It offered 2 words
+that weren't on the card, read every word on 19 of the 60 shots, and left the
+rest to fix. On 24-word pages the last strips often don't fit in
+memory; real text that isn't a seed word is sometimes read as one. The simulator, which does as the board does (the image file fitted into
 240x180 and 480x360), reads 15 of the 24 words on its demo page. The board finds them on what its
 preview shows (the middle 240x180 of each frame; the rows above and below were
 never on screen), then switches the camera to 480x640 and takes that view in
@@ -389,7 +397,12 @@ can name any cosigner keys next to ours:
   from the Network setting); and Leave multisig
 - Show the descriptor QR to the scanner: as
   plain text, as a `crypto-output` UR (BCR-2020-010, sortedmulti with HD keys),
-  or as text in a `bytes` UR. `/<0;1>/*`, `/{0,1}/*` and `/0/*` are all read as
+  or as text in a `bytes` UR. The multisig setup file Coldcard made, which
+  other wallet apps export too (`Policy: 2 of 3`, `Format: P2WSH`,
+  `Derivation: m/48'/0'/0'/2'`, then `fingerprint: xpub` per key; `Zpub`/`Vpub`
+  read too), is taken the same ways, as plain text or in a `bytes` UR, and
+  checked as the descriptor it describes. Comment lines (`# ...`) before a
+  descriptor are skipped, as in a "Coldcard" descriptor export. `/<0;1>/*`, `/{0,1}/*` and `/0/*` are all read as
   receive 0, change 1, and so is a `crypto-output` key with no children, the way
   Sparrow shows it (pick UR, not BBQr). A checksum, if there is one, must be right
 - The seed must really be one of the keys: the key at the origin path the
@@ -432,8 +445,10 @@ can name any cosigner keys next to ours:
   wallet app has to add the keys again with their origin
 
 Not supported: `multi` (unsorted), `sh(wsh(...))` and `sh(...)` multisig,
-taproot, miniscript, keys without an origin, Specter's and Coldcard's wallet
-file formats.
+taproot, miniscript, keys without an origin, Specter's wallet file format, and
+a setup file whose `Format` isn't `P2WSH` (Coldcard reads none as P2SH) or
+that has a line other than `Name`, `Policy`, `Format`, `Derivation` and the
+keys. `Policy` or `Format` twice is refused as damaged.
 
 ## Stack
 
@@ -446,40 +461,42 @@ file formats.
 
 ## Build
 
+PlatformIO, the version `.github/requirements/platformio.txt` pins by hash, in
+its own Python environment. Not your distribution's package:
+`apt install platformio` is too old to run.
+
 ```bash
-pio run
+python3 -m venv ~/pio && ~/pio/bin/pip install --require-hashes -r ../.github/requirements/platformio.txt
+~/pio/bin/pio run
 ```
 
 The firmware ends up at `.pio/build/rp2350_touch_lcd_2/firmware.uf2`.
 
 The build is reproducible: the same commit gives a byte-identical
-`firmware.uf2`, whatever the checkout path or home directory. The platform,
-Arduino core, toolchain, LVGL and libwally are all pinned in `platformio.ini`,
-and `-ffile-prefix-map` keeps the PlatformIO packages path out of the binary.
-The toolchain archives (from URLs in the pinned platform) and LVGL come by URL,
-and PlatformIO checks no hash for those; the release workflow checks them against
-[`toolchain.sha256`](toolchain.sha256) before building.
-Each release tag (`v0.1.0`) gets a GitHub release, built by
+`firmware.uf2`, built in the image [`Dockerfile`](Dockerfile) makes, or with `pio run` on Linux x86_64 whatever the checkout path. On
+Windows and macOS `pio run` gives another file (other builds of the compiler).
+[`REPRODUCIBLE.md`](../REPRODUCIBLE.md) has the steps to check a release.
+The platform, Arduino core, toolchain, LVGL and libwally are all pinned in
+`platformio.ini`, and `-ffile-prefix-map` keeps the PlatformIO packages path out
+of the binary. The toolchain archives (from URLs in the pinned platform) and
+LVGL come by URL, and PlatformIO checks no hash for those; the image's build
+checks them against [`toolchain.sha256`](toolchain.sha256).
+
+Each release tag (`v0.1.0`) gets a GitHub release, built in that image by
 `.github/workflows/release.yml` on a clean runner: what changed, from that tag's section in [`CHANGELOG.md`](CHANGELOG.md) (no section,
 no release), then `firmware.uf2`, its `SHA256SUMS`, and a build provenance attestation that ties the file to that
-workflow and tag. Check a downloaded file either way:
+workflow and tag. CI prints the hash of each commit's build in the run
+summary. Check a downloaded file:
 
 ```bash
-gh attestation verify firmware.uf2 --repo getAlby/goldfish \
-  --signer-workflow getAlby/goldfish/.github/workflows/release.yml --source-ref refs/tags/v0.1.0
+gh attestation verify firmware.uf2 --repo getAlby/goldfish --cert-identity-regex "^https://github\.com/getAlby/goldfish/\.github/workflows/release\.yml@refs/tags/v"
 ```
 
-Without `--signer-workflow` and `--source-ref` any workflow run in the repo,
-on any branch, would pass.
-
-```bash
-git checkout v0.1.0 && pio run && sha256sum .pio/build/rp2350_touch_lcd_2/firmware.uf2
-```
-
-Build on a clean tree: a dirty tree adds `+` to the version and so changes the
-file. Compare against the release's `SHA256SUMS`, not only the hash the web
-flasher shows: that page and its file come from the same place. CI prints the
-hash of each commit's build in the run summary.
+The pattern names the release workflow and a `v*` tag: without it, any
+workflow run in the repo, on any branch, would pass. It fits every release, so
+it doesn't say which one; the release's `SHA256SUMS` does. Or rebuild it ([`REPRODUCIBLE.md`](../REPRODUCIBLE.md))
+and compare against the release's `SHA256SUMS`, not only the hash the web
+flasher shows: that page and its file come from the same place.
 
 ## Tests
 
@@ -509,7 +526,7 @@ pio test -e test
 - Multisig descriptor: SeedSigner's native segwit 2-of-3 test wallet, with
   addresses and a witness script worked out by embit; the three spellings of
   the chains, a `crypto-output` UR made with urtypes (also cut short at every
-  byte) and one shown by Sparrow 2.5.2 (keys without children), bad checksum, unsupported forms, nesting deeper than `wsh(sortedmulti(`, keys without origin or with fingerprint
+  byte) and one shown by Sparrow 2.5.2 (keys without children), a descriptor after comment lines, the Coldcard-style setup file (its spellings, Vpub keys, and P2SH, a wrong count or no Derivation refused), bad checksum, unsupported forms, nesting deeper than `wsh(sortedmulti(`, keys without origin or with fingerprint
   `00000000`, a seed that isn't a cosigner, our
   fingerprint on someone else's key, and a changed passphrase
 - Multisig PSBT: that wallet's test input with change, a self-transfer and a

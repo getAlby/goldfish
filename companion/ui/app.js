@@ -4,7 +4,7 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
 const $ = (id) => document.getElementById(id);
-const VIEWS = ["unlock", "link", "wallet", "receive", "send", "bump", "settings", "update", "show", "sign", "ready", "sent"];
+const VIEWS = ["unlock", "link", "wallet", "receive", "send", "bump", "settings", "update", "show", "key", "sign", "ready", "sent"];
 let waiting = null; // txid of a signed transaction not broadcast yet
 let current = null; // the linked wallet's overview
 let showTimer = null;
@@ -146,12 +146,16 @@ let scanMode = "";
 // True once the camera runs for this scan.
 async function startScan(mode) {
   const id = ++scanId;
+  lastScanMode = mode;
   // scanning from here on, so leaving this screen while the last camera
   // stops or this one opens stops it
   const was = scanning;
   scanning = true;
   camera(false);
   if (was) await invoke("scan_stop");
+  if (id !== scanId) return false;
+  // shown before the camera opens, so a camera that won't can be swapped
+  await showCameras();
   if (id !== scanId) return false;
   try {
     await call("scan_start", { mode });
@@ -183,6 +187,29 @@ function scanDone() {
   invoke("scan_stop");
 }
 
+// ---- which camera: a picker under the preview when there's more than one
+let cameras = [];
+let lastScanMode = "";
+async function showCameras() {
+  const { cameras: list, current } = await invoke("list_cameras").catch(() => ({ cameras: [] }));
+  cameras = list;
+  const pick = $("v-" + currentView).querySelector(".cam-pick");
+  if (!pick || cameras.length < 2) return;
+  const select = pick.querySelector("select");
+  select.replaceChildren(...cameras.map((c) => new Option(c.name, c.device)));
+  // the one the scan opens (Rust decides, so the two never disagree)
+  select.value = current;
+  pick.hidden = false;
+}
+for (const s of document.querySelectorAll(".cam-pick select")) s.onchange = async () => {
+  await call("set_camera", { device: s.value }).catch(() => {});
+  // again with the button that started it, so it says what it's doing
+  // (enabled again first: busy, it ignores clicks)
+  camera(false);
+  const again = { key: "link-scan", psbt: "sign-scan", text: currentView === "link" ? "ms-scan" : "s-scan" };
+  $(again[lastScanMode]).click();
+};
+
 // ---- camera preview
 let darkSince = 0;
 let firstPreview = 0;
@@ -206,8 +233,8 @@ let screenSeen = false;
 function camera(on) {
   for (const h of document.querySelectorAll(".cam-hint")) h.hidden = true;
   // only the camera box of the screen in front: Link and Review each have one
-  for (const c of document.querySelectorAll(".cam, .cam-cancel, .cam-msg")) c.hidden = true;
-  if (on) for (const c of $("v-" + currentView).querySelectorAll(".cam, .cam-cancel")) c.hidden = false;
+  for (const c of document.querySelectorAll(".cam, .cam-cancel, .cam-msg, .cam-pick")) c.hidden = true;
+  if (on) for (const c of $("v-" + currentView).querySelectorAll(".cam, .cam-cancel" + (cameras.length > 1 ? ", .cam-pick" : ""))) c.hidden = false;
   // on Link, the camera takes the steps' place (the multisig panel keeps its own)
   if ($("link-ms").hidden && $("link-paste").hidden) $("link-intro").hidden = on;
   $("sign-show").hidden = on;
@@ -258,13 +285,61 @@ listen("preview", ({ payload: p }) => {
   }
 });
 
+// An Activity row's title is its label, or Received / Sent; a click (or
+// Enter) edits the label in place (Enter or leaving keeps it, Escape
+// doesn't). A label that comes from the address it paid is cleared there.
+function noteable(title, t) {
+  const what = (t.net_sat >= 0 ? "Received" : "Sent") + (t.confirmed ? "" : " · pending");
+  title.textContent = t.label ? t.label + (t.confirmed ? "" : " · pending") : what;
+  title.className = "note-title";
+  title.title = "Add a label";
+  title.tabIndex = 0;
+  title.setAttribute("role", "button");
+  title.onkeydown = (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      title.onclick();
+    }
+  };
+  title.onclick = () => {
+    const input = document.createElement("input");
+    input.className = "note";
+    input.maxLength = 255;
+    input.value = t.label || "";
+    input.placeholder = what;
+    input.setAttribute("aria-label", "Label");
+    let done = false;
+    const finish = async (keep) => {
+      if (done) return;
+      done = true;
+      const label = input.value.trim();
+      if (keep && label !== (t.label || "")) {
+        try {
+          if (!label && t.label_from) await call("set_label", { kind: "addr", reference: t.label_from, label });
+          else await call("set_label", { kind: "tx", reference: t.txid, label });
+          [t.label, t.label_from] = [label || null, null];
+        } catch (_) {}
+      }
+      input.replaceWith(title);
+      noteable(title, t);
+    };
+    input.onkeydown = (e) => {
+      if (e.key === "Enter") finish(true);
+      if (e.key === "Escape") finish(false);
+    };
+    input.onblur = () => finish(true);
+    title.replaceWith(input);
+    input.focus();
+  };
+}
+
 function renderOverview(o) {
   current = o;
   // "2 of 3" (+ " multisig" where there's room), or the single key's fingerprint
   $("fp").textContent = o.multisig ? o.kind.replace(" multisig", "") : fingerprint(o.fingerprints[0]);
   $("fp-more").textContent = o.multisig ? " multisig" : "";
   $("fp-pill").classList.toggle("mono", !o.multisig);
-  $("fp-pill").title = o.multisig ? o.kind : "Your signer's fingerprint";
+  $("fp-pill").title = o.multisig ? o.kind : "Wallet details";
   $("fp-pill").querySelector("use").setAttribute("href", o.multisig ? "#i-users" : "#i-fingerprint");
   $("w-show").hidden = !o.multisig;
   $("net").hidden = o.network === "bitcoin";
@@ -293,11 +368,11 @@ function renderOverview(o) {
         li.querySelector("use").setAttribute("href", "#i-in");
         li.querySelector(".amt").classList.add("in");
       }
-      li.querySelector(".what span").textContent = (incoming ? "Received" : "Sent") + (t.confirmed ? "" : " · pending");
+      noteable(li.querySelector(".what span"), t);
       li.querySelector(".what small").textContent = [
         shortId(t.txid),
         when(t.time),
-        !incoming && t.fee_rate ? `${t.fee_rate.toFixed(1)} sat/vB` : "",
+        !incoming && t.fee_rate ? `${t.fee_rate.toFixed(1)} ₿/vB` : "",
       ].filter(Boolean).join(" · ");
       li.querySelector(".amt").textContent = (incoming ? "+" : "−") + btc(t.net_sat);
       return li;
@@ -566,15 +641,14 @@ async function showDone() {
   const ms = !!current?.multisig;
   $("done-title").textContent = ms ? "Connect your signers" : "Make sure it's yours";
   $("done-hint").innerHTML = ms
-    ? "Scan this with each Goldfish, then tap <b>Use wallet</b> if the details match."
+    ? "Choose <b>Load multisig</b> to scan this with each Goldfish, then tap <b>Use wallet</b> if the details match."
     : "On Goldfish, tap <b>Scan QR</b> and scan this. It should say <b>Address verified</b>.";
   $("done-addr").hidden = ms;
   $("done-kv").hidden = !ms;
   $("done-qr").innerHTML = "";
-  $("done-part").hidden = true;
   if (ms) {
     const w = await call("wallet_descriptor");
-    if (wzStep === "done" && currentView === "link") showDescriptor(w, "done-qr", "done-part", "done-kv");
+    if (wzStep === "done" && currentView === "link") showDescriptor(w, "done-qr", "done-kv");
     return;
   }
   const r = await call("receive_address");
@@ -623,13 +697,37 @@ listen("text", (e) => {
 $("ms-link").onclick = async () =>
   linkedFirst(await call("link_multisig", { threshold: Number($("ms-threshold").value), keys: $("ms-keys").value }));
 
+// ---- the wallet's details from its pill: single-sig's key and path, or multisig's descriptor
+$("fp-pill").onclick = async () => {
+  if (current.multisig) return $("w-show").onclick();
+  const k = await call("wallet_key");
+  show("key");
+  $("k-kv").replaceChildren(
+    ...[
+      ["Wallet", "Single-sig"],
+      ["Fingerprint", fingerprint(k.fingerprint)],
+      ["Path", k.path],
+      ["First address", groups(k.first_address)],
+    ].flatMap(([key, v]) => {
+      const dt = document.createElement("dt");
+      const dd = document.createElement("dd");
+      dt.textContent = key;
+      dd.textContent = v;
+      dd.className = "mono";
+      return [dt, dd];
+    }),
+  );
+  $("k-key").textContent = k.key;
+  $("k-copy").dataset.text = k.key;
+};
+
 // ---- show the multisig wallet to Goldfish
 $("w-show").onclick = async () => {
   const w = await call("wallet_descriptor");
   show("show");
-  showDescriptor(w, "sh-qr", "sh-part", "sh-kv");
+  showDescriptor(w, "sh-qr", "sh-kv");
 };
-function showDescriptor(w, qr, part, kv) {
+function showDescriptor(w, qr, kv) {
   const rows = [
     ["Wallet", w.kind],
     ...w.fingerprints.map((fp, i) => [i ? "" : "Cosigners", fingerprint(fp)]),
@@ -651,15 +749,9 @@ function showDescriptor(w, qr, part, kv) {
       return [dt, dd];
     }),
   );
-  $(part).hidden = !!w.qr;
-  if (w.qr) {
-    $(qr).innerHTML = w.qr; // SVG made by the qrcode crate from our own descriptor
-    return;
-  }
   const tick = async () => {
     const f = await invoke("next_wallet_frame");
-    $(qr).innerHTML = f.svg;
-    $(part).textContent = `Animated · ${partOf(f)}`;
+    $(qr).innerHTML = f.svg; // SVG made by the qrcode crate from our own descriptor
   };
   tick();
   clearInterval(showTimer);
@@ -781,6 +873,8 @@ $("r-new").onclick = async () => {
 };
 function showReceive(r) {
   $("r-label").textContent = `Address #${r.index}`;
+  $("r-note").value = $("r-note").dataset.saved = r.label || "";
+  $("r-note").dataset.address = r.address;
   renderAddress(r, "r-qr", "r-addr");
   $("r-copy").dataset.text = r.address;
   $("r-new").disabled = !r.more;
@@ -798,6 +892,17 @@ function renderAddress(r, qr, addr) {
     }),
   );
 }
+// the address's label, kept as it's typed; a payment to it shows it in Activity
+// (a save that fails puts the saved one back)
+$("r-note").onchange = async () => {
+  const note = $("r-note");
+  try {
+    await call("set_label", { kind: "addr", reference: note.dataset.address, label: note.value });
+    note.dataset.saved = note.value;
+  } catch (_) {
+    note.value = note.dataset.saved;
+  }
+};
 $("w-send").onclick = () => {
   show("send");
   sendAll(false);
@@ -839,7 +944,7 @@ function settingsPage(page) {
     $("bd-date").value = birthday;
     $("bd-ok").hidden = true;
     $("bd-clear").hidden = !birthday;
-    $("set-rescan").hidden = !scanned;
+    $("bd-rescan").hidden = !scanned;
     bdReset();
   }
   if (page === "password") passwordSection();
@@ -857,10 +962,12 @@ const earlier = (date) => date < birthday; // "" is 2017, before any date
 function bdReset() {
   $("set-rescan").dataset.sure = "";
   $("set-rescan").classList.remove("danger");
-  $("set-rescan").textContent = "Sync from scratch";
+  $("set-rescan").querySelector("span").textContent = "Sync from scratch";
+  $("set-rescan-hint").textContent = "Missing a payment? Dove can forget what syncs found and look again from the date above.";
   $("bd-clear").dataset.sure = "";
   $("bd-clear").classList.remove("danger");
-  $("bd-clear").textContent = "Clear date";
+  $("bd-clear").textContent = "Clear";
+  $("bd-clear-hint").hidden = true;
   $("bd-save").dataset.sure = "";
   $("bd-save").querySelector("span").textContent = "Save date";
 }
@@ -869,7 +976,8 @@ $("bd-clear").onclick = () => {
   if (scanned && $("bd-clear").dataset.sure !== "1") {
     $("bd-clear").dataset.sure = "1";
     $("bd-clear").classList.add("danger");
-    $("bd-clear").textContent = "Tap again to clear: the blocks from 2017 up to the old date are checked, which can take a long time";
+    $("bd-clear").textContent = "Tap again";
+    $("bd-clear-hint").hidden = false;
     return;
   }
   bdReset();
@@ -917,7 +1025,7 @@ $("bd-form").onsubmit = async (ev) => {
       scanned = s.scanned;
       return s.wallet || current;
     });
-    $("set-rescan").hidden = !scanned;
+    $("bd-rescan").hidden = !scanned;
     if (current) renderOverview(current);
     sync();
   } catch (_) {
@@ -932,7 +1040,8 @@ $("set-rescan").onclick = async () => {
   if ($("set-rescan").dataset.sure !== "1") {
     $("set-rescan").dataset.sure = "1";
     $("set-rescan").classList.add("danger");
-    $("set-rescan").textContent = "Tap again: Dove forgets what syncs found and looks for your payments all over again, which can take a long time";
+    $("set-rescan").querySelector("span").textContent = "Tap again to sync from scratch";
+    $("set-rescan-hint").textContent = "Dove forgets what syncs found and looks for your payments all over again, which can take a long time.";
     return;
   }
   bdReset();
@@ -944,7 +1053,7 @@ $("set-rescan").onclick = async () => {
       scanned = s.scanned;
       return s.wallet || current;
     });
-    $("set-rescan").hidden = !scanned;
+    $("bd-rescan").hidden = !scanned;
     if (current) renderOverview(current);
     sync();
   } catch (_) {
@@ -975,7 +1084,7 @@ async function loadRates(chips, input) {
   if (ask !== ratesAsked) return;
   for (const b of $(chips).querySelectorAll("button")) {
     const r = rates[b.dataset.rate];
-    b.querySelector("span").textContent = `${r} sat/vB`;
+    b.querySelector("span").textContent = `${r} ₿/vB`;
     b.onclick = () => pick(chips, input, b, r);
     b.disabled = false;
   }
@@ -1000,7 +1109,7 @@ async function openBump(t) {
   bumping = t;
   show("bump");
   $("b-txid").textContent = shortId(t.txid);
-  $("b-now").textContent = t.fee_rate ? `${t.fee_rate.toFixed(1)} sat/vB` : "unknown";
+  $("b-now").textContent = t.fee_rate ? `${t.fee_rate.toFixed(1)} ₿/vB` : "unknown";
   $("b-fee").value = t.fee_rate ? Math.ceil(t.fee_rate + 1) : "";
   const rates = await loadRates("b-rates", "b-fee");
   if (rates && !$("b-fee").dataset.edited && t.fee_rate && rates.fast > t.fee_rate) pick("b-rates", "b-fee", $("b-rates").querySelector('[data-rate="fast"]'), rates.fast);
@@ -1078,7 +1187,7 @@ $("set-form").onsubmit = async (ev) => {
     server = next;
     renderConn();
     $("set-ok").textContent = r.rates
-      ? `Connected and saved. Fees now ${r.rates.fast} / ${r.rates.normal} / ${r.rates.slow} sat/vB.${r.about ? " " + r.about : ""}`
+      ? `Connected and saved. Fees now ${r.rates.fast} / ${r.rates.normal} / ${r.rates.slow} ₿/vB.${r.about ? " " + r.about : ""}`
       : r.about
         ? `Connected and saved. ${r.about}`
         : "Saved. Dove now finds your payments on the Bitcoin network.";
@@ -1183,14 +1292,15 @@ $("s-form").onsubmit = async (ev) => {
   ev.preventDefault();
   if (coinsLoading) return; // the ticks aren't known yet: none would mean every coin
   const all = $("s-all").getAttribute("aria-pressed") === "true";
-  showReview(
-    await call("create_send", {
-      to: $("s-to").value.trim(),
-      amountSat: all ? null : Number($("s-amount").value),
-      satPerVb: Number($("s-fee").value),
-      coins: pickedCoins().map((c) => c.outpoint),
-    }),
-  );
+  const r = await call("create_send", {
+    to: $("s-to").value.trim(),
+    amountSat: all ? null : Number($("s-amount").value),
+    satPerVb: Number($("s-fee").value),
+    coins: pickedCoins().map((c) => c.outpoint),
+    // put on the transaction once it's broadcast
+    label: $("s-note").value,
+  });
+  showReview(r);
 };
 
 // To from a QR or a pasted bitcoin: link, which may name the amount.
@@ -1218,7 +1328,7 @@ function sendAll(on) {
   $("s-all").setAttribute("aria-pressed", String(on));
   $("s-amount").disabled = on;
   $("s-amount").required = !on;
-  $("s-amount").placeholder = on ? "All, less the fee" : "sats";
+  $("s-amount").placeholder = on ? "All, less the fee" : "10,000";
   if (on) $("s-amount").value = "";
 }
 $("s-all").onclick = () => sendAll($("s-all").getAttribute("aria-pressed") !== "true");
@@ -1266,7 +1376,7 @@ async function loadCoins(keepTicks) {
       amt.className = "amt";
       amt.textContent = btc(c.sat);
       const sub = document.createElement("small");
-      sub.textContent = [shortId(c.address), c.change ? "change" : "", c.confirmed ? "" : "pending"].filter(Boolean).join(" · ");
+      sub.textContent = [c.label, shortId(c.address), c.change ? "change" : "", c.confirmed ? "" : "pending"].filter(Boolean).join(" · ");
       what.append(amt, sub);
       const label = document.createElement("label");
       label.append(box, what);
@@ -1497,7 +1607,7 @@ $("ready-copy").onclick = async () => {
   }
 };
 function offerOthers() {
-  if (sendHow === "server") return; // regtest: the server gets it itself
+  if (sendHow === "server") return; // regtest or a custom signet: the server gets it itself
   $("ready-server").hidden = modeOf(server) === "private"; // Private has no server
   $("ready-more").hidden = false;
 }
@@ -1546,6 +1656,7 @@ async function broadcast(via = "") {
     const txid = await invoke("broadcast_signed", { via });
     if (run !== sendRun) return;
     waiting = null;
+    $("s-note").value = ""; // the next payment gets its own
     show("sent");
     $("sent-txid").textContent = groups(txid);
     $("sent-copy").dataset.text = txid;
@@ -1716,6 +1827,36 @@ for (const b of document.querySelectorAll("button[data-backup]")) {
     }
   };
 }
+
+// ---- labels: BIP-329 files to and from other wallets
+const labelFilter = [{ name: "BIP-329 labels", extensions: ["jsonl", "json"] }];
+function saidOnButton(b, text) {
+  const label = b.querySelector("span");
+  const was = label.dataset.was || (label.dataset.was = label.textContent);
+  label.textContent = text;
+  setTimeout(() => (label.textContent = was), 2400);
+}
+$("lb-import").onclick = async () => {
+  try {
+    const path = await window.__TAURI__.dialog.open({ filters: labelFilter });
+    if (!path) return;
+    const [count, o] = await call("import_labels", { path });
+    renderOverview(o);
+    saidOnButton($("lb-import"), !count ? "No labels for this wallet" : count === 1 ? "1 label imported" : `${count} labels imported`);
+  } catch (e) {
+    error(e);
+  }
+};
+$("lb-export").onclick = async () => {
+  try {
+    const path = await window.__TAURI__.dialog.save({ defaultPath: "dove-labels.jsonl", filters: labelFilter });
+    if (!path) return;
+    await call("export_labels", { path });
+    saidOnButton($("lb-export"), "Saved");
+  } catch (e) {
+    error(e);
+  }
+};
 
 // ---- start: reopen the saved wallet, if any
 invoke("startup")
