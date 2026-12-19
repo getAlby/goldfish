@@ -366,6 +366,12 @@ must match `ui/`.
   choose. All sends everything in them (or the whole wallet) less the fee,
   with no change. To merge coins into one, tick them, pick All and send to
   your own receive address; Goldfish shows it as a send to yourself.
+- Transaction details: click an Activity row for its status, date, block
+  and confirmations, fee, size, the coins it spent and where it paid (this
+  wallet's addresses and change marked; another wallet's coins with their
+  address and amount when the sync brought them, else only counted), and
+  its ID to copy.
+  A pending send offers Speed up there too.
 - Labels (BIP-329): click an Activity row's title to label it, give an
   address a label on Receive (a payment to it shows that label) or the
   payment one on Send; coins in Send show theirs. Saved with the wallet,
