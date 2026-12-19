@@ -78,10 +78,9 @@ int haller_page_read(const HallerPicture &pic, void *small, HallerBlock memo, Ha
     int err = haller_model_open(&model, haller_model_blob, (size_t)(haller_model_blob_end - haller_model_blob),
                                 model_mem, model_bytes());
     if (err < 0) return err;
-    // the work block: the largest the heap gives, as it also holds the analysis at the end of a 24-word reading
-    size_t sn = HALLER_SCRATCH_BYTES;
+    // the work block, from the heap
+    const size_t sn = HALLER_SCRATCH_BYTES;
     void *raw = malloc(sn + 15);
-    if (!raw) raw = malloc((sn = HALLER_SCRATCH_MIN) + 15);
     if (!raw) return HALLER_ERR_MEMORY;
     HallerBlock scratch = aligned({(uint8_t *)raw, sn + 15});
     memset(scratch.p, 0, scratch.n);   // cleared first, so that what the reading used can be measured after it

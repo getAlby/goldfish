@@ -33,11 +33,12 @@ Not yet run on a real board. Where each statement comes from:
 - **Memory** (measured with the engine's memory counters on my test sets, and in the simulator): Haller needs no
   memory of its own. During a reading it borrows three blocks that Goldfish does not use at that time, and wipes them
   before it gives them back:
-  - the camera frame (86,400 bytes), for what the reading finds on the page: 68 KB on a typical page, 94 KB for
-    99 % of the pages, 114 KB at most. The frame alone holds 96.6 % of the pages of my test sets; 128 KB would hold
-    all of them. A page that needs more stops with a clear error, never with a wrong reading;
-  - one block of the heap, for the work of one step (75 KB) and, at the end of a 24-word reading, the analysis of
-    the words read (89 KB);
+  - the camera frame (86,400 bytes), for what the reading finds on the page: 67 KB on a typical page, 81 KB for
+    99 % of the pages, 106 KB at most. The frame alone holds 99.5 % of the pages of my test sets; 128 KB would hold
+    all of them. A page that needs more stops with a clear error, never with a wrong reading. At the end of a
+    reading, once what it found is no longer needed, the frame also holds the analysis of the words read (about
+    74 KB for 24 words);
+  - one block of the heap, for the work of one step (75,008 bytes);
   - the preview buffer (43,200 bytes), which no screen shows during a reading: a cache of the network outputs
     (the same readings as with 64 KB, at about the same speed; with its table of 32 entries the floor is 36 KB, below
     which some pages fail).
@@ -59,8 +60,8 @@ Not yet run on a real board. Where each statement comes from:
   8 to 12 pictures' worth of rows per page (3,000 to 4,000 rows on the samples, 4,500 at the median of my test
   sets, 8,000 at most on the regression pages). The reading from the rows of the JPEG is the same, bit for bit, as the reading of the same JPEG decoded
   whole, on the samples and on the 54 pictures of the engine's regression cases, and so are the word pictures of Check words.
-  In the simulator, on the three handwritten samples of `sim/samples`, the reading uses at most 78 KB of the frame,
-  89 KB of the heap block and all of the cache (a cache fills by design). With three separate blocks, the 53 synthetic
+  In the simulator, on the three handwritten samples of `sim/samples`, the reading uses at most 84 KB of the frame,
+  73 KB of the heap block and all of the cache (a cache fills by design). With three separate blocks, the 53 synthetic
   pages of the engine's regression cases read exactly as with one large block, and none runs out of memory; on my
   test sets, a 43,200-byte cache gives the same reading as a 64 KB one on every page.
 - **Reading a page in the simulator**: with `sim_haller`, Scan seed takes the picture as usual (the simulator encodes

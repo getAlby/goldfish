@@ -5,8 +5,9 @@
 // the fingerprint or the Word Check Code written on the page when there is one. It needs no memory of its own: during
 // a reading it borrows three blocks the signer does not use then, and gives them back wiped:
 //   - search: the camera's frame (the still's memory, 86,400 bytes on the board): what the reading finds on the page
-//   - scratch: one block of the heap (HALLER_SCRATCH_BYTES, or HALLER_SCRATCH_MIN if the heap is split): the work of
-//     one step; the largest block also holds the last step, the analysis of the words read
+//   - scratch: one block of the heap (HALLER_SCRATCH_BYTES): the work of one step
+//   the largest block (the camera's frame) also holds the last step, the analysis of the words read, once the
+//   reading no longer needs what it found there
 //   - memo: preview_buf (43,200 bytes), shown by no screen during a reading: a cache of what the networks computed;
 //     smaller is slower, down to a floor (MEMO_FLOOR, set in platformio.ini with a table of 32 entries) below which
 //     some pages can't be read
@@ -17,8 +18,7 @@ extern "C" {
 #include "haller.h"
 }
 
-#define HALLER_SCRATCH_BYTES 89088   // the work of one step, and the analysis of 24 words at its end
-#define HALLER_SCRATCH_MIN 75008     // the work of one step: enough for 12 words, maybe not for 24
+#define HALLER_SCRATCH_BYTES 75008   // the work of one step (SCRATCH_BYTES of the engine build)
 
 struct HallerBlock {
     uint8_t *p;
