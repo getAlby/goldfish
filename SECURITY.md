@@ -25,6 +25,13 @@ Only the latest release is fixed.
 - The board has no Wi-Fi or Bluetooth hardware, and the firmware has no USB
   stack. It is still USB-powered, and its ROM bootloader stays reachable over
   USB.
+- The board check on [`/assemble/`](assemble/index.html) is a prompt that has an
+  AI chat compare three photos of your board with Waveshare's photos and
+  schematic, for added parts such as a radio chip or a wire to USB-C. It sees
+  only the surface: not what's inside the chips, the firmware, what's between
+  the board and the display beyond its edges, or the USB cable. Tested on one
+  board, clean and with parts added to its photos; it can mistake lint for a
+  wire.
 - There is no secure boot: the bootloader takes any UF2. Whoever can hold
   BOOT and plug the board in can flash other firmware. The firmware doesn't use
   the RP2350's secure boot or lock its debug port.
