@@ -331,8 +331,11 @@
           <button id="bd-save" class="secondary wide"><span>Save date</span></button>
           <button type="button" id="bd-clear" class="link" hidden>Clear date</button>
           <p class="ok" id="bd-ok" hidden></p>
-          <button type="button" id="set-rescan" class="link" hidden>Sync from scratch</button>
         </form>
+        <div id="bd-rescan" hidden>
+          <p class="hint" id="set-rescan-hint">Missing a payment? Dove can forget what syncs found and look again from the date above.</p>
+          <button type="button" id="set-rescan" class="secondary wide"><span>Sync from scratch</span></button>
+        </div>
       </div>
       <div class="set-page" id="sp-password" data-title="Password" hidden>
         <form id="pw-form">
