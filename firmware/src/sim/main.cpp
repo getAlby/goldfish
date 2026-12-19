@@ -218,8 +218,8 @@ void platform_backlight(int) {}   // the window has no backlight
 void platform_reboot_to_bootloader() { fprintf(stderr, "[sim] reboot to bootloader\n"); exit(0); }
 
 // The card is the folder $SIM_SDCARD (default sim/sdcard): no folder is no
-// card. A good update is checked like the board does, then the sim quits as
-// the board would restart.
+// card. A file that would fit the board's LittleFS is read through, then the
+// sim quits as the board would restart.
 FwResult platform_update_from_card(void (*progress)(int)) {
     const char *dir = getenv("SIM_SDCARD");
     if (!dir) dir = "sim/sdcard";
@@ -232,18 +232,15 @@ FwResult platform_update_from_card(void (*progress)(int)) {
     fseek(f, 0, SEEK_END);
     long n = ftell(f);
     fseek(f, 0, SEEK_SET);
-    if (n <= FW_SIG_LEN || n > 4 * 1024 * 1024) { fclose(f); return FW_BAD_FILE; }   // the board's 4 MB LittleFS
+    if (n <= 0 || n > 4 * 1024 * 1024) { fclose(f); return FW_BAD_FILE; }   // the board's 4 MB LittleFS
     static uint8_t chunk[1024];
-    fw_verify_begin((uint32_t)n);
     long done = 0;
     for (size_t k; (k = fread(chunk, 1, sizeof(chunk), f)) > 0;) {
-        fw_verify_add(chunk, k);
         done += (long)k;
         if (progress) progress((int)(done * 100 / n));
     }
     fclose(f);
-    if (!fw_verify_end(FW_SIGNING_KEY)) return FW_BAD_SIG;
-    fprintf(stderr, "[sim] update from card: signature good, restarting\n");
+    fprintf(stderr, "[sim] update from card: read, restarting\n");
     exit(0);
 }
 

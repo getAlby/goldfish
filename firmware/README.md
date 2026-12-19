@@ -803,21 +803,16 @@ computer, when a seed is loaded.
 Update firmware → From card reads `goldfish.bin` from the root of a FAT
 microSD card (in the slot with its label away from the screen, gold contacts
 toward the board) (SPI1, GPIO 24–27, from Waveshare's schematic). That file is
-the board's `firmware.bin` with a 64-byte BIP-340 Schnorr signature appended,
-over SHA-256 of `firmware.bin` (`sign_update.py`). The board copies the
-firmware part into a 4 MB LittleFS partition at the end of flash while it
-checks the signature against `FW_SIGNING_KEY` (`src/app/fw_update.cpp`),
-deletes it if the check fails, and otherwise hands that copy to the Arduino
-core's OTA bootloader, which writes it over the firmware on restart. Only the
-checked copy is ever flashed, and the LittleFS partition only ever holds
-firmware. The card never sees a seed.
+the board's `firmware.bin`, renamed. The board copies it into a 4 MB LittleFS
+partition at the end of flash and hands that copy to the Arduino core's OTA
+bootloader, which writes it over the firmware on restart. The LittleFS
+partition only ever holds firmware, and the card never sees a seed. As with
+the USB drive, there is no signature check.
 
-Still a prototype: the key is a development key whose secret is only on one
-machine (`firmware/fw_signing_dev.key`, ignored by git), releases aren't
-signed, there's no downgrade check, and a board needs the USB route once to
-get a firmware with the LittleFS partition. The simulator's card is the
-folder `$SIM_SDCARD` (default `sim/sdcard`); `e2e/test_update.py` covers the
-screens, `test_fw_update` the signature check.
+Still a prototype: releases don't ship a `goldfish.bin` yet, and a board needs
+the USB route once to get a firmware with the LittleFS partition. The
+simulator's card is the folder `$SIM_SDCARD` (default `sim/sdcard`);
+`e2e/test_update.py` covers the screens.
 
 ## What to check on first boot
 

@@ -1665,7 +1665,6 @@ static void card_update_cb(lv_event_t *) {
     case FW_NO_CARD: update_err = "No card found. Push it in, label away from the screen, until it clicks."; break;
     case FW_NO_FILE: update_err = "No " FW_FILE " on the card."; break;
     case FW_BAD_FILE: update_err = FW_FILE " isn't a Goldfish update."; break;
-    case FW_BAD_SIG: update_err = "This update isn't signed by Goldfish, so it wasn't installed."; break;
     case FW_WRITE_FAILED: update_err = "Couldn't install the update. Nothing changed."; break;
     }
     ui_goto(UI_UPDATE);

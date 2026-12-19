@@ -38,7 +38,7 @@
 //   Wallet options -> Back up as QR -> a QR card: whole SeedQR, each block,
 //        optional card check
 //   Home -> tap the version -> Update firmware? (only with no seed loaded)
-//        -> From card: a signed goldfish.bin off the microSD card (fw_update.h),
+//        -> From card: goldfish.bin off the microSD card (fw_update.h),
 //           installed on restart | Restart as USB drive: the board's ROM
 //           bootloader, a USB drive for firmware.uf2
 //   Wallet options -> Child seed (BIP-85): child number -> Child #n (its fingerprint)

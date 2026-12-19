@@ -1,7 +1,6 @@
-// Firmware update from the microSD card (fw_update.h): copy the firmware part
-// of FW_FILE into LittleFS while checking its signature, then hand that copy
-// to the core's OTA bootloader, which writes it over this firmware on restart.
-// Only the copy that was checked is ever flashed, not the card's file.
+// Firmware update from the microSD card (fw_update.h): copy FW_FILE into
+// LittleFS, then hand that copy to the core's OTA bootloader, which writes it
+// over this firmware on restart.
 #include <Arduino.h>
 #include <SdFat.h>
 #include <LittleFS.h>
@@ -50,33 +49,26 @@ static FwResult update(CardUpdate &u, void (*progress)(int percent)) {
     if (!LittleFS.begin()) { in.close(); card.end(); return FW_WRITE_FAILED; }
     FSInfo fs;
     LittleFS.info(fs);
-    if (n <= FW_SIG_LEN || n - FW_SIG_LEN > fs.totalBytes - 8 * fs.blockSize) {
+    if (n == 0 || n > fs.totalBytes - 8 * fs.blockSize) {
         in.close(); card.end(); LittleFS.end();
         return FW_BAD_FILE;
     }
-    uint32_t body = n - FW_SIG_LEN;
     File out = LittleFS.open(STAGED, "w");
     bool wrote = (bool)out;
-    fw_verify_begin(n);
     for (uint32_t done = 0; wrote && done < n;) {
         int k = in.read(chunk, sizeof(u.chunk));
         if (k <= 0) { wrote = false; break; }
-        fw_verify_add(chunk, k);
-        if (done < body) {
-            uint32_t w = body - done < (uint32_t)k ? body - done : (uint32_t)k;
-            wrote = out.write(chunk, w) == w;
-        }
+        wrote = out.write(chunk, k) == (size_t)k;
         done += k;
         if (progress) progress((int)((uint64_t)done * 100 / n));
     }
     if (out) out.close();
     in.close();
     card.end();
-    bool signed_ok = fw_verify_end(FW_SIGNING_KEY);
-    if (!wrote || !signed_ok) {
+    if (!wrote) {
         LittleFS.remove(STAGED);
         LittleFS.end();
-        return wrote ? FW_BAD_SIG : FW_WRITE_FAILED;
+        return FW_WRITE_FAILED;
     }
     picoOTA.begin();
     bool staged = picoOTA.addFile(STAGED) && picoOTA.commit();
