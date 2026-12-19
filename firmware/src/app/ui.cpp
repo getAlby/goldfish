@@ -2659,13 +2659,12 @@ static void haller_page_tick() {
     size_t small_n = haller_small_bytes();
     void *small_raw = lv_malloc(small_n + 15), *small = (void *)(((uintptr_t)small_raw + 15) & ~(uintptr_t)15);
     haller_result *r = (haller_result *)lv_malloc(sizeof(haller_result));
-    // the cache: the LVGL pool has room while this screen is all it draws (64 KB, else the 48 KB floor)
-    size_t memo_n = HALLER_MEMO_BYTES + 15;   // + 15: room to align it on 16 bytes
-    uint8_t *memo = (uint8_t *)lv_malloc(memo_n);
-    if (!memo) memo = (uint8_t *)lv_malloc(memo_n = HALLER_MEMO_MIN + 15);
+    // the cache: preview_buf, which nothing shows while this screen is up (the word reader gives it back first)
+    if (word_reader_holds(preview_buf)) word_reader_free();
+    uint8_t *memo = preview_buf;
     HallerUse use;
-    int err = !pic ? HALLER_ERR_ARGUMENT : !small_raw || !r || !memo ? HALLER_ERR_MEMORY
-              : haller_page_read(pic, pw, ph, small, {memo, memo_n}, {page_still, page_room}, haller_progress_cb,
+    int err = !pic ? HALLER_ERR_ARGUMENT : !small_raw || !r ? HALLER_ERR_MEMORY
+              : haller_page_read(pic, pw, ph, small, {memo, sizeof(preview_buf)}, {page_still, page_room}, haller_progress_cb,
                                  nullptr, r, &use);
     hl_bar = hl_stage = hl_detail = nullptr;
 #ifdef SIM_X11
@@ -2718,7 +2717,7 @@ static void haller_page_tick() {
         msg = "The page could not be read";
         sub = "Retake, or type the words";
     }
-    if (memo) { secure_zero(memo, memo_n); lv_free(memo); }
+    secure_zero(preview_buf, sizeof(preview_buf));   // the cache (haller_page_read wiped it too)
     if (r) { secure_zero(r, sizeof(*r)); lv_free(r); }
     if (small_raw) { secure_zero(small_raw, small_n + 15); lv_free(small_raw); }
     if (msg) haller_fail(msg, sub);
@@ -2845,7 +2844,7 @@ static void build_page_found() {
         lv_obj_set_width(sub, CW);
         lv_obj_align_to(sub, m, LV_ALIGN_OUT_BOTTOM_MID, 0, 12);
         bottom_pair(btn_ghost(scr, ICON_CAMERA, page_reading_back_cb, nullptr, TEXT),
-                    btn_primary(scr, "Type the words", haller_type_cb));
+                    btn_primary(scr, "Type words", haller_type_cb));
         show(scr);
         return;
     }

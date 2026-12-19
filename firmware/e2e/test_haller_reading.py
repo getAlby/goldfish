@@ -107,7 +107,7 @@ def test_not_enough_memory_offers_typing(hdev):
     read_page(hdev, SAMPLES / "handwritten_page.png")
     assert hdev.screen == "PAGE_FOUND", hdev.text()
     assert "needs more memory" in hdev.text(), hdev.text()
-    hdev.tap("Type the words")
+    hdev.tap("Type words")
     hdev.wait_for(lambda: hdev.screen == "ENTER_WORDS", what="the keyboard")
 
 

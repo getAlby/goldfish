@@ -38,12 +38,14 @@ Not yet run on a real board. Where each statement comes from:
     all of them. A page that needs more stops with a clear error, never with a wrong reading;
   - one block of the heap, for the work of one step (75 KB) and, at the end of a 24-word reading, the analysis of
     the words read (89 KB);
-  - one block of the LVGL memory pool, free while the reading screen is all it draws: a cache of the network
-    outputs, 64 KB, or 48 KB when the pool has less (the same readings, slower; below 48 KB some pages fail).
+  - the preview buffer (43,200 bytes), which no screen shows during a reading: a cache of the network outputs
+    (the same readings as with 64 KB, at about the same speed; with its table of 32 entries the floor is 36 KB, below
+    which some pages fail).
 
   In the simulator, on the three handwritten samples of `sim/samples`, the reading uses at most 78 KB of the frame,
-  89 KB of the heap block and 48 KB of the cache. With these three blocks, the 53 synthetic pages of the engine's
-  regression cases read exactly as with one large block, and none runs out of memory.
+  89 KB of the heap block and all of the cache (a cache fills by design). With three separate blocks, the 53 synthetic
+  pages of the engine's regression cases read exactly as with one large block, and none runs out of memory; on my
+  test sets, a 43,200-byte cache gives the same reading as a 64 KB one on every page.
 - **Reading a page in the simulator**: with `sim_haller`, Scan seed takes the picture as usual, Haller reads the
   whole page from it, then the words go to the same Check words list as with the Goldfish word reader. Words Haller
   is not sure of are shown in amber. The list says "Verified" only when the fingerprint written on the page matches

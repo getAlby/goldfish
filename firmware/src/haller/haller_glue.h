@@ -7,9 +7,9 @@
 //   - search: the camera's frame (the still's memory, 86,400 bytes on the board): what the reading finds on the page
 //   - scratch: one block of the heap (HALLER_SCRATCH_BYTES, or HALLER_SCRATCH_MIN if the heap is split): the work of
 //     one step; the largest block also holds the last step, the analysis of the words read
-//   - memo: a block of the LVGL pool, free while the reading screen is all it draws (HALLER_MEMO_BYTES, else
-//     HALLER_MEMO_MIN): a cache of what the networks computed; smaller is slower, down to a floor (MEMO_FLOOR, set
-//     in platformio.ini) below which some pages can't be read
+//   - memo: preview_buf (43,200 bytes), shown by no screen during a reading: a cache of what the networks computed;
+//     smaller is slower, down to a floor (MEMO_FLOOR, set in platformio.ini with a table of 32 entries) below which
+//     some pages can't be read
 // plus haller_small_bytes() for the context and the model, from the caller (the LVGL pool too).
 #include <stddef.h>
 #include <stdint.h>
@@ -19,8 +19,6 @@ extern "C" {
 
 #define HALLER_SCRATCH_BYTES 89088   // the work of one step, and the analysis of 24 words at its end
 #define HALLER_SCRATCH_MIN 75008     // the work of one step: enough for 12 words, maybe not for 24
-#define HALLER_MEMO_BYTES 65536      // the cache as measured on the test pages
-#define HALLER_MEMO_MIN 49152        // the floor measured: the same readings, slower
 
 struct HallerBlock {
     uint8_t *p;
