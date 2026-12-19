@@ -28,12 +28,25 @@ const onNetwork = () => !server.url || server.url.startsWith("p2p") || server.ur
 const CONN = {
   private: ["i-shield", "Private · Tor", "Payments are found over Tor. No server sees your addresses."],
   direct: ["i-shield", "Private", "Payments are found on the Bitcoin network, without Tor. No server sees your addresses, but peers see your IP address."],
-  own: ["i-server", "Your node", "Payments are found through your own node or server."],
+  own: ["i-server", "Your node", "Payments are found through your own node or server. Whoever runs it sees your addresses."],
   public: ["i-eye", "Public server", "This public server sees your addresses. Pick Private in Settings to stop that."],
 };
+// The host a server address names, for the top bar: no scheme, port, path,
+// and never a login (bitcoind://user:password@host).
+function hostOf(url) {
+  let h = url.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/\?cookie=.*$/, "");
+  h = h.slice(h.lastIndexOf("@") + 1).split(/[/?#]/)[0];
+  return h.startsWith("[") ? h.slice(0, h.indexOf("]") + 1) : h.replace(/:\d+$/, "");
+}
 function renderConn() {
   const mode = modeOf(server);
-  const [icon, label, tip] = CONN[mode === "private" && !torOf(server) ? "direct" : mode];
+  let [icon, label, tip] = CONN[mode === "private" && !torOf(server) ? "direct" : mode];
+  const host = mode === "own" && hostOf(server.url);
+  if (host) {
+    // a long .onion name by its start
+    label = host.endsWith(".onion") && host.length > 20 ? `${host.slice(0, 8)}….onion` : host;
+    tip = `Payments are found through ${host}. Whoever runs it sees your addresses.`;
+  }
   $("conn").className = `pill conn ${mode}`;
   $("conn").title = tip;
   $("conn").setAttribute("aria-label", `${label}: ${tip}`);
