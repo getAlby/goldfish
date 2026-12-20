@@ -8,7 +8,7 @@
 //
 // Front: one dot at 12 o'clock by the edge, then the word's number (0001 to
 // 2048) as dots, one digit per quarter, clockwise from that dot: up to five in
-// a row, the rest in a second row nearer the hole. No other dot goes past
+// one row mid-ring; more in two rows, five outside and the rest nearer the hole. No other dot goes past
 // WASHER_CLEAR, so the 12 o'clock dot stands out.
 // Back: the word's place in the seed, one dot per place, round a ring halfway
 // between the hole and WASHER_CLEAR (past twelve, in the gaps between the first twelve).

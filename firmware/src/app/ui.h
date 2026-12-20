@@ -41,8 +41,8 @@
 //        Seed ready -> More ways to back up: the same menu as in Wallet options, for the new seed
 //   Wallet options (or Seed ready) -> Back up -> SeedQR -> a QR card: whole SeedQR, each block,
 //        optional card check
-//        -> Word numbers -> each word's place in the BIP-39 list (1 to 2048), for metal
-//        -> Hole punch -> You need | How it works | Start at the top | The back
+//        -> Word numbers -> each word's place in the BIP-39 word list (1 to 2048), for metal
+//        -> Hole punch -> You need | Word numbers | How it works | Start at the top | The back
 //           -> each washer's front (the word's number as dots), then its back (the word's place)
 //   Home -> tap the version -> Update firmware? -> Restart: the board's ROM
 //        bootloader, a USB drive for firmware.uf2 (only with no seed loaded)
@@ -80,8 +80,8 @@ enum UiScreen {
     UI_BACKUP_BLOCK,     // one 5x5 block per screen
     UI_BACKUP_SCAN,      // scan the hand-made card; must hold the same seed
     UI_BACKUP_OPTIONS,   // Back up: SeedQR | Word numbers
-    UI_BACKUP_NUMBERS,   // each word's place in the BIP-39 list, 1 to 2048
-    UI_BACKUP_PUNCH_INTRO, // hole punch: what it takes and how it works, four pages
+    UI_BACKUP_NUMBERS,   // each word's place in the BIP-39 word list, 1 to 2048
+    UI_BACKUP_PUNCH_INTRO, // hole punch: what it takes and how it works, five pages
     UI_BACKUP_PUNCH,     // hole punch: one side of one washer, as dots
     UI_SEED_READY,       // end of New seed: fingerprint, Use it or Enter words (a child: Use it or Done)
     UI_CHILD_INDEX,      // BIP-85 child seed: child number keypad, 12 words

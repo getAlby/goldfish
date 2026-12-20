@@ -505,6 +505,7 @@ static int run_shots(const char *dir) {
     if (ui_current() != UI_BACKUP_WARNING) { fprintf(stderr, "hole punch did not start\n"); return 1; }
     pump(300); save(dir, "28d_punch_warning");
     ui_goto(UI_BACKUP_PUNCH_INTRO); pump(300); save(dir, "28e_punch_need");
+    ui_punch_next(); pump(300); save(dir, "28eb_punch_numbers");
     ui_punch_next(); pump(300); save(dir, "28f_punch_how");
     ui_punch_next(); pump(300); save(dir, "28g_punch_top");
     ui_punch_next(); pump(300); save(dir, "28h_punch_back");

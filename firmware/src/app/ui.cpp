@@ -3459,7 +3459,7 @@ static void build_backup_options() {
     show(scr);
 }
 
-// Each word as its place in the BIP-39 list, counted from 1 (abandon is 0001,
+// Each word as its place in the BIP-39 word list, counted from 1 (abandon is 0001,
 // zoo is 2048) and always four digits, for number punches on metal. The word
 // is beside it to check against. Not the SeedQR's numbers: those count from 0.
 static void to_backup_options_cb(lv_event_t *) { ui_goto(UI_BACKUP_OPTIONS); }
@@ -3470,7 +3470,7 @@ static void build_backup_numbers() {
     seed_word_indexes(pending, idx);
     lv_obj_t *list = scroll_area(scr, BAR + 4);
     lv_obj_set_style_pad_bottom(list, M - 4, 0);
-    lv_obj_align(para(list, "Each word's place in the BIP-39 list, 1 to 2048.", &inter_13, TEXT_3), LV_ALIGN_TOP_MID, 0, 0);
+    lv_obj_align(para(list, "Each word's place in the BIP-39 word list, 1 to 2048.", &inter_13, TEXT_3), LV_ALIGN_TOP_MID, 0, 0);
     lv_obj_t *c = card(list, CW, new_words * 44 + 16);
     lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_align(c, LV_ALIGN_TOP_MID, 0, 44);
@@ -3613,7 +3613,7 @@ static lv_obj_t *punch_chain(lv_obj_t *scr, const char *word, int number, char b
 
 void ui_punch_next() {
     if (ui_current() == UI_BACKUP_PUNCH_INTRO) {
-        if (punch_step < 3) { punch_step++; ui_goto(UI_BACKUP_PUNCH_INTRO); }
+        if (punch_step < 4) { punch_step++; ui_goto(UI_BACKUP_PUNCH_INTRO); }
         else { punch_i = 0; punch_back = false; ui_goto(UI_BACKUP_PUNCH); }
     } else if (ui_current() == UI_BACKUP_PUNCH) {
         if (!punch_back) { punch_back = true; ui_goto(UI_BACKUP_PUNCH); }
@@ -3628,13 +3628,13 @@ void ui_punch_prev() {
     } else if (ui_current() == UI_BACKUP_PUNCH) {
         if (punch_back) { punch_back = false; ui_goto(UI_BACKUP_PUNCH); }
         else if (punch_i > 0) { punch_i--; punch_back = true; ui_goto(UI_BACKUP_PUNCH); }
-        else { punch_step = 3; ui_goto(UI_BACKUP_PUNCH_INTRO); }
+        else { punch_step = 4; ui_goto(UI_BACKUP_PUNCH_INTRO); }
     }
 }
 static void punch_next_cb(lv_event_t *) { ui_punch_next(); }
 static void punch_prev_cb(lv_event_t *) { ui_punch_prev(); }
 
-// Before the first washer, once: what it takes, how a word becomes dots, the
+// Before the first washer, once: what it takes, where a word's number comes from, how it becomes dots, the
 // 12 o'clock dot (first, and alone at the edge), and the back. The example is
 // the list's last word, never the seed's.
 static void build_punch_intro() {
@@ -3662,6 +3662,21 @@ static void build_punch_intro() {
             lv_obj_set_pos(text(c, rows[i].sub, &inter_13, TEXT_3, LV_TEXT_ALIGN_LEFT), CARD_PX, i * (RH + 1) + 31);
         }
     } else if (punch_step == 1) {
+        topbar(scr, "Word numbers", punch_prev_cb);
+        lv_obj_align(para(scr, "Every seed word has a number: its place in the BIP-39 word list.", &inter_13, TEXT_2),
+                     LV_ALIGN_TOP_MID, 0, BAR + 4);
+        struct Row { const char *number, *word; };
+        const Row rows[] = {{"0001", "abandon"}, {"0002", "ability"}, {"0003", "able"}, {"...", ""}, {"2048", "zoo"}};
+        const int RH = 28;
+        lv_obj_t *c = card(scr, CW, 5 * RH + 12);
+        lv_obj_set_style_pad_all(c, 0, 0);
+        lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_align(c, LV_ALIGN_TOP_MID, 0, BAR + 46);
+        for (int i = 0; i < 5; i++) {
+            lv_obj_set_pos(text(c, rows[i].number, &mono_16, TEXT, LV_TEXT_ALIGN_LEFT), CARD_PX, 6 + i * RH + 4);
+            lv_obj_set_pos(text(c, rows[i].word, &inter_15, TEXT_2, LV_TEXT_ALIGN_LEFT), CARD_PX + 64, 6 + i * RH + 4);
+        }
+    } else if (punch_step == 2) {
         topbar(scr, "How it works", punch_prev_cb);
         lv_obj_align(punch_chain(scr, "zoo", 2048, ex), LV_ALIGN_TOP_MID, 0, BAR + 2);
         punch_view.number = 2048; punch_view.mark = true; punch_view.arrow = true;
@@ -3669,7 +3684,7 @@ static void build_punch_intro() {
         lv_obj_delete(lv_obj_get_child(b, 0));       // "first" is the next page's; the arrow goes there
         punch_corners(b, 2048, corner, &mono_22);
         lv_obj_align(text(scr, "Its number, one digit per quarter", &inter_13, TEXT_2), LV_ALIGN_TOP_MID, 0, BAR + 188);
-    } else if (punch_step == 2) {
+    } else if (punch_step == 3) {
         topbar(scr, "Start at the top", punch_prev_cb);
         punch_view.mark = true;
         punch_band(scr, BAR + 4, 144, 5.2f);
@@ -3682,7 +3697,7 @@ static void build_punch_intro() {
         lv_obj_align(para(scr, "Turn the washer over and punch which word it is: one dot for the first, as many as "
                                "there are words for the last.", &inter_13, TEXT_2), LV_ALIGN_TOP_MID, 0, BAR + 124);
     }
-    place_bottom(btn_primary(scr, punch_step == 3 ? "Start" : "Next", punch_next_cb));
+    place_bottom(btn_primary(scr, punch_step == 4 ? "Start" : "Next", punch_next_cb));
     show(scr);
 }
 

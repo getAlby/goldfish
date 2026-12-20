@@ -298,15 +298,16 @@ for a seed just made ("More ways to back up"; the seed still isn't loaded, and
 leaving the menu comes back to Seed ready). Each way starts with the offline
 warning.
 
-Word numbers shows every word as its place in the BIP-39 list, counted from 1
+Word numbers shows every word as its place in the BIP-39 word list, counted from 1
 (`abandon` is 0001, `zoo` is 2048) and always four digits, with the word beside
 it to check against: for stamping numbers into metal. They are not the numbers
 inside a SeedQR, which count from 0.
 
 Hole punch draws the seed as center punch dots for steel washers, one washer
-per word, so nobody has to work the dots out. Four pages come first: what it
+per word, so nobody has to work the dots out. Five pages come first: what it
 takes (a washer per word, stainless, M8 or larger; an automatic center punch;
-paper and a pen), how a word becomes dots (its number, 0001 to 2048, one digit
+paper and a pen), where a word's number comes from (its place in the BIP-39
+word list), how a word becomes dots (its number, 0001 to 2048, one digit
 per quarter, clockwise), the 12 o'clock dot (punched first, by the edge, which
 no other dot goes near: it marks the front) and the back (the word's place in
 the seed, as that many dots). Their example is `zoo`, 2048, never the seed's

@@ -68,7 +68,7 @@ def test_seedqr_card_is_copied_and_checked(dev):
 
 
 def test_backup_as_word_numbers(dev):
-    """Back up, Word numbers: each word's place in the BIP-39 list counted
+    """Back up, Word numbers: each word's place in the BIP-39 word list counted
     from 1, four digits, in the seed's order, after the offline warning.
     Cancel on the warning and Back go to the Back up menu."""
     load_by_words(dev, MNEMONIC)
@@ -155,10 +155,12 @@ def test_backup_as_hole_punch(dev):
     dev.tap("Hole punch")
     dev.tap("I understand")
     assert dev.screen == "BACKUP_PUNCH_INTRO"
-    for title, button in [("You need", "Next"), ("How it works", "Next"), ("Start at the top", "Next"), ("The back", "Start")]:
+    for title, button in [("You need", "Next"), ("Word numbers", "Next"), ("How it works", "Next"), ("Start at the top", "Next"), ("The back", "Start")]:
         assert title in dev.texts(), dev.text()
         if title == "You need":
             assert "12 steel washers" in dev.texts()
+        if title == "Word numbers":
+            assert "BIP-39 word list" in dev.text()
         if title == "Start at the top":
             assert "No other dot near the edge" in dev.text()
         for word in MNEMONIC.split():
@@ -186,7 +188,7 @@ def test_hole_punch_back_leaves_to_the_menu(dev):
     dev.tap("Back up")
     dev.tap("Hole punch")
     dev.tap("I understand")
-    for button in ["Next", "Next", "Next", "Start", "Back side", "Next washer"]:
+    for button in ["Next", "Next", "Next", "Next", "Start", "Back side", "Next washer"]:
         dev.tap(button)
     assert "Washer 2 of 12" in dev.texts()
     dev.back()
