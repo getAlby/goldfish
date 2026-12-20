@@ -774,7 +774,13 @@ fn set_frozen(outpoint: String, frozen: bool, handle: AppHandle, state: State<Sh
 /// The wallet's labels as a BIP-329 file, for Sparrow and other wallets.
 #[tauri::command]
 fn export_labels(path: String, state: State<Shared>) -> Res<()> {
-    let text = state.lock().unwrap().settings.labels.export();
+    let text = {
+        let app = state.lock().unwrap();
+        match &app.wallet {
+            Some(w) => labels_file(w, &app.settings.labels),
+            None => app.settings.labels.export(),
+        }
+    };
     std::fs::write(with_extension(path, "jsonl"), text).map_err(|e| format!("Couldn't save the file: {e}"))
 }
 

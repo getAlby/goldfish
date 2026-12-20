@@ -1387,7 +1387,7 @@ async function loadCoins(keepTicks) {
       if (c.dust) {
         const warn = document.createElement("span");
         warn.className = "dust";
-        warn.title = "Someone sent a tiny amount to an address you've used, likely to link your coins once you spend it with them. Dove keeps it frozen.";
+        warn.title = `Someone sent a tiny amount to an address you've used, likely to link your coins once you spend it with them. ${c.frozen ? "Dove keeps it frozen." : "You unfroze it."}`;
         warn.innerHTML = '<svg><use href="#i-alert"/></svg>Possible dust attack';
         top.append(warn);
       }
@@ -1406,8 +1406,8 @@ async function loadCoins(keepTicks) {
       return li;
     }),
   );
-  // with one coin there's nothing to pick or merge, unless it's frozen
-  $("s-coins").hidden = coinList.length < 2 && !coinList.some((c) => c.frozen);
+  // even one coin can be frozen
+  $("s-coins").hidden = coinList.length === 0;
   coinsChanged();
 }
 function pickedCoins() {

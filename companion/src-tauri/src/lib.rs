@@ -990,7 +990,7 @@ pub fn build_bump(wallet: &mut Wallet, txid: &str, sat_per_vb: f64, frozen: &[Ou
             CoinSelection(_) => "This one can't be sped up: what it sends can't cover a higher fee.".to_string(),
             e => spend_error(e),
         })?,
-        Err(e) => return Err(spend_error(e)),
+        Err(e) => return Err(not_frozen(spend_error(e), frozen)),
     };
     Ok(for_goldfish(wallet, psbt))
 }
@@ -1086,6 +1086,18 @@ pub fn coins(wallet: &Wallet, labels: &Labels) -> Vec<Coin> {
         .collect();
     coins.sort_by_key(|c| (!c.confirmed, std::cmp::Reverse(c.sat)));
     coins
+}
+
+/// The labels file, with dust Dove froze by itself written as frozen, so a
+/// wallet that takes the file in doesn't spend it either.
+pub fn labels_file(wallet: &Wallet, labels: &Labels) -> String {
+    let mut out = labels.clone();
+    for c in coins(wallet, labels) {
+        if c.dust && c.frozen && labels.spendable(&c.outpoint).is_none() {
+            let _ = out.set_spendable(&c.outpoint, false);
+        }
+    }
+    out.export()
 }
 
 /// The coins Dove leaves out when it picks.
@@ -1340,14 +1352,14 @@ fn lookalike(wallet: &Wallet, to: &Address) -> Option<String> {
 /// address of their kind shares (`bc1q`, `1`, `3`). By chance that's about
 /// one pair in 4 billion.
 fn looks_alike(a: &str, b: &str) -> bool {
-    let (a, b) = (a.to_ascii_lowercase(), b.to_ascii_lowercase());
+    let bech32 = |s: &str| ["bc1", "tb1", "bcrt1"].iter().any(|p| s.to_ascii_lowercase().starts_with(p));
+    // bech32 is the same in either case; base58 isn't, and its length varies
+    let both = bech32(a) && bech32(b);
+    let (a, b) = if both { (a.to_ascii_lowercase(), b.to_ascii_lowercase()) } else { (a.to_string(), b.to_string()) };
     // bech32: the network part, the 1 and the witness version
-    let head = |s: &str| match s.rfind('1') {
-        Some(i) if s.starts_with("bc1") || s.starts_with("tb1") || s.starts_with("bcrt1") => i + 2,
-        _ => 1,
-    };
+    let head = |s: &str| if bech32(s) { s.rfind('1').map_or(1, |i| i + 2) } else { 1 };
     let n = head(&a);
-    if a == b || head(&b) != n || a.len() != b.len() || a[..n] != b[..n] {
+    if a == b || head(&b) != n || (both && a.len() != b.len()) || a[..n] != b[..n] {
         return false;
     }
     let (a, b) = (&a.as_bytes()[n..], &b.as_bytes()[n..]);
@@ -1428,10 +1440,15 @@ pub fn build_spend(
         }
         e => {
             let e = spend_error(e);
-            if picked_any { e.replace("the wallet has", "the coins you picked have") } else { e }
+            if picked_any { e.replace("the wallet has", "the coins you picked have") } else { not_frozen(e, frozen) }
         }
     })?;
     Ok(for_goldfish(wallet, psbt))
+}
+
+/// "The wallet has" counts only coins that aren't frozen: say so when some are.
+fn not_frozen(e: String, frozen: &[OutPoint]) -> String {
+    if frozen.is_empty() { e } else { e.replace("the wallet has", "the coins that aren't frozen have") }
 }
 
 /// What Goldfish needs to check the fee. A segwit signature covers only its
@@ -3187,7 +3204,12 @@ mod tests {
         labels.set_spendable(&c[0].outpoint, false).unwrap();
         let frozen = frozen_coins(&w, &labels);
         let e = build_spend(&mut w, to, Some(80_000), 1.0, &[], &frozen).unwrap_err();
-        assert!(e.starts_with("Not enough bitcoin"), "{e}");
+        assert!(e.starts_with("Not enough bitcoin") && e.contains("the coins that aren't frozen have"), "{e}");
+        // dust Dove froze by itself goes out frozen; unfrozen by hand, as it is
+        assert!(labels_file(&w, &labels).contains(&format!(r#"{{"type":"output","ref":"{dust}","spendable":true}}"#)));
+        let fresh = Labels::default();
+        assert!(labels_file(&w, &fresh).contains(&format!(r#"{{"type":"output","ref":"{dust}","spendable":false}}"#)));
+        assert!(fresh.is_empty(), "the wallet's own labels stay as they are");
         // a tiny coin to a fresh address is someone you gave it to
         fund_address(&mut w, 5, 700);
         assert!(coins(&w, &labels).iter().any(|c| (c.sat, c.dust, c.frozen) == (700, false, false)));
@@ -3271,6 +3293,11 @@ mod tests {
         assert!(!looks_alike(real, "bc1qzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"));
         assert!(!looks_alike(real, "bc1par0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"), "another kind");
         assert!(looks_alike("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "1BoatxxxxxxxxxxxxxxxxxxxxxxxxxtpyT"));
+        // base58: a character short, or another letter case, still looks alike
+        assert!(looks_alike("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "1BoatxxxxxxxxxxxxxxxxxxxxxxxxtpyT"));
+        assert!(looks_alike("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "1boatSLRHtKNngkdXEeobR76b53LETtpyT"));
+        // bech32 in capitals is the same address
+        assert!(!looks_alike(real, &real.to_uppercase()));
 
         // the wallet's own address and one it paid are known; a stranger's isn't
         let mut w = signing_wallet();

@@ -263,8 +263,9 @@ details[open] > summary .chev { transform: rotate(180deg); }
 .coins .list .dust svg { width: 13px; height: 13px; }
 /* rarely needed: shown on the row under the pointer or keyboard */
 .coins .list li { position: relative; }
-.coins .list .freeze { position: absolute; top: 9px; right: 0; margin: 0; padding: 2px 0 2px 12px; background: var(--surface); visibility: hidden; }
-.coins .list li:hover .freeze, .coins .list .freeze:focus-visible { visibility: visible; }
+.coins .list .freeze { position: absolute; top: 9px; right: 0; margin: 0; padding: 2px 0 2px 12px; background: var(--surface); opacity: 0; pointer-events: none; }
+/* opacity, not visibility: Tab still reaches it */
+.coins .list li:hover .freeze, .coins .list li:focus-within .freeze { opacity: 1; pointer-events: auto; }
 .field-hint { color: var(--text-3); font-size: 13px; margin: -8px 0 16px; }
 .field-hint code { font-size: 12px; background: var(--surface-2); padding: 1px 4px; border-radius: 4px; }
 .ok { color: var(--green); font-size: 14px; text-align: center; margin-top: 10px; }
