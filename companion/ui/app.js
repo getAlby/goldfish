@@ -938,7 +938,7 @@ function settingsPage(page) {
     $("set-waits").checked = !!server.waits;
     $("set-advanced").open = !!server.decoys || !!server.waits;
     $("set-peers").checked = !!server.peers;
-    invoke("public_host").then((host) => ($("set-public").textContent = `${host}. Quickest, but it sees your addresses.`));
+    invoke("public_host").then((host) => ($("set-public").textContent = `Quickest, but ${host} sees your addresses.`));
     pickSetServer(modeOf(server));
     $("set-ok").hidden = true;
   }

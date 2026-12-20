@@ -121,7 +121,7 @@ must match `ui/`.
   peers, which then see your IP address.
   Other server (your own node, or any server you enter) gets it itself:
   whoever runs it can run it over Tor, and it then works on any network the
-  server is on. Its Send payments to peers over Tor box sends it to peers
+  server is on. Its Skip this server when sending switch sends it to peers
   as above instead, since a node tells its peers from its own IP address
   unless it runs over Tor, which Umbrel's, say, doesn't by default. Even
   with the box ticked, regtest gets it straight from the
