@@ -3201,6 +3201,65 @@ mod tests {
     }
 
     #[test]
+    fn speeding_up_never_adds_a_frozen_coin() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        fund_for_demo(&mut w, 50_000);
+        let mut labels = Labels::default();
+        let c = coins(&w, &labels);
+        labels.set_spendable(&c[1].outpoint, false).unwrap();
+        let frozen = frozen_coins(&w, &labels);
+        assert_eq!(frozen, [c[1].outpoint.parse::<OutPoint>().unwrap()]);
+        // almost all of the big coin: little change left for a higher fee
+        let to = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl";
+        let mut psbt = build_spend(&mut w, to, Some(99_000), 1.0, &[], &frozen).unwrap();
+        assert_eq!(psbt.unsigned_tx.input.len(), 1);
+        #[allow(deprecated)]
+        w.sign(&mut psbt, SignOptions { trust_witness_utxo: true, ..Default::default() }).unwrap();
+        let tx = psbt.extract_tx().unwrap();
+        let txid = tx.compute_txid().to_string();
+        w.apply_unconfirmed_txs([(tx, 1)]);
+        // the frozen coin could pay it, but stays where it is
+        let e = build_bump(&mut w, &txid, 20.0, &frozen).unwrap_err();
+        assert!(e.starts_with("Not enough bitcoin"), "{e}");
+        // unfrozen, it's what pays the higher fee
+        let bump = build_bump(&mut w, &txid, 20.0, &[]).unwrap();
+        assert_eq!(bump.unsigned_tx.input.len(), 2);
+    }
+
+    #[test]
+    fn send_refuses_a_lookalike_of_an_address_paid() {
+        use bdk_wallet::bitcoin::hashes::Hash;
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        let paid = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl";
+        let mut psbt = build_spend(&mut w, paid, Some(30_000), 1.0, &[], &[]).unwrap();
+        #[allow(deprecated)]
+        w.sign(&mut psbt, SignOptions { trust_witness_utxo: true, ..Default::default() }).unwrap();
+        w.apply_unconfirmed_txs([(psbt.extract_tx().unwrap(), 1)]);
+        // Grind a decoy as a scammer would: the paid address's first bytes
+        // (its first 4 characters after tb1q), then other bytes until the
+        // checksum ends in the same 3 characters.
+        let program = paid.parse::<Address<_>>().unwrap().assume_checked().script_pubkey().as_bytes()[2..].to_vec();
+        let decoy = (0u32..)
+            .map(|n| {
+                let mut p = [0xa5; 20];
+                p[..3].copy_from_slice(&program[..3]);
+                p[16..].copy_from_slice(&n.to_be_bytes());
+                let hash = bdk_wallet::bitcoin::WPubkeyHash::from_byte_array(p);
+                Address::from_script(&ScriptBuf::new_p2wpkh(&hash), Network::Signet).unwrap().to_string()
+            })
+            .find(|a| a != paid && a.ends_with(&paid[paid.len() - 3..]))
+            .unwrap();
+        assert_eq!(decoy[..8], paid[..8]);
+        assert_ne!(decoy[8..20], paid[8..20], "the middle is another address's");
+        let e = build_spend(&mut w, &decoy, Some(10_000), 1.0, &[], &[]).unwrap_err();
+        assert!(e.starts_with(&format!("This address looks like {paid}")), "{e}");
+        // the real one is fine to pay again
+        assert!(build_spend(&mut w, paid, Some(10_000), 1.0, &[], &[]).is_ok());
+    }
+
+    #[test]
     fn lookalike_addresses_are_refused() {
         let real = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq";
         // same first and last characters, different middle: a poisoning decoy
