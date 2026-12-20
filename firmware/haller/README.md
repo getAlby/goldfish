@@ -39,9 +39,15 @@ Not yet run on a real board. Where each statement comes from:
     reading, once what it found is no longer needed, the frame also holds the analysis of the words read (about
     74 KB for 24 words);
   - one block of the heap, for the work of one step (75,008 bytes);
-  - the preview buffer (43,200 bytes), which no screen shows during a reading: a cache of the network outputs
-    (the same readings as with 64 KB, at about the same speed; with its table of 32 entries the floor is 36 KB, below
-    which some pages fail).
+  - the scan buffers after the picture's JPEG, as one block: the rest of the animated-QR decoder's memory, the
+    preview, the motion reference and the word strip, kept next to each other in the builds with Haller and used
+    by no screen during a reading (93,928 bytes in all; 52 KB for the cache with the largest JPEG, 67 KB with a
+    typical one). It holds a cache of the network outputs. The cache changes only the work, never the reading: on
+    my test sets every page reads the same with 43,200, 52,048, 65,536 and 93,936 bytes. Against the preview alone
+    (43,200 bytes, what the cache was before), the reader network reads 14 % fewer columns at 64 KB and 20 % fewer
+    at 94 KB; at 52 KB, the case of the largest JPEG, about as many (7 % more columns, 1 % fewer runs). With its
+    table of 32 entries the floor is 36 KB, below which some pages fail. The idea of lending all of these buffers
+    comes from Andreas Griffin.
 
 - **The picture** (measured in the simulator): the engine never holds the whole 480 x 360 picture (172,800 bytes).
   It asks for rows as it needs them, 16 at a time, and keeps the last ones in a band of 32 rows (15,360 bytes). The

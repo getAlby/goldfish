@@ -15,6 +15,18 @@ extern const uint8_t haller_int8_blob[], haller_int8_blob_end[];
 
 __attribute__((weak)) void platform_haller_progress(const haller_progress *) {}
 
+#ifdef SIM_X11
+// The reader network's runs, counted in the simulator for the reports (the linker's --wrap, platformio.ini): what a
+// larger cache saves.
+static unsigned reader_runs, reader_columns;
+extern "C" int __real_hw8_bench_reader_logits(const uint8_t *img, int width, float *out, void *work, size_t size);
+extern "C" int __wrap_hw8_bench_reader_logits(const uint8_t *img, int width, float *out, void *work, size_t size) {
+    reader_runs++;
+    reader_columns += (unsigned)width;
+    return __real_hw8_bench_reader_logits(img, width, out, work, size);
+}
+#endif
+
 static size_t up16(size_t n) { return (n + 15) & ~(size_t)15; }
 
 static HallerBlock aligned(HallerBlock b) {
@@ -70,6 +82,9 @@ int haller_page_read(const HallerPicture &pic, void *small, HallerBlock memo, Ha
         int8_open = true;
     }
     memset(use, 0, sizeof(*use));
+#ifdef SIM_X11
+    reader_runs = reader_columns = 0;
+#endif
     memo = aligned(memo);
     search = aligned(search);
     if (!small || ((uintptr_t)small & 15) || !memo.p || !search.p) return HALLER_ERR_ARGUMENT;
@@ -101,6 +116,9 @@ int haller_page_read(const HallerPicture &pic, void *small, HallerBlock memo, Ha
         haller_wipe(ctx);
     }
     use->memo_n = memo.n, use->scratch_n = scratch.n, use->search_n = search.n;
+#ifdef SIM_X11
+    use->reader_runs = reader_runs, use->reader_columns = reader_columns;
+#endif
     secure_zero(scratch.p, scratch.n);   // all of it, also what haller_wipe did not mark
     secure_zero(memo.p, memo.n);
     secure_zero(search.p, search.n);

@@ -5,6 +5,7 @@
 #include <string.h>
 #include <strings.h>
 #include <stdio.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <wally_core.h>
 #include <src/libs/qrcode/qrcodegen.h>
@@ -463,7 +464,24 @@ static void build_home() {
 // Also lent to the word reader while words are read (nothing shows it then;
 // preview_image() takes it back): the board's heap can't hold all of the
 // reader's buffers.
+#ifdef HALLER_READER
+// With Haller, four buffers of the scan screens are kept next to each other:
+// the animated-QR decoder, the preview, the motion reference and the word
+// strip. During a reading only the start of the decoder's memory is used (the
+// picture, as JPEG; haller_page_start), so everything after it is one block
+// that the reading takes as its cache of network outputs (haller_page_tick).
+// Outside a reading they are four buffers, as without Haller.
+struct ScanBuffers {   // no padding: the reading aligns its cache itself
+    UrDecoder ur;
+    uint8_t preview[PREV_W * PREV_H];
+    uint8_t steady[(PREV_W / 4) * (PREV_H / 4)];
+    uint8_t strip[WR_H * WR_W];
+};
+alignas(4) static ScanBuffers scan_bufs;
+static uint8_t (&preview_buf)[PREV_W * PREV_H] = scan_bufs.preview;
+#else
 alignas(4) static uint8_t preview_buf[PREV_W * PREV_H];
+#endif
 static_assert(sizeof(preview_buf) >= WR_LEND_BYTES, "the word reader's loan doesn't fit");
 static lv_image_dsc_t preview_dsc;
 static lv_obj_t *preview_img, *scan_msg, *scan_sub, *scan_bar;
@@ -494,7 +512,11 @@ static uint32_t qr_last_read;
 static lv_obj_t *zoom_chip;
 static AddressCheck check;
 static int qr_w, qr_h;
+#ifdef HALLER_READER
+static UrDecoder &ur_dec = scan_bufs.ur;
+#else
 static UrDecoder ur_dec;
+#endif
 static PsbtReview review;
 static int out_index;
 
@@ -508,7 +530,12 @@ static int out_index;
 #define STEADY_DIFF 6       // mean change per pixel between frames (of 255) that counts as moving
 #define PAGE_MIN_WORDS 8
 #define HOLD_GRACE_MS 300   // a pause this short shows nothing: the pill only shows after it
-static uint8_t steady_ref[(PREV_W / 4) * (PREV_H / 4)];   // the last preview, small: a picture of the seed, wiped by scan_stop
+// the last preview, small: a picture of the seed, wiped by scan_stop
+#ifdef HALLER_READER
+static uint8_t (&steady_ref)[(PREV_W / 4) * (PREV_H / 4)] = scan_bufs.steady;
+#else
+static uint8_t steady_ref[(PREV_W / 4) * (PREV_H / 4)];
+#endif
 static bool steady_have;
 static uint32_t steady_since, last_probe;
 // hold_missed: the ring filled on no words; nothing more shows until the view moves.
@@ -1740,7 +1767,11 @@ static bool page_picking_extra;
 // The last word's checksum-fitting suggestion, and the slot it was worked out for (-1: none).
 static int page_suggest = -1, page_suggest_slot = -1;
 static lv_timer_t *suggest_timer;
+#ifdef HALLER_READER
+static uint8_t (&page_strip_buf)[WR_H * WR_W] = scan_bufs.strip;
+#else
 static uint8_t page_strip_buf[WR_H * WR_W];
+#endif
 static lv_image_dsc_t page_strip_dsc;
 
 // page_strip_buf as an image source, its old picture dropped from LVGL's cache.
@@ -2727,17 +2758,24 @@ static void haller_page_tick() {
     size_t small_n = haller_small_bytes();
     void *small_raw = lv_malloc(small_n + 15), *small = (void *)(((uintptr_t)small_raw + 15) & ~(uintptr_t)15);
     haller_result *r = (haller_result *)lv_malloc(sizeof(haller_result));
-    // the cache: preview_buf, which nothing shows while this screen is up (the word reader gives it back first)
+    // the cache: the scan buffers after the JPEG (ScanBuffers), which nothing uses while this screen is up (the word
+    // reader gives the preview back first): from 52 KB with the largest JPEG to 94 KB with none, on the board
     if (word_reader_holds(preview_buf)) word_reader_free();
-    uint8_t *memo = preview_buf;
-    HallerUse use;
+    static_assert(sizeof(ScanBuffers) - sizeof(UrDecoder) >= MEMO_FLOOR + 16, "the cache's floor doesn't fit");
+    size_t memo_at = (hl_jpeg_n + 15) & ~(size_t)15, memo_n = sizeof(scan_bufs) - memo_at;
+#ifdef SIM_X11
+    if (getenv("SIM_HALLER_PREVIEW_MEMO"))   // the tests' reference: the preview alone, the cache before
+        memo_at = offsetof(ScanBuffers, preview), memo_n = sizeof(preview_buf);
+#endif
+    uint8_t *memo = reinterpret_cast<uint8_t *>(&scan_bufs) + memo_at;
+    HallerUse use = {};
 #ifdef SIM_X11
     lv_mem_monitor_t pool;   // the LVGL pool left during the reading, for the reports
     lv_mem_monitor(&pool);
 #endif
     int err = !pic.pixels && !pic.rows ? HALLER_ERR_ARGUMENT
               : !small_raw || !r || (pic.rows && !pic.band.p) ? HALLER_ERR_MEMORY
-              : haller_page_read(pic, small, {memo, sizeof(preview_buf)}, {page_still, page_room}, haller_progress_cb,
+              : haller_page_read(pic, small, {memo, memo_n}, {page_still, page_room}, haller_progress_cb,
                                  nullptr, r, &use);
     hl_bar = hl_stage = hl_detail = nullptr;
 #ifdef SIM_X11
@@ -2745,11 +2783,11 @@ static void haller_page_tick() {
         uint32_t hash = 2166136261u;
         for (size_t j = 0; r && j < sizeof(*r); j++) hash = (hash ^ ((const uint8_t *)r)[j]) * 16777619u;
         fprintf(stderr, "haller: error %d status %d words %d fingerprint %d '%s' code %d result %08x memo %zu/%zu "
-                "scratch %zu/%zu search %zu/%zu\n",
+                "scratch %zu/%zu search %zu/%zu reader runs %u columns %u\n",
                 err, err == HALLER_OK ? (int)r->status : -1, err == HALLER_OK ? r->count : 0,
                 err == HALLER_OK ? (int)r->fingerprint : -1, err == HALLER_OK ? r->fingerprint_text : "",
                 err == HALLER_OK ? (int)r->check_code : -1, hash, use.memo, use.memo_n, use.scratch, use.scratch_n,
-                use.search, use.search_n);
+                use.search, use.search_n, use.reader_runs, use.reader_columns);
         fprintf(stderr, "haller: picture %s %dx%d jpeg %zu q%d band %zu rows decoded %ld; LVGL pool free %zu, largest %zu\n",
                 pic.rows ? "jpeg" : "whole", pic.w, pic.h, pic.rows ? hl_jpeg_n : (size_t)0, hl_jpeg_q, pic.band.n,
                 jr ? jr->decoded_rows : 0L, (size_t)pool.free_size, (size_t)pool.free_biggest_size);
@@ -2796,12 +2834,14 @@ static void haller_page_tick() {
         msg = "The page could not be read";
         sub = "Retake, or type the words";
     }
-    secure_zero(preview_buf, sizeof(preview_buf));   // the cache (haller_page_read wiped it too)
     if (r) { secure_zero(r, sizeof(*r)); lv_free(r); }
     if (small_raw) { secure_zero(small_raw, small_n + 15); lv_free(small_raw); }
     if (pic.band.p) { secure_zero(pic.band.p, pic.band.n); lv_free(pic.band.p); }
     if (jr) { secure_zero(jr, sizeof(*jr)); lv_free(jr); }
-    ur_decoder_reset(&ur_dec);   // the JPEG
+    // the JPEG, the cache (haller_page_read wiped it too) and the word pictures' work: all four buffers, left as an
+    // empty decoder and blank buffers
+    secure_zero(&scan_bufs, sizeof(scan_bufs));
+    ur_decoder_reset(&ur_dec);
     hl_jpeg_n = 0;
     if (msg) haller_fail(msg, sub);
     else ui_goto(UI_PAGE_REVIEW);

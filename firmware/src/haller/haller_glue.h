@@ -8,9 +8,11 @@
 //   - scratch: one block of the heap (HALLER_SCRATCH_BYTES): the work of one step
 //   the largest block (the camera's frame) also holds the last step, the analysis of the words read, once the
 //   reading no longer needs what it found there
-//   - memo: preview_buf (43,200 bytes), shown by no screen during a reading: a cache of what the networks computed;
-//     smaller is slower, down to a floor (MEMO_FLOOR, set in platformio.ini with a table of 32 entries) below which
-//     some pages can't be read
+//   - memo: the scan buffers after the picture's JPEG (the rest of the animated-QR decoder's memory, the preview,
+//     the motion reference and the word strip, side by side in ui.cpp's ScanBuffers; 52 to 94 KB on the board), used
+//     by no screen during a reading: a cache of what the networks computed; smaller is slower, down to a floor
+//     (MEMO_FLOOR, set in platformio.ini with a table of 32 entries) below which some pages can't be read. The cache
+//     changes only the work, never the reading
 // plus haller_small_bytes() for the context and the model, from the caller (the LVGL pool too).
 #include <stddef.h>
 #include <stdint.h>
@@ -30,6 +32,9 @@ struct HallerBlock {
 struct HallerUse {
     size_t memo, scratch, search;      // used
     size_t memo_n, scratch_n, search_n;   // given
+#ifdef SIM_X11
+    unsigned reader_runs, reader_columns;   // the word reader network's runs and the columns they read
+#endif
 };
 
 size_t haller_small_bytes();

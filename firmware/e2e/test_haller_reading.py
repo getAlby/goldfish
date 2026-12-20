@@ -191,3 +191,33 @@ def test_jpeg_rows_read_as_the_decoded_picture(tmp_path, monkeypatch, capfd):
             m = re.search(r"haller: re-encode work (\d+) \(state \d+, decoder \d+, band (\d+)\) of (\d+)", err)
             assert m and 0 < int(m[1]) <= int(m[3]) <= 13 * 1024 and int(m[2]) == 8 * 480, err
     assert len(results["jpeg"]) == 1 and results["jpeg"] == results["decoded"], results
+
+
+def test_larger_cache_changes_only_the_work(tmp_path, monkeypatch, capfd):
+    """The reading's cache of network outputs is every scan buffer after the
+    JPEG (ScanBuffers in ui.cpp), not only the preview as before: the same
+    reading, bit for bit, with the network run no more often, and the JPEG
+    left intact until the word pictures are cut from it."""
+    monkeypatch.setattr(device, "BINARY", HALLER_BINARY)
+    reports = {}
+    for name, env in (("preview", {"SIM_HALLER_PREVIEW_MEMO": "1"}), ("loan", {})):
+        (tmp_path / name).mkdir()
+        d = Device(tmp_path / name, env=env)
+        try:
+            read_page(d, SAMPLES / "handwritten_page.png")
+            assert d.screen == "PAGE_REVIEW", d.text()
+            words = d.texts()
+        finally:
+            d.close()
+        err = capfd.readouterr().err
+        m = re.search(r"haller: error 0 .* result ([0-9a-f]{8}) memo \d+/(\d+) .* reader runs (\d+) columns (\d+)", err)
+        j = re.search(r"haller: picture jpeg 480x360 jpeg (\d+) ", err)
+        assert m and j, err
+        reports[name] = (m[1], int(m[2]), int(m[3]), int(m[4]), int(j[1]), words)
+    preview, loan = reports["preview"], reports["loan"]
+    assert preview[0] == loan[0] and preview[5] == loan[5], reports   # the reading, and the list with its word pictures
+    assert preview[1] <= 43200 < loan[1], reports
+    assert 0 < loan[2] <= preview[2] and loan[3] <= preview[3], reports
+    with capfd.disabled():
+        print("cache bytes %d -> %d, reader runs %d -> %d, columns %d -> %d (JPEG %d B)"
+              % (preview[1], loan[1], preview[2], loan[2], preview[3], loan[3], loan[4]))
