@@ -224,10 +224,12 @@
       <div class="grp "><h4>Goldfish</h4><ul>
         <li><b>Loading a multisig wallet</b> also takes the multisig setup file Coldcard made, which other wallet apps export too (<code>Policy: 2 of 3</code>, a <code>Derivation</code> and a key per cosigner), as plain text or an animated QR. It gets the same checks as a descriptor, and so does a descriptor with comment lines above it.</li>
         <li><b>The signed QR code's density</b> is yours to set: in full screen, zoom out for finer squares or in for larger ones, so a webcam that struggles gets a code it can read and a sharp one gets fewer frames.</li>
+        <li><b>Typing words and passphrases</b> can be done in landscape: tap the turn button at the top right of the keyboard screen and it turns on its side, with keys about a third wider and easier to hit. Tap it again to turn back; what you typed stays.</li>
         <li><b>Checking a release</b> has <a href="https://github.com/getAlby/goldfish/blob/master/REPRODUCIBLE.md">its own page</a>: build it yourself in Docker, in the same image the release is now built in, and compare the hash. A plain build matches only on Linux.</li>
       </ul></div>
       <div class="grp d"><h4>Dove</h4><ul>
         <li><b>Sending</b> can start from a QR code: tap <b>Scan QR</b> next to <b>To</b> and hold up an address or a payment request, or paste a <code>bitcoin:</code> link into <b>To</b>, and Dove fills in the address, and the amount when the request asks for one.</li>
+        <li><b>Coins in Send</b> can be frozen, so Dove never spends them. A tiny coin someone else sends to an address you've used is marked as a possible dust attack and frozen for you, and Send refuses an address made to look like one from your history.</li>
       </ul></div>
     </div>
   </section>
