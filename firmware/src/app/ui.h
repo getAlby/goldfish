@@ -39,7 +39,8 @@
 //        -> offline warning -> write down the words -> Seed ready: Use it (-> Wallet) |
 //        Enter words (types it in again from the backup, which tests it)
 //        Seed ready -> More ways to back up: the same menu as in Wallet options, for the new seed
-//   Wallet options (or Seed ready) -> Back up -> SeedQR -> a QR card: whole SeedQR, each block,
+//   Wallet options (or Seed ready) -> Back up -> Words -> the words on one list, as after New seed
+//        -> SeedQR -> a QR card: whole SeedQR, each block,
 //        optional card check
 //        -> Word numbers -> each word's place in the BIP-39 word list (1 to 2048), for metal
 //        -> Hole punch -> You need | Word numbers | How it works | Start at the top | The back

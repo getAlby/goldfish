@@ -1760,6 +1760,7 @@ static int qr_n;                         // modules per side, 0: none
 static int block_i;
 static bool backup_existing;             // backing up the loaded seed, not a new one
 static int backup_kind;                  // what the warning leads to: 0 the words, 1 the QR card, 2 word numbers, 3 hole punch
+static bool backup_menu;                 // started from the Back up menu: Cancel and the last step go back there
 static int punch_step, punch_i;          // hole punch: which page before the washers, which washer
 static bool punch_back;                  // its back, after its front
 // What a washer drawing shows, read when it is drawn. number: the front, with the
@@ -1880,7 +1881,7 @@ static void new_seed_wipe() {
     secure_zero(txt_sugg, sizeof(txt_sugg));
     secure_zero(txt_tail, sizeof(txt_tail));
     entropy_n = word_n = word_have = qr_n = block_i = 0;
-    backup_existing = drawing = final_flips = child_seed = child_out = child_compact = false;
+    backup_existing = backup_menu = drawing = final_flips = child_seed = child_out = child_compact = false;
     backup_kind = 0;
     punch_step = punch_i = 0;
     punch_back = false;
@@ -1924,6 +1925,7 @@ static void backup_start(int kind) {
     backup_kind = kind;
     punch_step = punch_i = 0;
     punch_back = false;
+    backup_menu = true;
     ui_goto(UI_BACKUP_WARNING);
 }
 void ui_backup_loaded() {
@@ -1935,6 +1937,7 @@ void ui_backup_numbers() {
 void ui_backup_punch() {
     if (backup_take_loaded()) backup_start(3);
 }
+static void backup_words_cb(lv_event_t *) { backup_start(0); }
 static void backup_existing_cb(lv_event_t *) { backup_start(1); }
 static void backup_numbers_cb(lv_event_t *) { backup_start(2); }
 static void backup_punch_cb(lv_event_t *) { backup_start(3); }
@@ -3153,7 +3156,7 @@ static void build_backup_warning() {
     // From the Back up menu: Cancel goes back to it, and the seed stays as it is.
     // A new seed's first warning: Discard wipes it.
     bottom_pair(child_seed ? btn_ghost(scr, "Cancel", go_cb, GO(UI_CHILD_EXPORT), TEXT)
-                : backup_kind ? btn_ghost(scr, "Cancel", go_cb, GO(UI_BACKUP_OPTIONS), TEXT)
+                : backup_menu ? btn_ghost(scr, "Cancel", go_cb, GO(UI_BACKUP_OPTIONS), TEXT)
                               : btn_ghost(scr, "Discard", backup_cancel_cb, nullptr, TEXT),
                 btn_primary(scr, "I understand", go_cb,
                             GO(child_out ? UI_CHILD_QR : backup_kind == 3 ? UI_BACKUP_PUNCH_INTRO : backup_kind == 2 ? UI_BACKUP_NUMBERS
@@ -3385,6 +3388,7 @@ static void build_backup_block() {
 static lv_obj_t *words_done_btn;
 
 static void words_done_cb(lv_event_t *) {
+    if (backup_existing) { ui_goto(UI_WALLET_OPTIONS); return; }   // the loaded seed's, from the Back up menu
     loading_show();                          // Seed ready works out the fingerprint first
     ui_goto(UI_SEED_READY);
 }
@@ -3441,11 +3445,12 @@ static void build_backup_options() {
     const int RH = 58;
     struct Row { const char *icon, *title, *sub; lv_event_cb_t cb; };
     const Row rows[] = {
+        {ICON_SIGN, "Words", "On paper or in metal", backup_words_cb},
         {ICON_QR, "SeedQR", "Copy it onto a card", backup_existing_cb},
         {ICON_HASH, "Word numbers", "For a metal backup", backup_numbers_cb},
         {ICON_WASHER, "Hole punch", "Dots in steel washers", backup_punch_cb},
     };
-    const int n = 3;
+    const int n = 4;
     lv_obj_t *c = card(scr, CW, n * RH + n - 1);
     lv_obj_set_style_pad_all(c, 0, 0);
     lv_obj_set_style_clip_corner(c, true, 0);

@@ -1,5 +1,6 @@
 """Back up: the ways to copy a seed off the signer, from Wallet options for
-the loaded seed and from Seed ready for one just made. SeedQR is the card
+the loaded seed and from Seed ready for one just made. Words is the list a
+new seed shows; SeedQR is the card
 flow with its optional check; Word numbers is each word's place in the BIP-39
 list.
 
@@ -67,6 +68,33 @@ def test_seedqr_card_is_copied_and_checked(dev):
     assert fingerprint_on_screen(dev) == Seed(MNEMONIC).fingerprint
 
 
+def test_backup_as_words(dev):
+    """Back up, Words: the loaded seed's words in order, after the offline
+    warning; Cancel there goes to the Back up menu, and "Written down" to
+    Wallet options."""
+    load_by_words(dev, MNEMONIC)
+    dev.tap("Wallet options")
+    dev.scroll_down()
+    dev.tap("Back up")
+    assert dev.texts().index("Words") < dev.texts().index("SeedQR")   # first in the menu
+    dev.tap("Words")
+    assert dev.screen == "BACKUP_WARNING" and "these words" in dev.text()
+    dev.tap("Cancel")
+    assert dev.screen == "BACKUP_OPTIONS"
+    dev.tap("Words")
+    dev.tap("I understand")
+    assert dev.screen == "BACKUP_WORDS"
+    texts = dev.texts()
+    for _ in range(3):
+        dev.scroll_down()
+        dev.wait(500)
+        texts += dev.texts()
+    shown = [w for w in dict.fromkeys(texts) if w in MNEMONIC.split()]
+    assert shown == MNEMONIC.split(), dev.text()
+    dev.tap("Written down")
+    assert dev.screen == "WALLET_OPTIONS"
+
+
 def test_backup_as_word_numbers(dev):
     """Back up, Word numbers: each word's place in the BIP-39 word list counted
     from 1, four digits, in the seed's order, after the offline warning.
@@ -97,7 +125,7 @@ def test_backup_as_word_numbers(dev):
 
 def test_new_seed_backs_up_from_seed_ready(dev):
     """Seed ready opens the same Back up menu, for the seed just made. It
-    isn't loaded yet: Cancel, Back and Done all come back to Seed ready with
+    isn't loaded yet: Cancel, Back, Done and Written down all come back to Seed ready with
     the same fingerprint, and Use it still loads it."""
     words = new_seed_ready(dev)
     fingerprint = Seed(" ".join(words)).fingerprint
@@ -111,6 +139,14 @@ def test_new_seed_backs_up_from_seed_ready(dev):
     dev.tap("I understand")
     assert shown_numbers(dev) == numbers(words), dev.text()
     dev.tap("Done")
+    assert "Seed ready" in dev.text() and fingerprint_on_screen(dev) == fingerprint
+    dev.tap("More ways to back up")
+    dev.tap("Words")
+    dev.tap("I understand")
+    for _ in range(3):
+        dev.scroll_down()
+        dev.wait(500)
+    dev.tap("Written down")
     assert "Seed ready" in dev.text() and fingerprint_on_screen(dev) == fingerprint
     dev.tap("More ways to back up")
     dev.back()

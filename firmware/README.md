@@ -292,11 +292,16 @@ Then an offline warning, the words to write down on one scrolling list ("Written
 it has been scrolled to its end), and the fingerprint to write on the backup ("Seed ready" only shows with it). Use it loads the seed (-> Wallet); Enter words
 wipes it and opens Enter words, so the seed is loaded from what you wrote, which checks the backup.
 
-Back up lists the ways to copy a seed off the device: SeedQR, Word
-numbers and Hole punch. It is in Wallet options, for whatever seed is loaded, and on Seed ready
+Back up lists the ways to copy a seed off the device: Words, SeedQR,
+Word numbers and Hole punch. It is in Wallet options, for whatever seed is loaded, and on Seed ready
 for a seed just made ("More ways to back up"; the seed still isn't loaded, and
 leaving the menu comes back to Seed ready). Each way starts with the offline
 warning.
+
+Words is the same list of words a new seed shows, for paper or for letter
+stamps on metal (the first four letters of a word are enough to type it back
+in); "Written down" goes back to Wallet options, or to Seed ready for a seed
+just made.
 
 Word numbers shows every word as its place in the BIP-39 word list, counted from 1
 (`abandon` is 0001, `zoo` is 2048) and always four digits, with the word beside
@@ -660,7 +665,7 @@ single or animated UR QR codes, and checks every signature that comes back
 before finalizing the transaction. Coins are made up; nothing is broadcast.
 
 - Back up (`test_backup.py`): the SeedQR card copied and checked, with a
-  wrong card refused; word numbers against embit's word list; the hole punch
+  wrong card refused; the words, in order; word numbers against embit's word list; the hole punch
   pages and every washer's word, digits and place; and the same
   menu from Seed ready for a seed just made, coming back to Seed ready
 - Single-sig: a new seed from dice rolls, its words typed back in, the wallet
