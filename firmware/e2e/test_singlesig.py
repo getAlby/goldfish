@@ -630,6 +630,10 @@ def test_typing_screens_turn_on_their_side(dev):
     assert dev.screen == "ENTER_WORDS" and dev.screenshot().size == (320, 240)
     assert key_width() > upright * 1.3
     assert "1 of 12" in dev.texts() and "24 words" in dev.texts()
+    dev.cmd("tap 60 26")                         # the field's start, in the back arrow's reach: back
+    assert dev.screen == "HOME"
+    dev.tap("Enter words")                       # turned, as it was left
+    assert dev.screenshot().size == (320, 240)
     type_words(dev, "crew")
     assert "2 of 12" in dev.texts()              # the next word: still turned
     for letter in "mar":
@@ -656,6 +660,9 @@ def test_typing_screens_turn_on_their_side(dev):
     dev.tap("Passphrase")                        # a typing screen again: turned, as it was left
     assert dev.screenshot().size == (320, 240)
     assert "Letters, digits and symbols" in dev.texts()
+    dev.cmd("tap 60 26")
+    assert dev.screen == "WALLET_OPTIONS"
+    dev.tap("Passphrase")
     dev.key("ABC")
     for letter in "TREZOR":
         dev.key(letter)

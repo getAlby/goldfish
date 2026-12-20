@@ -1279,6 +1279,7 @@ static void pass_apply() {
     loading_hide();
     pass_refresh();                            // the old key is still loaded: say so, keep the text
     lv_label_set_text(pass_note, "Couldn't apply it. Try again.");
+    if (landscape) lv_obj_set_width(pass_note, pass_room);   // two lines
     lv_obj_align(pass_note, landscape ? LV_ALIGN_LEFT_MID : LV_ALIGN_BOTTOM_LEFT, 0, 0);
     lv_obj_add_flag(pass_clear, LV_OBJ_FLAG_HIDDEN);   // the note takes the whole line; a key brings Clear back
     if (landscape) lv_obj_add_flag(pass_line, LV_OBJ_FLAG_HIDDEN);   // and the text's, which is the only one
@@ -1349,8 +1350,11 @@ static void build_passphrase() {
     else lv_obj_align(f, LV_ALIGN_TOP_MID, 0, BAR);
     pass_line = f;
     if (landscape) {
+        // The back arrow's touch area reaches under the field's start: touches there are the arrow's.
+        lv_obj_remove_flag(f, LV_OBJ_FLAG_CLICKABLE);
         pass_line = lv_obj_create(f);
         lv_obj_remove_style_all(pass_line);
+        lv_obj_remove_flag(pass_line, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_remove_flag(pass_line, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_height(pass_line, 40);
         lv_obj_align(pass_line, LV_ALIGN_LEFT_MID, 0, 0);
@@ -2240,6 +2244,8 @@ static void build_enter_words() {
     lv_obj_set_style_pad_ver(f, 0, 0);
     if (landscape) lv_obj_align(f, LV_ALIGN_LEFT_MID, FIELD_X, 2);
     else lv_obj_align(f, LV_ALIGN_TOP_MID, 0, BAR + 2);
+    // The back arrow's touch area reaches under the field's start: touches there are the arrow's.
+    if (landscape) lv_obj_remove_flag(f, LV_OBJ_FLAG_CLICKABLE);
     word_field = text(f, "", &mono_22, TEXT, LV_TEXT_ALIGN_LEFT);
     lv_obj_align(word_field, LV_ALIGN_LEFT_MID, 0, 0);
     if (landscape) {

@@ -181,18 +181,22 @@ EMSCRIPTEN_KEEPALIVE void web_touch(int x, int y, int down) {
 }
 }
 
-// The app turned its screen: the framebuffer is then 320 across and 240 down.
-// The page draws it turned on the same upright canvas, as the board's panel
-// shows it (the picture's top at the right edge), and its touches, which are
-// the canvas's, are turned here.
+// The app turned its screen (320 across, 240 down): it is drawn into `turned_fb`
+// and copied into the framebuffer the way the board's panel shows it, the
+// picture's top at the right edge. The page's canvas and its touches stay
+// upright, so the page needs to know nothing of it; the touches are turned here.
+static uint16_t turned_fb[320 * 240];
 static bool landscape;
 void platform_landscape(bool on) {
     landscape = on;
-    lv_display_set_buffers(lv_display_get_default(), fb, nullptr, sizeof(fb), LV_DISPLAY_RENDER_MODE_DIRECT);
+    lv_display_set_buffers(lv_display_get_default(), on ? (void *)turned_fb : (void *)fb, nullptr, sizeof(fb),
+                           LV_DISPLAY_RENDER_MODE_DIRECT);
 }
-extern "C" EMSCRIPTEN_KEEPALIVE int web_landscape() { return landscape; }
 
 static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *) {
+    if (landscape && lv_display_flush_is_last(d))
+        for (int y = 0; y < 320; y++)
+            for (int x = 0; x < 240; x++) fb[y * 240 + x] = turned_fb[(239 - x) * 320 + y];
     if (lv_display_flush_is_last(d))
         EM_ASM({ Module.onFlush(); });
     lv_display_flush_ready(d);

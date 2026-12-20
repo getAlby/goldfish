@@ -16,10 +16,8 @@ window.goldfishSim = (canvas, { base = '', onReboot = () => {}, onFirstFrame } =
   function onFlush() {
     const fb = new Uint16Array(M.HEAPU16.buffer, M._web_framebuffer(), 240 * 320);
     const px = img.data;
-    // A turned screen (320 across) is shown as the panel shows it: its top at the right edge.
-    const turned = M._web_landscape && M._web_landscape();
     for (let i = 0, j = 0; i < fb.length; i++, j += 4) {
-      const c = turned ? fb[(239 - i % 240) * 320 + (i / 240 | 0)] : fb[i];
+      const c = fb[i];
       px[j] = ((c >> 11) << 3) | (c >> 13);
       px[j + 1] = (((c >> 5) & 0x3f) << 2) | ((c >> 9) & 3);
       px[j + 2] = ((c & 0x1f) << 3) | ((c >> 2) & 7);
