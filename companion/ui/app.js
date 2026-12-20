@@ -395,10 +395,14 @@ const TX_DATE = { day: "numeric", month: "short", year: "numeric", hour: "2-digi
 // "bc1q w508 d6qe … f3t4", the whole address on hover
 const shortAddr = (a) => (a.length > 24 ? groups(a.slice(0, 12)) + " … " + a.slice(-4) : a);
 let openTxid = null;
+let txAsk = 0; // the newest openTx: an older answer is for a screen that's gone
 // again: the same transaction after a sync, kept where it was scrolled to
 async function openTx(t, again) {
+  const ask = ++txAsk;
   const d = await call("tx_details", { txid: t.txid });
-  if (again && (currentView !== "tx" || openTxid !== t.txid)) return; // closed meanwhile
+  if (ask !== txAsk) return;
+  // moved on while it loaded: from the wallet to another screen, or off this one
+  if (again ? currentView !== "tx" || openTxid !== t.txid : currentView !== "wallet") return;
   openTxid = t.txid;
   const scroll = again && $("v-tx").scrollTop;
   if (!again) show("tx");
@@ -413,12 +417,14 @@ async function openTx(t, again) {
     const row = current.txs.find((x) => x.txid === t.txid);
     if (row) [row.label, row.label_from] = [t.label, t.label_from];
     renderOverview(current);
+    // and a refresh skipped while the label was being edited happens now
+    if (row && currentView === "tx") openTx(row, true);
   });
   const rows = [
     ["Status", t.confirmed ? "Confirmed" : "Pending", t.confirmed ? "ok" : "pending"],
     [t.confirmed ? "Date" : "First seen", t.time ? new Date(t.time * 1000).toLocaleString("en-GB", TX_DATE) : "Unknown"],
     d.height !== null && ["Block", `${d.height.toLocaleString("en-US")} · ${d.confirmations.toLocaleString("en-US")} confirmation${d.confirmations === 1 ? "" : "s"}`],
-    d.fee_sat !== null && ["Fee", `${btc(d.fee_sat)} · ${(d.fee_sat / d.vsize).toFixed(1)} ₿/vB`],
+    d.fee_sat !== null && ["Fee", `${btc(d.fee_sat)} · ${d.fee_rate.toFixed(1)} ₿/vB`],
     ["Size", `${d.vsize.toLocaleString("en-US")} vB`],
     ["Transaction ID", shortId(t.txid), "mono"],
   ].filter(Boolean);

@@ -907,6 +907,8 @@ pub struct TxPart {
 pub struct TxDetails {
     /// when the wallet knows all its inputs
     pub fee_sat: Option<u64>,
+    /// sat/vB, as the Activity row has it
+    pub fee_rate: Option<f64>,
     pub vsize: u64,
     /// a block reward: its input is newly mined coins, not another wallet's
     pub coinbase: bool,
@@ -947,7 +949,9 @@ pub fn tx_details(wallet: &Wallet, txid: &str) -> Res<TxDetails> {
     };
     let tip = wallet.latest_checkpoint().height();
     Ok(TxDetails {
-        fee_sat: wallet.calculate_fee(tx).ok().map(|f| f.to_sat()),
+        // a block reward pays none (BDK says 0): no Fee row
+        fee_sat: wallet.calculate_fee(tx).ok().filter(|_| !tx.is_coinbase()).map(|f| f.to_sat()),
+        fee_rate: wallet.calculate_fee_rate(tx).ok().filter(|_| !tx.is_coinbase()).map(sat_per_vb),
         vsize: tx.vsize() as u64,
         coinbase: tx.is_coinbase(),
         height,
@@ -2378,6 +2382,7 @@ mod tests {
 
         let d = tx_details(&w, &txid).unwrap();
         assert_eq!((d.fee_sat, d.height, d.confirmations), (Some(fee), None, 0));
+        assert!((d.fee_rate.unwrap() - 2.0).abs() < 0.2, "{:?}", d.fee_rate);
         assert!(d.inputs.iter().all(|i| i.mine && i.sat.is_some()));
         let paid = d.outputs.iter().find(|o| o.address == to).unwrap();
         assert!(!paid.mine && paid.sat == Some(30_000));
@@ -2394,6 +2399,33 @@ mod tests {
         assert_eq!((d.height, d.confirmations, d.fee_sat), (Some(1000), 1, None));
         assert!(!d.inputs[0].mine && d.inputs[0].sat.is_none() && !d.coinbase);
         assert!(d.outputs[0].mine && !d.outputs[0].change);
+    }
+
+    #[test]
+    fn a_block_reward_is_newly_mined() {
+        let mut w = signing_wallet();
+        let tx = Transaction {
+            version: transaction::Version::TWO,
+            lock_time: absolute::LockTime::ZERO,
+            input: vec![TxIn { previous_output: OutPoint::null(), ..Default::default() }],
+            output: vec![TxOut {
+                value: Amount::from_sat(5_000_000_000),
+                script_pubkey: w.peek_address(KeychainKind::External, 0).address.script_pubkey(),
+            }],
+        };
+        let txid = tx.compute_txid();
+        // a coinbase is only ever in a block
+        let block = BlockId { height: 1000, hash: "0000000000000000000000000000000000000000000000000000000000000abc".parse().unwrap() };
+        let tip = w.latest_checkpoint().insert(block);
+        let mut tx_update = TxUpdate::default();
+        tx_update.anchors = [(ConfirmationBlockTime { block_id: block, confirmation_time: 1 }, txid)].into();
+        tx_update.txs = vec![Arc::new(tx)];
+        w.apply_update(Update { chain: Some(tip), tx_update, ..Default::default() }).unwrap();
+        let d = tx_details(&w, &txid.to_string()).unwrap();
+        assert!(d.coinbase);
+        assert_eq!(d.inputs.len(), 1);
+        assert!(d.inputs[0].sat.is_none() && !d.inputs[0].mine);
+        assert_eq!((d.fee_sat, d.fee_rate), (None, None));
     }
 
     #[test]
