@@ -3442,8 +3442,8 @@ static void build_backup_options() {
     struct Row { const char *icon, *title, *sub; lv_event_cb_t cb; };
     const Row rows[] = {
         {ICON_QR, "SeedQR", "Copy it onto a card", backup_existing_cb},
-        {ICON_KEY, "Word numbers", "For a metal backup", backup_numbers_cb},
-        {ICON_COINS, "Hole punch", "Dots in steel washers", backup_punch_cb},
+        {ICON_HASH, "Word numbers", "For a metal backup", backup_numbers_cb},
+        {ICON_WASHER, "Hole punch", "Dots in steel washers", backup_punch_cb},
     };
     const int n = 3;
     lv_obj_t *c = card(scr, CW, n * RH + n - 1);
