@@ -282,8 +282,10 @@ it has been scrolled to its end), and the fingerprint to write on the backup ("S
 wipes it and opens Enter words, so the seed is loaded from what you wrote, which checks the backup.
 
 Back up lists the ways to copy a seed off the device: SeedQR and Word
-numbers. It is in Wallet options, for whatever seed is loaded. Each way starts
-with the offline warning.
+numbers. It is in Wallet options, for whatever seed is loaded, and on Seed ready
+for a seed just made ("More ways to back up"; the seed still isn't loaded, and
+leaving the menu comes back to Seed ready). Each way starts with the offline
+warning.
 
 Word numbers shows every word as its place in the BIP-39 list, counted from 1
 (`abandon` is 0001, `zoo` is 2048) and always four digits, with the word beside
@@ -631,7 +633,8 @@ single or animated UR QR codes, and checks every signature that comes back
 before finalizing the transaction. Coins are made up; nothing is broadcast.
 
 - Back up (`test_backup.py`): the SeedQR card copied and checked, with a
-  wrong card refused; word numbers against embit's word list
+  wrong card refused; word numbers against embit's word list; and the same
+  menu from Seed ready for a seed just made, coming back to Seed ready
 - Single-sig: a new seed from dice rolls, its words typed back in, the wallet
   linked from the xpub QR, a receive address verified, a transaction with
   change reviewed and signed; the same transaction signed twice giving the same bytes, embit's, all low R; a 24-word seed typed in; SeedQR Standard and Compact;
