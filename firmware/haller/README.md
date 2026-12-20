@@ -46,7 +46,9 @@ Not yet run on a real board. Where each statement comes from:
 - **The picture** (measured in the simulator): the engine never holds the whole 480 x 360 picture (172,800 bytes).
   It asks for rows as it needs them, 16 at a time, and keeps the last ones in a band of 32 rows (15,360 bytes). The
   picture is kept as a gray JPEG of quality 90 with a restart marker after every row of 8 x 8 blocks, so any band
-  is decoded on its own (`src/haller/jpeg_rows.c`, with TJpgDec). That JPEG is made once, before the reading, from
+  is decoded on its own (`src/haller/jpeg_rows.c`, with TJpgDec; a lookup table of the Huffman codes of up to 6
+  bits speeds it up within the decoder's 4 KB of work and changes no pixel). That JPEG is made once, before the
+  reading, from
   the camera's own JPEG (color YCbCr 4:2:2 on the OV5640, which writes no restart markers), held in the camera
   frame: one pass decodes its luma a row of MCUs at a time and encodes it again (`src/haller/jpeg_regray.c`,
   `src/haller/jpeg_gray.c`), with about 9 KB of work from the LVGL pool (decoder 3 KB, encoder and state 5.3 KB,
@@ -101,7 +103,7 @@ All paths are relative to `firmware/`.
 | `src/haller/jpeg_regray.c` | the camera's JPEG re-encoded, in one pass, as the gray JPEG with restart markers that the reading takes |
 | `src/haller/jpeg_gray.c` | a small baseline JPEG encoder for gray pictures, a row of blocks at a time; also the simulator's stand-in for the camera's color JPEG |
 | `haller/tests/test_jpeg_regray.py` | the re-encode equals decoding the luma whole then encoding it, for 4:2:2 and 4:2:0 camera JPEGs; its work is wiped |
-| `haller/tests/test_jpeg_rows.py` | every band of rows equals the whole picture decoded at once, with and without restart markers |
+| `haller/tests/test_jpeg_rows.py` | every band of rows equals the whole picture decoded at once, with and without restart markers; the Huffman lookup table changes no pixel |
 | `haller/vendor.sh` | makes the copy and records the git tree id of the copied directory |
 | `haller/weights.py` | downloads, checks and converts the weights (below) |
 | `haller/pio_weights.py` | PlatformIO pre-build script of the envs `haller_selftest`, `sim_haller` and `rp2350_haller`: makes the weights at build time |
