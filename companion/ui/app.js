@@ -28,7 +28,7 @@ const onNetwork = () => !server.url || server.url.startsWith("p2p") || server.ur
 const CONN = {
   private: ["i-shield", "Private · Tor", "Payments are found over Tor. No server sees your addresses."],
   direct: ["i-shield", "Private", "Payments are found on the Bitcoin network, without Tor. No server sees your addresses, but peers see your IP address."],
-  own: ["i-server", "Your node", "Payments are found through your own node or server."],
+  own: ["i-server", "Server", "Payments are found through the server you entered. It sees your addresses."],
   public: ["i-eye", "Public server", "This public server sees your addresses. Pick Private in Settings to stop that."],
 };
 function renderConn() {
@@ -937,6 +937,8 @@ function settingsPage(page) {
     $("set-decoys").checked = !!server.decoys;
     $("set-waits").checked = !!server.waits;
     $("set-advanced").open = !!server.decoys || !!server.waits;
+    $("set-peers").checked = !!server.peers;
+    invoke("public_host").then((host) => ($("set-public").textContent = `${host}. Quickest, but it sees your addresses.`));
     pickSetServer(modeOf(server));
     $("set-ok").hidden = true;
   }
@@ -1170,12 +1172,12 @@ $("set-form").onsubmit = async (ev) => {
   ev.preventDefault();
   const tor = $("set-tor").checked;
   const proxy = tor ? "tor" : setServer === "own" ? $("set-proxy").value.trim() : "";
-  const blocks = { decoys: $("set-decoys").checked, waits: $("set-waits").checked };
+  const blocks = { decoys: $("set-decoys").checked, waits: $("set-waits").checked, peers: false };
   const next =
     setServer === "private"
       ? { ...PRIVATE, proxy, ...blocks }
       : setServer === "own"
-        ? { url: $("set-url").value.trim(), proxy, ...blocks }
+        ? { url: $("set-url").value.trim(), proxy, ...blocks, peers: $("set-peers").checked }
         : { ...PUBLIC, proxy, ...blocks };
   if (setServer === "own" && !next.url) return error("Enter your server's address, or pick another option.");
   // p2p:// with no node is Private's: here it has to name your node
@@ -1607,7 +1609,7 @@ $("ready-copy").onclick = async () => {
   }
 };
 function offerOthers() {
-  if (sendHow === "server") return; // regtest or a custom signet: the server gets it itself
+  if (sendHow === "server") return; // a server you entered, regtest or a custom signet: the server gets it itself
   $("ready-server").hidden = modeOf(server) === "private"; // Private has no server
   $("ready-more").hidden = false;
 }
@@ -1630,7 +1632,7 @@ listen("broadcast-progress", ({ payload: [via, stage] }) => {
   $("ready-sending").textContent = stage === "peers" ? `Looking for Bitcoin peers${tor}…` : "A peer took it…";
 });
 // Payments go to peers over Tor whatever Use Tor says (or through your own
-// SOCKS5 proxy): quick, and what ties a transaction to an IP address. via,
+// SOCKS5 proxy), except through a server you entered unless its box says so: quick, and what ties a transaction to an IP address. via,
 // chosen when Tor is slow or failed: "server" (the wallet's), or "direct"
 // (peers, from here). A Tor try still running then goes on unseen: the
 // transaction may go out twice, which is harmless.

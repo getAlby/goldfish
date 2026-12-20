@@ -310,8 +310,8 @@
         <form id="set-form">
           <div class="card radios">
             <label class="radio"><input type="radio" name="set-mode" value="private"><span><b>Private</b><small>On the Bitcoin network. No server sees your addresses.</small></span></label>
-            <label class="radio"><input type="radio" name="set-mode" value="own"><span><b>My own node</b><small>Bitcoin Core, Electrum or Esplora you run.</small></span></label>
-            <label class="radio"><input type="radio" name="set-mode" value="public"><span><b>Public server</b><small>Quickest, but it sees your addresses.</small></span></label>
+            <label class="radio"><input type="radio" name="set-mode" value="public"><span><b>Public server</b><small id="set-public">Quickest, but it sees your addresses.</small></span></label>
+            <label class="radio"><input type="radio" name="set-mode" value="own"><span><b>Other server</b><small>Your own node, or a server you trust: Bitcoin Core, Electrum or Esplora. It sees your addresses.</small></span></label>
           </div>
           <div class="card radios">
             <label class="radio"><span><b>Use Tor</b><small>Hides your IP address from peers and servers while syncing, which is slower. Payments you send to peers go over Tor either way.</small></span><input type="checkbox" id="set-tor" class="switch" role="switch"></label>
@@ -330,6 +330,9 @@
               <button type="button" data-kind="electrum"><span><b>Electrum server</b> Fulcrum, Electrs</span><code></code><small>Or <code>tcp://</code> on port 50001.</small></button>
             </details>
             <label class="field" id="set-proxy-row"><span>Proxy</span><input id="set-proxy" spellcheck="false" autocomplete="off" placeholder="none: directly, or socks5://127.0.0.1:9050"></label>
+            <div class="card radios">
+              <label class="radio"><span><b>Send payments to peers over Tor</b><small>Not through this server, which tells its peers from its own IP address unless it runs over Tor.</small></span><input type="checkbox" id="set-peers" class="switch" role="switch"></label>
+            </div>
           </div>
           <button id="set-save" class="primary wide"><span>Save</span></button>
           <p class="ok" id="set-ok" hidden></p>
