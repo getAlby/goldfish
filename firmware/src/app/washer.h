@@ -10,8 +10,8 @@
 // 2048) as dots, one digit per quarter, clockwise from that dot: up to five in
 // a row, the rest in a second row nearer the hole. No other dot goes past
 // WASHER_CLEAR, so the 12 o'clock dot stands out.
-// Back: the word's place in the seed, one dot per place, round the ring
-// (past twelve, in a second ring nearer the hole).
+// Back: the word's place in the seed, one dot per place, round a ring halfway
+// between the hole and WASHER_CLEAR (past twelve, in the gaps between the first twelve).
 struct WasherDot {
     int16_t x, y;
 };

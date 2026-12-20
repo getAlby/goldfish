@@ -32,6 +32,8 @@ int washer_front(int number, WasherDot out[WASHER_FRONT_MAX]) {
 
 int washer_back(int place, WasherDot out[WASHER_BACK_MAX]) {
     if (place < 1 || place > WASHER_BACK_MAX) return 0;
-    for (int i = 0; i < place; i++) out[i] = i < 12 ? at(ROW1_R, i * 30) : at(ROW2_R, (i - 12) * 30);
+    // one ring, halfway between the hole and the rim kept clear; past twelve, in the gaps
+    const float r = (WASHER_HOLE + WASHER_CLEAR) / 2.0f;
+    for (int i = 0; i < place; i++) out[i] = at(r, i < 12 ? i * 30 : (i - 12) * 30 + 15);
     return place;
 }

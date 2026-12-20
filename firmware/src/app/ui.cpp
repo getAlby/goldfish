@@ -1423,7 +1423,7 @@ static void build_wallet_options() {
         {ICON_SHIELD, "Passphrase", wallet_has_passphrase() ? "On, tap to change" : "Optional extra word", go_cb,
          GO(UI_PASSPHRASE)},
         {ICON_USERS, "Multisig", ms_sub, go_cb, GO(UI_MULTISIG_OPTIONS)},
-        {ICON_QR, "Back up", "QR card or numbers", backup_options_cb, nullptr},
+        {ICON_QR, "Back up", "Back up your seed", backup_options_cb, nullptr},
         {ICON_KEY, "Child seed", "Derived from this one", child_start_cb, nullptr},
         {ICON_COINS, "Network", wallet_testnet() ? "Testnet" : "Mainnet", go_cb, GO(UI_NETWORK)},
         {ICON_TRASH, "Forget seed", "Unplugging does it too", go_cb, GO(UI_WIPE_CONFIRM)},
@@ -1764,7 +1764,7 @@ static int punch_step, punch_i;          // hole punch: which page before the wa
 static bool punch_back;                  // its back, after its front
 // What a washer drawing shows, read when it is drawn. number: the front, with the
 // 12 o'clock dot; 0 with mark: that dot alone; back: that many dots.
-static struct PunchView { int16_t number, back; bool mark, arrow, keep; float px; } punch_view;
+static struct PunchView { int16_t number, back; bool mark, arrow; float px; } punch_view;
 static char ready_fp[12];                // Seed ready's fingerprint, kept while that seed is backed up; empty: not worked out
 static bool drawing;                     // Draw words: n-1 words by hand, then coins for the last
 static bool final_flips;                 // the coin screen is collecting the last word's bits
@@ -3548,13 +3548,6 @@ static void punch_draw_cb(lv_event_t *e) {
         ld.p1.x = ex; ld.p1.y = ey; ld.p2.x = ex - 7; ld.p2.y = ey - 2; lv_draw_line(layer, &ld);
         ld.p2.x = ex + 2; ld.p2.y = ey - 7; lv_draw_line(layer, &ld);
     }
-    if (v->keep) {    // from its label to the rim
-        lv_draw_line_dsc_t ld;
-        lv_draw_line_dsc_init(&ld);
-        ld.color = TEXT_3; ld.width = 1;
-        ld.p1.x = cx + px(900); ld.p1.y = cy + px(640); ld.p2.x = cx + px(WASHER_R) + 14; ld.p2.y = cy + px(640) + 4;
-        lv_draw_line(layer, &ld);
-    }
 }
 
 // A white band across the screen with the washer in its middle; punch_view says what is on it.
@@ -3641,20 +3634,6 @@ void ui_punch_prev() {
 static void punch_next_cb(lv_event_t *) { ui_punch_next(); }
 static void punch_prev_cb(lv_event_t *) { ui_punch_prev(); }
 
-// One numbered line of How it works.
-static void punch_step_row(lv_obj_t *scr, int y, const char *k, const char *title, const char *sub) {
-    lv_obj_t *dot = lv_obj_create(scr);
-    lv_obj_remove_style_all(dot);
-    lv_obj_set_size(dot, 22, 22);
-    lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(dot, TEXT, 0);
-    lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
-    lv_obj_set_pos(dot, M, y + 6);
-    lv_obj_center(text(dot, k, &inter_13, lv_color_white()));
-    lv_obj_set_pos(text(scr, title, &inter_15, TEXT, LV_TEXT_ALIGN_LEFT), M + 32, y);
-    lv_obj_set_pos(text(scr, sub, &inter_13, TEXT_3, LV_TEXT_ALIGN_LEFT), M + 32, y + 18);
-}
-
 // Before the first washer, once: what it takes, how a word becomes dots, the
 // 12 o'clock dot (first, and alone at the edge), and the back. The example is
 // the list's last word, never the seed's.
@@ -3684,21 +3663,18 @@ static void build_punch_intro() {
         }
     } else if (punch_step == 1) {
         topbar(scr, "How it works", punch_prev_cb);
-        punch_step_row(scr, BAR + 4, "1", "Every word has a number", "its place in the BIP-39 list");
-        lv_obj_align(punch_chain(scr, "zoo", 2048, ex), LV_ALIGN_TOP_MID, 0, BAR + 44);
-        punch_step_row(scr, BAR + 78, "2", "One digit per quarter", "as dots, clockwise");
+        lv_obj_align(punch_chain(scr, "zoo", 2048, ex), LV_ALIGN_TOP_MID, 0, BAR + 2);
         punch_view.number = 2048; punch_view.mark = true; punch_view.arrow = true;
-        lv_obj_t *b = punch_band(scr, BAR + 120, 80, 2.7f);
-        lv_obj_delete(lv_obj_get_child(b, 0));       // no room for "first" at this size
-        punch_corners(b, 2048, corner, &inter_13);
+        lv_obj_t *b = punch_band(scr, BAR + 34, 150, 5.4f);
+        lv_obj_delete(lv_obj_get_child(b, 0));       // "first" is the next page's; the arrow goes there
+        punch_corners(b, 2048, corner, &mono_22);
+        lv_obj_align(text(scr, "Its number, one digit per quarter", &inter_13, TEXT_2), LV_ALIGN_TOP_MID, 0, BAR + 188);
     } else if (punch_step == 2) {
         topbar(scr, "Start at the top", punch_prev_cb);
-        punch_view.mark = true; punch_view.keep = true;
-        lv_obj_t *b = punch_band(scr, BAR + 4, 112, 4.1f);
-        lv_obj_align(text(b, "edge: only\nthe top dot", &inter_13, TEXT_3, LV_TEXT_ALIGN_LEFT), LV_ALIGN_RIGHT_MID, -4, 30);
-        lv_obj_t *p = para(scr, "Cross on paper, washer on its middle. Punch the top dot first, by the edge: it marks the front. "
-                                "No other dot near the edge.", &inter_13, TEXT_2);
-        lv_obj_align(p, LV_ALIGN_TOP_MID, 0, BAR + 124);
+        punch_view.mark = true;
+        punch_band(scr, BAR + 4, 144, 5.2f);
+        lv_obj_align(para(scr, "Punch the top dot first. It marks the front and 12 o'clock.\nNo other dot near the edge.",
+                          &inter_13, TEXT_2), LV_ALIGN_TOP_MID, 0, BAR + 153);
     } else {
         topbar(scr, "The back", punch_prev_cb);
         punch_view.back = 3;
