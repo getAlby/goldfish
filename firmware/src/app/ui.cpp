@@ -2599,13 +2599,26 @@ static const char *haller_stage_text(haller_stage s) {
 
 // Called by the engine during the reading (at most every 0.1 s, and at each
 // stage): the bar and the stage, drawn at once (the reading holds the timer).
+// Only what changed is set, and the screen is drawn only then: a label set
+// again to the same text would still be redrawn, and a redraw costs SPI time
+// that the reading would wait for.
+static int hl_shown_percent, hl_shown_word;   // as drawn; -1: nothing yet
+static haller_stage hl_shown_stage;
 static void haller_progress_cb(const haller_progress *p, void *) {
     if (!hl_bar) return;
-    lv_bar_set_value(hl_bar, int(p->fraction * 100), LV_ANIM_OFF);
-    lv_label_set_text(hl_stage, haller_stage_text(p->stage));
-    if (p->stage == HALLER_STAGE_WORDS && p->word >= 0) lv_label_set_text_fmt(hl_detail, "Word %d", p->word + 1);
-    else lv_label_set_text(hl_detail, "");
-    lv_refr_now(nullptr);
+    const int percent = int(p->fraction * 100);
+    const int word = p->stage == HALLER_STAGE_WORDS && p->word >= 0 ? p->word : -1;
+    // the stages whose text is the same count as one
+    const bool stage_changed = hl_shown_percent < 0 || haller_stage_text(p->stage) != haller_stage_text(hl_shown_stage);
+    const bool changed = stage_changed || percent != hl_shown_percent || word != hl_shown_word;
+    if (percent != hl_shown_percent) lv_bar_set_value(hl_bar, percent, LV_ANIM_OFF);
+    if (stage_changed) lv_label_set_text(hl_stage, haller_stage_text(p->stage));
+    if (word != hl_shown_word) {
+        if (word >= 0) lv_label_set_text_fmt(hl_detail, "Word %d", word + 1);
+        else lv_label_set_text(hl_detail, "");
+    }
+    hl_shown_percent = percent, hl_shown_word = word, hl_shown_stage = p->stage;
+    if (changed) lv_refr_now(nullptr);
     platform_haller_progress(p);
 }
 
@@ -2627,6 +2640,7 @@ static void build_haller_scene(lv_obj_t *scr) {
     lv_obj_align(hl_bar, LV_ALIGN_TOP_MID, 0, BAR + 118);
     hl_detail = text(scr, "", &inter_13, TEXT_3, LV_TEXT_ALIGN_LEFT);
     lv_obj_align(hl_detail, LV_ALIGN_TOP_LEFT, M, BAR + 132);
+    hl_shown_percent = hl_shown_word = -1;   // the first call draws everything
     lv_obj_t *note = text(scr, "The whole page is read at once.\nYou check every word next.", &inter_13, TEXT_2,
                           LV_TEXT_ALIGN_CENTER);
     lv_obj_set_width(note, CW);
