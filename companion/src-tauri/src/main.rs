@@ -636,7 +636,10 @@ fn sync_holding(handle: &AppHandle, state: &State<Shared>, stop: &std::sync::Arc
                     return Err(e);
                 }
                 Err(e) => return Err(e),
-                Ok(()) => state.lock().unwrap().electrum_slow = None,
+                // batches went through: not too slow for them (one address
+                // at a time going through says nothing about batches)
+                Ok(()) if batch > 1 => state.lock().unwrap().electrum_slow = None,
+                Ok(()) => {}
             }
             return finish_sync(handle, state, stop);
         }
@@ -690,11 +693,12 @@ fn electrum_key(app: &mut App) -> Res<String> {
     Ok(format!("{server} {}", loaded(app)?.0.descriptor))
 }
 
-/// A read that waited past the client's timeout: "Resource temporarily
-/// unavailable" on Linux and macOS, "timed out" on Windows (also inside
-/// the client's "all attempts errored").
+/// A read that waited past the client's timeout, by the OS error code in
+/// its text (also inside the client's "all attempts errored"), since the
+/// words are translated on Windows: EAGAIN (11 on Linux, 35 on macOS),
+/// ETIMEDOUT (110 on Linux, 60 on macOS) and WSAETIMEDOUT (10060).
 fn timed_out(e: &str) -> bool {
-    e.contains("temporarily unavailable") || e.contains("timed out")
+    ["11", "35", "60", "110", "10060"].iter().any(|code| e.contains(&format!("(os error {code})")))
 }
 
 /// The Electrum server kept open, if it's still for this server and wallet.
@@ -1429,6 +1433,16 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn timeouts_are_told_by_their_os_error() {
+        assert!(timed_out("Resource temporarily unavailable (os error 11)"));
+        assert!(timed_out("Made one or multiple attempts, all errored:\n\t- Resource temporarily unavailable (os error 35)\n"));
+        assert!(timed_out("Eine Verbindung konnte nicht hergestellt werden … (os error 10060)"));
+        assert!(!timed_out("Connection reset by peer (os error 104)"));
+        assert!(!timed_out("Not subscribed to the notifications of an address"));
+        assert!(!timed_out("stopped"));
+    }
 
     #[test]
     fn camera_to_open_prefers_a_plugged_in_pick() {
