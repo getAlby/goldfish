@@ -314,12 +314,14 @@
             <label class="radio"><input type="radio" name="set-mode" value="own"><span><b>Other server</b><small>Your node, or a server you trust: Bitcoin Core, Electrum or Esplora.</small></span></label>
           </div>
           <div id="set-own" hidden>
-            <label class="field"><span>Server</span><input id="set-url" spellcheck="false" autocomplete="off" placeholder="bitcoind://127.0.0.1:8332"></label>
-            <details class="card advanced examples" id="set-examples">
-              <summary><span>Examples: Bitcoin Core, Electrum</span><svg class="chev"><use href="#i-down"/></svg></summary>
+            <div class="field">
+              <div class="field-head"><label for="set-url">Server</label><button type="button" id="set-examples-show" class="link" aria-expanded="false" aria-controls="set-examples">Examples</button></div>
+              <input id="set-url" spellcheck="false" autocomplete="off" placeholder="bitcoind://127.0.0.1:8332">
+            </div>
+            <div class="card examples" id="set-examples" hidden>
               <button type="button" data-kind="bitcoind"><span><b>Bitcoin Core</b> over its RPC</span><code></code><small>No login needed on this computer. On another, add <code>user:password@</code> from its <code>bitcoin.conf</code>.</small></button>
               <button type="button" data-kind="electrum"><span><b>Electrum server</b> Fulcrum, Electrs</span><code></code><small>Or <code>tcp://</code> on port 50001.</small></button>
-            </details>
+            </div>
             <div class="card radios">
               <label class="radio"><span><b>Skip this server when sending</b><small>Payments go to peers over Tor instead. Turn on if your node doesn't run over Tor itself: it tells its peers from its own IP address.</small></span><input type="checkbox" id="set-peers" class="switch" role="switch"></label>
             </div>

@@ -938,6 +938,7 @@ function settingsPage(page) {
     $("set-waits").checked = !!server.waits;
     $("set-advanced").open = !!server.decoys || !!server.waits;
     $("set-peers").checked = !!server.peers;
+    showExamples(false);
     invoke("public_host").then((host) => ($("set-public").textContent = `Quickest, but ${host} sees your addresses.`));
     pickSetServer(modeOf(server));
     $("set-ok").hidden = true;
@@ -1136,8 +1137,15 @@ function serverExample(kind) {
     electrum: `ssl://${HOST}:50002`,
   }[kind];
 }
+function showExamples(open) {
+  $("set-examples").hidden = !open;
+  $("set-examples-show").textContent = open ? "Hide examples" : "Examples";
+  $("set-examples-show").setAttribute("aria-expanded", open);
+}
+$("set-examples-show").onclick = () => showExamples($("set-examples").hidden);
 for (const b of $("set-examples").querySelectorAll("button")) {
   b.onclick = () => {
+    showExamples(false);
     const url = serverExample(b.dataset.kind);
     const input = $("set-url");
     input.value = url;
