@@ -667,9 +667,9 @@ def test_typing_screens_turn_on_their_side(dev):
     for letter in "TREZOR":
         dev.key(letter)
     assert field() == "TREZOR_"
-    dev.tap("Hide")
+    dev.tap_icon("EYE")                          # shown: the open eye hides it
     assert field() == "******_"
-    dev.tap("Show")
+    dev.tap_icon("EYE_OFF")                      # hidden: the crossed-out eye shows it again
     dev.tap("Clear")
     assert field() == "_"
     for letter in "TREZOR":

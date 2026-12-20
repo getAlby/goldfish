@@ -1235,7 +1235,7 @@ static void pass_refresh() {
         lv_obj_align(pass_note, n ? LV_ALIGN_RIGHT_MID : LV_ALIGN_LEFT_MID, n ? -44 : 14, 0);
         if (n) lv_obj_remove_flag(pass_clear, LV_OBJ_FLAG_HIDDEN);
         else lv_obj_add_flag(pass_clear, LV_OBJ_FLAG_HIDDEN);
-        lv_label_set_text(lv_obj_get_child(pass_toggle, 0), pass_hidden ? "Show" : "Hide");
+        lv_label_set_text(lv_obj_get_child(pass_toggle, 0), pass_hidden ? ICON_EYE_OFF : ICON_EYE);
         return;
     }
     // Bottom line of the field: what an empty passphrase does, or that it's full.
@@ -1245,7 +1245,7 @@ static void pass_refresh() {
     lv_obj_align(pass_note, n ? LV_ALIGN_BOTTOM_RIGHT : LV_ALIGN_BOTTOM_LEFT, n ? -48 : 0, 0);
     if (n) lv_obj_remove_flag(pass_clear, LV_OBJ_FLAG_HIDDEN);   // beside it, right of the last line
     else lv_obj_add_flag(pass_clear, LV_OBJ_FLAG_HIDDEN);
-    lv_label_set_text(lv_obj_get_child(pass_toggle, 0), pass_hidden ? "Show" : "Hide");
+    lv_label_set_text(lv_obj_get_child(pass_toggle, 0), pass_hidden ? ICON_EYE_OFF : ICON_EYE);
 }
 
 static void pass_set_layer(int layer) {
@@ -1292,7 +1292,7 @@ void ui_passphrase_key(const char *k) {
         if (!n && !wallet_has_passphrase()) { ui_goto(pass_back()); return; }   // nothing to change
         // Every passphrase is valid and gives a wallet, so a typo can't be told
         // from the right one afterwards: the text to check, shown whatever
-        // Show/Hide says, before the key is derived.
+        // the eye says, before the key is derived.
         if (!n) { ask("Remove the passphrase?", "Back to the wallet of the seed alone.", "Remove", pass_apply); return; }
         int o = 0, cols = landscape ? PASS_COLS_TURNED : PASS_COLS;
         for (size_t i = 0; i < n; i++) {
@@ -1332,16 +1332,20 @@ static void pass_toggle_cb(lv_event_t *) {
 static void build_passphrase() {
     lv_obj_t *scr = screen();
     // Turned, there is no height for a title and four lines: the field is one
-    // line in the bar, between the back arrow and Hide.
+    // line in the bar, between the back arrow and the eye.
     lv_obj_t *bar = topbar(scr, landscape ? "" : "Passphrase", pass_from_scan ? to_scan_cb : to_menu_cb);
     lv_obj_set_width(bar, scr_w());
-    lv_obj_align(lv_obj_get_child(bar, 0), LV_ALIGN_LEFT_MID, 50, 2);   // the title: centred, it would run under Hide
+    lv_obj_align(lv_obj_get_child(bar, 0), LV_ALIGN_LEFT_MID, 50, 2);   // the title: centred, it would run under the eye
     turn_button(bar);
-    pass_toggle = quiet_link(bar, "Hide", pass_toggle_cb, nullptr);
-    lv_obj_set_style_pad_hor(pass_toggle, 8, 0);
+    // An eye beside it: open while the passphrase is shown, crossed out while it is hidden.
+    constexpr int FIELD_X = 50, TOGGLE_W = 36;   // FIELD_X: past the back arrow
+    pass_toggle = lv_button_create(bar);
+    lv_obj_remove_style_all(pass_toggle);
+    lv_obj_set_size(pass_toggle, TOGGLE_W, 44);
     lv_obj_align(pass_toggle, LV_ALIGN_RIGHT_MID, -2 - TURN_W, 2);
+    lv_obj_add_event_cb(pass_toggle, pass_toggle_cb, LV_EVENT_CLICKED, nullptr);
+    lv_obj_center(text(pass_toggle, ICON_EYE, &icons_17, TEXT_2));
 
-    constexpr int FIELD_X = 50, TOGGLE_W = 50;   // past the back arrow; "Show", the wider word
     pass_room = scr_w() - FIELD_X - TOGGLE_W - TURN_W - 2 - 2 * 10;
     lv_obj_t *f = landscape ? card(bar, pass_room + 2 * 10, 40) : card(scr, CW, 86);
     lv_obj_set_style_pad_ver(f, landscape ? 0 : 6, 0);
