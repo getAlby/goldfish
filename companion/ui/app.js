@@ -1153,7 +1153,7 @@ function pickSetServer(kind) {
   $("set-own").hidden = kind !== "own";
   for (const b of $("set-examples").querySelectorAll("button")) b.querySelector(":scope > code").textContent = serverExample(b.dataset.kind);
   // a proxy of your own only stands in for Tor
-  $("set-proxy-row").hidden = $("set-tor").checked;
+  $("set-proxy-row").hidden = kind !== "own" || $("set-tor").checked;
   // a public server sends no blocks; waits need Tor or a proxy
   $("set-advanced").hidden = kind === "public";
   $("set-waits").disabled = !viaProxy();
