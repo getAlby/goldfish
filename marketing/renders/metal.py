@@ -33,7 +33,7 @@ BOLT_R, PITCH = 0.4, 0.125           # M8 x 1.25
 HEX_R = 1.3 / math.sqrt(3)           # 13 mm across flats -> corner radius
 STAMP_H, STAMP_D = 0.6, 0.045        # 6 mm letters, stamped ~0.45 mm deep
 STAMP_PITCH = 0.38                   # letter to letter along the arc, as a jig spaces them
-MARK_R, ROW1_R, ROW2_R = 1.11, 0.82, 0.6   # punch dots: the 12 o'clock mark and the two rows, as metal/index.html draws them
+MARK_R, MID_R, ROW1_R, ROW2_R = 1.11, 0.695, 0.795, 0.595   # punch dots: the 12 o'clock mark, mid-ring and the two rows either side, as metal/index.html draws them
 DOT_R, DOT_D = 0.065, 0.05           # a center punch dent: 1.3 mm across, 0.5 mm deep (a slope between smooth()'s two angles, so its rim stays a crisp edge)
 
 # ---------- studio (as render.py) ----------
@@ -169,15 +169,15 @@ def stamp_text(number, word, seed):
 def dot_places(number=None, place=None):
     """Where the punch goes, as (radius, degrees clockwise from 12 o'clock), in
     the layout of metal/index.html. A front: the 12 o'clock mark at the edge,
-    then one quarter per digit of the word's number, five dots in a row and
-    the rest in a second row nearer the hole. A back: the word's place in the
-    seed as that many dots round the ring."""
+    then one quarter per digit of the word's number: up to five dots in one
+    row mid-ring, more in two rows either side of it. A back: the word's place
+    in the seed as that many dots round the middle of the ring."""
     if number is None:
-        return [(ROW1_R, i * 30) for i in range(place)]
+        return [(MID_R, i * 30) for i in range(place)]
     out = [(MARK_R, 0)]
     for q, d in enumerate(number):
         d = int(d); first = min(d, 5); mid = q * 90 + 45
-        out += [(ROW1_R, mid + (i - (first - 1) / 2) * 15) for i in range(first)]
+        out += [(ROW1_R if d > 5 else MID_R, mid + (i - (first - 1) / 2) * 15) for i in range(first)]
         out += [(ROW2_R, mid + (i - (d - first - 1) / 2) * 18) for i in range(d - first)]
     return out
 

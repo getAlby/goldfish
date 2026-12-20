@@ -263,7 +263,7 @@
   // Angles run clockwise from 12 o'clock. data-front="1908" is a word number, data-back="3" its place in the seed;
   // data-guide adds the paper cross and the digits.
   (function () {
-    var R = 12, HOLE = 4.2, MARK = 11.1, ROW1 = 8.2, ROW2 = 6, DOT = 0.55;
+    var R = 12, HOLE = 4.2, MARK = 11.1, MID = 6.95, ROW1 = 7.95, ROW2 = 5.95, DOT = 0.55;
     function at(r, deg) { var a = deg * Math.PI / 180; return [r * Math.sin(a), -r * Math.cos(a)]; }
     function circle(r, deg, cls) { var p = at(r, deg); return '<circle class="' + cls + '" cx="' + p[0].toFixed(2) + '" cy="' + p[1].toFixed(2) + '" r="' + DOT + '"/>'; }
     function row(n, r, mid, step) { var s = ''; for (var i = 0; i < n; i++) s += circle(r, mid + (i - (n - 1) / 2) * step, 'dot'); return s; }
@@ -278,11 +278,11 @@
         if (guide) s += '<text class="note" x="1.4" y="-14.6">12 o\u2019clock</text>';
         front.split('').forEach(function (d, q) {
           var mid = q * 90 + 45, first = Math.min(+d, 5);
-          s += row(first, ROW1, mid, 15) + row(+d - first, ROW2, mid, 18);
+          s += row(first, +d > 5 ? ROW1 : MID, mid, 15) + row(+d - first, ROW2, mid, 18);
           if (guide) s += text(15.6, mid, d);
         });
       } else {
-        s += row(+svg.dataset.back, ROW1, (+svg.dataset.back - 1) * 15, 30);
+        s += row(+svg.dataset.back, MID, (+svg.dataset.back - 1) * 15, 30);
       }
       svg.setAttribute('viewBox', [-v, -v, 2 * v, 2 * v].join(' '));
       svg.setAttribute('role', 'img');
