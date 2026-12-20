@@ -1,0 +1,6 @@
+# SHA-256 of the archives emsdk 4.0.10 downloads on Linux x86_64, with the name
+# it saves each under in emsdk/downloads (where it looks before downloading).
+# emsdk checks no hash; web/emsdk.sh does, against this file. Node's matches
+# nodejs.org's SHASUMS256.txt. After bumping emsdk, update these.
+f4cb75bb036f0d0eddf6b79d9596df1aaab9ddccd6a20bf489be5abe9467e84e  node-v22.16.0-linux-x64.tar.xz  https://storage.googleapis.com/webassembly/emscripten-releases-builds/deps/node-v22.16.0-linux-x64.tar.xz
+0183f887b56c3f8d4b45826cb49856a3324afb66236ad3c13944c0fd2550cbbc  8103ffedfb0c42d231c6af6859a5a1a832260b43-wasm-binaries.tar.xz  https://storage.googleapis.com/webassembly/emscripten-releases-builds/linux/8103ffedfb0c42d231c6af6859a5a1a832260b43/wasm-binaries.tar.xz

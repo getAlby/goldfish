@@ -7,6 +7,9 @@
 #include <string>
 #include <wally_core.h>
 #include <wally_bip39.h>
+#include <wally_address.h>
+#include <wally_bip32.h>
+#include <wally_descriptor.h>
 #include "../../src/app/multisig.h"
 #include "../../src/app/ur.h"
 #include "../../src/app/wallet.h"
@@ -107,7 +110,14 @@ void test_spellings() {
     }
     multisig_clear();
     TEST_ASSERT_EQUAL(MS_OK, load("  " + replace_all(no_checksum(), "h/", "'/") + "\n"));
+    expect_address(MS_ADDR_CHANGE_4, 1, 4);    // After comment lines, as Bitcoin Safe's "Coldcard" export: receive chain only, with its checksum.
+    multisig_clear();
+    TEST_ASSERT_EQUAL(MS_OK, load("# Coldcard descriptor export of wallet: MyWallet\n" + no_checksum()));
     expect_address(MS_ADDR_CHANGE_4, 1, 4);
+    multisig_clear();
+    TEST_ASSERT_EQUAL(MS_UNSUPPORTED, load("# a note\n#\nsh(" + no_checksum() + ")"));
+    TEST_ASSERT_EQUAL(MS_BAD, load("# a note\n" + std::string(MS_DESCRIPTOR).substr(0, 40)));
+    TEST_ASSERT_EQUAL(MS_NOT_DESCRIPTOR, load("# only a comment"));
 }
 
 void test_bad_checksum() {
@@ -131,6 +141,19 @@ void test_unsupported() {
     TEST_ASSERT_EQUAL(MS_UNSUPPORTED, load(replace_all(no_checksum(), "/<0;1>/*", "/*")));
     TEST_ASSERT_EQUAL(MS_BAD, load(replace_all(no_checksum(), "sortedmulti(2,", "sortedmulti(4,")));   // 4 of 3
     TEST_ASSERT_FALSE(multisig_loaded());
+}
+
+// Nesting deeper than wsh(sortedmulti( is refused before libwally recurses
+// into it (#132); a real descriptor still loads.
+void test_too_deep() {
+    std::string s = "wsh(";
+    for (int i = 0; i < 190; i++) s += "sh(";
+    s += "0";
+    for (int i = 0; i < 190; i++) s += ")";
+    TEST_ASSERT_EQUAL(MS_BAD, load(s + ")"));
+    TEST_ASSERT_EQUAL(MS_BAD, load("wsh(sh(" + no_checksum().substr(4) + ")"));   // one level too deep
+    TEST_ASSERT_FALSE(multisig_loaded());
+    TEST_ASSERT_EQUAL(MS_OK, load(MS_DESCRIPTOR));
 }
 
 // Keys without [fingerprint/path]: refused, with their own reason. Ours with
@@ -164,11 +187,45 @@ void test_same_key_twice() {
     TEST_ASSERT_EQUAL(MS_BAD, load(s.substr(0, s.size() - 2) + "," + first + "))"));
 }
 
+// The same key and chain code with other metadata (parent fingerprint, depth or
+// child number) spells a different tpub but is the same key: libwally's parse
+// rejects it, since it compares the derived public keys, not the text.
+void test_same_key_other_metadata() {
+    static const char k2[] = "tpubDEPEYgTj1ddmZqDdpiq5Gjttx3CnNSFppSaUa5eHAUVNMD2FE1ihGA2EMP92mzmSUGJsTAgMhBTACd9xsRDB5K4GKJH8RzbRuFUrmVVLR15";
+    static const char k3[] = "tpubDFQDKbH2mDqNDPNaUVxM6R5mHhzC4u5F6mNnUkCf6gBMbcENMQ1ZGFLZc3QwgdEv2f34wkTvLMG5kD8AZEZRhat1HQDj42eVxQSxbcqxn31";
+    for (int change = 0; change < 3; change++) {
+        // Changed metadata alone is fine: key 3's own twin in its place loads.
+        for (const char *from : {k3, k2}) {
+            struct ext_key k;
+            TEST_ASSERT_EQUAL(WALLY_OK, bip32_key_from_base58(from, &k));
+            if (change == 0) k.parent160[0] ^= 0x01;
+            if (change == 1) k.depth += 1;
+            if (change == 2) k.child_num ^= 0x01;
+            char *twin = nullptr;
+            TEST_ASSERT_EQUAL(WALLY_OK, bip32_key_to_base58(&k, BIP32_FLAG_KEY_PUBLIC, &twin));
+            TEST_ASSERT_TRUE(strcmp(twin, from) != 0);
+            std::string s = replace_all(no_checksum(), k3, twin);
+            wally_free_string(twin);
+            multisig_clear();
+            if (from == k3) {
+                TEST_ASSERT_EQUAL(MS_OK, load(s));
+                continue;
+            }
+            struct wally_descriptor *d = nullptr;
+            TEST_ASSERT_EQUAL(WALLY_EINVAL, wally_descriptor_parse(s.c_str(), nullptr, WALLY_NETWORK_NONE, 0, &d));
+            TEST_ASSERT_EQUAL(MS_BAD, load(s));
+            TEST_ASSERT_FALSE(multisig_loaded());
+        }
+    }
+}
+
 // A descriptor belongs to the seed it was loaded with.
 void test_dropped_with_the_seed() {
     TEST_ASSERT_EQUAL(MS_OK, load(MS_DESCRIPTOR));
+    TEST_ASSERT_FALSE(multisig_other_key());
     TEST_ASSERT_TRUE(wallet_set_passphrase("x"));
     TEST_ASSERT_FALSE(multisig_loaded());
+    TEST_ASSERT_TRUE(multisig_other_key());
     char a[96];
     TEST_ASSERT_EQUAL(0, multisig_address(0, 0, a, sizeof(a)));
     TEST_ASSERT_TRUE(wallet_set_passphrase(""));
@@ -223,6 +280,144 @@ void test_ur_crypto_output_sparrow() {
     multisig_clear();
 }
 
+// ------------------------------------------------------------ setup file
+static const char *const MS_TPUBS[3] = {
+    "tpubDF3QYaRazZ44jHz3jaSPRGCLVYj7D8j4mVVUTCr3CHsfuvoV2Z73eTcvHc8sP3Dj58yEfkG57iBpKTuHv3dNAUcFufCxx26SAbrWque5gts",
+    "tpubDEPEYgTj1ddmZqDdpiq5Gjttx3CnNSFppSaUa5eHAUVNMD2FE1ihGA2EMP92mzmSUGJsTAgMhBTACd9xsRDB5K4GKJH8RzbRuFUrmVVLR15",
+    "tpubDFQDKbH2mDqNDPNaUVxM6R5mHhzC4u5F6mNnUkCf6gBMbcENMQ1ZGFLZc3QwgdEv2f34wkTvLMG5kD8AZEZRhat1HQDj42eVxQSxbcqxn31",
+};
+static const char *const MS_FPS[3] = {"0fb882ff", "03cd0a2b", "0f889044"};
+
+// The wallet as Bitcoin Safe and Coldcard write it.
+static std::string setup_file(const char *policy = "2 of 3", const char *format = "P2WSH") {
+    std::string s = "# Passport Multisig setup file (created by Bitcoin Safe)\n\nName: MyWallet\nPolicy: ";
+    s += policy;
+    s += "\n";
+    if (format) s += std::string("Format: ") + format + "\n";
+    for (int i = 0; i < 3; i++) s += std::string("\nDerivation: m/48'/1'/0'/2'\n") + MS_FPS[i] + ": " + MS_TPUBS[i] + "\n";
+    return s;
+}
+
+// The tpub as a Vpub (SLIP-132).
+static std::string vpub(const char *tpub) {
+    uint8_t ser[BIP32_SERIALIZED_LEN + 4];
+    size_t got = 0;
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_base58_to_bytes(tpub, BASE58_FLAG_CHECKSUM, ser, sizeof(ser), &got));
+    ser[0] = 0x02; ser[1] = 0x57; ser[2] = 0x54; ser[3] = 0x83;
+    char *out = nullptr;
+    TEST_ASSERT_EQUAL(WALLY_OK, wally_base58_from_bytes(ser, BIP32_SERIALIZED_LEN, BASE58_FLAG_CHECKSUM, &out));
+    std::string v = out;
+    wally_free_string(out);
+    TEST_ASSERT_EQUAL('V', v[0]);
+    return v;
+}
+
+void test_setup_file() {
+    TEST_ASSERT_EQUAL(MS_OK, load(setup_file()));
+    TEST_ASSERT_EQUAL(2, multisig_info()->m);
+    TEST_ASSERT_EQUAL(3, multisig_info()->n);
+    TEST_ASSERT_TRUE(multisig_info()->testnet);
+    TEST_ASSERT_EQUAL(0, multisig_info()->ours);
+    expect_address(MS_ADDR_RECEIVE_4, 0, 4);
+    expect_address(MS_ADDR_CHANGE_4, 1, 4);
+}
+
+// Other ways it is written: one Derivation for all keys, M/N, CRLF, h, upper-case labels, Vpub.
+void test_setup_file_spellings() {
+    std::string one = "Name: x\r\nPOLICY: 2/3\r\nformat: p2wsh\r\nDerivation: m/48h/1h/0h/2h\r\n";
+    for (int i = 0; i < 3; i++) one += std::string(MS_FPS[i]) + ": " + MS_TPUBS[i] + "\r\n";
+    TEST_ASSERT_EQUAL(MS_OK, load(one));
+    expect_address(MS_ADDR_CHANGE_4, 1, 4);
+    multisig_clear();
+    std::string s = setup_file();
+    for (const char *t : MS_TPUBS) s = replace_all(s, t, vpub(t));
+    TEST_ASSERT_EQUAL(MS_OK, load(replace_all(s, "0fb882ff", "0FB882FF")));
+    TEST_ASSERT_TRUE(multisig_info()->testnet);
+    expect_address(MS_ADDR_RECEIVE_4, 0, 4);
+}
+
+void test_setup_file_refused() {
+    TEST_ASSERT_EQUAL(MS_NOT_P2WSH, load(setup_file("2 of 3", "P2SH")));
+    TEST_ASSERT_EQUAL(MS_NOT_P2WSH, load(setup_file("2 of 3", "P2SH-P2WSH")));
+    TEST_ASSERT_EQUAL(MS_NOT_P2WSH, load(setup_file("2 of 3", nullptr)));    // Coldcard reads that as P2SH
+    TEST_ASSERT_EQUAL(MS_BAD, load(setup_file("2 of 4")));
+    TEST_ASSERT_EQUAL(MS_BAD, load(setup_file("4 of 3")));
+    TEST_ASSERT_EQUAL(MS_BAD, load(setup_file("two of three")));
+    TEST_ASSERT_EQUAL(MS_BAD, load(setup_file("99999999999 of 3")));
+    TEST_ASSERT_EQUAL(MS_BAD, load(setup_file("2 of 3 of 4")));
+    TEST_ASSERT_EQUAL(MS_UNSUPPORTED, load(setup_file("2 of 16")));
+    TEST_ASSERT_EQUAL(MS_BAD, load(setup_file() + "a note without a label\n"));   // still a setup file, so it says so
+    TEST_ASSERT_EQUAL(MS_BAD, load(setup_file() + "Policy: 2 of 3\n"));            // twice, even the same
+    TEST_ASSERT_EQUAL(MS_BAD, load(replace_all(setup_file(), "Format: P2WSH\n", "Format: P2SH\nFormat: P2WSH\n")));
+    TEST_ASSERT_EQUAL(MS_UNSUPPORTED, load(setup_file() + "Sorted: no\n"));          // a line it doesn't know
+    TEST_ASSERT_EQUAL(MS_NOT_DESCRIPTOR, load("bitcoin:tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl\nlabel: x"));
+    TEST_ASSERT_EQUAL(MS_BAD, load(replace_all(setup_file(), "m/48'/1'", "48'/1'")));
+    TEST_ASSERT_EQUAL(MS_BAD, load(replace_all(setup_file(), MS_TPUBS[1], "tpubbroken")));
+    TEST_ASSERT_EQUAL(MS_NO_ORIGIN, load(replace_all(setup_file(), "Derivation: m/48'/1'/0'/2'\n", "")));
+    TEST_ASSERT_EQUAL(MS_NOT_OURS, load(replace_all(setup_file(), "0fb882ff", "0fb882fe")));
+    TEST_ASSERT_EQUAL(MS_NOT_DESCRIPTOR, load("Name: a note\nnothing else"));
+    TEST_ASSERT_EQUAL(MS_NOT_DESCRIPTOR, load("bitcoin:tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl"));
+    TEST_ASSERT_FALSE(multisig_loaded());
+}
+
+// The largest wallet, 15 keys, each with its own Derivation line and a long name,
+// as Bitcoin Safe writes it: fits the text buffer. Our seed's keys at 15 accounts.
+void test_setup_file_15_keys() {
+    std::string s = "#  Multisig setup file (created by Bitcoin Safe)\n#\nName: " + std::string(40, 'w') +
+                    "\nPolicy: 8 of 15\nFormat: P2WSH\n\n";
+    for (uint32_t i = 0; i < 15; i++) {
+        uint32_t path[4] = {BIP32_INITIAL_HARDENED_CHILD | 48, BIP32_INITIAL_HARDENED_CHILD | 1,
+                            BIP32_INITIAL_HARDENED_CHILD | i, BIP32_INITIAL_HARDENED_CHILD | 2};
+        struct ext_key k;
+        char *xpub = nullptr;
+        TEST_ASSERT_EQUAL(WALLY_OK, bip32_key_from_parent_path(wallet_root(), path, 4, BIP32_FLAG_KEY_PUBLIC, &k));
+        TEST_ASSERT_EQUAL(WALLY_OK, bip32_key_to_base58(&k, BIP32_FLAG_KEY_PUBLIC, &xpub));
+        char line[200];
+        snprintf(line, sizeof(line), "Derivation: m/48h/1h/%uh/2h\n0fb882ff: %s%s", unsigned(i), xpub, i < 14 ? "\n" : "");
+        s += line;
+        wally_free_string(xpub);
+    }
+    TEST_ASSERT_GREATER_THAN(2300, s.size());
+    TEST_ASSERT_EQUAL(MS_OK, load(s));
+    TEST_ASSERT_EQUAL(8, multisig_info()->m);
+    TEST_ASSERT_EQUAL(15, multisig_info()->n);
+}
+
+// One wallet at a time: with replace = false a loaded wallet stays, whatever is scanned.
+void test_no_replace() {
+    TEST_ASSERT_EQUAL(MS_OK, multisig_load(MS_DESCRIPTOR, strlen(MS_DESCRIPTOR), false));   // nothing loaded yet
+    std::string same = replace_all(no_checksum(), "<0;1>", "0");                             // another spelling
+    TEST_ASSERT_EQUAL(MS_SAME, multisig_load(same.c_str(), same.size(), false));
+    std::string other = replace_all(no_checksum(), "sortedmulti(2,", "sortedmulti(1,");      // a 1-of-3
+    TEST_ASSERT_EQUAL(MS_IN_USE, multisig_load(other.c_str(), other.size(), false));
+    TEST_ASSERT_EQUAL(2, multisig_info()->m);                                                // kept
+    std::string theirs = replace_all(no_checksum(), "0fb882ff", "0fb882fe");                 // not ours: says so first
+    TEST_ASSERT_EQUAL(MS_NOT_OURS, multisig_load(theirs.c_str(), theirs.size(), false));
+    TEST_ASSERT_EQUAL(MS_OK, load(other));                                                   // replace = true, as before
+    TEST_ASSERT_EQUAL(1, multisig_info()->m);
+    // Held for another key (another cosigner here, as for another passphrase): kept too.
+    load_seed(MS_MNEMONIC_2);
+    TEST_ASSERT_TRUE(multisig_other_key());
+    TEST_ASSERT_EQUAL(MS_IN_USE, multisig_load(MS_DESCRIPTOR, strlen(MS_DESCRIPTOR), false));
+    TEST_ASSERT_TRUE(multisig_other_key());
+    load_seed(MS_MNEMONIC);
+    TEST_ASSERT_EQUAL(1, multisig_info()->m);                                                // the 1-of-3 is back
+}
+
+// Our key in the wallet: the one at the descriptor's path, as Connect wallet's multisig key.
+void test_export_key() {
+    char out[200], want[200];
+    TEST_ASSERT_EQUAL(0, multisig_export_key(out, sizeof(out)));   // no wallet
+    TEST_ASSERT_EQUAL(MS_OK, load(MS_DESCRIPTOR));
+    TEST_ASSERT_GREATER_THAN(0, multisig_export_key(out, sizeof(out)));
+    wallet_set_testnet(true);
+    wallet_export_xpub(want, sizeof(want), true);
+    wallet_set_testnet(false);
+    TEST_ASSERT_EQUAL_STRING(want, out);
+    TEST_ASSERT_EQUAL_STRING_LEN("[0fb882ff/48h/1h/0h/2h]Vpub", out, 27);
+    TEST_ASSERT_EQUAL(0, multisig_export_key(out, 40));            // doesn't fit: nothing
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_load);
@@ -233,12 +428,20 @@ int main() {
     RUN_TEST(test_bad_checksum);
     RUN_TEST(test_not_descriptor);
     RUN_TEST(test_unsupported);
+    RUN_TEST(test_too_deep);
     RUN_TEST(test_no_origin);
     RUN_TEST(test_not_ours);
     RUN_TEST(test_our_fingerprint_on_another_key);
     RUN_TEST(test_same_key_twice);
+    RUN_TEST(test_same_key_other_metadata);
     RUN_TEST(test_dropped_with_the_seed);
     RUN_TEST(test_ur_crypto_output);
     RUN_TEST(test_ur_crypto_output_sparrow);
+    RUN_TEST(test_setup_file);
+    RUN_TEST(test_setup_file_spellings);
+    RUN_TEST(test_setup_file_refused);
+    RUN_TEST(test_setup_file_15_keys);
+    RUN_TEST(test_no_replace);
+    RUN_TEST(test_export_key);
     return UNITY_END();
 }

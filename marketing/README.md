@@ -2,18 +2,22 @@
 
 ## Brand
 
-**Goldfish**, tagline **Sign and forget.** The mark is a fish built from QR
+**Goldfish**, tagline **Less to trust.** (the signer's home screen still says
+"Sign and forget.", how it works rather than why to pick it). The mark is a fish built from QR
 modules on a 9 × 5 grid, with a QR finder pattern for an eye. The SVGs in
 `mascot/` are the source of truth; don't redraw it:
 
 - `goldfish-mark.svg`: orange fish, ink eye, for light grounds (the device
   logo is rasterized from it with `firmware/src/app/images/svg2c.py`)
 - `goldfish-icon.svg` / `goldfish-icon-dark.svg`: app tiles on orange and on ink
+- `goldfish-lockup.svg` / `goldfish-lockup-dark.svg`: the mark and the name on one line, for
+  light and for dark grounds; the name is outlines, in the site header's proportions.
+  `goldfish-lockup-white.png` and `-ink.png` are the same on a ground with padding, for
+  places that take no SVG. `make_lockup.py` makes all four
 
 Colours: fish orange `#FF7A2F` (the mark and the orange case), orange text `#C2501A`, ink
 `#14222B`, grey text `#5A6B75`, paper `#EDF2F4`, border `#D9E2E6`, white.
-Case colours: orange (`#EE8B57` on the site, the fish orange `#FF7A2F` as it looks
-in the renders, which start from `#FF7A2F`), black `#303030`, blue `#0A7ED0`, white
+Case colours: orange `#FF7A2F` (the fish orange), black `#303030`, blue `#0A7ED0`, white
 `#DAD7D0`, defined once in `landing/brand.css` for the site; the renders use the same four.
 The eye must contrast with both the body and the ground. Type: Rethink Sans
 for headings, Inter for device text, JetBrains Mono for numbers. The wordmark
@@ -79,6 +83,8 @@ ONLY=a SAMPLES=64 PCT=50 blender -b -P marketing/renders/scenes.py
 | `out/11_flatlay.png` | Flat lay on slate: wallet menu, written word card, cable |
 | `out/12_backup_closeup.png` | Seed loaded, next to the word card it was scanned from |
 | `out/13_backup_copy.png` | Writing a new seed's words onto the word card |
+| `out/16_kit.png` | The complete kit, flat lay for `/parts/` (`parts/img/16_kit.jpg`): board, case from the back, camera, coiled 1 m cable, die, blank word cards, sticker |
+| `out/parts_board.png`, `out/parts_cable.png`, `out/parts_case.png` | The three parts on `/parts/` (`parts/img/part_*.jpg`), in the kit's light |
 
 `renders/metal.py` renders the steel backup for the `/metal/` page
 (`out/15_metal_stack.png`): the device showing the words, nine stamped M8
@@ -112,9 +118,9 @@ The laptop shows a generic wallet window (`renders/assets/laptop_screen.png`,
 drawn for these renders), not any real app's interface. The word cards
 (`renders/assets/word_card*.png`, drawn by `make_word_card.py` in one of the
 handwriting fonts `firmware/handwriting` trains on) are the real wallet word
-card from `cards/`: `word_card.png` holds SeedSigner's public height demise
-test seed, the seed the screens show after the scan clip (fingerprint
-`8b21 8e81`); `word_card_partial.png` has the first four words of the New seed
+card from `cards/`: `word_card.png` holds the project's demo seed "happy gold
+fish swim round glass tank sign forget hello again satoshi", the seed the
+screens show after the scan clip (fingerprint `963e e9d9`); `word_card_partial.png` has the first four words of the New seed
 screen's seed, half written down. Shared device code lives in
 `renders/device.py`.
 
@@ -123,6 +129,10 @@ colours, not tested prints. Screens show example
 data from SeedSigner's public test vectors; the transaction is SeedSigner's
 test transaction redone on mainnet (`firmware/sim/make_mainnet_psbt.py`), with a
 made-up coin.
+
+## Link previews
+
+Each site page has `og:` and `twitter:` tags pointing at its own 1200×630 card in `landing/img/social/` (served at `/img/social/`). `social/card.html` lays out one card per page (title, one line, and the picture that page is about: its own photo, drawing, real screens or a render); `social/make.sh` screenshots them all with headless Chrome. Rerun it after changing a page's title, a picture it uses, or the cards' layout in `cards/index.html` (the Backup cards card copies the real wallet-size cards from there). A new page gets an entry in `card.html`'s `PAGES`, in `make.sh`'s list, and the same tags in its `<head>`.
 
 ## Copy guidelines
 

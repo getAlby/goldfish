@@ -27,7 +27,7 @@ os.makedirs(OUT, exist_ok=True)
 ZB, ZT = -1.80, 0.0                # case bottom / top of the glass (cm)
 GW, GH, GR, GT, GE = 3.71, 5.87, 0.26, 0.11, 0.10  # cover glass on the case rim, top edge radius
 SW, SH, SCY = 3.10, 4.12, 0.139    # active display (240x320), centre y
-CAMY, LENSZ = 0.48, -1.505         # lens centre y, front of the lens
+CAMY, LENSZ = 0.48, -1.592         # lens centre y, front of the lens
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -148,10 +148,12 @@ def device(name, body_color, screen, loc, rot):
     disp.data.materials.append(screen_mat(screen))
     # USB-C receptacle seen through the cutout
     usb_receptacle(name, root)
-    # camera lens in the back
-    bpy.ops.mesh.primitive_cylinder_add(radius=0.3, depth=0.12, vertices=96, location=(0, CAMY, LENSZ + 0.12))
+    # camera lens in the back: an open barrel whose front is the lens front, the glass dome level with it
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.3, depth=0.12, vertices=96, end_fill_type='NOTHING', location=(0, CAMY, LENSZ + 0.06))
     barrel = bpy.context.object; barrel.parent = root; barrel.data.materials.append(m_dark)
     bpy.ops.object.shade_smooth()
+    bpy.ops.mesh.primitive_circle_add(radius=0.3, vertices=96, fill_type='NGON', location=(0, CAMY, LENSZ + 0.115))
+    back = bpy.context.object; back.parent = root; back.data.materials.append(m_dark)
     bpy.ops.mesh.primitive_uv_sphere_add(radius=0.2, segments=64, ring_count=32, location=(0, CAMY, LENSZ + 0.06))
     lens = bpy.context.object; lens.scale = (1, 1, 0.3); lens.parent = root
     lens.data.materials.append(m_lens); bpy.ops.object.shade_smooth()
@@ -191,16 +193,15 @@ scene.cycles.samples = int(os.environ.get("SAMPLES", 256))
 scene.cycles.use_denoising = True
 scene.render.resolution_x, scene.render.resolution_y = 1600, 1200
 scene.render.resolution_percentage = int(os.environ.get("PCT", 100))
-scene.view_settings.view_transform = 'AgX'
-scene.view_settings.look = 'AgX - Medium High Contrast'
+scene.view_settings.view_transform = 'Standard'   # AgX washes the case colours out
 
 
-# Case colours: the hex values live in landing/brand.css; these are linear. Blue is
-# boosted to keep its saturation under AgX; the others are the plain conversion.
+# Case colours: the hex values live in landing/brand.css; these are their plain linear
+# conversions.
 GRAPHITE = (0.03, 0.03, 0.028, 1)   # #303030
-SIGNAL = (1.0, 0.195, 0.028, 1)   # #FF7A2F, plain linear: AgX softens it, on purpose
+SIGNAL = (1.0, 0.195, 0.028, 1)   # #FF7A2F
 BONE = (0.70, 0.68, 0.63, 1)   # #DAD7D0
-BLUE = (0.001, 0.118, 0.735, 1)   # #0A7ED0, sampled from a printed case; boosted, still softer under AgX
+BLUE = (0.003, 0.209, 0.631, 1)   # #0A7ED0, sampled from a printed case
 UP = -ZB + 0.001       # face up, back on the floor
 DOWN = ZT + 0.001      # face down, glass on the floor
 

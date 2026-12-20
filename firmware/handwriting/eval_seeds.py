@@ -7,8 +7,11 @@ The seed is a labels.json entry's "seed", or else its labelled words in
 order, when there are 12 or 24 of them and they make a valid seed (photos of
 several seeds, part of one, or made-up words are left out).
 
+Pages go through the board's steps, framed as in eval_pages.py (--margin);
+--side N shrinks the whole photo instead (page_cli).
+
 Usage (from firmware/, after handwriting/build.sh):
-  uv run --with embit python handwriting/eval_seeds.py <dir> [<dir> ...] [--side 1000] [--show]
+  uv run --with embit python handwriting/eval_seeds.py <dir> [<dir> ...] [--margin 0.1 | --side N] [--show]
 """
 import argparse
 import json
@@ -19,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from embit import bip39
 from embit.wordlists.bip39 import WORDLIST
 
-CLI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out", "page_cli")
+from eval_pages import BOARD_CLI, CLI, framing
 
 
 def full(w):
@@ -44,17 +47,23 @@ def seed_of(e):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("dirs", nargs="+")
-    ap.add_argument("--side", type=int, default=1000)
+    ap.add_argument("--margin", type=float, default=0.1, help="room around the words, per side, of their extent")
+    ap.add_argument("--side", type=int, help="not the board's path: the whole photo shrunk to this longer side (page_cli)")
     ap.add_argument("--jobs", type=int, default=max(1, os.cpu_count() // 3))
     ap.add_argument("--show", action="store_true")
     args = ap.parse_args()
     for d in args.dirs:
-        pages = [(os.path.join(d, e["file"]), s) for e in json.load(open(os.path.join(d, "labels.json")))
-                 for s in [seed_of(e)] if s]
-        files = [f for f, _ in pages]
-        chunks = [files[i::args.jobs] for i in range(args.jobs) if files[i::args.jobs]]
-        run = lambda c: subprocess.run(["nice", "-n", "19", CLI, str(args.side)] + c, capture_output=True,
-                                       text=True, check=True).stdout
+        entries = [(e, s) for e in json.load(open(os.path.join(d, "labels.json"))) for s in [seed_of(e)] if s]
+        pages = [(os.path.join(d, e["file"]), s) for e, s in entries]
+        if args.side:
+            jobs = [f for f, _ in pages]
+            run = lambda c: subprocess.run(["nice", "-n", "19", CLI, str(args.side)] + c, capture_output=True,
+                                           text=True, check=True).stdout
+        else:
+            jobs = [[f] + [str(v) for v in framing(e, args.margin)] for (e, _), (f, _) in zip(entries, pages)]
+            run = lambda c: subprocess.run(["nice", "-n", "19", BOARD_CLI] + sum(c, []), capture_output=True,
+                                           text=True, check=True).stdout
+        chunks = [jobs[i::args.jobs] for i in range(args.jobs) if jobs[i::args.jobs]]
         with ThreadPoolExecutor(max(1, len(chunks))) as pool:
             out = "".join(pool.map(run, chunks))
         results = {json.loads(l)["file"]: json.loads(l) for l in out.splitlines()}

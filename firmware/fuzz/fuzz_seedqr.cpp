@@ -8,8 +8,11 @@
 #include "fuzz_check.h"
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
+    if (!size) return 0;
+    bool byte_mode = data[0] & 1;   // the first byte picks the QR's mode
+    data++, size--;
     SeedEntropy e;
-    SeedQrResult r = seedqr_decode(data, size, &e);
+    SeedQrResult r = seedqr_decode(data, size, byte_mode, &e);
     if (r != SEEDQR_OK) {
         static const SeedEntropy zero = {};
         FUZZ_CHECK(memcmp(&e, &zero, sizeof(e)) == 0);   // nothing half-decoded left behind
@@ -19,6 +22,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     bool digits = (size == 48 || size == 96);
     for (size_t i = 0; digits && i < size; i++) digits = data[i] >= '0' && data[i] <= '9';
     if (!digits) {
+        FUZZ_CHECK(byte_mode);   // Compact only from a byte-mode QR
         FUZZ_CHECK(size == e.len && memcmp(data, e.bytes, e.len) == 0);
         return 0;
     }

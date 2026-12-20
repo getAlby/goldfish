@@ -1,7 +1,6 @@
-"""Back up: the ways to copy a seed off the signer, from Wallet options for
-the loaded seed and from Seed ready for one just made. SeedQR is the card
-flow with its optional check; Word numbers is each word's place in the BIP-39
-list.
+"""Back up: the ways to copy the loaded seed off the signer, from Wallet
+options. SeedQR is the card flow with its optional check; Word numbers is each
+word's place in the BIP-39 list.
 
 All seeds here are public test seeds. Never real funds.
 """
@@ -23,28 +22,12 @@ def shown_numbers(dev):
     return [t for t in dev.texts() if len(t) == 4 and t.isdigit()]
 
 
-def new_seed_ready(dev):
-    """A new seed from dice, written down, on Seed ready. Returns its words."""
-    dev.tap("Create new seed")
-    dev.tap("Dice rolls")
-    for roll in "63124551326645213355162443316625514432216653411526":
-        dev.tap_icon("DICE_" + roll)
-    dev.tap("I understand")
-    texts = dev.texts()
-    words = [texts[i + 1] for i, t in enumerate(texts) if t.isdigit()]
-    for _ in range(3):
-        dev.scroll_down()
-        dev.wait(500)
-    dev.tap("Written down")
-    assert "Seed ready" in dev.text() and len(words) == 12
-    return words
-
-
 def test_seedqr_card_is_copied_and_checked(dev):
     """Back up, SeedQR: the SeedQR on the signer's screen, copied square by
     square onto a card, passes the card check. A wrong card doesn't."""
     load_by_words(dev, MNEMONIC)
     dev.tap("Wallet options")
+    dev.scroll_down()
     dev.tap("Back up")
     assert dev.screen == "BACKUP_OPTIONS"
     dev.tap("SeedQR")
@@ -72,6 +55,7 @@ def test_backup_as_word_numbers(dev):
     Cancel on the warning and Back go to the Back up menu."""
     load_by_words(dev, MNEMONIC)
     dev.tap("Wallet options")
+    dev.scroll_down()
     dev.tap("Back up")
     dev.tap("Word numbers")
     assert dev.screen == "BACKUP_WARNING" and "these numbers" in dev.text()
@@ -91,47 +75,3 @@ def test_backup_as_word_numbers(dev):
     dev.tap("I understand")
     dev.tap("Done")
     assert dev.screen == "WALLET_OPTIONS"
-
-
-def test_new_seed_backs_up_from_seed_ready(dev):
-    """Seed ready has the same Back up menu, for the seed just made. It isn't
-    loaded: Cancel, Back and Done all come back to Seed ready with the same
-    fingerprint, and Done there still forgets it."""
-    words = new_seed_ready(dev)
-    fingerprint = Seed(" ".join(words)).fingerprint
-    assert fingerprint_on_screen(dev) == fingerprint
-    dev.tap("Back up")
-    assert dev.screen == "BACKUP_OPTIONS"
-    dev.tap("Word numbers")
-    dev.tap("Cancel")
-    assert dev.screen == "BACKUP_OPTIONS"
-    dev.tap("Word numbers")
-    dev.tap("I understand")
-    assert shown_numbers(dev) == numbers(words), dev.text()
-    dev.tap("Done")
-    assert "Seed ready" in dev.text() and fingerprint_on_screen(dev) == fingerprint
-    dev.tap("Back up")
-    dev.back()
-    assert "Seed ready" in dev.text()
-    dev.tap("Done")
-    assert dev.screen == "HOME"                  # a new seed is never loaded by itself
-
-
-def test_new_seed_card_check_returns_to_seed_ready(dev):
-    """The SeedQR card of a seed just made, checked: back to Seed ready, since
-    there is no wallet to go to."""
-    words = new_seed_ready(dev)
-    dev.tap("Back up")
-    dev.tap("SeedQR")
-    dev.tap("I understand")
-    card = dev.read_qr(raw=True)
-    assert card == seedqr(" ".join(words), compact=True)
-    dev.tap("Start copying")
-    while "Check card" not in dev.texts():
-        dev.tap("Next")
-    dev.tap("Check card")
-    dev.scan(seedqr(STRANGER.mnemonic, compact=True))
-    assert dev.screen == "BACKUP_SCAN"
-    dev.scan(card)
-    assert "Seed ready" in dev.text()
-    assert fingerprint_on_screen(dev) == Seed(" ".join(words)).fingerprint

@@ -9,3 +9,16 @@ updates:
     groups:
       actions:
         patterns: ['*']
+  # The hash-locked Python packages CI and the site install (.github/requirements)
+  - package-ecosystem: pip
+    directory: /.github/requirements
+    schedule:
+      interval: monthly
+    groups:
+      python:
+        patterns: ['*']
+  # The base image of the reproducible build (firmware/Dockerfile), pinned by digest
+  - package-ecosystem: docker
+    directory: /firmware
+    schedule:
+      interval: monthly

@@ -4,7 +4,7 @@
 // Reads one handwritten BIP-39 word from a strip: one row of a straightened
 // photo of a backup, WR_H x WR_W grayscale, the word's letters filling about
 // two thirds of the height, an optional row number in front ("7", "7.", "7)").
-// Capitals, lowercase or mixed. Experimental.
+// Capitals, lowercase or mixed.
 //
 // A small convolutional network (word_model.h, trained by
 // handwriting/train_words.py, exported by handwriting/export_words.py) gives,
