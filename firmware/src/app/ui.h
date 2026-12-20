@@ -40,6 +40,8 @@
 //   Wallet options (or Seed ready) -> Back up -> SeedQR -> a QR card: whole SeedQR, each block,
 //        optional card check
 //        -> Word numbers -> each word's place in the BIP-39 list (1 to 2048), for metal
+//        -> Hole punch -> You need | How it works | Start at the top | The back
+//           -> each washer's front (the word's number as dots), then its back (the word's place)
 //   Home -> tap the version -> Update firmware? -> Restart: the board's ROM
 //        bootloader, a USB drive for firmware.uf2 (only with no seed loaded)
 //   Wallet options -> Child seed (BIP-85): child number -> Child #n (its fingerprint)
@@ -77,6 +79,8 @@ enum UiScreen {
     UI_BACKUP_SCAN,      // scan the hand-made card; must hold the same seed
     UI_BACKUP_OPTIONS,   // Back up: SeedQR | Word numbers
     UI_BACKUP_NUMBERS,   // each word's place in the BIP-39 list, 1 to 2048
+    UI_BACKUP_PUNCH_INTRO, // hole punch: what it takes and how it works, four pages
+    UI_BACKUP_PUNCH,     // hole punch: one side of one washer, as dots
     UI_SEED_READY,       // end of New seed: fingerprint, Use it or Enter words (a child: Use it or Done)
     UI_CHILD_INDEX,      // BIP-85 child seed: child number keypad, 12 words
     UI_CHILD_READY,      // the child's fingerprint: Use it, or Export
@@ -120,6 +124,9 @@ void ui_seed_entry(UiScreen method, int words, bool draw = false);
 void ui_backup_options();      // Wallet options -> Back up
 void ui_backup_loaded();       // Back up -> SeedQR
 void ui_backup_numbers();      // Back up -> Word numbers
+void ui_backup_punch();        // Back up -> Hole punch
+void ui_punch_next();          // hole punch: the next page, side or washer; after the last, out
+void ui_punch_prev();          // hole punch: one back
 void ui_entropy_input(char c); // a dice key ('1'..'6') or coin key ('1' heads, '0' tails)
 void ui_entropy_accept();      // "I really rolled these" on the made-up warning
 void ui_entropy_restart();     // "Start over" there

@@ -15,6 +15,7 @@
 #include "page_reader.h"
 #include "psbt_review.h"
 #include "seed_create.h"
+#include "washer.h"
 #include "entropy_check.h"
 #include "qrscan.h"
 #include "seedqr.h"
@@ -1672,7 +1673,12 @@ static uint8_t qr_buf[qrcodegen_BUFFER_LEN_FOR_VERSION(2)];   // the pending see
 static int qr_n;                         // modules per side, 0: none
 static int block_i;
 static bool backup_existing;             // backing up the loaded seed, not a new one
-static int backup_kind;                  // what the warning leads to: 0 the words, 1 the QR card, 2 word numbers
+static int backup_kind;                  // what the warning leads to: 0 the words, 1 the QR card, 2 word numbers, 3 hole punch
+static int punch_step, punch_i;          // hole punch: which page before the washers, which washer
+static bool punch_back;                  // its back, after its front
+// What a washer drawing shows, read when it is drawn. number: the front, with the
+// 12 o'clock dot; 0 with mark: that dot alone; back: that many dots.
+static struct PunchView { int16_t number, back; bool mark, arrow, keep; float px; } punch_view;
 static char ready_fp[12];                // Seed ready's fingerprint, kept while that seed is backed up; empty: not worked out
 static bool drawing;                     // Draw words: n-1 words by hand, then coins for the last
 static bool final_flips;                 // the coin screen is collecting the last word's bits
@@ -1790,6 +1796,9 @@ static void new_seed_wipe() {
     entropy_n = word_n = word_have = qr_n = block_i = 0;
     backup_existing = drawing = final_flips = child_seed = child_out = child_compact = false;
     backup_kind = 0;
+    punch_step = punch_i = 0;
+    punch_back = false;
+    secure_zero(&punch_view, sizeof(punch_view));
     ready_fp[0] = 0;
     backup_cancel = UI_NEW_SEED;
 }
@@ -1827,6 +1836,8 @@ static void backup_options_cb(lv_event_t *) { ui_backup_options(); }
 static void backup_start(int kind) {
     if (!pending.len) return;
     backup_kind = kind;
+    punch_step = punch_i = 0;
+    punch_back = false;
     ui_goto(UI_BACKUP_WARNING);
 }
 void ui_backup_loaded() {
@@ -1835,8 +1846,12 @@ void ui_backup_loaded() {
 void ui_backup_numbers() {
     if (backup_take_loaded()) backup_start(2);
 }
+void ui_backup_punch() {
+    if (backup_take_loaded()) backup_start(3);
+}
 static void backup_existing_cb(lv_event_t *) { backup_start(1); }
 static void backup_numbers_cb(lv_event_t *) { backup_start(2); }
+static void backup_punch_cb(lv_event_t *) { backup_start(3); }
 // Leaving a backup: back to where the Back up menu was opened from.
 static void backup_exit_cb(lv_event_t *) { ui_goto(backup_existing ? UI_WALLET_OPTIONS : UI_SEED_READY); }
 
@@ -3025,6 +3040,7 @@ static void build_backup_warning() {
     lv_obj_align(icon_badge(scr, ICON_WARNING, AMBER, AMBER_DIM, 64), LV_ALIGN_TOP_MID, 0, 36);
     lv_obj_align(text(scr, child_out ? "Keep it private" : "Keep it offline", &rethink_24, TEXT), LV_ALIGN_TOP_MID, 0, 118);
     lv_obj_align(para(scr, child_out ? "Anyone with this QR can take the child's bitcoin.\nScan it only with the wallet you'll use."
+                           : backup_kind == 3 ? "Anyone with these dots can take your bitcoin.\nNever photograph them or draw them anywhere else."
                            : backup_kind == 2 ? "Anyone with these numbers can take your bitcoin.\nNever photograph them or type them anywhere else."
                            : backup_kind == 1 ? "Anyone with this QR can take your bitcoin.\nNever photograph it or scan it anywhere else."
                                               : "Anyone with these words can take your bitcoin.\nNever photograph them or type them anywhere else."),
@@ -3036,7 +3052,8 @@ static void build_backup_warning() {
                 : backup_kind ? btn_ghost(scr, "Cancel", go_cb, GO(UI_BACKUP_OPTIONS), TEXT)
                               : btn_ghost(scr, "Discard", backup_cancel_cb, nullptr, TEXT),
                 btn_primary(scr, "I understand", go_cb,
-                            GO(child_out ? UI_CHILD_QR : backup_kind == 2 ? UI_BACKUP_NUMBERS : backup_kind == 1 ? UI_BACKUP_QR : UI_BACKUP_WORDS)));
+                            GO(child_out ? UI_CHILD_QR : backup_kind == 3 ? UI_BACKUP_PUNCH_INTRO : backup_kind == 2 ? UI_BACKUP_NUMBERS
+                               : backup_kind == 1 ? UI_BACKUP_QR : UI_BACKUP_WORDS)));
     show(scr);
 }
 
@@ -3322,8 +3339,9 @@ static void build_backup_options() {
     const Row rows[] = {
         {ICON_QR, "SeedQR", "Copy it onto a card", backup_existing_cb},
         {ICON_KEY, "Word numbers", "For a metal backup", backup_numbers_cb},
+        {ICON_COINS, "Hole punch", "Dots in steel washers", backup_punch_cb},
     };
-    const int n = 2;
+    const int n = 3;
     lv_obj_t *c = card(scr, CW, n * RH + n - 1);
     lv_obj_set_style_pad_all(c, 0, 0);
     lv_obj_set_style_clip_corner(c, true, 0);
@@ -3367,6 +3385,257 @@ static void build_backup_numbers() {
     }
     secure_zero(idx, sizeof(idx));
     place_bottom(btn_primary(scr, "Done", backup_exit_cb));
+    show(scr);
+}
+
+// ---------------------------------------------------------------- hole punch
+// Back up -> Hole punch: the seed as center punch dots in steel washers, one
+// washer per word (washer.h has the layout). A few pages first say what it
+// takes and how it works, word -> number -> four digits -> dots in four
+// quarters; then each washer's front and back are drawn to copy, so nobody has
+// to work the dots out. The cross on the screen is the one drawn on paper.
+static void punch_draw_cb(lv_event_t *e) {
+    const PunchView *v = (const PunchView *)lv_event_get_user_data(e);
+    lv_layer_t *layer = lv_event_get_layer(e);
+    lv_area_t a;
+    lv_obj_get_coords((lv_obj_t *)lv_event_get_target(e), &a);
+    const int cx = (a.x1 + a.x2) / 2, cy = (a.y1 + a.y2) / 2;
+    auto px = [&](float hundredths) { return (int)lroundf(hundredths * v->px / 100.0f); };
+    const lv_color_t line = LV_COLOR_MAKE(0xC4, 0xCE, 0xD6), edge = LV_COLOR_MAKE(0x8A, 0x97, 0x9E);
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.bg_opa = LV_OPA_COVER;
+    auto bar = [&](int x1, int y1, int x2, int y2) {
+        lv_area_t r = {x1, y1, x2, y2};
+        d.radius = 0; d.border_width = 0; d.bg_color = line;
+        lv_draw_rect(layer, &d, &r);
+    };
+    auto disc = [&](int x, int y, int r, lv_color_t fill, lv_color_t border, int bw) {
+        lv_area_t c = {cx + x - r, cy + y - r, cx + x + r, cy + y + r};
+        d.radius = LV_RADIUS_CIRCLE; d.bg_color = fill;
+        d.border_width = bw; d.border_color = border; d.border_opa = LV_OPA_COVER;
+        lv_draw_rect(layer, &d, &c);
+    };
+    // the paper's cross, to the edges; then the washer, its rim (kept clear) paler than where the dots go
+    bar(a.x1, cy, a.x2, cy);
+    bar(cx, a.y1, cx, a.y2);
+    disc(0, 0, px(WASHER_R), LV_COLOR_MAKE(0xEC, 0xEF, 0xF1), edge, 1);
+    disc(0, 0, px(WASHER_CLEAR), LV_COLOR_MAKE(0xD3, 0xDB, 0xE0), LV_COLOR_MAKE(0xB4, 0xBE, 0xC5), 1);
+    disc(0, 0, px(WASHER_HOLE), lv_color_white(), edge, 1);
+    bar(cx - px(WASHER_HOLE) + 1, cy, cx + px(WASHER_HOLE) - 1, cy);
+    bar(cx, cy - px(WASHER_HOLE) + 1, cx, cy + px(WASHER_HOLE) - 1);
+    WasherDot dots[WASHER_FRONT_MAX];
+    int n = v->number ? washer_front(v->number, dots) : v->back ? washer_back(v->back, dots) : 0;
+    if (!n && v->mark) n = washer_front(1, dots) ? 1 : 0;   // the 12 o'clock dot alone
+    const int r = LV_MAX(1, (int)(62 * v->px / 100.0f));
+    for (int i = 0; i < n; i++)
+        disc(px(dots[i].x), px(dots[i].y), r, i == 0 && !v->back ? ACCENT : TEXT, TEXT, 0);
+    secure_zero(dots, sizeof(dots));
+    if (v->arrow) {   // clockwise, outside the first quarter
+        lv_draw_arc_dsc_t arc;
+        lv_draw_arc_dsc_init(&arc);
+        arc.color = ACCENT; arc.width = 2; arc.center.x = cx; arc.center.y = cy;
+        arc.radius = px(WASHER_R) + 7; arc.start_angle = 288; arc.end_angle = 340;
+        lv_draw_arc(layer, &arc);
+        lv_draw_line_dsc_t ld;
+        lv_draw_line_dsc_init(&ld);
+        ld.color = ACCENT; ld.width = 2;
+        const int ex = cx + (int)lroundf((arc.radius - 1) * 0.94f), ey = cy - (int)lroundf((arc.radius - 1) * 0.342f);
+        ld.p1.x = ex; ld.p1.y = ey; ld.p2.x = ex - 7; ld.p2.y = ey - 2; lv_draw_line(layer, &ld);
+        ld.p2.x = ex + 2; ld.p2.y = ey - 7; lv_draw_line(layer, &ld);
+    }
+    if (v->keep) {    // from its label to the rim
+        lv_draw_line_dsc_t ld;
+        lv_draw_line_dsc_init(&ld);
+        ld.color = TEXT_3; ld.width = 1;
+        ld.p1.x = cx + px(900); ld.p1.y = cy + px(640); ld.p2.x = cx + px(WASHER_R) + 14; ld.p2.y = cy + px(640) + 4;
+        lv_draw_line(layer, &ld);
+    }
+}
+
+// A white band across the screen with the washer in its middle; punch_view says what is on it.
+static lv_obj_t *punch_band(lv_obj_t *scr, int y, int h, float px) {
+    punch_view.px = px;
+    lv_obj_t *b = lv_obj_create(scr);
+    lv_obj_remove_style_all(b);
+    lv_obj_set_size(b, W, h);
+    lv_obj_set_pos(b, 0, y);
+    lv_obj_set_style_bg_color(b, lv_color_white(), 0);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(b, BORDER, 0);
+    lv_obj_set_style_border_width(b, 1, 0);
+    lv_obj_set_style_border_side(b, (lv_border_side_t)(LV_BORDER_SIDE_TOP | LV_BORDER_SIDE_BOTTOM), 0);
+    lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(b, punch_draw_cb, LV_EVENT_DRAW_MAIN, &punch_view);
+    if (punch_view.mark) {
+        lv_obj_t *f = text(b, "first", &inter_13, ACCENT, LV_TEXT_ALIGN_LEFT);
+        lv_obj_align(f, LV_ALIGN_CENTER, 24, -(int)lroundf(WASHER_R * px / 100.0f) + 4);
+    }
+    return b;
+}
+
+// The number's digits, each in the corner of its quarter (clockwise from the top right). `buf`: four strings that outlive the screen.
+static void punch_corners(lv_obj_t *band, int number, char buf[][12], const lv_font_t *f) {
+    const int digits[4] = {number / 1000, number / 100 % 10, number / 10 % 10, number % 10};
+    const lv_align_t where[4] = {LV_ALIGN_TOP_RIGHT, LV_ALIGN_BOTTOM_RIGHT, LV_ALIGN_BOTTOM_LEFT, LV_ALIGN_TOP_LEFT};
+    for (int q = 0; q < 4; q++) {
+        snprintf(buf[q], 12, "%d", digits[q]);
+        lv_obj_t *t = text(band, "", f, TEXT, LV_TEXT_ALIGN_CENTER);
+        lv_label_set_text_static(t, buf[q]);
+        lv_obj_align(t, where[q], q < 2 ? -12 : 12, q == 0 || q == 3 ? 4 : -4);
+    }
+}
+
+// "crew -> 0 4 1 1": the word, then its number with a box per digit. `word` and `buf` (four strings) outlive the screen.
+static lv_obj_t *punch_chain(lv_obj_t *scr, const char *word, int number, char buf[][12]) {
+    lv_obj_t *row = lv_obj_create(scr);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, LV_SIZE_CONTENT, 28);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, 4, 0);
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *w = text(row, "", &inter_15, TEXT_2, LV_TEXT_ALIGN_LEFT);
+    lv_label_set_text_static(w, word);
+    lv_obj_set_style_pad_hor(text(row, ICON_ARROW_RIGHT, &inter_15, TEXT_3), 4, 0);
+    const int digits[4] = {number / 1000, number / 100 % 10, number / 10 % 10, number % 10};
+    for (int q = 0; q < 4; q++) {
+        lv_obj_t *box = lv_obj_create(row);
+        lv_obj_remove_style_all(box);
+        lv_obj_set_size(box, 22, 26);
+        lv_obj_set_style_radius(box, 6, 0);
+        lv_obj_set_style_bg_color(box, SURFACE_2, 0);
+        lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+        snprintf(buf[q], 12, "%d", digits[q]);
+        lv_obj_t *t = text(box, "", &mono_16, TEXT);
+        lv_label_set_text_static(t, buf[q]);
+        lv_obj_center(t);
+    }
+    return row;
+}
+
+void ui_punch_next() {
+    if (ui_current() == UI_BACKUP_PUNCH_INTRO) {
+        if (punch_step < 3) { punch_step++; ui_goto(UI_BACKUP_PUNCH_INTRO); }
+        else { punch_i = 0; punch_back = false; ui_goto(UI_BACKUP_PUNCH); }
+    } else if (ui_current() == UI_BACKUP_PUNCH) {
+        if (!punch_back) { punch_back = true; ui_goto(UI_BACKUP_PUNCH); }
+        else if (punch_i + 1 < new_words) { punch_i++; punch_back = false; ui_goto(UI_BACKUP_PUNCH); }
+        else ui_goto(backup_existing ? UI_WALLET_OPTIONS : UI_SEED_READY);
+    }
+}
+void ui_punch_prev() {
+    if (ui_current() == UI_BACKUP_PUNCH_INTRO) {
+        if (punch_step > 0) { punch_step--; ui_goto(UI_BACKUP_PUNCH_INTRO); }
+        else ui_goto(UI_BACKUP_OPTIONS);
+    } else if (ui_current() == UI_BACKUP_PUNCH) {
+        if (punch_back) { punch_back = false; ui_goto(UI_BACKUP_PUNCH); }
+        else if (punch_i > 0) { punch_i--; punch_back = true; ui_goto(UI_BACKUP_PUNCH); }
+        else { punch_step = 3; ui_goto(UI_BACKUP_PUNCH_INTRO); }
+    }
+}
+static void punch_next_cb(lv_event_t *) { ui_punch_next(); }
+static void punch_prev_cb(lv_event_t *) { ui_punch_prev(); }
+
+// One numbered line of How it works.
+static void punch_step_row(lv_obj_t *scr, int y, const char *k, const char *title, const char *sub) {
+    lv_obj_t *dot = lv_obj_create(scr);
+    lv_obj_remove_style_all(dot);
+    lv_obj_set_size(dot, 22, 22);
+    lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(dot, TEXT, 0);
+    lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+    lv_obj_set_pos(dot, M, y + 6);
+    lv_obj_center(text(dot, k, &inter_13, lv_color_white()));
+    lv_obj_set_pos(text(scr, title, &inter_15, TEXT, LV_TEXT_ALIGN_LEFT), M + 32, y);
+    lv_obj_set_pos(text(scr, sub, &inter_13, TEXT_3, LV_TEXT_ALIGN_LEFT), M + 32, y + 18);
+}
+
+// Before the first washer, once: what it takes, how a word becomes dots, the
+// 12 o'clock dot (first, and alone at the edge), and the back. The example is
+// the list's last word, never the seed's.
+static void build_punch_intro() {
+    static char ex[4][12], corner[4][12];
+    lv_obj_t *scr = screen();
+    punch_view = {};
+    if (punch_step == 0) {
+        topbar(scr, "You need", punch_prev_cb);
+        static char washers[24];
+        snprintf(washers, sizeof(washers), "%d steel washers", new_words);
+        struct Row { const char *title, *sub; };
+        const Row rows[] = {
+            {washers, "Stainless, M8 or larger"},
+            {"A center punch", "Automatic: press until it clicks"},
+            {"Paper and a pen", "For a cross to work on"},
+        };
+        const int RH = 56;
+        lv_obj_t *c = card(scr, CW, 3 * RH + 2);
+        lv_obj_set_style_pad_all(c, 0, 0);
+        lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_align(c, LV_ALIGN_TOP_MID, 0, BAR + 8);
+        for (int i = 0; i < 3; i++) {
+            if (i) divider(c, i * (RH + 1) - 1);
+            lv_obj_set_pos(text(c, rows[i].title, &inter_17_semi, TEXT, LV_TEXT_ALIGN_LEFT), CARD_PX, i * (RH + 1) + 9);
+            lv_obj_set_pos(text(c, rows[i].sub, &inter_13, TEXT_3, LV_TEXT_ALIGN_LEFT), CARD_PX, i * (RH + 1) + 31);
+        }
+    } else if (punch_step == 1) {
+        topbar(scr, "How it works", punch_prev_cb);
+        punch_step_row(scr, BAR + 4, "1", "Every word has a number", "its place in the BIP-39 list");
+        lv_obj_align(punch_chain(scr, "zoo", 2048, ex), LV_ALIGN_TOP_MID, 0, BAR + 44);
+        punch_step_row(scr, BAR + 78, "2", "One digit per quarter", "as dots, clockwise");
+        punch_view.number = 2048; punch_view.mark = true; punch_view.arrow = true;
+        lv_obj_t *b = punch_band(scr, BAR + 120, 80, 2.7f);
+        lv_obj_delete(lv_obj_get_child(b, 0));       // no room for "first" at this size
+        punch_corners(b, 2048, corner, &inter_13);
+    } else if (punch_step == 2) {
+        topbar(scr, "Start at the top", punch_prev_cb);
+        punch_view.mark = true; punch_view.keep = true;
+        lv_obj_t *b = punch_band(scr, BAR + 4, 112, 4.1f);
+        lv_obj_align(text(b, "edge: only\nthe top dot", &inter_13, TEXT_3, LV_TEXT_ALIGN_LEFT), LV_ALIGN_RIGHT_MID, -4, 30);
+        lv_obj_t *p = para(scr, "Cross on paper, washer on its middle. Punch the top dot first, by the edge: it marks the front. "
+                                "No other dot near the edge.", &inter_13, TEXT_2);
+        lv_obj_align(p, LV_ALIGN_TOP_MID, 0, BAR + 124);
+    } else {
+        topbar(scr, "The back", punch_prev_cb);
+        punch_view.back = 3;
+        punch_band(scr, BAR + 4, 112, 4.1f);
+        lv_obj_align(para(scr, "Turn the washer over and punch which word it is: one dot for the first, as many as "
+                               "there are words for the last.", &inter_13, TEXT_2), LV_ALIGN_TOP_MID, 0, BAR + 124);
+    }
+    place_bottom(btn_primary(scr, punch_step == 3 ? "Start" : "Next", punch_next_cb));
+    show(scr);
+}
+
+// One side of one washer. Front: the word, its number digit by digit, and the
+// dots, each quarter's digit in its corner. Back: the word's place as dots.
+static void build_punch() {
+    lv_obj_t *scr = screen();
+    char title[32];
+    snprintf(title, sizeof(title), "Washer %d of %d", punch_i + 1, new_words);
+    topbar(scr, title, to_backup_options_cb);
+    uint16_t idx[24];
+    seed_word_indexes(pending, idx);
+    const int number = idx[punch_i] + 1;
+    punch_view = {};
+    if (!punch_back) {
+        snprintf(txt_tail, sizeof(txt_tail), "%d. %s", punch_i + 1, seed_word(idx[punch_i]));
+        lv_obj_align(punch_chain(scr, txt_tail, number, txt_words), LV_ALIGN_TOP_MID, 0, BAR + 2);
+        punch_view.number = number; punch_view.mark = true;
+        punch_corners(punch_band(scr, BAR + 34, 166, 6.1f), number, txt_words + 4, &mono_22);
+    } else {
+        snprintf(txt_tail, sizeof(txt_tail), "Back: word %d, %d %s", punch_i + 1, punch_i + 1, punch_i ? "dots" : "dot");
+        lv_obj_t *t = text(scr, "", &inter_15, TEXT_2);
+        lv_label_set_text_static(t, txt_tail);
+        lv_obj_align(t, LV_ALIGN_TOP_MID, 0, BAR + 7);
+        punch_view.back = punch_i + 1;
+        punch_band(scr, BAR + 34, 166, 6.1f);
+    }
+    secure_zero(idx, sizeof(idx));
+    bool last = punch_back && punch_i + 1 == new_words;
+    lv_obj_t *prev = btn_ghost(scr, ICON_LEFT, punch_prev_cb, nullptr, TEXT);
+    bottom_pair(prev, btn_primary(scr, last ? "Done" : punch_back ? "Next washer" : "Back side", punch_next_cb));
+    lv_obj_set_width(prev, 48);
+    lv_obj_set_width(lv_obj_get_child(scr, -1), CW - 48 - 8);
     show(scr);
 }
 
@@ -4260,6 +4529,7 @@ static bool seed_entry_screen(UiScreen s) {
 // New seed's warning, words and Seed ready, and the QR card for the loaded seed.
 static bool backup_screen(UiScreen s) {
     return s == UI_BACKUP_WARNING || s == UI_BACKUP_WORDS || s == UI_BACKUP_QR || s == UI_BACKUP_NUMBERS ||
+           s == UI_BACKUP_PUNCH_INTRO || s == UI_BACKUP_PUNCH ||
            s == UI_BACKUP_OPTIONS ||
            s == UI_BACKUP_BLOCK || s == UI_BACKUP_SCAN || s == UI_SEED_READY || s == UI_CHILD_READY ||
            s == UI_CHILD_EXPORT || s == UI_CHILD_QR;
@@ -4675,6 +4945,8 @@ void ui_goto(UiScreen s) {
         case UI_BACKUP_WORDS: build_backup_words(); break;
         case UI_BACKUP_OPTIONS: build_backup_options(); break;
         case UI_BACKUP_NUMBERS: build_backup_numbers(); break;
+        case UI_BACKUP_PUNCH_INTRO: build_punch_intro(); break;
+        case UI_BACKUP_PUNCH: build_punch(); break;
         case UI_SEED_READY: build_seed_ready(); break;
         case UI_BACKUP_QR: build_backup_qr(); break;
         case UI_BACKUP_BLOCK: build_backup_block(); break;
