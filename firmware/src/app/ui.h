@@ -25,7 +25,7 @@
 //        One at a time: while one is in use the scanner refuses another. Not one of its keys
 //        and no passphrase set: asks once whether there is one (-> Passphrase -> the scanner)
 //   Home -> Enter words (12, or 24 from the first word) -> one screen per word (Back shows the
-//        word entered there) -> Wallet
+//        word entered there; 123: a word by its number, 0001 to 2048) -> Wallet
 //   Enter words and Passphrase, the two with a keyboard: the button at the right of the bar
 //        turns the screen on its side (wider keys) and back; every other screen is upright
 //   Scan seed -> held still on written words (a photo of the backup)
@@ -123,6 +123,7 @@ void ui_entropy_input(char c); // a dice key ('1'..'6') or coin key ('1' heads, 
 void ui_entropy_accept();      // "I really rolled these" on the made-up warning
 void ui_entropy_restart();     // "Start over" there
 bool ui_enter_word(const char *word);           // tap the suggestion for this word
+void ui_word_key(const char *key);              // a key there by its label: a letter, a digit, "Del", "123" or "abc"
 void ui_backup_next();         // "Next part"
 // The backup QR as drawn on screen (qrcodegen buffer), nullptr if none. For
 // the simulator, which scans exactly this as the hand-made card.
