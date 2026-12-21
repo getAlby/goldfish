@@ -84,6 +84,17 @@ must match `ui/`.
   normal. Public server (saved as `public`) is a public Electrum server
   (Blockstream on mainnet, mempool.space on signet): Esplora on
   mempool.space hangs on `/blocks` in the client's HTTP library.
+- An Electrum server stays connected while the app runs (`electrum.rs`):
+  the first sync subscribes to every address handed out plus 20 past the
+  last one used on each side, and later ones ask only about the addresses
+  the server says changed, and the new blocks. A ping every 15 s keeps the
+  connection open and reads the server's change notices; on one, the page
+  refreshes by itself, so a payment shows once it reaches the server's
+  mempool. Transactions the wallet has already are never downloaded again.
+  A dropped connection, or a first sync that didn't finish (stopped too),
+  is opened again on the next sync; after a server was too slow for a
+  first sync, that one subscribes one address per request. Esplora still
+  scans every address on each sync.
 - Receive shows the newest address handed out until coins reach it, then
   the next one; New address hands out a fresh one for each payer, so two
   payments can't be linked by their address. The newest one handed out is
@@ -365,18 +376,42 @@ must match `ui/`.
 - Fees: Fast / Normal / Slow suggestions from the server (next block, ~1 hour,
   ~1 day), fractional sat/vB, and Speed up (RBF) on a pending send, which
   Goldfish signs like any other transaction.
-- Coins: with two or more, Send lists them (confirmed first, biggest
+- Coins: Send lists them (confirmed first, biggest
   first). Ticked ones are the only ones spent; none ticked lets the wallet
   choose. All sends everything in them (or the whole wallet) less the fee,
   with no change. To merge coins into one, tick them, pick All and send to
   your own receive address; Goldfish shows it as a send to yourself.
+- Transaction details: click an Activity row for its status, date, block
+  and confirmations, fee, size, the coins it spent and where it paid (this
+  wallet's addresses and change marked; another wallet's coins with their
+  address and amount when the sync brought them, else only counted), and
+  its ID to copy.
+  A pending send offers Speed up there too.
+- Freezing: Freeze (shown when the pointer or the keyboard is on a coin
+  in Send) keeps
+  that coin out of every send, Dove's picks, All and Speed up alike, until
+  it's unfrozen; a frozen coin can't be ticked. Saved as BIP-329's `spendable` on the coin, as Sparrow writes it,
+  so it goes out and comes in with the labels. Dust Dove froze by itself
+  (below) goes out frozen too. "Not enough bitcoin" counts only the coins
+  that aren't frozen, and says so.
+- Dust: Sparrow's rule. A coin of ₿1000 or less on an address that has
+  received before, in a transaction not all paid for by this wallet, is
+  marked "Possible dust attack" (with a warning sign) and frozen until you
+  unfreeze it: spent with your other coins, it would show they're one
+  wallet's. An attacker only sees addresses already on chain, so a tiny
+  first payment to a fresh one isn't flagged.
+- Lookalike addresses: Send refuses an address that isn't in the wallet's
+  history but shares 7 or more of its first and last characters (after
+  `bc1q`, `1` or `3`) with one that is, yours or one you paid. That's
+  address poisoning: a tiny payment from an address ground to look like one
+  you use, hoping you'll copy it. Addresses only in strangers' transactions
+  to you don't count as yours.
 - Labels (BIP-329): click an Activity row's title to label it, give an
   address a label on Receive (a payment to it shows that label) or the
   payment one on Send; coins in Send show theirs. Saved with the wallet,
   locked with it under a password. Settings → Labels imports and exports
   the BIP-329 file Sparrow and other wallets use; records Dove doesn't show
-  (xpub, input, `spendable`: Dove freezes no coins) go back out as they
-  came in.
+  (xpub, input) go back out as they came in.
 - Send pays P2PKH, P2SH, P2WPKH, P2WSH and P2TR addresses only. Other segwit
   versions and lengths (`bc1z…`, a `bc1p…` that isn't 32 bytes) parse as
   addresses but have no spending rules yet, so coins sent there are any
@@ -410,6 +445,7 @@ must match `ui/`.
 | Part | Where |
 |---|---|
 | core: wallet logic, no UI (BDK, Electrum and Esplora, descriptors, PSBTs, UR codec, QR rendering) | `src-tauri/src/lib.rs` |
+| Electrum server kept open across syncs: subscriptions, change notices | `src-tauri/src/electrum.rs` |
 | firmware update: GitHub release download, SHA256SUMS and UF2 checks, the RP2350 drive (tests inside) | `src-tauri/src/firmware.rs` |
 | app: Tauri commands, webcam QR reader (a picker under the preview when there is more than one camera, remembered; V4L2 on Linux, nokhwa on macOS and Windows; MJPEG at 1280x720 or YUYV at 640x480, read with rxing, a port of ZXing, the reader Sparrow uses; in Rust because WebKitGTK's `getUserMedia` is unreliable; scanning Goldfish's screen on Linux it turns autofocus off, sets a short exposure, steps the focus to where most frames read and starts there next time, and puts the camera's settings back after), the page (plain HTML/JS, no build step) | `src-tauri/src/main.rs`, `src-tauri/src/camera.rs`, `ui/` |
 | tests for core | `#[cfg(test)]` in `lib.rs` |
