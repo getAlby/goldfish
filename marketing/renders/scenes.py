@@ -446,14 +446,19 @@ def coiled_cable(centre, head, tail, turns=3.67, r=3.2):
     return loose_cable(pts)
 
 
-def die(loc, rz, size=1.6):
-    """A white six-sided die, five up."""
+PIPS = {1: ((0, 0),), 2: ((1, 1), (-1, -1)), 3: ((1, 1), (0, 0), (-1, -1)),
+        4: ((1, 1), (-1, 1), (1, -1), (-1, -1)), 5: ((0, 0), (1, 1), (-1, 1), (1, -1), (-1, -1)),
+        6: ((1, 1), (-1, 1), (1, 0), (-1, 0), (1, -1), (-1, -1))}
+
+
+def die(loc, rz, size=1.6, face=5):
+    """A white six-sided die, `face` up."""
     root = bpy.data.objects.new("kit_die", None); link(root)
     rounded_box("die_body", size, size, size, size * 0.14, size * 0.1, mat("die", (0.82, 0.80, 0.76, 1), rough=0.3, coat=0.5),
                 root, (0, 0, size / 2))
     pip = mat("pip", (0.02, 0.02, 0.025, 1), rough=0.4)
     q = size * 0.27
-    for x, y in ((0, 0), (q, q), (-q, q), (q, -q), (-q, -q)):
+    for x, y in ((q * a, q * b) for a, b in PIPS[face]):
         bpy.ops.mesh.primitive_uv_sphere_add(radius=size * 0.09, segments=24, ring_count=12, location=(x, y, size + 0.005))
         o = bpy.context.object; o.scale = (1, 1, 0.35); o.parent = root
         o.data.materials.append(pip); bpy.ops.object.shade_smooth()
