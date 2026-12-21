@@ -51,6 +51,10 @@ must match `ui/`.
   the app's data folder (`~/.local/share/dev.goldfish.companion/` on Linux),
   so the wallet reopens on start with its history. Settings → Forget this
   wallet removes the key and the history.
+- The fingerprint pill in the top bar opens Wallet details: for single-sig
+  the fingerprint, path (`m/84h/0h/0h`), first address and the public key
+  as Goldfish's Connect wallet shows it (zpub/vpub), with a Copy button, to check
+  against the signer; for multisig, "Connect your signers".
 - Optional password (offered in the first-use wizard after the server, or
   Settings → Password): the settings then go to
   `settings.age` instead, encrypted in the [age](https://age-encryption.org)
@@ -357,11 +361,42 @@ must match `ui/`.
 - Fees: Fast / Normal / Slow suggestions from the server (next block, ~1 hour,
   ~1 day), fractional sat/vB, and Speed up (RBF) on a pending send, which
   Goldfish signs like any other transaction.
-- Coins: with two or more, Send lists them (confirmed first, biggest
+- Coins: Send lists them (confirmed first, biggest
   first). Ticked ones are the only ones spent; none ticked lets the wallet
   choose. All sends everything in them (or the whole wallet) less the fee,
   with no change. To merge coins into one, tick them, pick All and send to
   your own receive address; Goldfish shows it as a send to yourself.
+- Transaction details: click an Activity row for its status, date, block
+  and confirmations, fee, size, the coins it spent and where it paid (this
+  wallet's addresses and change marked; another wallet's coins with their
+  address and amount when the sync brought them, else only counted), and
+  its ID to copy.
+  A pending send offers Speed up there too.
+- Freezing: Freeze (shown when the pointer or the keyboard is on a coin
+  in Send) keeps
+  that coin out of every send, Dove's picks, All and Speed up alike, until
+  it's unfrozen; a frozen coin can't be ticked. Saved as BIP-329's `spendable` on the coin, as Sparrow writes it,
+  so it goes out and comes in with the labels. Dust Dove froze by itself
+  (below) goes out frozen too. "Not enough bitcoin" counts only the coins
+  that aren't frozen, and says so.
+- Dust: Sparrow's rule. A coin of ₿1000 or less on an address that has
+  received before, in a transaction not all paid for by this wallet, is
+  marked "Possible dust attack" (with a warning sign) and frozen until you
+  unfreeze it: spent with your other coins, it would show they're one
+  wallet's. An attacker only sees addresses already on chain, so a tiny
+  first payment to a fresh one isn't flagged.
+- Lookalike addresses: Send refuses an address that isn't in the wallet's
+  history but shares 7 or more of its first and last characters (after
+  `bc1q`, `1` or `3`) with one that is, yours or one you paid. That's
+  address poisoning: a tiny payment from an address ground to look like one
+  you use, hoping you'll copy it. Addresses only in strangers' transactions
+  to you don't count as yours.
+- Labels (BIP-329): click an Activity row's title to label it, give an
+  address a label on Receive (a payment to it shows that label) or the
+  payment one on Send; coins in Send show theirs. Saved with the wallet,
+  locked with it under a password. Settings → Labels imports and exports
+  the BIP-329 file Sparrow and other wallets use; records Dove doesn't show
+  (xpub, input) go back out as they came in.
 - Send pays P2PKH, P2SH, P2WPKH, P2WSH and P2TR addresses only. Other segwit
   versions and lengths (`bc1z…`, a `bc1p…` that isn't 32 bytes) parse as
   addresses but have no spending rules yet, so coins sent there are any
@@ -444,9 +479,11 @@ Goldfish's, whose tags are `v*`. These builds aren't reproducible, unlike the
 firmware.
 
 ```bash
-gh attestation verify dove-0.3.2-amd64.deb --repo getAlby/goldfish \
-  --signer-workflow getAlby/goldfish/.github/workflows/companion-release.yml --source-ref refs/tags/dove-v0.2.0
+gh attestation verify dove-0.3.2-amd64.deb --repo getAlby/goldfish --cert-identity-regex "^https://github\.com/getAlby/goldfish/\.github/workflows/companion-release\.yml@refs/tags/dove-v"
 ```
+
+It passes for a file that workflow built from any `dove-v*` tag; the release's
+`SHA256SUMS` says which release a file belongs to.
 
 To try a change before a release: `.github/workflows/companion-build.yml` builds a
 `.deb` (amd64) on every `master` and pull request run that changes `companion/` and keeps it under
@@ -455,6 +492,6 @@ it is for testing only.
 
 ## Not done yet
 
-Android/iOS builds, CPFP, coin control and labels, multisig descriptors as
+Android/iOS builds, CPFP, multisig descriptors as
 `crypto-output` UR (only text is read), swaps and buying. With your own
 Bitcoin Core: Dove running `bitcoind` itself.

@@ -280,6 +280,16 @@ impl Account {
         self.descriptor.starts_with("wsh(")
     }
 
+    /// Single-sig: its key's derivation path ("m/84h/0h/0h") and the key
+    /// the way Goldfish's Connect wallet shows it (`[fingerprint/84h/0h/0h]zpub…`,
+    /// vpub on testnet), whatever spelling it was linked with.
+    pub fn single_key(&self) -> Option<(String, String)> {
+        let key = Key::parse(self.descriptor.strip_prefix("wpkh(")?.split(')').next()?).ok()?;
+        let mut raw = key.xpub.encode();
+        raw[..4].copy_from_slice(if key.mainnet { &ZPUB } else { &VPUB });
+        Some((format!("m/{}", key.path), format!("[{}/{}]{}", key.fingerprint, key.path, base58::encode_check(&raw))))
+    }
+
     /// "2 of 3 multisig", the way Goldfish says it.
     pub fn kind(&self) -> String {
         if self.is_multisig() {
@@ -814,6 +824,10 @@ fn network_mismatch(genesis: BlockHash, network: Network) -> Option<String> {
 #[derive(Serialize, Clone)]
 pub struct TxRow {
     pub txid: String,
+    /// its own label, else the label of the address of ours it paid
+    pub label: Option<String>,
+    /// that address, when the label is its: clearing the label clears it there
+    pub label_from: Option<String>,
     pub net_sat: i64,
     pub confirmed: bool,
     /// sat/vB it pays, when the wallet knows all its inputs
@@ -836,7 +850,7 @@ pub struct Overview {
     pub txs: Vec<TxRow>,
 }
 
-pub fn overview(account: &Account, wallet: &Wallet) -> Overview {
+pub fn overview(account: &Account, wallet: &Wallet, labels: &Labels) -> Overview {
     let b = wallet.balance();
     let mut txs: Vec<TxRow> = wallet
         .transactions()
@@ -847,8 +861,11 @@ pub fn overview(account: &Account, wallet: &Wallet) -> Overview {
                 bdk_wallet::chain::ChainPosition::Confirmed { anchor, .. } => Some(anchor.confirmation_time),
                 bdk_wallet::chain::ChainPosition::Unconfirmed { first_seen, last_seen } => first_seen.or(*last_seen),
             };
+            let (label, label_from) = tx_label(wallet, labels, &t.tx_node.tx);
             TxRow {
                 txid: t.tx_node.txid.to_string(),
+                label,
+                label_from,
                 net_sat: received.to_sat() as i64 - sent.to_sat() as i64,
                 confirmed,
                 fee_rate: wallet.calculate_fee_rate(&t.tx_node.tx).ok().map(sat_per_vb),
@@ -869,6 +886,79 @@ pub fn overview(account: &Account, wallet: &Wallet) -> Overview {
         pending_sat: (b.trusted_pending + b.untrusted_pending).to_sat(),
         txs,
     }
+}
+
+/// One side of a transaction: where the bitcoin came from or went.
+#[derive(Serialize, Clone, Debug)]
+pub struct TxPart {
+    /// its address, or the script in hex when it has none
+    pub address: String,
+    /// unknown for an input whose previous transaction the wallet doesn't have
+    pub sat: Option<u64>,
+    /// this wallet's address
+    pub mine: bool,
+    /// this wallet's change address
+    pub change: bool,
+}
+
+/// What the Activity list leaves out of a transaction: its fee, size, block
+/// and where its bitcoin came from and went.
+#[derive(Serialize, Clone, Debug)]
+pub struct TxDetails {
+    /// when the wallet knows all its inputs
+    pub fee_sat: Option<u64>,
+    /// sat/vB, as the Activity row has it
+    pub fee_rate: Option<f64>,
+    pub vsize: u64,
+    /// a block reward: its input is newly mined coins, not another wallet's
+    pub coinbase: bool,
+    pub height: Option<u32>,
+    pub confirmations: u32,
+    pub inputs: Vec<TxPart>,
+    pub outputs: Vec<TxPart>,
+}
+
+pub fn tx_details(wallet: &Wallet, txid: &str) -> Res<TxDetails> {
+    let txid: Txid = txid.parse().map_err(|_| "not a transaction id")?;
+    let t = wallet.get_tx(txid).ok_or("not a transaction of this wallet")?;
+    let tx = &t.tx_node.tx;
+    let part = |txout: Option<&TxOut>, script: &ScriptBuf| {
+        let ours = wallet.derivation_of_spk(script.clone());
+        TxPart {
+            address: Address::from_script(script, wallet.network())
+                .map(|a| a.to_string())
+                .unwrap_or_else(|_| script.to_hex_string()),
+            sat: txout.map(|o| o.value.to_sat()),
+            mine: ours.is_some(),
+            change: matches!(ours, Some((KeychainKind::Internal, _))),
+        }
+    };
+    let inputs = tx
+        .input
+        .iter()
+        .map(|i| match wallet.tx_graph().get_txout(i.previous_output) {
+            Some(o) => part(Some(o), &o.script_pubkey),
+            // the previous transaction isn't ours: say where it came from, without an address
+            None => TxPart { address: i.previous_output.to_string(), sat: None, mine: false, change: false },
+        })
+        .collect();
+    let outputs = tx.output.iter().map(|o| part(Some(o), &o.script_pubkey)).collect();
+    let height = match &t.chain_position {
+        bdk_wallet::chain::ChainPosition::Confirmed { anchor, .. } => Some(anchor.block_id.height),
+        _ => None,
+    };
+    let tip = wallet.latest_checkpoint().height();
+    Ok(TxDetails {
+        // a block reward pays none (BDK says 0): no Fee row
+        fee_sat: wallet.calculate_fee(tx).ok().filter(|_| !tx.is_coinbase()).map(|f| f.to_sat()),
+        fee_rate: wallet.calculate_fee_rate(tx).ok().filter(|_| !tx.is_coinbase()).map(sat_per_vb),
+        vsize: tx.vsize() as u64,
+        coinbase: tx.is_coinbase(),
+        height,
+        confirmations: height.map_or(0, |h| tip.saturating_sub(h) + 1),
+        inputs,
+        outputs,
+    })
 }
 
 // ------------------------------------------------------------ receiving
@@ -937,14 +1027,14 @@ fn sat_per_vb(r: FeeRate) -> f64 {
 /// sat/vB, fractions allowed (0.1 sat/vB is relayed by current nodes).
 fn fee_rate(sat_per_vb: f64) -> Res<FeeRate> {
     if !(sat_per_vb.is_finite() && sat_per_vb > 0.0 && sat_per_vb < 10_000.0) {
-        return Err("fee rate: give sat/vB between 0.1 and 10,000".into());
+        return Err("fee rate: give ₿/vB between 0.1 and 10,000".into());
     }
     Ok(FeeRate::from_sat_per_kwu((sat_per_vb * 250.0).round() as u64))
 }
 
 /// The same payment again at a higher fee rate, replacing the pending `txid`
 /// (RBF). Goldfish signs it like any other transaction.
-pub fn build_bump(wallet: &mut Wallet, txid: &str, sat_per_vb: f64) -> Res<Psbt> {
+pub fn build_bump(wallet: &mut Wallet, txid: &str, sat_per_vb: f64, frozen: &[OutPoint]) -> Res<Psbt> {
     let txid: Txid = txid.parse().map_err(err)?;
     let rate = fee_rate(sat_per_vb)?;
     // A send made with another app may pay a kind of address Goldfish won't
@@ -966,14 +1056,14 @@ pub fn build_bump(wallet: &mut Wallet, txid: &str, sat_per_vb: f64) -> Res<Psbt>
         .map(|t| t.tx_node.tx.output[0].script_pubkey.clone())
         .filter(|s| wallet.is_mine(s.clone()));
     use bdk_wallet::error::CreateTxError::CoinSelection;
-    let psbt = match fee_bump(wallet, txid, rate, None)? {
+    let psbt = match fee_bump(wallet, txid, rate, None, frozen)? {
         Ok(psbt) => psbt,
         // no other coins to add: the fee comes out of that output instead
-        Err(CoinSelection(_)) if lone.is_some() => fee_bump(wallet, txid, rate, lone)?.map_err(|e| match e {
+        Err(CoinSelection(_)) if lone.is_some() => fee_bump(wallet, txid, rate, lone, frozen)?.map_err(|e| match e {
             CoinSelection(_) => "This one can't be sped up: what it sends can't cover a higher fee.".to_string(),
             e => spend_error(e),
         })?,
-        Err(e) => return Err(spend_error(e)),
+        Err(e) => return Err(not_frozen(spend_error(e), frozen)),
     };
     Ok(for_goldfish(wallet, psbt))
 }
@@ -984,6 +1074,7 @@ fn fee_bump(
     txid: Txid,
     rate: FeeRate,
     drain_to: Option<ScriptBuf>,
+    frozen: &[OutPoint],
 ) -> Res<Result<Psbt, bdk_wallet::error::CreateTxError>> {
     use bdk_wallet::error::BuildFeeBumpError::*;
     let mut builder = wallet.build_fee_bump(txid).map_err(|e| match e {
@@ -992,7 +1083,8 @@ fn fee_bump(
         TransactionNotFound(_) => "That transaction isn't in this wallet any more. Refresh and try again.".to_string(),
         e => e.to_string(),
     })?;
-    builder.fee_rate(rate).only_witness_utxo();
+    // a higher fee may add a coin, never a frozen one
+    builder.fee_rate(rate).only_witness_utxo().unspendable(frozen.to_vec());
     if let Some(script) = drain_to {
         builder.set_recipients(vec![]).drain_to(script);
     }
@@ -1009,24 +1101,246 @@ pub struct Coin {
     pub confirmed: bool,
     /// came back as change from a send of ours
     pub change: bool,
+    /// its own label, else its address's, else its transaction's
+    pub label: Option<String>,
+    /// left out when Dove picks coins, and can't be ticked
+    pub frozen: bool,
+    /// tiny and sent by someone else: likely sent to tie your coins
+    /// together once it's spent with them
+    pub dust: bool,
 }
 
+/// A coin at most this big, sent by someone else to an address that has
+/// received before, is taken for dust sent to track you (Sparrow's rule
+/// and threshold), and frozen unless you unfreeze it: spending it with your
+/// other coins would show they're one wallet's.
+pub const DUST_ATTACK_SAT: u64 = 1000;
+
 /// Unspent coins, confirmed first, biggest first.
-pub fn coins(wallet: &Wallet) -> Vec<Coin> {
+pub fn coins(wallet: &Wallet, labels: &Labels) -> Vec<Coin> {
+    // every output the wallet ever got, spent or not
+    let ours: std::collections::HashSet<OutPoint> = wallet.list_output().map(|o| o.outpoint).collect();
+    let mut received = std::collections::HashMap::<ScriptBuf, usize>::new();
+    for o in wallet.list_output() {
+        *received.entry(o.txout.script_pubkey).or_default() += 1;
+    }
     let mut coins: Vec<Coin> = wallet
         .list_unspent()
-        .map(|u| Coin {
-            outpoint: u.outpoint.to_string(),
-            sat: u.txout.value.to_sat(),
-            address: Address::from_script(&u.txout.script_pubkey, wallet.network())
+        .map(|u| {
+            let address = Address::from_script(&u.txout.script_pubkey, wallet.network())
                 .map(|a| a.to_string())
-                .unwrap_or_else(|_| u.txout.script_pubkey.to_hex_string()),
-            confirmed: u.chain_position.is_confirmed(),
-            change: u.keychain == KeychainKind::Internal,
+                .unwrap_or_else(|_| u.txout.script_pubkey.to_hex_string());
+            let outpoint = u.outpoint.to_string();
+            let label = [("output", &outpoint), ("addr", &address), ("tx", &u.outpoint.txid.to_string())]
+                .iter()
+                .find_map(|(kind, r)| labels.get(kind, r))
+                .map(str::to_string);
+            // Sparrow's rule: tiny, on an address that has received before
+            // (an attacker only sees addresses already on chain), and not
+            // all paid for by us
+            let from_us = wallet
+                .get_tx(u.outpoint.txid)
+                .is_some_and(|t| t.tx_node.tx.input.iter().all(|i| ours.contains(&i.previous_output)));
+            let reused = received.get(&u.txout.script_pubkey).is_some_and(|n| *n > 1);
+            let dust = u.txout.value.to_sat() <= DUST_ATTACK_SAT && reused && !from_us;
+            // frozen or unfrozen by hand, else dust is frozen
+            let frozen = labels.spendable(&outpoint).map_or(dust, |s| !s);
+            Coin {
+                outpoint,
+                sat: u.txout.value.to_sat(),
+                address,
+                confirmed: u.chain_position.is_confirmed(),
+                change: u.keychain == KeychainKind::Internal,
+                label,
+                frozen,
+                dust,
+            }
         })
         .collect();
     coins.sort_by_key(|c| (!c.confirmed, std::cmp::Reverse(c.sat)));
     coins
+}
+
+/// The labels file, with dust Dove froze by itself written as frozen, so a
+/// wallet that takes the file in doesn't spend it either.
+pub fn labels_file(wallet: &Wallet, labels: &Labels) -> String {
+    let mut out = labels.clone();
+    for c in coins(wallet, labels) {
+        if c.dust && c.frozen && labels.spendable(&c.outpoint).is_none() {
+            let _ = out.set_spendable(&c.outpoint, false);
+        }
+    }
+    out.export()
+}
+
+/// The coins Dove leaves out when it picks.
+pub fn frozen_coins(wallet: &Wallet, labels: &Labels) -> Vec<OutPoint> {
+    coins(wallet, labels).iter().filter(|c| c.frozen).filter_map(|c| c.outpoint.parse().ok()).collect()
+}
+
+// ------------------------------------------------------------ labels
+
+/// One BIP-329 record: a label on a transaction (`tx`, its txid), an address
+/// (`addr`) or a coin (`output`, `txid:vout`). Dove writes those three; the
+/// other types, and fields Dove doesn't use, come in with an import and go
+/// out again with the export unchanged.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Label {
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(rename = "ref")]
+    pub reference: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(flatten)]
+    pub other: serde_json::Map<String, serde_json::Value>,
+}
+
+/// BIP-329's record types.
+const LABEL_TYPES: [&str; 6] = ["tx", "addr", "pubkey", "input", "output", "xpub"];
+
+/// Longest label Dove writes, in characters (Sparrow's limit too).
+pub const LABEL_MAX: usize = 255;
+
+/// The wallet's labels, saved with it, in BIP-329's own records.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Labels(pub Vec<Label>);
+
+impl Labels {
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The label on `reference`, if it has one that isn't empty.
+    pub fn get(&self, kind: &str, reference: &str) -> Option<&str> {
+        self.0
+            .iter()
+            .find(|l| l.kind == kind && l.reference == reference)
+            .and_then(|l| l.label.as_deref())
+            .filter(|l| !l.is_empty())
+    }
+
+    /// Label `reference` (a `tx`, `addr` or `output`); an empty label
+    /// takes it off.
+    pub fn set(&mut self, kind: &str, reference: &str, label: &str) -> Res<()> {
+        if !["tx", "addr", "output"].contains(&kind) {
+            return Err(format!("can't label a {kind}"));
+        }
+        let label = label.trim();
+        if label.chars().count() > LABEL_MAX {
+            return Err(format!("A label can be {LABEL_MAX} characters at most."));
+        }
+        let at = self.0.iter().position(|l| l.kind == kind && l.reference == reference);
+        match (at, label.is_empty()) {
+            (Some(i), true) if self.0[i].other.is_empty() => {
+                self.0.remove(i);
+            }
+            (Some(i), _) => self.0[i].label = Some(label.to_string()).filter(|l| !l.is_empty()),
+            (None, true) => {}
+            (None, false) => self.0.push(Label {
+                kind: kind.into(),
+                reference: reference.into(),
+                label: Some(label.into()),
+                other: Default::default(),
+            }),
+        }
+        Ok(())
+    }
+
+    /// A coin's BIP-329 `spendable`: `Some(false)` frozen, `Some(true)`
+    /// unfrozen by hand, `None` never set.
+    pub fn spendable(&self, outpoint: &str) -> Option<bool> {
+        self.0
+            .iter()
+            .find(|l| l.kind == "output" && l.reference == outpoint)
+            .and_then(|l| l.other.get("spendable"))
+            .and_then(|v| v.as_bool())
+    }
+
+    /// Freeze a coin (`txid:vout`), or unfreeze it, as BIP-329's
+    /// `spendable`: Sparrow reads and writes the same.
+    pub fn set_spendable(&mut self, outpoint: &str, spendable: bool) -> Res<()> {
+        outpoint.parse::<OutPoint>().map_err(|_| format!("not a coin: {outpoint}"))?;
+        let i = match self.0.iter().position(|l| l.kind == "output" && l.reference == outpoint) {
+            Some(i) => i,
+            None => {
+                self.0.push(Label { kind: "output".into(), reference: outpoint.into(), label: None, other: Default::default() });
+                self.0.len() - 1
+            }
+        };
+        self.0[i].other.insert("spendable".into(), spendable.into());
+        Ok(())
+    }
+
+    /// Take in a BIP-329 file (one JSON record a line), as Sparrow and other
+    /// wallets export it: a record replaces this wallet's for the same
+    /// thing. Nothing is taken unless every line reads; records of a type
+    /// BIP-329 doesn't have, and with `descriptor`, records whose `origin`
+    /// is another wallet's, are left out. How many of those that came in
+    /// carry a label (Sparrow also lists every address, unlabelled).
+    pub fn import(&mut self, text: &str, descriptor: Option<&str>) -> Res<usize> {
+        let ours = descriptor.map(origin_keys);
+        let mut got = Vec::new();
+        // a byte-order mark, as some Windows editors save, isn't part of line 1
+        for (n, line) in text.trim_start_matches('\u{feff}').lines().enumerate() {
+            let line = line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            let l: Label = serde_json::from_str(line)
+                .map_err(|_| format!("Line {} isn't a BIP-329 label. Is this a labels file?", n + 1))?;
+            let other_wallet = match (&ours, l.other.get("origin").and_then(|o| o.as_str())) {
+                (Some(ours), Some(origin)) => origin_keys(origin) != *ours,
+                // an xpub record has no origin: it's ours if the key is
+                _ => l.kind == "xpub" && descriptor.is_some_and(|d| !d.contains(&l.reference)),
+            };
+            if LABEL_TYPES.contains(&l.kind.as_str()) && !other_wallet {
+                got.push(l);
+            }
+        }
+        let count = got.iter().filter(|l| l.label.as_deref().is_some_and(|t| !t.is_empty())).count();
+        for l in got {
+            match self.0.iter_mut().find(|o| o.kind == l.kind && o.reference == l.reference) {
+                Some(o) => *o = l,
+                None => self.0.push(l),
+            }
+        }
+        Ok(count)
+    }
+
+    /// The BIP-329 file: one JSON record a line.
+    pub fn export(&self) -> String {
+        self.0.iter().map(|l| serde_json::to_string(l).unwrap() + "\n").collect()
+    }
+}
+
+/// What the Activity row calls `tx`: its own label, else the label of the
+/// first address of ours it pays (labelled when it was handed out), with
+/// that address.
+pub fn tx_label(wallet: &Wallet, labels: &Labels, tx: &Transaction) -> (Option<String>, Option<String>) {
+    if let Some(l) = labels.get("tx", &tx.compute_txid().to_string()) {
+        return (Some(l.to_string()), None);
+    }
+    tx.output
+        .iter()
+        .filter(|o| wallet.is_mine(o.script_pubkey.clone()))
+        .filter_map(|o| Address::from_script(&o.script_pubkey, wallet.network()).ok())
+        .find_map(|a| labels.get("addr", &a.to_string()).map(|l| (Some(l.to_string()), Some(a.to_string()))))
+        .unwrap_or_default()
+}
+
+/// A BIP-329 `origin` (or a descriptor) as its script type and key origins,
+/// `h` and `'` alike: `wsh(sortedmulti(2,[8b218e81/48h/1h/0h/2h],...))`.
+fn origin_keys(s: &str) -> (String, std::collections::BTreeSet<String>) {
+    let script = s.split('(').next().unwrap_or("").to_ascii_lowercase();
+    let keys = s
+        .split('[')
+        .skip(1)
+        .filter_map(|k| k.split(']').next())
+        .map(|k| k.to_ascii_lowercase().replace('\'', "h"))
+        .collect();
+    (script, keys)
 }
 
 /// Where a scanned QR or pasted link asks to pay: the address, and the amount if it names one.
@@ -1068,7 +1382,7 @@ pub fn parse_payment(text: &str, network: Network) -> Res<PaymentRequest> {
 }
 
 pub fn build_psbt(wallet: &mut Wallet, to: &str, amount_sat: u64, sat_per_vb: f64) -> Res<Psbt> {
-    build_spend(wallet, to, Some(amount_sat), sat_per_vb, &[])
+    build_spend(wallet, to, Some(amount_sat), sat_per_vb, &[], &[])
 }
 
 // Other segwit versions and lengths parse as addresses (BIP350), but have
@@ -1079,13 +1393,68 @@ fn address_in_use(address: &Address) -> bool {
     matches!(address.address_type(), Some(P2pkh | P2sh | P2wpkh | P2wsh | P2tr))
 }
 
+/// An address in this wallet's history (yours, or one you paid) that `to`
+/// is made to look like: different, but with the same first and last
+/// characters, as an address poisoning scam grinds them. An address you
+/// really used is never one.
+fn lookalike(wallet: &Wallet, to: &Address) -> Option<String> {
+    let network = wallet.network();
+    let mut known = std::collections::BTreeSet::new();
+    for t in wallet.transactions() {
+        let tx = &t.tx_node.tx;
+        let ours_sent = wallet.sent_and_received(tx).0 > Amount::ZERO;
+        // what you sent pays its recipients; anything else, only your own
+        // outputs count: a stranger's transaction is where the decoy is
+        known.extend(
+            tx.output
+                .iter()
+                .filter(|o| ours_sent || wallet.is_mine(o.script_pubkey.clone()))
+                .filter_map(|o| Address::from_script(&o.script_pubkey, network).ok())
+                .map(|a| a.to_string()),
+        );
+    }
+    let to = to.to_string();
+    if known.contains(&to) {
+        return None;
+    }
+    known.into_iter().find(|k| looks_alike(k, &to))
+}
+
+/// Two different addresses whose ends match where people check them: 7 or
+/// more of their first and last characters together, after the part every
+/// address of their kind shares (`bc1q`, `1`, `3`). By chance that's about
+/// one pair in 4 billion.
+fn looks_alike(a: &str, b: &str) -> bool {
+    let bech32 = |s: &str| ["bc1", "tb1", "bcrt1"].iter().any(|p| s.to_ascii_lowercase().starts_with(p));
+    // bech32 is the same in either case; base58 isn't, and its length varies
+    let both = bech32(a) && bech32(b);
+    let (a, b) = if both { (a.to_ascii_lowercase(), b.to_ascii_lowercase()) } else { (a.to_string(), b.to_string()) };
+    // bech32: the network part, the 1 and the witness version
+    let head = |s: &str| if bech32(s) { s.rfind('1').map_or(1, |i| i + 2) } else { 1 };
+    let n = head(&a);
+    if a == b || head(&b) != n || (both && a.len() != b.len()) || a[..n] != b[..n] {
+        return false;
+    }
+    let (a, b) = (&a.as_bytes()[n..], &b.as_bytes()[n..]);
+    let front = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    let back = a.iter().rev().zip(b.iter().rev()).take_while(|(x, y)| x == y).count();
+    front + back >= 7
+}
+
 const UNUSED_ADDRESS_KIND: &str = "That's a kind of address bitcoin doesn't use yet. Coins sent there could be lost.";
 
 /// A payment of `amount_sat` to `to`, or with `None` everything less the fee.
 /// `coins` (txid:vout) are the only ones it spends; empty lets the wallet
 /// choose. Everything from a few coins to one of your own addresses is how
 /// they're consolidated.
-pub fn build_spend(wallet: &mut Wallet, to: &str, amount_sat: Option<u64>, sat_per_vb: f64, coins: &[String]) -> Res<Psbt> {
+pub fn build_spend(
+    wallet: &mut Wallet,
+    to: &str,
+    amount_sat: Option<u64>,
+    sat_per_vb: f64,
+    coins: &[String],
+    frozen: &[OutPoint],
+) -> Res<Psbt> {
     let address = to
         .trim()
         .parse::<Address<_>>()
@@ -1094,6 +1463,11 @@ pub fn build_spend(wallet: &mut Wallet, to: &str, amount_sat: Option<u64>, sat_p
         .map_err(err)?;
     if !address_in_use(&address) {
         return Err(UNUSED_ADDRESS_KIND.into());
+    }
+    if let Some(known) = lookalike(wallet, &address) {
+        return Err(format!(
+            "This address looks like {known} from your wallet's history, but it isn't the same. Scammers send tiny payments from lookalike addresses hoping you'll copy theirs. Check where you got it."
+        ));
     }
     // Nodes don't relay outputs below the dust limit: say so before building.
     let min = address.script_pubkey().minimal_non_dust().to_sat();
@@ -1105,7 +1479,11 @@ pub fn build_spend(wallet: &mut Wallet, to: &str, amount_sat: Option<u64>, sat_p
         .iter()
         .map(|c| c.parse::<OutPoint>().map_err(|_| format!("not a coin: {c}")))
         .collect::<Res<Vec<_>>>()?;
+    if picked.iter().any(|p| frozen.contains(p)) {
+        return Err("A coin you picked is frozen. Unfreeze it to spend it.".into());
+    }
     let mut builder = wallet.build_tx();
+    builder.unspendable(frozen.to_vec());
     match amount_sat {
         Some(a) => {
             builder.add_recipient(address.script_pubkey(), Amount::from_sat(a));
@@ -1135,10 +1513,15 @@ pub fn build_spend(wallet: &mut Wallet, to: &str, amount_sat: Option<u64>, sat_p
         }
         e => {
             let e = spend_error(e);
-            if picked_any { e.replace("the wallet has", "the coins you picked have") } else { e }
+            if picked_any { e.replace("the wallet has", "the coins you picked have") } else { not_frozen(e, frozen) }
         }
     })?;
     Ok(for_goldfish(wallet, psbt))
+}
+
+/// "The wallet has" counts only coins that aren't frozen: say so when some are.
+fn not_frozen(e: String, frozen: &[OutPoint]) -> String {
+    if frozen.is_empty() { e } else { e.replace("the wallet has", "the coins that aren't frozen have") }
 }
 
 /// What Goldfish needs to check the fee. A segwit signature covers only its
@@ -1160,7 +1543,7 @@ fn spend_error(e: bdk_wallet::error::CreateTxError) -> String {
             f.available.to_sat()
         ),
         OutputBelowDustLimit(_) => "That's too small to send.".into(),
-        FeeRateTooLow { required } => format!("Pick at least {:.1} sat/vB.", required.to_sat_per_kwu() as f64 / 250.0),
+        FeeRateTooLow { required } => format!("Pick at least {:.1} ₿/vB.", required.to_sat_per_kwu() as f64 / 250.0),
         FeeTooLow { required } => format!("The fee has to be at least ₿{}.", required.to_sat()),
         e => e.to_string(),
     }
@@ -1311,7 +1694,12 @@ pub fn add_signatures(wallet: &Wallet, psbt: &mut Psbt, mut signed: Psbt, needed
 
 /// For tests without a chain: a confirmed coin of `sat` on receive address 0.
 pub fn fund_for_demo(wallet: &mut Wallet, sat: u64) {
-    let addr = wallet.peek_address(KeychainKind::External, 0).address;
+    fund_address(wallet, 0, sat)
+}
+
+/// A confirmed coin of `sat` on receive address `index`, from someone else.
+fn fund_address(wallet: &mut Wallet, index: u32, sat: u64) {
+    let addr = wallet.peek_address(KeychainKind::External, index).address;
     let tx = Transaction {
         version: transaction::Version::TWO,
         lock_time: absolute::LockTime::ZERO,
@@ -2102,7 +2490,7 @@ mod tests {
     fn pending_send_can_be_bumped() {
         let mut w = signing_wallet();
         fund_for_demo(&mut w, 100_000);
-        let to = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl"; // someone else
+        let to = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl"; // this seed's own first address: a send to yourself
         let mut psbt = build_psbt(&mut w, to, 30_000, 1.5).unwrap();
         #[allow(deprecated)]
         let signed = w.sign(&mut psbt, SignOptions { trust_witness_utxo: true, ..Default::default() }).unwrap();
@@ -2112,7 +2500,7 @@ mod tests {
         let txid = tx.compute_txid();
         w.apply_unconfirmed_txs([(tx, 2)]);
 
-        let row = overview(&abandon_account(), &w)
+        let row = overview(&abandon_account(), &w, &Labels::default())
             .txs
             .into_iter()
             .find(|t| t.txid == txid.to_string())
@@ -2120,10 +2508,71 @@ mod tests {
         assert!(row.can_bump && !row.confirmed);
         assert!((row.fee_rate.unwrap() - 1.5).abs() < 0.2, "{:?}", row.fee_rate);
 
-        let bump = build_bump(&mut w, &txid.to_string(), 5.0).unwrap();
+        let bump = build_bump(&mut w, &txid.to_string(), 5.0, &[]).unwrap();
         assert_eq!(bump.unsigned_tx.input[0].previous_output, old_input);
         assert!(bump.fee().unwrap() > old_fee);
-        assert!(build_bump(&mut w, &txid.to_string(), 0.0).is_err());
+        assert!(build_bump(&mut w, &txid.to_string(), 0.0, &[]).is_err());
+    }
+
+    #[test]
+    fn a_send_shows_where_it_went_and_its_fee() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        let to = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx"; // BIP173's, not this seed's
+        let mut psbt = build_psbt(&mut w, to, 30_000, 2.0).unwrap();
+        #[allow(deprecated)]
+        w.sign(&mut psbt, SignOptions { trust_witness_utxo: true, ..Default::default() }).unwrap();
+        let fee = psbt.fee().unwrap().to_sat();
+        let tx = psbt.extract_tx().unwrap();
+        let txid = tx.compute_txid().to_string();
+        w.apply_unconfirmed_txs([(tx, 2)]);
+
+        let d = tx_details(&w, &txid).unwrap();
+        assert_eq!((d.fee_sat, d.height, d.confirmations), (Some(fee), None, 0));
+        assert!((d.fee_rate.unwrap() - 2.0).abs() < 0.2, "{:?}", d.fee_rate);
+        assert!(d.inputs.iter().all(|i| i.mine && i.sat.is_some()));
+        let paid = d.outputs.iter().find(|o| o.address == to).unwrap();
+        assert!(!paid.mine && paid.sat == Some(30_000));
+        let change = d.outputs.iter().find(|o| o.mine).unwrap();
+        assert!(change.change);
+        let ins: u64 = d.inputs.iter().filter_map(|i| i.sat).sum();
+        let outs: u64 = d.outputs.iter().filter_map(|o| o.sat).sum();
+        assert_eq!(ins - outs, fee);
+        assert!(tx_details(&w, "00").is_err());
+
+        // the payment that funded it: in the tip's block, from outside the wallet
+        let funding = w.transactions().find(|t| t.chain_position.is_confirmed()).unwrap().tx_node.txid;
+        let d = tx_details(&w, &funding.to_string()).unwrap();
+        assert_eq!((d.height, d.confirmations, d.fee_sat), (Some(1000), 1, None));
+        assert!(!d.inputs[0].mine && d.inputs[0].sat.is_none() && !d.coinbase);
+        assert!(d.outputs[0].mine && !d.outputs[0].change);
+    }
+
+    #[test]
+    fn a_block_reward_is_newly_mined() {
+        let mut w = signing_wallet();
+        let tx = Transaction {
+            version: transaction::Version::TWO,
+            lock_time: absolute::LockTime::ZERO,
+            input: vec![TxIn { previous_output: OutPoint::null(), ..Default::default() }],
+            output: vec![TxOut {
+                value: Amount::from_sat(5_000_000_000),
+                script_pubkey: w.peek_address(KeychainKind::External, 0).address.script_pubkey(),
+            }],
+        };
+        let txid = tx.compute_txid();
+        // a coinbase is only ever in a block
+        let block = BlockId { height: 1000, hash: "0000000000000000000000000000000000000000000000000000000000000abc".parse().unwrap() };
+        let tip = w.latest_checkpoint().insert(block);
+        let mut tx_update = TxUpdate::default();
+        tx_update.anchors = [(ConfirmationBlockTime { block_id: block, confirmation_time: 1 }, txid)].into();
+        tx_update.txs = vec![Arc::new(tx)];
+        w.apply_update(Update { chain: Some(tip), tx_update, ..Default::default() }).unwrap();
+        let d = tx_details(&w, &txid.to_string()).unwrap();
+        assert!(d.coinbase);
+        assert_eq!(d.inputs.len(), 1);
+        assert!(d.inputs[0].sat.is_none() && !d.inputs[0].mine);
+        assert_eq!((d.fee_sat, d.fee_rate), (None, None));
     }
 
     #[test]
@@ -2156,7 +2605,7 @@ mod tests {
         assert_eq!(reused(&mut w, other), (false, false));
 
         // a fee bump pays the same recipient again by design: no warning
-        let bump = build_bump(&mut w, &txid.to_string(), 5.0).unwrap();
+        let bump = build_bump(&mut w, &txid.to_string(), 5.0, &[]).unwrap();
         assert!(!review(&w, &bump, 1).recipients[0].reused);
     }
 
@@ -2520,6 +2969,10 @@ mod tests {
         let account = parse_wallet(vectors[2].1).unwrap();
         assert!(account.descriptor.starts_with("wpkh([73c5da0a/84h/0h/0h]xpub6CatW"));
         assert_eq!(account.network, Network::Bitcoin);
+        // its details show the key as Goldfish does, though it was linked as an xpub
+        assert_eq!(account.single_key(), Some(("m/84h/0h/0h".into(), abandon_export())));
+        assert_eq!(parse_wallet(&abandon_export()).unwrap().single_key().unwrap().1, abandon_export());
+        assert_eq!(multisig_from_keys(2, &[vectors[1].1, &three_cosigners()[0].1]).unwrap().single_key(), None);
         // and says what it is among multisig keys
         assert!(multisig_from_keys(2, &[vectors[2].1, vectors[0].1]).unwrap_err().contains("isn't a multisig key"));
 
@@ -2790,7 +3243,7 @@ mod tests {
         let anchor = Address::from_script(&ScriptBuf::from_bytes(vec![0x51, 2, 0x4e, 0x73]), net).unwrap().to_string();
         for to in [segwit(2, 32), segwit(16, 2), segwit(1, 20), anchor] {
             assert!(build_psbt(&mut w, &to, 10_000, 1.0).unwrap_err().contains("doesn't use yet"), "{to}");
-            assert!(build_spend(&mut w, &to, None, 1.0, &[]).unwrap_err().contains("doesn't use yet"), "{to}");
+            assert!(build_spend(&mut w, &to, None, 1.0, &[], &[]).unwrap_err().contains("doesn't use yet"), "{to}");
         }
         let p2pkh = Address::from_script(&ScriptBuf::from_bytes([&[0x76, 0xa9, 20][..], &[0x44; 20], &[0x88, 0xac]].concat()), net).unwrap().to_string();
         let p2sh = Address::from_script(&ScriptBuf::from_bytes([&[0xa9, 20][..], &[0x55; 20], &[0x87]].concat()), net).unwrap().to_string();
@@ -2815,7 +3268,7 @@ mod tests {
         let tx = psbt.extract_tx().unwrap();
         let txid = tx.compute_txid();
         w.apply_unconfirmed_txs([(tx, 2)]);
-        assert!(build_bump(&mut w, &txid.to_string(), 5.0).unwrap_err().contains("doesn't use yet"));
+        assert!(build_bump(&mut w, &txid.to_string(), 5.0, &[]).unwrap_err().contains("doesn't use yet"));
     }
 
     #[test]
@@ -2858,23 +3311,161 @@ mod tests {
     }
 
     #[test]
+    fn dust_is_frozen_and_frozen_coins_stay_put() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        fund_for_demo(&mut w, 50_000);
+        fund_for_demo(&mut w, 600);
+        let to = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl";
+        let mut labels = Labels::default();
+        let c = coins(&w, &labels);
+        let flags = |c: &[Coin]| c.iter().map(|c| (c.sat, c.dust, c.frozen)).collect::<Vec<_>>();
+        assert_eq!(flags(&c), [(100_000, false, false), (50_000, false, false), (600, true, true)]);
+        let dust = c[2].outpoint.clone();
+        // sending everything leaves the dust where it is
+        let frozen = frozen_coins(&w, &labels);
+        let all = build_spend(&mut w, to, None, 1.0, &[], &frozen).unwrap();
+        assert_eq!(all.unsigned_tx.input.len(), 2);
+        assert!(all.unsigned_tx.input.iter().all(|i| i.previous_output.to_string() != dust));
+        // and it can't be picked
+        let frozen = frozen_coins(&w, &labels);
+        let e = build_spend(&mut w, to, Some(10_000), 1.0, &[dust.clone()], &frozen).unwrap_err();
+        assert!(e.contains("frozen"), "{e}");
+        // unfrozen by hand it's spendable, still marked as dust
+        labels.set_spendable(&dust, true).unwrap();
+        assert_eq!(flags(&coins(&w, &labels))[2], (600, true, false));
+        // any coin can be frozen: then Dove has only the small one
+        labels.set_spendable(&c[0].outpoint, false).unwrap();
+        let frozen = frozen_coins(&w, &labels);
+        let e = build_spend(&mut w, to, Some(80_000), 1.0, &[], &frozen).unwrap_err();
+        assert!(e.starts_with("Not enough bitcoin") && e.contains("the coins that aren't frozen have"), "{e}");
+        // dust Dove froze by itself goes out frozen; unfrozen by hand, as it is
+        assert!(labels_file(&w, &labels).contains(&format!(r#"{{"type":"output","ref":"{dust}","spendable":true}}"#)));
+        let fresh = Labels::default();
+        assert!(labels_file(&w, &fresh).contains(&format!(r#"{{"type":"output","ref":"{dust}","spendable":false}}"#)));
+        assert!(fresh.is_empty(), "the wallet's own labels stay as they are");
+        // a tiny coin to a fresh address is someone you gave it to
+        fund_address(&mut w, 5, 700);
+        assert!(coins(&w, &labels).iter().any(|c| (c.sat, c.dust, c.frozen) == (700, false, false)));
+        // BIP-329's spendable, as Sparrow writes it, goes out with the labels
+        let out = labels.export();
+        assert!(out.contains(&format!(r#"{{"type":"output","ref":"{}","spendable":false}}"#, c[0].outpoint)), "{out}");
+        let mut again = Labels::default();
+        again.import(&out, None).unwrap();
+        assert_eq!(again.spendable(&c[0].outpoint), Some(false));
+        assert!(labels.set_spendable("nope", false).is_err());
+    }
+
+    #[test]
+    fn speeding_up_never_adds_a_frozen_coin() {
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        fund_for_demo(&mut w, 50_000);
+        let mut labels = Labels::default();
+        let c = coins(&w, &labels);
+        labels.set_spendable(&c[1].outpoint, false).unwrap();
+        let frozen = frozen_coins(&w, &labels);
+        assert_eq!(frozen, [c[1].outpoint.parse::<OutPoint>().unwrap()]);
+        // almost all of the big coin: little change left for a higher fee
+        let to = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl";
+        let mut psbt = build_spend(&mut w, to, Some(99_000), 1.0, &[], &frozen).unwrap();
+        assert_eq!(psbt.unsigned_tx.input.len(), 1);
+        #[allow(deprecated)]
+        w.sign(&mut psbt, SignOptions { trust_witness_utxo: true, ..Default::default() }).unwrap();
+        let tx = psbt.extract_tx().unwrap();
+        let txid = tx.compute_txid().to_string();
+        w.apply_unconfirmed_txs([(tx, 1)]);
+        // the frozen coin could pay it, but stays where it is
+        let e = build_bump(&mut w, &txid, 20.0, &frozen).unwrap_err();
+        assert!(e.starts_with("Not enough bitcoin"), "{e}");
+        // unfrozen, it's what pays the higher fee
+        let bump = build_bump(&mut w, &txid, 20.0, &[]).unwrap();
+        assert_eq!(bump.unsigned_tx.input.len(), 2);
+    }
+
+    #[test]
+    fn send_refuses_a_lookalike_of_an_address_paid() {
+        use bdk_wallet::bitcoin::hashes::Hash;
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        let paid = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl";
+        let mut psbt = build_spend(&mut w, paid, Some(30_000), 1.0, &[], &[]).unwrap();
+        #[allow(deprecated)]
+        w.sign(&mut psbt, SignOptions { trust_witness_utxo: true, ..Default::default() }).unwrap();
+        w.apply_unconfirmed_txs([(psbt.extract_tx().unwrap(), 1)]);
+        // Grind a decoy as a scammer would: the paid address's first bytes
+        // (its first 4 characters after tb1q), then other bytes until the
+        // checksum ends in the same 3 characters.
+        let program = paid.parse::<Address<_>>().unwrap().assume_checked().script_pubkey().as_bytes()[2..].to_vec();
+        let decoy = (0u32..)
+            .map(|n| {
+                let mut p = [0xa5; 20];
+                p[..3].copy_from_slice(&program[..3]);
+                p[16..].copy_from_slice(&n.to_be_bytes());
+                let hash = bdk_wallet::bitcoin::WPubkeyHash::from_byte_array(p);
+                Address::from_script(&ScriptBuf::new_p2wpkh(&hash), Network::Signet).unwrap().to_string()
+            })
+            .find(|a| a != paid && a.ends_with(&paid[paid.len() - 3..]))
+            .unwrap();
+        assert_eq!(decoy[..8], paid[..8]);
+        assert_ne!(decoy[8..20], paid[8..20], "the middle is another address's");
+        let e = build_spend(&mut w, &decoy, Some(10_000), 1.0, &[], &[]).unwrap_err();
+        assert!(e.starts_with(&format!("This address looks like {paid}")), "{e}");
+        // the real one is fine to pay again
+        assert!(build_spend(&mut w, paid, Some(10_000), 1.0, &[], &[]).is_ok());
+    }
+
+    #[test]
+    fn lookalike_addresses_are_refused() {
+        let real = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq";
+        // same first and last characters, different middle: a poisoning decoy
+        assert!(looks_alike(real, "bc1qar0sxxxxxxxxxxxxxxxxxxxxxxxxxxxzwf5mdq"));
+        assert!(looks_alike(real, "bc1qxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxzwf5mdq"), "the last 7 alone");
+        assert!(!looks_alike(real, real), "the same address isn't a lookalike");
+        assert!(!looks_alike(real, "bc1qxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxmdq"), "3 by chance");
+        // bc1q itself counts for nothing
+        assert!(!looks_alike(real, "bc1qzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"));
+        assert!(!looks_alike(real, "bc1par0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"), "another kind");
+        assert!(looks_alike("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "1BoatxxxxxxxxxxxxxxxxxxxxxxxxxtpyT"));
+        // base58: a character short, or another letter case, still looks alike
+        assert!(looks_alike("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "1BoatxxxxxxxxxxxxxxxxxxxxxxxxtpyT"));
+        assert!(looks_alike("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "1boatSLRHtKNngkdXEeobR76b53LETtpyT"));
+        // bech32 in capitals is the same address
+        assert!(!looks_alike(real, &real.to_uppercase()));
+
+        // the wallet's own address and one it paid are known; a stranger's isn't
+        let mut w = signing_wallet();
+        fund_for_demo(&mut w, 100_000);
+        let paid = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl";
+        let mut psbt = build_spend(&mut w, paid, Some(30_000), 1.0, &[], &[]).unwrap();
+        #[allow(deprecated)]
+        w.sign(&mut psbt, SignOptions { trust_witness_utxo: true, ..Default::default() }).unwrap();
+        w.apply_unconfirmed_txs([(psbt.extract_tx().unwrap(), 1)]);
+        let ours = w.peek_address(KeychainKind::External, 0).address;
+        let addr = |s: &str| s.parse::<Address<_>>().unwrap().assume_checked();
+        assert_eq!(lookalike(&w, &addr(paid)), None, "paying it again is fine");
+        assert_eq!(lookalike(&w, &ours), None);
+        assert_eq!(lookalike(&w, &addr("tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx")), None);
+    }
+
+    #[test]
     fn picked_coins_are_the_only_ones_spent() {
         let mut w = signing_wallet();
         fund_for_demo(&mut w, 100_000);
         fund_for_demo(&mut w, 50_000);
         let to = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl";
-        let c = coins(&w);
+        let c = coins(&w, &Labels::default());
         assert_eq!(c.iter().map(|c| c.sat).collect::<Vec<_>>(), [100_000, 50_000], "biggest first");
         // left alone, the wallet would take the big one
         let small = &c[1].outpoint;
-        let psbt = build_spend(&mut w, to, Some(30_000), 1.0, &[small.clone()]).unwrap();
+        let psbt = build_spend(&mut w, to, Some(30_000), 1.0, &[small.clone()], &[]).unwrap();
         assert_eq!(psbt.unsigned_tx.input.len(), 1);
         assert_eq!(&psbt.unsigned_tx.input[0].previous_output.to_string(), small);
         // and no more than them, even when they're not enough
-        let e = build_spend(&mut w, to, Some(80_000), 1.0, &[small.clone()]).unwrap_err();
+        let e = build_spend(&mut w, to, Some(80_000), 1.0, &[small.clone()], &[]).unwrap_err();
         assert!(e.contains("the coins you picked have ₿50000"), "{e}");
         let gone = format!("{}:0", "00".repeat(32));
-        assert!(build_spend(&mut w, to, Some(10_000), 1.0, &[gone]).unwrap_err().contains("spent or gone"));
+        assert!(build_spend(&mut w, to, Some(10_000), 1.0, &[gone], &[]).unwrap_err().contains("spent or gone"));
     }
 
     #[test]
@@ -2885,15 +3476,15 @@ mod tests {
         fund_for_demo(&mut w, 20_000);
         let own = receive_address(&mut w).address.to_string();
         // all of them, nothing back as change
-        let all = build_spend(&mut w, &own, None, 1.0, &[]).unwrap();
+        let all = build_spend(&mut w, &own, None, 1.0, &[], &[]).unwrap();
         assert_eq!((all.unsigned_tx.input.len(), all.unsigned_tx.output.len()), (3, 1));
         let r = review(&w, &all, 1);
         assert_eq!((r.recipients[0].yours, r.change_sat), (true, 0));
         assert_eq!(r.recipients[0].sat + r.fee_sat, 170_000);
         // just the two picked
-        let c = coins(&w);
+        let c = coins(&w, &Labels::default());
         let two = [c[1].outpoint.clone(), c[2].outpoint.clone()];
-        let some = build_spend(&mut w, &own, None, 1.0, &two).unwrap();
+        let some = build_spend(&mut w, &own, None, 1.0, &two, &[]).unwrap();
         assert_eq!((some.unsigned_tx.input.len(), some.unsigned_tx.output.len()), (2, 1));
         assert_eq!(some.unsigned_tx.output[0].value.to_sat() + some.fee().unwrap().to_sat(), 70_000);
     }
@@ -2904,7 +3495,7 @@ mod tests {
         fund_for_demo(&mut w, 100_000);
         fund_for_demo(&mut w, 50_000);
         let own = receive_address(&mut w).address.to_string();
-        let mut psbt = build_spend(&mut w, &own, None, 1.0, &[]).unwrap();
+        let mut psbt = build_spend(&mut w, &own, None, 1.0, &[], &[]).unwrap();
         let sent = psbt.unsigned_tx.output[0].value.to_sat();
         #[allow(deprecated)]
         let signed = w.sign(&mut psbt, SignOptions { trust_witness_utxo: true, ..Default::default() }).unwrap();
@@ -2912,10 +3503,10 @@ mod tests {
         let tx = psbt.extract_tx().unwrap();
         let txid = tx.compute_txid();
         w.apply_unconfirmed_txs([(tx, 1)]);
-        let bump = build_bump(&mut w, &txid.to_string(), 5.0).unwrap();
+        let bump = build_bump(&mut w, &txid.to_string(), 5.0, &[]).unwrap();
         assert_eq!((bump.unsigned_tx.input.len(), bump.unsigned_tx.output.len()), (2, 1));
         assert!(bump.unsigned_tx.output[0].value.to_sat() < sent, "the higher fee comes out of it");
-        assert!(build_bump(&mut w, &txid.to_string(), 5000.0).unwrap_err().contains("can't be sped up"));
+        assert!(build_bump(&mut w, &txid.to_string(), 5000.0, &[]).unwrap_err().contains("can't be sped up"));
     }
 
     #[test]
@@ -2924,14 +3515,14 @@ mod tests {
         fund_for_demo(&mut w, 100_000);
         let to = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx"; // BIP173's: not this wallet's
         // all of it: one output, no change, like a payment whose change was dust
-        let mut psbt = build_spend(&mut w, to, None, 1.0, &[]).unwrap();
+        let mut psbt = build_spend(&mut w, to, None, 1.0, &[], &[]).unwrap();
         #[allow(deprecated)]
         let signed = w.sign(&mut psbt, SignOptions { trust_witness_utxo: true, ..Default::default() }).unwrap();
         assert!(signed);
         let tx = psbt.extract_tx().unwrap();
         let txid = tx.compute_txid();
         w.apply_unconfirmed_txs([(tx, 1)]);
-        assert!(build_bump(&mut w, &txid.to_string(), 5.0).unwrap_err().starts_with("Not enough bitcoin"));
+        assert!(build_bump(&mut w, &txid.to_string(), 5.0, &[]).unwrap_err().starts_with("Not enough bitcoin"));
     }
 
     #[test]
@@ -2939,7 +3530,7 @@ mod tests {
         let mut w = signing_wallet();
         fund_for_demo(&mut w, 500);
         let to = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl";
-        assert_eq!(build_spend(&mut w, to, None, 5.0, &[]).unwrap_err(), "That's too small to send once the fee is paid.");
+        assert_eq!(build_spend(&mut w, to, None, 5.0, &[], &[]).unwrap_err(), "That's too small to send once the fee is paid.");
     }
 
     #[test]
@@ -3112,4 +3703,91 @@ mod tests {
         assert!(parse_payment(main, Network::Signet).is_err());
     }
 
+
+    #[test]
+    fn labels_set_get_and_clear() {
+        let mut l = Labels::default();
+        l.set("tx", "ab", "  Coffee  ").unwrap();
+        assert_eq!(l.get("tx", "ab"), Some("Coffee"));
+        assert_eq!(l.get("addr", "ab"), None);
+        l.set("tx", "ab", "Rent").unwrap();
+        assert_eq!(l.0.len(), 1);
+        l.set("tx", "ab", " ").unwrap();
+        assert!(l.is_empty());
+        assert!(l.set("xpub", "x", "a").is_err());
+        assert!(l.set("tx", "ab", &"a".repeat(LABEL_MAX + 1)).is_err());
+    }
+
+    #[test]
+    fn labels_import_and_export_bip329() {
+        // BIP-329's own example records, plus one of a type it doesn't have
+        let file = r#"{"type":"tx","ref":"f91d0a8a78462bc59398f2c5d7a84fcff491c26ba54c4833478b202796c8aafd","label":"Transaction","origin":"wpkh([d0ff6c5f/84'/0'/0'])"}
+{"type":"addr","ref":"bc1q34aq5drpuwy3wgl9lhup9892qp6svr8ldzyy7c","label":"Address"}
+
+{"type":"output","ref":"f91d0a8a78462bc59398f2c5d7a84fcff491c26ba54c4833478b202796c8aafd:0","label":"Output","spendable":false}
+{"type":"xpub","ref":"xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8","label":"Extended Public Key"}
+{"keypath":"/0/1","heights":[],"type":"addr","ref":"tb1pzhqhazrlyelk0tn62hynslpfhjwnc06wv9sq6y2qwsvgjf0jaces3lfa3g","origin":"tr([d4ff2c22/86h/1h/0h])"}
+{"type":"future","ref":"x","label":"?"}
+"#;
+        let mut l = Labels::default();
+        l.set("addr", "bc1q34aq5drpuwy3wgl9lhup9892qp6svr8ldzyy7c", "Old").unwrap();
+        assert_eq!(l.import(file, None).unwrap(), 4);
+        assert_eq!(l.0.len(), 5);
+        assert_eq!(l.get("addr", "bc1q34aq5drpuwy3wgl9lhup9892qp6svr8ldzyy7c"), Some("Address"));
+        // fields Dove doesn't use go out again as they came in
+        let out = l.export();
+        assert!(out.contains(r#""origin":"wpkh([d0ff6c5f/84'/0'/0'])""#));
+        assert!(out.contains(r#""spendable":false"#));
+        let mut again = Labels::default();
+        again.import(&out, None).unwrap();
+        assert_eq!(again, l);
+        // relabelling keeps the rest of the record; clearing it too
+        l.set("output", "f91d0a8a78462bc59398f2c5d7a84fcff491c26ba54c4833478b202796c8aafd:0", "").unwrap();
+        assert!(l.export().contains(r#""spendable":false"#));
+        // a file that isn't one changes nothing
+        let before = l.clone();
+        assert!(l.import("{\"type\":\"tx\",\"ref\":\"a\"}\nnot json", None).is_err());
+        assert_eq!(l, before);
+    }
+
+    #[test]
+    fn a_payment_shows_its_address_label_and_coins_inherit() {
+        let a = abandon_account();
+        let mut w = a.wallet().unwrap();
+        fund_for_demo(&mut w, 10_000); // pays receive address #0
+        let addr = w.peek_address(KeychainKind::External, 0).address.to_string();
+        let mut l = Labels::default();
+        l.set("addr", &addr, "From Alice").unwrap();
+        let o = overview(&a, &w, &l);
+        assert_eq!(o.txs[0].label.as_deref(), Some("From Alice"));
+        assert_eq!(o.txs[0].label_from.as_deref(), Some(addr.as_str()));
+        assert_eq!(coins(&w, &l)[0].label.as_deref(), Some("From Alice"));
+        // the transaction's own label wins, and the coin's own over both
+        let txid = o.txs[0].txid.clone();
+        l.set("tx", &txid, "Invoice 12").unwrap();
+        assert_eq!(overview(&a, &w, &l).txs[0].label.as_deref(), Some("Invoice 12"));
+        assert_eq!(overview(&a, &w, &l).txs[0].label_from, None);
+        assert_eq!(coins(&w, &l)[0].label.as_deref(), Some("From Alice"));
+        l.set("output", &coins(&w, &l)[0].outpoint, "Savings").unwrap();
+        assert_eq!(coins(&w, &l)[0].label.as_deref(), Some("Savings"));
+    }
+
+    #[test]
+    fn an_import_skips_other_wallets_and_a_byte_order_mark() {
+        let ours = "wsh(sortedmulti(2,[8b218e81/48h/1h/0h/2h]tpubA/<0;1>/*,[acf204d1/48'/1'/0'/2']tpubB/<0;1>/*))";
+        // Sparrow's origin: same keys, other order and spelling
+        let file = "\u{feff}{\"type\":\"tx\",\"ref\":\"aa\",\"label\":\"Ours\",\"origin\":\"wsh(sortedmulti(2,[acf204d1/48h/1h/0h/2h],[8b218e81/48'/1'/0'/2']))\"}
+{\"type\":\"tx\",\"ref\":\"bb\",\"label\":\"Theirs\",\"origin\":\"wpkh([d4ff2c22/84h/1h/0h])\"}
+{\"type\":\"tx\",\"ref\":\"cc\",\"label\":\"No origin\"}
+{\"type\":\"xpub\",\"ref\":\"tpubB\",\"label\":\"Our key\"}
+{\"type\":\"xpub\",\"ref\":\"tpubC\",\"label\":\"Their key\"}
+";
+        let mut l = Labels::default();
+        assert_eq!(l.import(file, Some(ours)).unwrap(), 3);
+        assert_eq!(l.get("xpub", "tpubB"), Some("Our key"));
+        assert_eq!(l.get("xpub", "tpubC"), None);
+        assert_eq!(l.get("tx", "aa"), Some("Ours"));
+        assert_eq!(l.get("tx", "bb"), None);
+        assert_eq!(l.get("tx", "cc"), Some("No origin"));
+    }
 }

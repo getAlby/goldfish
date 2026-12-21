@@ -29,10 +29,9 @@ def linked_wallet(dev, mnemonic=MNEMONIC):
     return Wallet.singlesig(key)
 
 
-def test_new_seed_to_signed_transaction(dev):
-    """The whole life of a wallet: roll dice for a new seed, write down the
-    words, load them, link the wallet app, check a receive address, sign."""
-    # New seed from 50 dice rolls. The signer shows the words to write down.
+def new_seed(dev):
+    """Create new seed from 50 dice rolls, write the words down: on Seed ready.
+    Returns the words."""
     dev.tap("Create new seed")
     dev.tap("Dice rolls")
     for roll in "63124551326645213355162443316625514432216653411526":
@@ -51,10 +50,24 @@ def test_new_seed_to_signed_transaction(dev):
     assert len(words) == 12 and bip39.mnemonic_is_valid(mnemonic)
     assert "Seed ready" in dev.text()
     assert fingerprint_on_screen(dev) == Seed(mnemonic).fingerprint   # there with "Seed ready", not after it
-    dev.tap("Done")
-    assert dev.screen == "HOME"   # a new seed is never loaded by itself
+    return mnemonic
 
-    # Load it from the words just written down; link the wallet app.
+
+def test_new_seed_use_it(dev):
+    """Use it on Seed ready loads the new seed: no typing it in again."""
+    mnemonic = new_seed(dev)
+    dev.tap("Use it")
+    assert dev.screen == "WALLET", dev.text()
+    assert fingerprint_on_screen(dev) == Seed(mnemonic).fingerprint
+    assert "CHILD" not in dev.text()
+
+
+def test_new_seed_to_signed_transaction(dev):
+    """The whole life of a wallet: roll dice for a new seed, write down the
+    words, enter them again to test the backup, link the wallet app, check a
+    receive address, sign."""
+    mnemonic = new_seed(dev)
+    # Enter words on Seed ready: the new seed is dropped and typed in from the backup.
     wallet = linked_wallet(dev, mnemonic)
     assert fingerprint_on_screen(dev) == Seed(mnemonic).fingerprint
 
@@ -507,7 +520,7 @@ def test_signed_qr_size_too_coarse_says_so(dev):
 
 
 def test_24_words_by_hand(dev):
-    """Enter words starts at 12; the 12 | 24 switch in the top bar changes the
+    """Enter words starts at 12; the 12 | 24 switch above the keyboard changes the
     length at any word and keeps the words entered. Back to 12 past word 12
     goes to word 12 and keeps the words after it, so 24 again brings them
     back. A 24-word seed loads like any other."""
@@ -561,9 +574,8 @@ def test_new_24_word_seed(dev):
     mnemonic = " ".join(words)
     assert len(words) == 24 and bip39.mnemonic_is_valid(mnemonic)
     assert fingerprint_on_screen(dev) == Seed(mnemonic).fingerprint
-    dev.tap("Done")
 
-    load_by_words(dev, mnemonic)
+    load_by_words(dev, mnemonic)   # Seed ready's Enter words: it starts at 12 like Home's
     assert fingerprint_on_screen(dev) == Seed(mnemonic).fingerprint
 
 
@@ -654,6 +666,71 @@ def test_passphrase_del_takes_one_and_clear_takes_all(dev):
     dev.tap("Clear")
     assert field() == "_"
     assert not any(t == "Clear" for t in dev.texts())
+
+
+def test_typing_screens_turn_on_their_side(dev):
+    """The button at the right of the bar on Enter words and Passphrase turns
+    the screen on its side (320 across, wider keys) and back, with what was
+    typed; the next typing screen comes up the same way, every other screen
+    upright; and what is typed turned loads the same wallet."""
+    key_width = lambda: next(w.x2 - w.x1 for w in dev.widgets() if w.kind == "key" and w.text == "q")
+    field = lambda: next(t for t in dev.texts() if t.endswith("_"))
+    dev.tap("Enter words")
+    upright = key_width()
+    assert dev.screenshot().size == (240, 320)
+    dev.tap_icon("ROTATE")
+    assert dev.screen == "ENTER_WORDS" and dev.screenshot().size == (320, 240)
+    assert key_width() > upright * 1.3
+    assert "1 of 12" in dev.texts() and "24" in dev.texts()   # the count, and the 12 | 24 switch
+    dev.cmd("tap 60 26")                         # the field's start, in the back arrow's reach: back
+    assert dev.screen == "HOME"
+    dev.tap("Enter words")                       # turned, as it was left
+    assert dev.screenshot().size == (320, 240)
+    type_words(dev, "crew")
+    assert "2 of 12" in dev.texts()              # the next word: still turned
+    for letter in "mar":
+        dev.key(letter)
+    dev.tap_icon("ROTATE")                       # back upright, the letters kept
+    assert dev.screenshot().size == (240, 320) and key_width() == upright
+    assert "Word 2 of 12" in dev.texts() and field() == "mar_"
+    dev.tap_icon("ROTATE")
+    assert field() == "mar_" and "marble" in dev.texts()
+    dev.tap("marble")
+    type_words(dev, " ".join(MNEMONIC.split()[2:11]))
+    assert "fits the checksum" in dev.texts()   # in the count's place: the 12 | 24 switch is beside the suggestions
+    dev.back()                                   # asks over the turned screen
+    for _ in range(11):
+        dev.back()
+    assert "Discard these words?" in dev.text()
+    dev.tap("Cancel")
+    type_words(dev, MNEMONIC)
+    assert dev.screen == "WALLET" and dev.screenshot().size == (240, 320)
+    assert fingerprint_on_screen(dev) == Seed(MNEMONIC).fingerprint
+
+    dev.tap("Wallet options")
+    assert dev.screenshot().size == (240, 320)
+    dev.tap("Passphrase")                        # a typing screen again: turned, as it was left
+    assert dev.screenshot().size == (320, 240)
+    assert "Letters, digits and symbols" in dev.texts()
+    dev.cmd("tap 60 26")
+    assert dev.screen == "WALLET_OPTIONS"
+    dev.tap("Passphrase")
+    dev.key("ABC")
+    for letter in "TREZOR":
+        dev.key(letter)
+    assert field() == "TREZOR_"
+    dev.tap_icon("EYE")                          # shown: the open eye hides it
+    assert field() == "******_"
+    dev.tap_icon("EYE_OFF")                      # hidden: the crossed-out eye shows it again
+    dev.tap("Clear")
+    assert field() == "_"
+    for letter in "TREZOR":
+        dev.key(letter)
+    dev.key("OK")
+    assert "Use this passphrase?" in dev.text() and "TREZOR" in dev.texts()
+    dev.tap("Use")
+    assert dev.screen == "WALLET" and dev.screenshot().size == (240, 320)
+    assert fingerprint_on_screen(dev) == Seed(MNEMONIC, "TREZOR").fingerprint
 
 
 def test_back_shows_the_word_entered_there(dev):

@@ -45,6 +45,9 @@ struct Settings {
     /// The camera picked under the preview (a `list_cameras` device).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     camera: Option<String>,
+    /// Labels on the wallet's transactions, addresses and coins (BIP-329).
+    #[serde(default, skip_serializing_if = "Labels::is_empty")]
+    labels: Labels,
 }
 
 /// Move the wallet's changes since the last call into the saved settings.
@@ -138,6 +141,10 @@ struct App {
     locked: bool,
     /// kept while the app runs, to lock the settings again on each save
     password: Option<SecretString>,
+    /// the label for the transaction on screen (its txid, the label, and
+    /// the txid it replaces on Speed up): saved once it's broadcast, so a
+    /// send that's never sent leaves no label behind
+    pending_label: Option<(String, String, Option<String>)>,
     /// the checked firmware.uf2, waiting for the board's drive
     firmware: Option<Vec<u8>>,
     /// set to stop the p2p sync running now
@@ -174,7 +181,10 @@ fn link_account(app: &mut App, account: Account) -> Res<Overview> {
     unlocked(app)?;
     let wallet = account.wallet()?;
     let saved = account.saved.clone();
-    let overview = overview(&account, &wallet);
+    if app.settings.key.as_ref() != Some(&account.saved) {
+        app.settings.labels = Labels::default();
+    }
+    let overview = overview(&account, &wallet, &app.settings.labels);
     (app.account, app.wallet) = (Some(account), Some(wallet));
     (app.unsigned, app.encoder, app.signed) = (None, None, None);
     app.scanner = PsbtScanner::default();
@@ -223,6 +233,29 @@ fn wallet_descriptor(state: State<Shared>) -> Res<ShowWallet> {
     let first_address = w.peek_address(KeychainKind::External, 0).address.to_string();
     app.wallet_encoder = Some(output_encoder(&a.descriptor)?);
     Ok(ShowWallet { descriptor: a.descriptor.clone(), kind: a.kind(), fingerprints: a.fingerprints.clone(), first_address })
+}
+
+#[derive(Serialize)]
+struct WalletKey {
+    key: String,
+    fingerprint: String,
+    path: String,
+    first_address: String,
+}
+
+/// Single-sig: the key Dove watches, as Goldfish's Connect wallet shows it,
+/// to check against the signer.
+#[tauri::command]
+fn wallet_key(state: State<Shared>) -> Res<WalletKey> {
+    let mut app = state.lock().unwrap();
+    let (a, w) = loaded(&mut app)?;
+    let (path, key) = a.single_key().ok_or("not a single-sig wallet")?;
+    Ok(WalletKey {
+        key,
+        fingerprint: a.fingerprints[0].clone(),
+        path,
+        first_address: w.peek_address(KeychainKind::External, 0).address.to_string(),
+    })
 }
 
 /// Multisig backup, saved at `path`: the descriptor as a text file, or the
@@ -285,7 +318,7 @@ struct Startup {
 
 fn startup_of(app: &App) -> Startup {
     let wallet = match (&app.account, &app.wallet) {
-        (Some(a), Some(w)) => Some(overview(a, w)),
+        (Some(a), Some(w)) => Some(overview(a, w, &app.settings.labels)),
         _ => None,
     };
     Startup {
@@ -358,6 +391,7 @@ fn forget_wallet(handle: AppHandle, state: State<Shared>) -> Res<()> {
         stop_sync(&app);
         (app.account, app.wallet, app.unsigned, app.encoder, app.signed) = (None, None, None, None, None);
         (app.settings.key, app.settings.receive_index, app.settings.birthday) = (None, None, None);
+        app.settings.labels = Labels::default();
         (app.settings.chain, app.settings.node_scan) = (None, None);
         app.settings.new_wallet = false;
     }
@@ -592,8 +626,9 @@ fn sync_holding(handle: &AppHandle, state: &State<Shared>, stop: &std::sync::Arc
             return Err(p2p::STOPPED.into());
         }
         app.settings.new_wallet = false;
-        let (a, w) = loaded(&mut app)?;
-        overview(a, w)
+        loaded(&mut app)?;
+        let App { account, wallet, settings, .. } = &*app;
+        overview(account.as_ref().unwrap(), wallet.as_ref().unwrap(), &settings.labels)
     };
     save_settings(handle)?;
     Ok(overview)
@@ -665,6 +700,7 @@ struct Receive {
     qr: String,
     /// false once GAP_LIMIT addresses are waiting unused
     more: bool,
+    label: Option<String>,
 }
 
 /// Show the address `pick` chooses, saving how far addresses have been
@@ -677,7 +713,8 @@ fn show_receive(handle: AppHandle, state: State<Shared>, pick: fn(&mut Wallet) -
         let more = unused_in_a_row(w) < GAP_LIMIT;
         let address = info.address.to_string();
         // The QR is what Goldfish's Scan QR reads to verify the address is its own.
-        let receive = Receive { qr: qr_svg(&address)?, address, index: info.index, more };
+        let label = app.settings.labels.get("addr", &address).map(str::to_string);
+        let receive = Receive { qr: qr_svg(&address)?, address, index: info.index, more, label };
         let grew = app.settings.receive_index < Some(info.index);
         if grew {
             app.settings.receive_index = Some(info.index);
@@ -703,9 +740,73 @@ fn new_receive_address(handle: AppHandle, state: State<Shared>) -> Res<Receive> 
 /// The coins Send can pick from.
 #[tauri::command]
 fn list_coins(state: State<Shared>) -> Res<Vec<Coin>> {
+    let app = state.lock().unwrap();
+    let App { wallet, settings, .. } = &*app;
+    let w = wallet.as_ref().ok_or("no wallet yet: scan Goldfish's Connect wallet QR")?;
+    Ok(coins(w, &settings.labels))
+}
+
+/// A transaction's fee, size, block, inputs and outputs, for its details screen.
+#[tauri::command]
+fn tx_details(txid: String, state: State<Shared>) -> Res<TxDetails> {
     let mut app = state.lock().unwrap();
     let (_, w) = loaded(&mut app)?;
-    Ok(coins(w))
+    companion::tx_details(w, &txid)
+}
+
+/// Label a transaction, address or coin (`kind` `tx`, `addr` or `output`);
+/// an empty label takes it off.
+#[tauri::command(async)]
+fn set_label(kind: String, reference: String, label: String, handle: AppHandle, state: State<Shared>) -> Res<()> {
+    {
+        let mut app = state.lock().unwrap();
+        unlocked(&app)?;
+        loaded(&mut app)?;
+        app.settings.labels.set(&kind, &reference, &label)?;
+    }
+    save_settings(&handle)
+}
+
+/// Freeze a coin (`txid:vout`) so Dove never spends it, or unfreeze it.
+#[tauri::command(async)]
+fn set_frozen(outpoint: String, frozen: bool, handle: AppHandle, state: State<Shared>) -> Res<()> {
+    {
+        let mut app = state.lock().unwrap();
+        unlocked(&app)?;
+        loaded(&mut app)?;
+        app.settings.labels.set_spendable(&outpoint, !frozen)?;
+    }
+    save_settings(&handle)
+}
+
+/// The wallet's labels as a BIP-329 file, for Sparrow and other wallets.
+#[tauri::command]
+fn export_labels(path: String, state: State<Shared>) -> Res<()> {
+    let text = {
+        let app = state.lock().unwrap();
+        match &app.wallet {
+            Some(w) => labels_file(w, &app.settings.labels),
+            None => app.settings.labels.export(),
+        }
+    };
+    std::fs::write(with_extension(path, "jsonl"), text).map_err(|e| format!("Couldn't save the file: {e}"))
+}
+
+/// Take in a BIP-329 file: how many labels came in, and the wallet with them.
+#[tauri::command(async)]
+fn import_labels(path: String, handle: AppHandle, state: State<Shared>) -> Res<(usize, Overview)> {
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("Couldn't open the file: {e}"))?;
+    let got = {
+        let mut app = state.lock().unwrap();
+        unlocked(&app)?;
+        loaded(&mut app)?;
+        let descriptor = app.account.as_ref().unwrap().descriptor.clone();
+        let count = app.settings.labels.import(&text, Some(&descriptor))?;
+        let App { account, wallet, settings, .. } = &*app;
+        (count, overview(account.as_ref().unwrap(), wallet.as_ref().unwrap(), &settings.labels))
+    };
+    save_settings(&handle)?;
+    Ok(got)
 }
 
 /// A QR scanned or a link pasted into Send's To: the address and any amount it asks for.
@@ -716,22 +817,36 @@ fn payment_request(text: String, state: State<Shared>) -> Res<PaymentRequest> {
     parse_payment(&text, w.network())
 }
 
-/// `amount_sat` none sends everything (of `coins`, or of the wallet).
+/// `amount_sat` none sends everything (of `coins`, or of the wallet);
+/// `label` goes on the transaction once it's broadcast.
 #[tauri::command]
-fn create_send(to: String, amount_sat: Option<u64>, sat_per_vb: f64, coins: Vec<String>, state: State<Shared>) -> Res<Review> {
+fn create_send(to: String, amount_sat: Option<u64>, sat_per_vb: f64, coins: Vec<String>, label: String, state: State<Shared>) -> Res<Review> {
     let mut app = state.lock().unwrap();
-    let (_, w) = loaded(&mut app)?;
-    let psbt = build_spend(w, &to, amount_sat, sat_per_vb, &coins)?;
-    to_sign(&mut app, psbt)
+    loaded(&mut app)?;
+    let App { wallet, settings, .. } = &mut *app;
+    let w = wallet.as_mut().unwrap();
+    let frozen = frozen_coins(w, &settings.labels);
+    let psbt = build_spend(w, &to, amount_sat, sat_per_vb, &coins, &frozen)?;
+    let review = to_sign(&mut app, psbt)?;
+    let label = label.trim().to_string();
+    app.pending_label = Some((review.txid.clone(), label, None)).filter(|p| !p.1.is_empty());
+    Ok(review)
 }
 
 /// Replace pending `txid` with the same payment at `sat_per_vb` (RBF).
 #[tauri::command]
 fn create_bump(txid: String, sat_per_vb: f64, state: State<Shared>) -> Res<Review> {
     let mut app = state.lock().unwrap();
-    let (_, w) = loaded(&mut app)?;
-    let psbt = build_bump(w, &txid, sat_per_vb)?;
-    to_sign(&mut app, psbt)
+    loaded(&mut app)?;
+    let App { wallet, settings, .. } = &mut *app;
+    let w = wallet.as_mut().unwrap();
+    let frozen = frozen_coins(w, &settings.labels);
+    let psbt = build_bump(w, &txid, sat_per_vb, &frozen)?;
+    let review = to_sign(&mut app, psbt)?;
+    // the replacement keeps the label of the payment it replaces
+    let label = app.settings.labels.get("tx", &txid).map(str::to_string);
+    app.pending_label = label.map(|l| (review.txid.clone(), l, Some(txid)));
+    Ok(review)
 }
 
 /// Make `psbt` the transaction on screen for Goldfish to sign.
@@ -744,6 +859,7 @@ fn to_sign(app: &mut App, psbt: Psbt) -> Res<Review> {
     app.encoder = Some(encoder);
     app.scanner = PsbtScanner::default();
     app.signed = None;
+    app.pending_label = None;
     app.sigs = Signatures { needed: app.account.as_ref().map(|a| a.threshold).unwrap_or(1), ..Default::default() };
     // start Tor while the PSBT goes to the signer and back, so Broadcast
     // doesn't wait for it; only once a payment is on the way, not for
@@ -1120,6 +1236,12 @@ fn broadcast_signed(via: String, handle: AppHandle, state: State<Shared>) -> Res
         app.signed = None;
         app.unsigned = None;
     }
+    if let Some((id, label, replaces)) = app.pending_label.take_if(|p| p.0 == txid.to_string()) {
+        let _ = app.settings.labels.set("tx", &id, &label);
+        if let Some(old) = replaces {
+            let _ = app.settings.labels.set("tx", &old, "");
+        }
+    }
     keep_changes(&mut app);
     drop(app);
     // it's sent either way; an unsaved change goes with the next save
@@ -1186,6 +1308,7 @@ fn main() {
             rescan_all,
             link_multisig,
             wallet_descriptor,
+            wallet_key,
             next_wallet_frame,
             save_descriptor,
             save_backup_sheet,
@@ -1199,6 +1322,11 @@ fn main() {
             receive_address,
             new_receive_address,
             list_coins,
+            tx_details,
+            set_label,
+            set_frozen,
+            export_labels,
+            import_labels,
             payment_request,
             create_send,
             next_frame,
