@@ -962,15 +962,15 @@ function quantumCheck(box) {
     <span class="q-text"><b></b><small></small></span>`;
   const many = current.exposed_addresses > 1;
   card.querySelector("b").textContent = !exposed
-    ? "Your keys are hidden"
+    ? "No keys on the chain"
     : many
-      ? `${btc(exposed)} sits on ${current.exposed_addresses} public keys`
-      : `${btc(exposed)} sits on a public key`;
+      ? `${btc(exposed)} is on ${current.exposed_addresses} used addresses`
+      : `${btc(exposed)} is on a used address`;
   card.querySelector("small").textContent = !exposed
-    ? "Each coin sits on an address that shows only a hash of its key. A quantum computer would need the key itself."
+    ? "Your coins are on addresses you haven't spent from, so a quantum computer has nothing to work with."
     : many
-      ? "You spent from these addresses before, so their keys are on the chain, where a future quantum computer could use them. Move these coins to a fresh address of yours to hide them again."
-      : "You spent from its address before, so its key is on the chain, where a future quantum computer could use it. Move these coins to a fresh address of yours to hide it again.";
+      ? "You spent from these addresses before, so their keys are on the chain. Move these coins to a fresh address to be safe."
+      : "You spent from this address before, so its key is on the chain. Move these coins to a fresh address to be safe.";
   const head = document.createElement("p");
   head.className = "label";
   head.textContent = "Quantum check";
@@ -978,7 +978,7 @@ function quantumCheck(box) {
   if (exposed) {
     const move = document.createElement("button");
     move.className = "secondary wide";
-    move.innerHTML = '<svg><use href="#i-out"/></svg><span>Move these coins</span>';
+    move.innerHTML = '<svg><use href="#i-out"/></svg><span>Move to a fresh address</span>';
     move.onclick = () => openSend(true);
     $(box).append(move);
   }
@@ -1673,7 +1673,7 @@ async function loadCoins(keepTicks, tickExposed = false) {
       amt.className = "amt";
       amt.textContent = btc(c.sat);
       const sub = document.createElement("small");
-      sub.textContent = [c.label, shortId(c.address), c.change ? "change" : "", c.exposed ? "key public" : "", c.confirmed ? "" : "pending", c.frozen ? "frozen" : ""]
+      sub.textContent = [c.label, shortId(c.address), c.change ? "change" : "", c.exposed ? "used address" : "", c.confirmed ? "" : "pending", c.frozen ? "frozen" : ""]
         .filter(Boolean)
         .join(" · ");
       const top = document.createElement("span");
