@@ -1,5 +1,6 @@
 """Home's crossed-out Wi-Fi, Bluetooth and USB icons answer a tap: the goldfish
-says why in a bubble over its head, for three seconds."""
+says why in a bubble over its head, for three seconds. A tap on the goldfish
+itself opens the screensaver."""
 
 WIFI = ["No Wi-Fi chip.", "Still no Wi-Fi.", "I checked. No chip.", "No Wi-Fi. Just water."]
 BLUETOOTH = ["No Bluetooth chip.", "Bluetooth? I blow bubbles.", "Nothing to pair with.", "Still no Bluetooth."]
@@ -39,3 +40,13 @@ def test_home_forgets_where_it_was(dev):
     assert dev.screen == "HOME"
     tap_icon(dev, "WIFI_OFF")
     assert WIFI[0] in dev.texts(), dev.text()
+
+
+def test_tapping_the_goldfish_opens_the_screensaver(dev):
+    name = dev._find("label", "goldfish")
+    dev.cmd("tap %d %d" % ((name.x1 + name.x2) // 2, name.y1 - 30))   # the logo, above its name
+    dev.wait(2500)
+    assert "Blub." in dev.texts(), dev.text()   # the swimming fish's first thought
+    dev.tap("Scan")   # any tap only closes it
+    assert dev.screen == "HOME"
+    assert "Blub." not in dev.texts()

@@ -566,6 +566,9 @@ static void build_home() {
     lv_obj_t *logo = home_logo = lv_image_create(scr);
     lv_image_set_src(logo, &goldfish_logo);
     lv_image_set_pivot(logo, goldfish_logo.header.w / 2, goldfish_logo.header.h / 2);
+    // A tap on the goldfish sets it swimming: the screensaver, without the minute's wait.
+    lv_obj_add_flag(logo, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(logo, [](lv_event_t *) { ui_screensaver(true); }, LV_EVENT_CLICKED, nullptr);
     // Logo, name and tagline (about 116px tall) centred in the 176px above Enter words.
     lv_obj_align(logo, LV_ALIGN_TOP_MID, 0, 30);
     lv_obj_align(text(scr, "goldfish", &rethink_32, TEXT), LV_ALIGN_TOP_MID, 0, 88);
@@ -5070,7 +5073,7 @@ static void pull_cb(lv_event_t *e) {
 }
 
 // ---------------------------------------------------------------- screensaver
-// A minute untouched on Home or Wallet: the goldfish swims about, with the
+// A minute untouched on Home or Wallet, or a tap on Home's goldfish: it swims about, with the
 // backlight at BRIGHT_SEEN (or the setting, if lower), which also hides the fingerprint. A tap brings the screen back and does nothing else.
 constexpr uint32_t SAVER_IDLE_MS = 60000;
 constexpr int FISH_W = 84, FISH_H = 48, N_BUBBLES = 8;

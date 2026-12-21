@@ -123,7 +123,8 @@ full brightness again after unplugging.
 Screensaver: a minute untouched on Home or Wallet and the goldfish swims
 about, blowing the odd bubble and now and then thinking out loud ("Where was
 I?"), with the backlight at 10% (or the setting, if lower), which also hides the fingerprint.
-A tap brings the screen back at the set brightness and presses nothing.
+A tap brings the screen back at the set brightness and presses nothing. On Home, a
+tap on the goldfish starts it without the wait.
 
 Enter words restores from a words backup: type each word. It starts at 12;
 the three dots at the right of the bar open a menu, where Seed words 12 | 24 changes the length on any word and keeps
