@@ -1596,8 +1596,8 @@ mod tests {
         assert_eq!(app.settings.key.as_deref(), Some(XPUB));
         assert_eq!(app.settings.labels.get("tx", &txid), Some("rent"));
         assert_eq!((app.settings.receive_index, app.settings.birthday.as_deref()), (Some(7), Some("2024-02-29")));
-        // and the wallet itself goes on from there, not from the first address again
-        assert_eq!(app.wallet.as_ref().unwrap().derivation_index(KeychainKind::External), Some(7));
+        // and Receive goes on from there, not from the first address again
+        assert_eq!(companion::receive_address(app.wallet.as_mut().unwrap()).index, 7);
         // another wallet starts without them
         link(&mut app, TESTNET).unwrap();
         assert_eq!(app.settings.labels.get("tx", &txid), None);
