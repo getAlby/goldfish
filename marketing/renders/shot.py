@@ -4,12 +4,12 @@ or page, without writing a scene in scenes.py.
 
 Run from the repo root:
     blender -b -P marketing/renders/shot.py -- --screen 16_dice --color blue \\
-        --ground wood --props dice=3 --angle three-quarter --out /tmp/dice.png
+        --ground linen --props dice=3 --angle three-quarter --out /tmp/dice.png
 
 --screen   a name in firmware/docs/screens (no .png), or the path of any 240x320 PNG,
            such as a fresh simulator screenshot
 --color    orange | black | blue | white
---ground   linen | wood | slate
+--ground   linen | slate
 --props    comma-separated: dice=N, card, card_partial, card_blank, cable, laptop,
            device=<color>:<screen> (a second Goldfish)
 --angle    three-quarter | top | close | low
@@ -22,7 +22,7 @@ import os, sys, math, random, argparse
 ap = argparse.ArgumentParser(prog="shot.py")
 ap.add_argument("--screen", default="1_home")
 ap.add_argument("--color", default="orange", choices=["orange", "black", "blue", "white"])
-ap.add_argument("--ground", default="linen", choices=["linen", "wood", "slate"])
+ap.add_argument("--ground", default="linen", choices=["linen", "slate"])
 ap.add_argument("--props", default="")
 ap.add_argument("--angle", default="three-quarter", choices=["three-quarter", "top", "close", "low"])
 ap.add_argument("--rz", type=float)
@@ -43,7 +43,7 @@ clear_scene()
 if args.ground == "slate":
     world((0.5, 0.5, 0.52, 1), 0.4); ground(slate_mat())
 else:
-    world((0.75, 0.72, 0.68, 1), 0.5); ground(wood_mat() if args.ground == "wood" else linen_mat())
+    world((0.75, 0.72, 0.68, 1), 0.5); ground(linen_mat())
 
 rz = math.radians(args.rz if args.rz is not None else rnd.uniform(-12, 12))
 dev = device("dev_main", COLORS[args.color], args.screen, (-1.2, 0.5, UP), (0, 0, rz))

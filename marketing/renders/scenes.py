@@ -42,44 +42,6 @@ def node_mat(name):
 
 
 # ---------------------------------------------------------------- surfaces
-def wood_mat():
-    """Light oak: fine streaks along Y, faint growth rings, low contrast, satin."""
-    m, nt, p = node_mat("wood")
-    tc = nt.nodes.new("ShaderNodeTexCoord")
-    mp = nt.nodes.new("ShaderNodeMapping")
-    mp.inputs["Scale"].default_value = (1.0, 0.04, 1.0)    # grain runs along Y
-    streaks = nt.nodes.new("ShaderNodeTexNoise")
-    streaks.inputs["Scale"].default_value = 6.0
-    streaks.inputs["Detail"].default_value = 12.0
-    streaks.inputs["Roughness"].default_value = 0.65
-    rings = nt.nodes.new("ShaderNodeTexWave")
-    rings.wave_type = 'RINGS'; rings.rings_direction = 'SPHERICAL'
-    rings.inputs["Scale"].default_value = 0.35
-    rings.inputs["Distortion"].default_value = 6.0
-    rings.inputs["Detail"].default_value = 2.0
-    rings.inputs["Detail Scale"].default_value = 0.8
-    mix = nt.nodes.new("ShaderNodeMix"); mix.data_type = 'FLOAT'
-    mix.inputs["Factor"].default_value = 0.3
-    ramp = nt.nodes.new("ShaderNodeValToRGB")
-    ramp.color_ramp.elements[0].position = 0.3
-    ramp.color_ramp.elements[0].color = (0.36, 0.22, 0.11, 1)
-    ramp.color_ramp.elements[1].position = 0.75
-    ramp.color_ramp.elements[1].color = (0.52, 0.35, 0.19, 1)
-    bump = nt.nodes.new("ShaderNodeBump"); bump.inputs["Strength"].default_value = 0.04
-    nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
-    nt.links.new(mp.outputs["Vector"], streaks.inputs["Vector"])
-    nt.links.new(mp.outputs["Vector"], rings.inputs["Vector"])
-    nt.links.new(streaks.outputs["Fac"], mix.inputs["A"])
-    nt.links.new(rings.outputs["Fac"], mix.inputs["B"])
-    nt.links.new(mix.outputs["Result"], ramp.inputs["Fac"])
-    nt.links.new(ramp.outputs["Color"], p.inputs["Base Color"])
-    nt.links.new(streaks.outputs["Fac"], bump.inputs["Height"])
-    nt.links.new(bump.outputs["Normal"], p.inputs["Normal"])
-    p.inputs["Roughness"].default_value = 0.55
-    p.inputs["Coat Weight"].default_value = 0.1
-    return m
-
-
 def linen_mat():
     m, nt, p = node_mat("linen")
     tc = nt.nodes.new("ShaderNodeTexCoord")

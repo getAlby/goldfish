@@ -93,7 +93,7 @@ the laptop, a second Goldfish), a ground and an angle. A few seconds on a GPU. O
 the script's docstring.
 
 ```bash
-blender -b -P marketing/renders/shot.py -- --screen 16_dice --color blue --ground wood \
+blender -b -P marketing/renders/shot.py -- --screen 16_dice --color blue --ground linen \
   --props dice=3 --angle three-quarter --out /tmp/dice.png
 ```
 
