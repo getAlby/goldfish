@@ -3,7 +3,7 @@ says why in a bubble over its head, for three seconds."""
 
 WIFI = ["No Wi-Fi chip.", "Still no Wi-Fi.", "I checked. No chip.", "No Wi-Fi. Just water."]
 BLUETOOTH = ["No Bluetooth chip.", "Bluetooth? I blow bubbles.", "Nothing to pair with.", "Still no Bluetooth."]
-USB = "Power bank or charger."
+USB = ["Power only, please.", "Power bank? Yummy.", "A wall charger works too.", "Your cable. Your call."]
 
 
 def tap_icon(dev, name):
@@ -15,17 +15,11 @@ def tap_icon(dev, name):
 
 
 def test_each_icon_says_its_fact_then_its_own_lines(dev):
-    for name, lines in (("WIFI_OFF", WIFI), ("BT_OFF", BLUETOOTH)):
+    for name, lines in (("WIFI_OFF", WIFI), ("BT_OFF", BLUETOOTH), ("USB", USB)):
         for line in lines + lines[1:2]:   # after the last line, round again without the fact
             tap_icon(dev, name)
             assert line in dev.texts(), dev.text()
     assert dev.screen == "HOME"
-
-
-def test_usb_only_says_what_to_plug_in(dev):
-    for _ in range(3):
-        tap_icon(dev, "USB")
-        assert USB in dev.texts(), dev.text()
 
 
 def test_the_bubble_goes_after_three_seconds(dev):

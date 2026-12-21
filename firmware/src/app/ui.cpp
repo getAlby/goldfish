@@ -497,13 +497,13 @@ static lv_obj_t *speech_pill(lv_obj_t *parent, lv_obj_t **label) {
 // Home's three crossed-out icons answer a tap: the goldfish says it in a pill
 // over its head, wiggles and blows a few bubbles, and the icon shakes. Wi-Fi
 // and Bluetooth give the plain fact first, then the fish's own lines, round and
-// round. USB only says what to plug in: the device can't tell what is on the
-// other end of the cable.
+// round. USB asks for power and nothing else: the device can't tell what is on
+// the other end of the cable, so choosing it is up to whoever plugs it in.
 constexpr int N_RADIOS = 3, RADIO_LINES = 4, N_PUFFS = 4, SAY_MS = 3000;
 static const char *const radio_lines[N_RADIOS][RADIO_LINES] = {
     {"No Wi-Fi chip.", "Still no Wi-Fi.", "I checked. No chip.", "No Wi-Fi. Just water."},
     {"No Bluetooth chip.", "Bluetooth? I blow bubbles.", "Nothing to pair with.", "Still no Bluetooth."},
-    {"Power bank or charger."},
+    {"Power only, please.", "Power bank? Yummy.", "A wall charger works too.", "Your cable. Your call."},
 };
 static lv_obj_t *home_logo, *home_say, *home_say_l, *home_radio[N_RADIOS], *home_puff[N_PUFFS];
 static int radio_taps[N_RADIOS];

@@ -29,8 +29,8 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
    Bluetooth and USB crossed out: the board has no radio, and the firmware has
    no USB stack, so USB-C is power only (until Restart into the bootloader, see Flash).
    Tap one and the goldfish says so in a bubble over its head, for three seconds
-   ("No Wi-Fi chip.", "No Bluetooth chip.", then lines of its own; USB says what
-   to plug in: "Power bank or charger.").
+   ("No Wi-Fi chip.", "No Bluetooth chip.", then lines of its own; USB asks for
+   a power bank or a charger, the choice of cable being yours: "Power only, please.").
 2. Wallet: the home screen once a seed is loaded, shaped like Home: the logo,
    "Ready to sign", and the fingerprint to check against your wallet app (with
    a chip for a passphrase or a multisig wallet). A fingerprint icon marks the
