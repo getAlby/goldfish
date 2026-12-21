@@ -3779,7 +3779,7 @@ static void build_seed_ready() {
         snprintf(ready_fp, sizeof(ready_fp), "%.4s %.4s", fp, fp + 4);
     }
     const char *spaced = ready_fp;
-    const int up = child_seed ? 0 : 16;
+    const int up = child_seed ? 0 : 20;
     lv_obj_t *scr = screen();
     lv_obj_align(icon_badge(scr, ICON_CHECK, GREEN, GREEN_DIM, 52), LV_ALIGN_TOP_MID, 0, 28 - up);
     char title[32];
@@ -3793,7 +3793,8 @@ static void build_seed_ready() {
     lv_obj_align(para(scr, note, &inter_13, TEXT_3), LV_ALIGN_TOP_MID, 0, 180 - up);
     if (child_seed) bottom_pair(btn_ghost(scr, "Done", to_home_cb, nullptr, TEXT), btn_primary(scr, "Use it", seed_use_cb));
     else {
-        lv_obj_align(quiet_link(scr, "More ways to back up", go_cb, GO(UI_BACKUP_OPTIONS)), LV_ALIGN_TOP_MID, 0, 222);
+        // Its 36 px ends 8 above the buttons (at H - M - BTN_H), so a tap on it never lands on them.
+        lv_obj_align(quiet_link(scr, "More ways to back up", go_cb, GO(UI_BACKUP_OPTIONS)), LV_ALIGN_TOP_MID, 0, 212);
         // "Enter words" needs more than the usual narrow left button; "Use it" needs little.
         lv_obj_t *words = btn_ghost(scr, "Enter words", restore_cb, nullptr, TEXT), *use = btn_primary(scr, "Use it", seed_use_cb);
         bottom_pair(words, use);

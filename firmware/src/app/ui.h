@@ -80,7 +80,7 @@ enum UiScreen {
     UI_BACKUP_QR,        // the whole SeedQR
     UI_BACKUP_BLOCK,     // one 5x5 block per screen
     UI_BACKUP_SCAN,      // scan the hand-made card; must hold the same seed
-    UI_BACKUP_OPTIONS,   // Back up: SeedQR | Word numbers
+    UI_BACKUP_OPTIONS,   // Back up: Words | SeedQR | Word numbers | Hole punch
     UI_BACKUP_NUMBERS,   // each word's place in the BIP-39 word list, 1 to 2048
     UI_BACKUP_PUNCH_INTRO, // hole punch: what it takes and how it works, five pages
     UI_BACKUP_PUNCH,     // hole punch: one side of one washer, as dots
