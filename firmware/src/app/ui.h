@@ -26,6 +26,8 @@
 //        and no passphrase set: asks once whether there is one (-> Passphrase -> the scanner)
 //   Home -> Enter words (12, or 24 from the first word) -> one screen per word (Back shows the
 //        word entered there) -> Wallet
+//   Enter words and Passphrase, the two with a keyboard: the button at the right of the bar
+//        turns the screen on its side (wider keys) and back; every other screen is upright
 //   Scan seed -> held still on written words (a photo of the backup)
 //        -> (hold still: a second, sharper picture) -> Words found (the photo, each
 //        word boxed) -> Read (or Retake: back to Scan seed) -> Reading words -> Check words (12 or 24, from how many were found): the
@@ -34,7 +36,8 @@
 //        my backup" once there are 12/24 words with a valid checksum -> Wallet
 //   Home -> New seed (12 words) -> dice rolls | coin flips | draw words + coins for the last
 //        -> (rolls or flips look made up? start over, or "I really rolled these")
-//        -> offline warning -> write down the words -> Seed ready (not loaded) -> Home
+//        -> offline warning -> write down the words -> Seed ready: Use it (-> Wallet) |
+//        Enter words (types it in again from the backup, which tests it)
 //   Wallet options -> Back up as QR -> a QR card: whole SeedQR, each block,
 //        optional card check
 //   Home -> tap the version -> Update firmware? -> Restart: the board's ROM
@@ -72,7 +75,7 @@ enum UiScreen {
     UI_BACKUP_QR,        // the whole SeedQR
     UI_BACKUP_BLOCK,     // one 5x5 block per screen
     UI_BACKUP_SCAN,      // scan the hand-made card; must hold the same seed
-    UI_SEED_READY,       // end of New seed: fingerprint, nothing loaded (a child: Use it)
+    UI_SEED_READY,       // end of New seed: fingerprint, Use it or Enter words (a child: Use it or Done)
     UI_CHILD_INDEX,      // BIP-85 child seed: child number keypad, 12 words
     UI_CHILD_READY,      // the child's fingerprint: Use it, or Export
     UI_CHILD_EXPORT,     // where the child goes: Words, Phone wallet, Signing device
@@ -92,6 +95,9 @@ void ui_build();               // shows the home screen
 void platform_reboot_to_bootloader();
 // Backlight in percent (100 = full). One per target.
 void platform_backlight(int percent);
+// The display was set to 320x240 (on) or back to 240x320: turn the panel and
+// the touches to match. On: the upright screen's right edge is the top. One per target.
+void platform_landscape(bool on);
 void ui_goto(UiScreen s);
 // Brightness panel (drag down from the top edge on any screen): open or close it.
 void ui_brightness_panel(bool open);
@@ -123,8 +129,8 @@ void ui_backup_next();         // "Next part"
 const uint8_t *ui_backup_qr();
 // "OK" on the child number screen: derive the BIP-85 child, show Child #n.
 void ui_child_seed(uint32_t index);
-// "Use it" on Child #n (or the child's Seed ready): load the child in place of the seed.
-void ui_child_use();
+// "Use it" on Child #n or on Seed ready: load the child (in place of the seed) or the new seed.
+void ui_seed_use();
 // A row of Export child #n: the warning, then the child's QR or its words.
 enum ChildExport { CHILD_WORDS, CHILD_PHONE, CHILD_DEVICE };
 void ui_child_export(ChildExport how);
@@ -148,3 +154,5 @@ const char *ui_child_number();        // the child number as typed
 // "Del", "abc", "ABC", "123", "#+=", "OK" (asks to confirm, then derives the key); "Clear" for the control
 // in the field that empties it.
 void ui_passphrase_key(const char *key);
+// The turn button on Enter words and Passphrase: landscape, and back.
+void ui_turn();

@@ -4,7 +4,7 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
 const $ = (id) => document.getElementById(id);
-const VIEWS = ["unlock", "link", "wallet", "receive", "send", "bump", "settings", "update", "show", "key", "sign", "ready", "sent"];
+const VIEWS = ["unlock", "link", "wallet", "receive", "send", "tx", "bump", "settings", "update", "show", "key", "sign", "ready", "sent"];
 let waiting = null; // txid of a signed transaction not broadcast yet
 let current = null; // the linked wallet's overview
 let showTimer = null;
@@ -28,13 +28,29 @@ const onNetwork = () => !server.url || server.url.startsWith("p2p") || server.ur
 const CONN = {
   private: ["i-shield", "Private · Tor", "Payments are found over Tor. No server sees your addresses."],
   direct: ["i-shield", "Private", "Payments are found on the Bitcoin network, without Tor. No server sees your addresses, but peers see your IP address."],
-  own: ["i-server", "Your node", "Payments are found through your own node or server."],
+  own: ["i-server", "Server", "Payments are found through the server you entered."],
   public: ["i-eye", "Public server", "This public server sees your addresses. Pick Private in Settings to stop that."],
+  // p2p:// through a proxy of your own (an older setting): Private, not a server
+  proxied: ["i-shield", "Private · proxy", "Payments are found on the Bitcoin network through your proxy. No server sees your addresses."],
 };
+// The host a server address names, for the top bar: no scheme, port, path,
+// and never a login (bitcoind://user:password@host).
+function hostOf(url) {
+  let h = url.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/\?cookie=.*$/, "");
+  h = h.slice(h.lastIndexOf("@") + 1).split(/[/?#]/)[0];
+  return h.startsWith("[") ? h.slice(0, h.indexOf("]") + 1) : h.replace(/:\d+$/, "");
+}
 function renderConn() {
   const mode = modeOf(server);
-  const [icon, label, tip] = CONN[mode === "private" && !torOf(server) ? "direct" : mode];
-  $("conn").className = `pill conn ${mode}`;
+  const proxied = mode === "own" && server.url === PRIVATE.url;
+  let [icon, label, tip] = CONN[proxied ? "proxied" : mode === "private" && !torOf(server) ? "direct" : mode];
+  const host = mode === "own" && hostOf(server.url);
+  if (host) {
+    // a long .onion name by its start
+    label = host.endsWith(".onion") && host.length > 20 ? `${host.slice(0, 8)}….onion` : host;
+    tip = `Payments are found through ${host}.`;
+  }
+  $("conn").className = `pill conn ${proxied ? "private" : mode}`;
   $("conn").title = tip;
   $("conn").setAttribute("aria-label", `${label}: ${tip}`);
   $("conn").querySelector("use").setAttribute("href", `#${icon}`);
@@ -288,7 +304,7 @@ listen("preview", ({ payload: p }) => {
 // An Activity row's title is its label, or Received / Sent; a click (or
 // Enter) edits the label in place (Enter or leaving keeps it, Escape
 // doesn't). A label that comes from the address it paid is cleared there.
-function noteable(title, t) {
+function noteable(title, t, changed) {
   const what = (t.net_sat >= 0 ? "Received" : "Sent") + (t.confirmed ? "" : " · pending");
   title.textContent = t.label ? t.label + (t.confirmed ? "" : " · pending") : what;
   title.className = "note-title";
@@ -318,14 +334,18 @@ function noteable(title, t) {
           if (!label && t.label_from) await call("set_label", { kind: "addr", reference: t.label_from, label });
           else await call("set_label", { kind: "tx", reference: t.txid, label });
           [t.label, t.label_from] = [label || null, null];
+          changed?.();
         } catch (_) {}
       }
       input.replaceWith(title);
-      noteable(title, t);
+      noteable(title, t, changed);
     };
     input.onkeydown = (e) => {
       if (e.key === "Enter") finish(true);
-      if (e.key === "Escape") finish(false);
+      if (e.key === "Escape") {
+        e.stopPropagation(); // the edit only, not the dialog it's in
+        finish(false);
+      }
     };
     input.onblur = () => finish(true);
     title.replaceWith(input);
@@ -375,10 +395,219 @@ function renderOverview(o) {
         !incoming && t.fee_rate ? `${t.fee_rate.toFixed(1)} ₿/vB` : "",
       ].filter(Boolean).join(" · ");
       li.querySelector(".amt").textContent = (incoming ? "+" : "−") + btc(t.net_sat);
+      // the row opens its details; its label and Speed up do their own thing
+      li.className = "tx-row";
+      li.tabIndex = 0;
+      li.onclick = (e) => !e.target.closest(".note-title, input, .bump") && openTx(t);
+      li.onkeydown = (e) => e.target === li && e.key === "Enter" && openTx(t);
       return li;
     }),
   );
   renderEmpty();
+}
+
+// ---- one transaction's details
+const TX_DATE = { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" };
+// "bc1q w508 d6qe … f3t4", the whole address on hover
+const shortAddr = (a) => (a.length > 24 ? groups(a.slice(0, 12)) + " … " + a.slice(-4) : a);
+let openTxid = null;
+let txAsk = 0; // the newest openTx: an older answer is for a screen that's gone
+// again: the same transaction after a sync, kept where it was scrolled to
+async function openTx(t, again) {
+  const ask = ++txAsk;
+  const d = await call("tx_details", { txid: t.txid });
+  if (ask !== txAsk) return;
+  // moved on while it loaded: from the wallet to another screen, or off this one
+  if (again ? currentView !== "tx" || openTxid !== t.txid : currentView !== "wallet") return;
+  openTxid = t.txid;
+  const scroll = again && $("v-tx").scrollTop;
+  if (!again) show("tx");
+  const incoming = t.net_sat >= 0;
+  $("tx-ic").classList.toggle("in", incoming);
+  $("tx-ic").querySelector("use").setAttribute("href", incoming ? "#i-in" : "#i-out");
+  $("tx-amt").textContent = (incoming ? "+" : "−") + btc(t.net_sat);
+  $("tx-amt").classList.toggle("in", incoming);
+  $("tx-btc").textContent = inBtc(Math.abs(t.net_sat));
+  noteable($("tx-label"), t, () => {
+    // a sync since may have replaced the row Activity draws from
+    const row = current.txs.find((x) => x.txid === t.txid);
+    if (row) [row.label, row.label_from] = [t.label, t.label_from];
+    renderOverview(current);
+    // and a refresh skipped while the label was being edited happens now
+    if (row && currentView === "tx") openTx(row, true);
+  });
+  const rows = [
+    ["Status", t.confirmed ? "Confirmed" : "Pending", t.confirmed ? "ok" : "pending"],
+    [t.confirmed ? "Date" : "First seen", t.time ? new Date(t.time * 1000).toLocaleString("en-GB", TX_DATE) : "Unknown"],
+    d.height !== null && ["Block", `${d.height.toLocaleString("en-US")} · ${d.confirmations.toLocaleString("en-US")} confirmation${d.confirmations === 1 ? "" : "s"}`],
+    d.fee_sat !== null && ["Fee", `${btc(d.fee_sat)} · ${d.fee_rate.toFixed(1)} ₿/vB`],
+    ["Size", `${d.vsize.toLocaleString("en-US")} vB`],
+    ["Transaction ID", shortId(t.txid), "mono"],
+  ].filter(Boolean);
+  $("tx-kv").replaceChildren(
+    ...rows.flatMap(([k, v, tone]) => {
+      const dt = document.createElement("dt");
+      const dd = document.createElement("dd");
+      dt.textContent = k;
+      dd.textContent = v;
+      if (tone === "mono") dd.className = "mono tx-id";
+      else if (tone) dd.className = "tx-status " + tone;
+      if (k === "Transaction ID") {
+        dd.title = t.txid;
+        const b = document.createElement("button");
+        b.className = "icon tx-copy";
+        b.title = b.ariaLabel = "Copy transaction ID";
+        b.innerHTML = `<svg><use href="#i-copy"/></svg>`;
+        b.onclick = async () => {
+          if (!(await copyText(t.txid))) return;
+          b.querySelector("use").setAttribute("href", "#i-check");
+          setTimeout(() => b.querySelector("use").setAttribute("href", "#i-copy"), 1600);
+        };
+        dd.append(b);
+      }
+      return [dt, dd];
+    }),
+  );
+  // inputs from coins that were never this wallet's: one line says so
+  const outside = d.inputs.filter((p) => p.sat === null).length;
+  const fromOutside = d.coinbase
+    ? [{ address: "Newly mined coins", sat: null }]
+    : outside ? [{ address: outside === 1 ? "Another wallet" : `${outside} coins from another wallet`, sat: null }] : [];
+  folded($("tx-in"), [...d.inputs.filter((p) => p.sat !== null), ...fromOutside]);
+  folded($("tx-out"), d.outputs);
+  // folded away; drawn when opened, at the width it then has
+  if (!again) $("tx-more").open = false;
+  $("tx-flow").replaceChildren();
+  $("tx-more").ontoggle = () => {
+    const open = $("tx-more").open;
+    $("tx-more").querySelector("summary").textContent = open ? "Hide diagram" : "Show diagram";
+    if (open) $("tx-flow").innerHTML = txFlow(d, incoming);
+  };
+  if ($("tx-more").open) $("tx-more").ontoggle();
+  $("tx-bump").hidden = !t.can_bump;
+  $("tx-bump").onclick = () => openBump(t);
+  if (again) $("v-tx").scrollTop = scroll;
+}
+// A big transaction (a batch payout) has hundreds of outputs: lists and the
+// diagram show this wallet's on top, up to FOLD in all, and the rest as one
+// "N more" that the list can open.
+const FOLD = 5;
+function fold(parts) {
+  const order = [...parts.filter((p) => p.mine), ...parts.filter((p) => !p.mine)];
+  if (order.length <= FOLD + 1) return [parts, []];
+  return [order.slice(0, FOLD), order.slice(FOLD)];
+}
+const sumSat = (ps) => ps.reduce((s, p) => s + (p.sat || 0), 0);
+function folded(ul, parts) {
+  const [shown, rest] = fold(parts);
+  const items = shown.map(part);
+  if (rest.length) {
+    const li = document.createElement("li");
+    li.className = "tx-fold";
+    li.tabIndex = 0;
+    li.setAttribute("role", "button");
+    li.innerHTML = `<span class="dot f-other"></span><span class="what"><span></span></span><span class="amt"></span>`;
+    li.querySelector(".what span").textContent = `${rest.length.toLocaleString("en-US")} more`;
+    li.querySelector(".amt").textContent = btc(sumSat(rest));
+    li.onclick = li.onkeydown = (e) => {
+      if (e.type === "keydown" && e.key !== "Enter") return;
+      ul.replaceChildren(...parts.map(part));
+    };
+    items.push(li);
+  }
+  ul.replaceChildren(...items);
+}
+// Whose a coin is, for its colour in the flow and its dot in the lists
+const tone = (p) => (p.change ? "f-change" : p.mine ? "f-mine" : "f-other");
+// The transaction as a flow: coins in on the left, payments (and the fee)
+// out on the right, each band as thick as its amount, each bar saying whose
+// it is and how much. Coins from another wallet are one bar; when the wallet
+// doesn't know their amount, they're drawn as what the outputs leave over.
+function txFlow(d, incoming) {
+  const W = Math.max(240, $("tx-flow").clientWidth - 28), BAR = 6, GAP = 6, MIN = 30, PAD = 2;
+  const who = (p) => (p.change ? "Change" : p.mine ? "This wallet" : incoming ? "Someone else" : "Paid");
+  const more = (rest) => ({ v: sumSat(rest), c: "f-other", name: `${rest.length.toLocaleString("en-US")} more`, amt: btc(sumSat(rest)), t: `${rest.length} more` });
+  const [outShown, outRest] = fold(d.outputs);
+  const outs = outShown.map((p) => ({ v: p.sat, c: tone(p), name: who(p), amt: btc(p.sat), t: p.address }));
+  if (outRest.length) outs.push(more(outRest));
+  if (d.fee_sat) outs.push({ v: d.fee_sat, c: "f-fee", name: "Fee", amt: btc(d.fee_sat), t: "Fee" });
+  const total = outs.reduce((s, o) => s + o.v, 0);
+  const [inShown, inRest] = fold(d.inputs.filter((p) => p.sat !== null));
+  const ins = inShown.map((p) => ({ v: p.sat, c: tone(p), name: p.mine ? "This wallet" : "Another wallet", amt: btc(p.sat), t: p.address }));
+  if (inRest.length) ins.push(more(inRest));
+  const unknown = d.inputs.filter((p) => p.sat === null).length;
+  if (unknown) {
+    const v = Math.max(total - ins.reduce((s, x) => s + x.v, 0), 1);
+    ins.push(d.coinbase
+      ? { v, c: "f-other", name: "Newly mined", amt: "", t: "Newly mined coins" }
+      : { v, c: "f-other", name: "Another wallet", amt: unknown > 1 ? `${unknown} coins` : "", t: "Coins from another wallet" });
+  }
+  // room for every bar's label, and more for the amounts to show in
+  const n = Math.max(ins.length, outs.length);
+  const H = Math.max(150, n * (MIN + GAP) + 40);
+  const stack = (side) => {
+    const room = H - 2 * PAD - GAP * (side.length - 1);
+    const sum = side.reduce((s, x) => s + x.v, 0) || 1;
+    // the bars that get MIN take it from the rest, in proportion
+    let hs = side.map((x) => (x.v / sum) * room);
+    const small = hs.filter((h) => h < MIN).length;
+    const big = hs.filter((h) => h >= MIN).reduce((s, h) => s + h, 0);
+    const k = big ? (room - small * MIN) / big : 1;
+    hs = hs.map((h) => (h < MIN ? MIN : h * k));
+    let y = PAD;
+    return side.map((x, i) => ((x.y = y), (x.h = hs[i]), (y += hs[i] + GAP), x));
+  };
+  const L = stack(ins), R = stack(outs);
+  // the bands meet in the middle as one narrower stream, centred
+  const meet = (side) => {
+    const sum = side.reduce((s, x) => s + x.v, 0) || 1;
+    const hm = H * 0.35;
+    let y = (H - hm) / 2;
+    side.forEach((x) => ((x.my = y), (x.mh = (x.v / sum) * hm), (y += x.mh)));
+  };
+  meet(L);
+  meet(R);
+  const mid = W / 2;
+  const band = (x0, y0, h0, x1, y1, h1) => {
+    const c = (x0 + x1) / 2;
+    return `M${x0},${y0} C${c},${y0} ${c},${y1} ${x1},${y1} L${x1},${y1 + h1} C${c},${y1 + h1} ${c},${y0 + h0} ${x0},${y0 + h0} Z`;
+  };
+  const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const label = (x, left) => {
+    const tx = left ? BAR + 8 : W - BAR - 8;
+    const cy = x.y + x.h / 2;
+    const one = !x.amt;
+    return `<text class="fl-name" x="${tx}" y="${one ? cy + 4 : cy - 2}" text-anchor="${left ? "start" : "end"}">${esc(x.name)}</text>` +
+      (one ? "" : `<text class="fl-amt" x="${tx}" y="${cy + 12}" text-anchor="${left ? "start" : "end"}">${esc(x.amt)}</text>`);
+  };
+  const side = (xs, left) =>
+    xs.map((x) => {
+      const b = left ? band(BAR, x.y, x.h, mid, x.my, x.mh) : band(mid, x.my, x.mh, W - BAR, x.y, x.h);
+      return `<g><title>${esc(x.t)}</title><path class="fl-band ${x.c}" d="${b}"/>` +
+        `<rect class="fl-bar ${x.c}" x="${left ? 0 : W - BAR}" y="${x.y}" width="${BAR}" height="${x.h}" rx="2"/>${label(x, left)}</g>`;
+    });
+  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Where this transaction's bitcoin came from and went">${[...side(L, true), ...side(R, false)].join("")}</svg>`;
+}
+function part(p) {
+  const li = document.createElement("li");
+  li.innerHTML = `<span class="dot ${p.sat === null ? "f-other" : tone(p)}"></span><span class="what"><span></span></span><span class="amt"></span>`;
+  const what = li.querySelector(".what span");
+  if (p.sat === null) {
+    what.textContent = p.address;
+    what.className = "muted";
+  } else {
+    what.textContent = shortAddr(p.address);
+    what.title = p.address;
+    what.className = "mono";
+  }
+  if (p.mine) {
+    const tag = document.createElement("small");
+    tag.className = "yours";
+    tag.textContent = p.change ? "Change" : "This wallet";
+    li.querySelector(".what").append(tag);
+  }
+  li.querySelector(".amt").textContent = p.sat === null ? "" : btc(p.sat);
+  return li;
 }
 
 // What the Activity list says while it has nothing to list: still looking,
@@ -426,9 +655,9 @@ function viaNote(p) {
     return `Your node doesn't share block filters, so other peers send them ${how}. Headers and blocks come from your node, or from those peers where it has pruned them.`;
   if (p.via === "pruned_node") return `Your node is pruned: other peers send the blocks it no longer has ${how}.`;
   if (p.via === "no_index")
-    return `Your node has no block filter index, so other peers send the filters ${how}. Blocks, unconfirmed payments and fees come from your node, and payments are sent through it.`;
+    return `Your node has no block filter index, so other peers send the filters ${how}. Blocks, unconfirmed payments and fees come from your node${server.peers ? "" : ", and payments are sent through it"}.`;
   if (p.via === "no_index_pruned")
-    return `Your node is pruned and has no block filter index, so other peers send the filters ${how}, and any old blocks it no longer has. Recent blocks, unconfirmed payments and fees come from your node, and payments are sent through it.`;
+    return `Your node is pruned and has no block filter index, so other peers send the filters ${how}, and any old blocks it no longer has. Recent blocks, unconfirmed payments and fees come from your node${server.peers ? "" : ", and payments are sent through it"}.`;
   if (p.via === "pruned")
     return `Your node has pruned these blocks, so other peers send them ${how}${server.decoys ? ", each mixed with random other blocks" : ""}.`;
   return "";
@@ -834,6 +1063,13 @@ listen("sync-progress", ({ payload }) => {
   renderEmpty();
   renderSyncPop();
 });
+// the Electrum server says a payment came or was mined: refresh, or once the
+// one running now is done
+let syncAgain = false;
+listen("wallet-changed", () => {
+  if (syncState === "syncing") syncAgain = true;
+  else sync();
+});
 let inflight = null;
 let syncRun = 0; // a newer sync supersedes (and stops) an older one
 // "45 s", "4 min 12 s", "1 h 5 min"
@@ -845,6 +1081,7 @@ function took(ms) {
 }
 async function sync() {
   const run = ++syncRun;
+  syncAgain = false; // this one sees the change
   // on the network a sync can take long: its button opens the progress instead
   button($("w-sync"), onNetwork() ? "Syncing…" : "Refreshing…", !onNetwork());
   progress = null;
@@ -863,6 +1100,13 @@ async function sync() {
     $("w-synced").title = `Finished at ${new Date().toLocaleTimeString()}`;
     $("w-synced").hidden = false;
     renderOverview(o);
+    // an open transaction shows what the sync found (confirmed, or replaced
+    // by a Speed up), unless its label is being edited
+    if (currentView === "tx" && !$("v-tx").querySelector("input.note")) {
+      const row = o.txs.find((x) => x.txid === openTxid);
+      if (row) openTx(row, true);
+      else show("wallet");
+    }
     // payments just found may move Receive on, or allow more new addresses
     if (currentView === "receive") call("receive_address").then(showReceive, () => {});
     if (currentView === "send") loadCoins(true); // spent coins go, new ones come
@@ -877,6 +1121,10 @@ async function sync() {
     if (run === syncRun) {
       button($("w-sync"), "Refresh", false);
       renderSyncPop();
+      if (syncAgain) {
+        syncAgain = false;
+        sync();
+      }
     }
   }
 }
@@ -974,6 +1222,9 @@ function settingsPage(page) {
     $("set-decoys").checked = !!server.decoys;
     $("set-waits").checked = !!server.waits;
     $("set-advanced").open = !!server.decoys || !!server.waits;
+    $("set-peers").checked = !!server.peers;
+    showExamples(false);
+    invoke("public_host").then((host) => ($("set-public").textContent = `Quickest, but ${host} sees your addresses.`));
     pickSetServer(modeOf(server));
     $("set-ok").hidden = true;
   }
@@ -1171,8 +1422,15 @@ function serverExample(kind) {
     electrum: `ssl://${HOST}:50002`,
   }[kind];
 }
+function showExamples(open) {
+  $("set-examples").hidden = !open;
+  $("set-examples-show").textContent = open ? "Hide examples" : "Examples";
+  $("set-examples-show").setAttribute("aria-expanded", open);
+}
+$("set-examples-show").onclick = () => showExamples($("set-examples").hidden);
 for (const b of $("set-examples").querySelectorAll("button")) {
   b.onclick = () => {
+    showExamples(false);
     const url = serverExample(b.dataset.kind);
     const input = $("set-url");
     input.value = url;
@@ -1188,7 +1446,7 @@ function pickSetServer(kind) {
   $("set-own").hidden = kind !== "own";
   for (const b of $("set-examples").querySelectorAll("button")) b.querySelector(":scope > code").textContent = serverExample(b.dataset.kind);
   // a proxy of your own only stands in for Tor
-  $("set-proxy-row").hidden = $("set-tor").checked;
+  $("set-proxy-row").hidden = kind !== "own" || $("set-tor").checked;
   // a public server sends no blocks; waits need Tor or a proxy
   $("set-advanced").hidden = kind === "public";
   $("set-waits").disabled = !viaProxy();
@@ -1207,12 +1465,12 @@ $("set-form").onsubmit = async (ev) => {
   ev.preventDefault();
   const tor = $("set-tor").checked;
   const proxy = tor ? "tor" : setServer === "own" ? $("set-proxy").value.trim() : "";
-  const blocks = { decoys: $("set-decoys").checked, waits: $("set-waits").checked };
+  const blocks = { decoys: $("set-decoys").checked, waits: $("set-waits").checked, peers: false };
   const next =
     setServer === "private"
       ? { ...PRIVATE, proxy, ...blocks }
       : setServer === "own"
-        ? { url: $("set-url").value.trim(), proxy, ...blocks }
+        ? { url: $("set-url").value.trim(), proxy, ...blocks, peers: $("set-peers").checked }
         : { ...PUBLIC, proxy, ...blocks };
   if (setServer === "own" && !next.url) return error("Enter your server's address, or pick another option.");
   // p2p:// with no node is Private's: here it has to name your node
@@ -1405,7 +1663,9 @@ async function loadCoins(keepTicks, tickExposed = false) {
       const li = document.createElement("li");
       const box = document.createElement("input");
       box.type = "checkbox";
-      box.checked = keep.has(c.outpoint) || (tickExposed && c.exposed);
+      // a frozen coin is never spent, picked or not
+      box.checked = (keep.has(c.outpoint) || (tickExposed && c.exposed)) && !c.frozen;
+      box.disabled = c.frozen;
       box.onchange = coinsChanged;
       const what = document.createElement("span");
       what.className = "what";
@@ -1413,16 +1673,36 @@ async function loadCoins(keepTicks, tickExposed = false) {
       amt.className = "amt";
       amt.textContent = btc(c.sat);
       const sub = document.createElement("small");
-      sub.textContent = [c.label, shortId(c.address), c.change ? "change" : "", c.exposed ? "key public" : "", c.confirmed ? "" : "pending"].filter(Boolean).join(" · ");
-      what.append(amt, sub);
+      sub.textContent = [c.label, shortId(c.address), c.change ? "change" : "", c.exposed ? "key public" : "", c.confirmed ? "" : "pending", c.frozen ? "frozen" : ""]
+        .filter(Boolean)
+        .join(" · ");
+      const top = document.createElement("span");
+      top.className = "amt-line";
+      top.append(amt);
+      if (c.dust) {
+        const warn = document.createElement("span");
+        warn.className = "dust";
+        warn.title = `Someone sent a tiny amount to an address you've used, likely to link your coins once you spend it with them. ${c.frozen ? "Dove keeps it frozen." : "You unfroze it."}`;
+        warn.innerHTML = '<svg><use href="#i-alert"/></svg>Possible dust attack';
+        top.append(warn);
+      }
+      what.append(top, sub);
       const label = document.createElement("label");
       label.append(box, what);
-      li.append(label);
+      const freeze = document.createElement("button");
+      freeze.type = "button";
+      freeze.className = "bump freeze";
+      freeze.textContent = c.frozen ? "Unfreeze" : "Freeze";
+      freeze.onclick = async () => {
+        await call("set_frozen", { outpoint: c.outpoint, frozen: !c.frozen });
+        loadCoins(true);
+      };
+      li.append(label, freeze);
       return li;
     }),
   );
-  // with one coin there's nothing to pick or merge
-  $("s-coins").hidden = coinList.length < 2;
+  // even one coin can be frozen
+  $("s-coins").hidden = coinList.length === 0;
   if (tickExposed) $("s-coins").open = !$("s-coins").hidden;
   coinsChanged();
 }
@@ -1433,7 +1713,10 @@ function pickedCoins() {
 function coinsChanged() {
   const picked = pickedCoins();
   const sum = picked.reduce((s, c) => s + c.sat, 0);
-  $("s-coins-sum").textContent = picked.length ? `${picked.length} picked · ${btc(sum)}` : "Dove picks";
+  const frozen = coinList.filter((c) => c.frozen).length;
+  $("s-coins-sum").textContent = [picked.length ? `${picked.length} picked · ${btc(sum)}` : "Dove picks", frozen ? `${frozen} frozen` : ""]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function showReview(r) {
@@ -1645,7 +1928,7 @@ $("ready-copy").onclick = async () => {
   }
 };
 function offerOthers() {
-  if (sendHow === "server") return; // regtest or a custom signet: the server gets it itself
+  if (sendHow === "server") return; // a server you entered, regtest or a custom signet: the server gets it itself
   $("ready-server").hidden = modeOf(server) === "private"; // Private has no server
   $("ready-more").hidden = false;
 }
@@ -1668,7 +1951,7 @@ listen("broadcast-progress", ({ payload: [via, stage] }) => {
   $("ready-sending").textContent = stage === "peers" ? `Looking for Bitcoin peers${tor}…` : "A peer took it…";
 });
 // Payments go to peers over Tor whatever Use Tor says (or through your own
-// SOCKS5 proxy): quick, and what ties a transaction to an IP address. via,
+// SOCKS5 proxy), except through a server you entered unless its box says so: quick, and what ties a transaction to an IP address. via,
 // chosen when Tor is slow or failed: "server" (the wallet's), or "direct"
 // (peers, from here). A Tor try still running then goes on unseen: the
 // transaction may go out twice, which is harmless.
@@ -1687,6 +1970,7 @@ async function broadcast(via = "") {
   try {
     if (!via) {
       status.textContent = "Connecting to Tor…";
+      sendHow = ""; // this try's way, not the last one's (Settings may have changed)
       sendHow = await invoke("tor_ready");
     }
     if (run !== sendRun) return;
