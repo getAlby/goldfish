@@ -495,7 +495,7 @@ Goldfish's, whose tags are `v*`. These builds aren't reproducible, unlike the
 firmware.
 
 ```bash
-gh attestation verify dove-0.3.2-amd64.deb --repo getAlby/goldfish --cert-identity-regex "^https://github.com/getAlby/goldfish/.github/workflows/companion-release.yml@refs/tags/dove-v"
+gh attestation verify dove-0.3.2-amd64.deb --repo getAlby/goldfish --cert-identity-regex "^https://github\.com/getAlby/goldfish/\.github/workflows/companion-release\.yml@refs/tags/dove-v"
 ```
 
 It passes for a file that workflow built from any `dove-v*` tag; the release's

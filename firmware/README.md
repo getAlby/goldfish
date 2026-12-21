@@ -529,7 +529,7 @@ workflow and tag. CI prints the hash of each commit's build in the run
 summary. Check a downloaded file:
 
 ```bash
-gh attestation verify firmware.uf2 --repo getAlby/goldfish --cert-identity-regex "^https://github.com/getAlby/goldfish/.github/workflows/release.yml@refs/tags/v"
+gh attestation verify firmware.uf2 --repo getAlby/goldfish --cert-identity-regex "^https://github\.com/getAlby/goldfish/\.github/workflows/release\.yml@refs/tags/v"
 ```
 
 The pattern names the release workflow and a `v*` tag: without it, any
