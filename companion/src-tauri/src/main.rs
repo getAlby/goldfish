@@ -427,9 +427,15 @@ fn set_server(url: String, proxy: String, decoys: bool, waits: bool, peers: bool
         let mut app = state.lock().unwrap();
         unlocked(&app)?;
         stop_sync(&app);
-        app.settings.server = server;
+        let old = std::mem::replace(&mut app.settings.server, server);
+        drop(app);
+        // not saved: keep the old setting, which Settings still shows, so
+        // Broadcast doesn't take a way that wasn't saved
+        if let Err(e) = save_settings(&handle) {
+            state.lock().unwrap().settings.server = old;
+            return Err(e);
+        }
     }
-    save_settings(&handle)?;
     Ok(check)
 }
 

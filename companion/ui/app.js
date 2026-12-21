@@ -28,7 +28,7 @@ const onNetwork = () => !server.url || server.url.startsWith("p2p") || server.ur
 const CONN = {
   private: ["i-shield", "Private · Tor", "Payments are found over Tor. No server sees your addresses."],
   direct: ["i-shield", "Private", "Payments are found on the Bitcoin network, without Tor. No server sees your addresses, but peers see your IP address."],
-  own: ["i-server", "Server", "Payments are found through the server you entered. It sees your addresses."],
+  own: ["i-server", "Server", "Payments are found through the server you entered."],
   public: ["i-eye", "Public server", "This public server sees your addresses. Pick Private in Settings to stop that."],
 };
 function renderConn() {
@@ -1659,6 +1659,7 @@ async function broadcast(via = "") {
   try {
     if (!via) {
       status.textContent = "Connecting to Tor…";
+      sendHow = ""; // this try's way, not the last one's (Settings may have changed)
       sendHow = await invoke("tor_ready");
     }
     if (run !== sendRun) return;
