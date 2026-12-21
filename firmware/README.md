@@ -159,8 +159,12 @@ Scan seed reads a handwritten backup, on any paper (plain, ruled, a printed card
 columns; numbered or not). A SeedQR is also read, as soon as it is in view. For written
 words, fit the page in view and tap the camera's shutter under the preview, or
 anywhere on the preview: nothing is taken before that tap, however long the
-view holds still, and a tap with a QR finder pattern in view is ignored.
-"Hold still" shows from the tap until the camera is done. A status
+view holds still. The tap arms the shutter and doesn't take the picture (the
+tap shakes the device): "Hold still" shows, the shutter's ring fills while the
+view holds still and starts over when it moves, and the picture is taken once
+it has held still for 0.7 seconds, or 3 seconds after the tap for hands that
+can't. A second tap calls it off. A tap with a QR finder pattern in view is
+ignored, and one that comes into view calls it off too. A status
 (a QR that isn't a seed, a picture that failed) takes the shutter's place until
 the view moves. The device
 then takes one picture and finds the words (`src/app/page_reader.cpp`: the paper's
@@ -725,8 +729,10 @@ before finalizing the transaction. Coins are made up; nothing is broadcast.
 - Made-up rolls: counted dice and patterned coins warned only after the last
   one; Start over clears them, "I really rolled these" gives SeedSigner's
   words for them; fair rolls go straight on
-- Written words: a handwritten page held still on Scan seed is read only at a
-  tap on the shutter or the picture, after Retake too
+- Written words: a handwritten page held still on Scan seed is read only
+  after a tap on the shutter or the picture, after Retake too; the tap arms
+  it, the picture waits for the view to hold still (3 seconds at most), and a
+  second tap calls it off
 - Forget: no SeedQR squares left in the QR reader and no written words left
   in LVGL's memory after Forget, after the seed loads, and after Back from the
   word list (the one suite that reads the simulator's memory, through `/proc`)

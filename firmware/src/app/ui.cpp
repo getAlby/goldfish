@@ -509,18 +509,19 @@ static_assert(sizeof(preview_buf) >= WR_LEND_BYTES, "the word reader's loan does
 static lv_image_dsc_t preview_dsc;
 static lv_obj_t *preview_img, *scan_msg, *scan_sub, *scan_bar;
 static lv_obj_t *scan_hints;   // what the wallet scanner takes, until a status
-// Scan seed: a shutter under the picture; a tap on it takes the picture. A
-// tip over the picture says why a picture was no use; "Hold still" waits
-// for the camera's pictures (ui_page_read), when moving would spoil them. A
-// status (two lines) takes the shutter's place.
-static lv_obj_t *shutter, *hold_tip;
+// Scan seed: a shutter under the picture. A tap arms it: its ring fills while
+// the view holds still, then the picture is taken. A tip over the picture
+// says "Hold still" meanwhile, or why a picture was no use; the status "Hold
+// still" waits for the camera's pictures (ui_page_read), when moving would
+// spoil them. A status (two lines) takes the shutter's place.
+static lv_obj_t *shutter, *shutter_ring, *hold_tip;
 // Scan speed, per second: frames from the camera, QRs decoded, quirc's time
 // per frame (average and slowest). A long press on the preview shows it in
 // its own line at the bottom, above the progress bar.
 static lv_obj_t *scan_stats;
 static uint32_t st_t0, st_frames, st_codes, st_ms, st_max;
 static lv_timer_t *scan_timer;
-// SCAN_SEED: written words, read at a tap on the shutter, or a SeedQR, read as soon as it is seen
+// SCAN_SEED: written words, read once the shutter is tapped and the view holds still, or a SeedQR, read as soon as it is seen
 enum ScanMode { SCAN_SEED, SCAN_WALLET, SCAN_CONFIRM };
 static ScanMode scan_mode;
 // Scan QR starts with a short shutter, which keeps animated QRs on a screen
@@ -538,13 +539,21 @@ static UrDecoder ur_dec;
 static PsbtReview review;
 static int out_index;
 
-// Written words on Scan seed are read at a tap on the shutter or the
-// picture, never by themselves. A QR never starts it (a tap is ignored while
-// a finder pattern is seen), but a blurry one can look like words: Words
-// found offers Retake.
+// Written words on Scan seed are never read by themselves: a view at rest
+// says nothing about being ready. A tap on the shutter or the picture arms
+// it, and the picture is taken once the view has then held still for
+// ARM_STEADY_MS (the tap itself shakes the device; a picture at the tap
+// would be the blurred one), or after ARM_MAX_MS for hands that never hold
+// still. A second tap disarms. A QR never starts it (a tap is ignored while
+// a finder pattern is seen, and one seen disarms), but a blurry one can look
+// like words: Words found offers Retake.
+#define ARM_STEADY_MS 700
+#define ARM_MAX_MS 3000
 #define STEADY_DIFF 6       // mean change per pixel between frames (of 255) that counts as moving
 static uint8_t steady_ref[(PREV_W / 4) * (PREV_H / 4)];   // the last preview, small: a picture of the seed, wiped by scan_stop
 static bool steady_have;
+static bool armed;
+static uint32_t armed_at, steady_since;
 
 // camera_off false: just the preview stops (reading a page takes more pictures)
 static void scan_stop(bool camera_off = true) {
@@ -558,6 +567,7 @@ static void scan_stop(bool camera_off = true) {
     memset(preview_buf, 0, sizeof(preview_buf));
     memset(steady_ref, 0, sizeof(steady_ref));
     steady_have = false;
+    armed = false;
 }
 
 static bool starts_with_ci(const QrPayload &p, const char *s) {
@@ -574,6 +584,7 @@ static void scan_status(const char *msg, const char *sub, lv_color_t c) {
     if (scan_hints) lv_obj_add_flag(scan_hints, LV_OBJ_FLAG_HIDDEN);
     if (shutter) lv_obj_add_flag(shutter, LV_OBJ_FLAG_HIDDEN);
     if (hold_tip) lv_obj_add_flag(hold_tip, LV_OBJ_FLAG_HIDDEN);
+    if (armed) { armed = false; lv_arc_set_value(shutter_ring, 0); }   // a status ends the wait
     lv_obj_remove_flag(scan_msg, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(scan_sub, LV_OBJ_FLAG_HIDDEN);
     lv_label_set_text(scan_msg, msg);
@@ -741,12 +752,7 @@ static const char *const SEED_CROWDED = "More light, fill the view";   // PAGE_C
 
 static bool cam_err;   // the scan screen is showing platform_camera_error()
 
-// The shutter, or a tap on the picture: take it
 #define SHUTTER 64
-static void shutter_tap() {
-    if (scan_timer && !cam_err && !qrscan_finders()) ui_page_read();
-}
-
 // Scan seed's shutter in place of a status, and the tip over the picture (none: hidden)
 static void shutter_show(const char *tip) {
     lv_obj_add_flag(scan_msg, LV_OBJ_FLAG_HIDDEN);
@@ -771,16 +777,49 @@ static int steady_step() {
     return diff / k;
 }
 
-// Scan seed's view moved (no QR in it): a status or a tip it has moved off
-// gives way to the shutter again.
+static void disarm() {
+    armed = false;
+    lv_arc_set_value(shutter_ring, 0);
+    shutter_show(nullptr);
+}
+
+// The shutter, or a tap on the picture: armed, and a second tap disarms
+void ui_shutter() {
+    if (ui_current() != UI_SCAN_SEED || !scan_timer || cam_err) return;
+    if (armed) { disarm(); return; }
+    if (qrscan_finders()) return;
+    armed = true;
+    armed_at = steady_since = lv_tick_get();
+    shutter_show("Hold still");
+}
+
+// A camera frame on Scan seed with no QR read. Armed: moving starts the
+// wait over. Not armed: a status or a tip the view has moved off (no QR in
+// it) gives way to the shutter again.
 static void view_watch() {
-    if (steady_step() <= STEADY_DIFF || qrscan_finders()) return;
+    bool moved = steady_step() > STEADY_DIFF;
+    if (armed) {
+        if (qrscan_finders()) disarm();
+        else if (moved) steady_since = lv_tick_get();
+        return;
+    }
+    if (!moved || qrscan_finders()) return;
     if (lv_obj_has_flag(shutter, LV_OBJ_FLAG_HIDDEN) || !lv_obj_has_flag(hold_tip, LV_OBJ_FLAG_HIDDEN)) shutter_show(nullptr);
+}
+
+// Armed, every tick (smoother than the camera's frames): the ring, from how
+// long the view has held still, and the picture once it is full.
+static void armed_tick() {
+    uint32_t held = lv_tick_elaps(steady_since);
+    bool take = held >= ARM_STEADY_MS || lv_tick_elaps(armed_at) >= ARM_MAX_MS;
+    lv_arc_set_value(shutter_ring, take ? 100 : int(held * 100 / ARM_STEADY_MS));
+    if (take) ui_page_read();   // its status disarms, a picture or none
 }
 
 
 static void scan_tick(lv_timer_t *) {
     if (ask_scrim) return;   // a question over the scanner: wait for the answer
+    if (armed && !cam_err) { armed_tick(); if (!scan_timer) return; }   // taken: this timer is gone
     int w, h;
     const uint8_t *frame = platform_camera_frame(&w, &h);
     if (!frame) {
@@ -891,6 +930,7 @@ void ui_scan_zoom() {
 static void build_scan(ScanMode mode) {
     scan_mode = mode;
     cam_err = false;
+    armed = false;
     bool seed = mode == SCAN_SEED;
     platform_camera_long_exposure(seed);   // a seed holds still; animated QRs need a short shutter
     qr_assist = qr_zoomed = false;
@@ -928,8 +968,8 @@ static void build_scan(ScanMode mode) {
         else lv_obj_add_flag(scan_stats, LV_OBJ_FLAG_HIDDEN);
         if (scan_hints) lv_obj_add_flag(scan_hints, LV_OBJ_FLAG_HIDDEN);   // it would sit under the readout
     }, LV_EVENT_LONG_PRESSED, nullptr);
-    // Scan seed: a tap on the picture takes it too (a short tap: a long one is the readout)
-    if (seed) lv_obj_add_event_cb(preview_img, [](lv_event_t *) { shutter_tap(); }, LV_EVENT_SHORT_CLICKED, nullptr);
+    // Scan seed: a tap on the picture is the shutter too (a short tap: a long one is the readout)
+    if (seed) lv_obj_add_event_cb(preview_img, [](lv_event_t *) { ui_shutter(); }, LV_EVENT_SHORT_CLICKED, nullptr);
     zoom_chip = nullptr;
     if (!seed) {
         zoom_chip = chip(scr, "1x", TEXT, SURFACE);
@@ -957,16 +997,27 @@ static void build_scan(ScanMode mode) {
     scan_hints = nullptr;
     shutter = hold_tip = nullptr;
     if (seed) {
-        // a camera's shutter: an accent disc in a ring
+        // a camera's shutter: an accent disc in a ring that fills, once tapped, as the view holds still
         shutter = lv_obj_create(scr);
         lv_obj_remove_style_all(shutter);
         lv_obj_remove_flag(shutter, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_size(shutter, SHUTTER, SHUTTER);
         lv_obj_set_style_radius(shutter, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_border_width(shutter, 4, 0);
-        lv_obj_set_style_border_color(shutter, SURFACE_2, 0);
         lv_obj_set_ext_click_area(shutter, 8);
         lv_obj_align(shutter, LV_ALIGN_TOP_MID, 0, BAR + PREV_H + (H - BAR - PREV_H - SHUTTER) / 2);
+        shutter_ring = lv_arc_create(shutter);
+        lv_obj_remove_style_all(shutter_ring);
+        lv_obj_remove_flag(shutter_ring, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_size(shutter_ring, SHUTTER, SHUTTER);
+        lv_arc_set_rotation(shutter_ring, 270);
+        lv_arc_set_bg_angles(shutter_ring, 0, 360);
+        lv_arc_set_range(shutter_ring, 0, 100);
+        lv_arc_set_value(shutter_ring, 0);
+        lv_obj_set_style_arc_width(shutter_ring, 4, LV_PART_MAIN);
+        lv_obj_set_style_arc_color(shutter_ring, SURFACE_2, LV_PART_MAIN);
+        lv_obj_set_style_arc_width(shutter_ring, 4, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(shutter_ring, ACCENT, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_rounded(shutter_ring, false, LV_PART_INDICATOR);
         lv_obj_t *disc = lv_obj_create(shutter);
         lv_obj_remove_style_all(disc);
         lv_obj_remove_flag(disc, LV_OBJ_FLAG_CLICKABLE);
@@ -980,12 +1031,12 @@ static void build_scan(ScanMode mode) {
         // the disc goes pale under the finger
         auto press = [](lv_event_t *e) {
             bool down = lv_event_get_code(e) == LV_EVENT_PRESSED;
-            lv_obj_set_style_bg_color(lv_obj_get_child(shutter, 0), down ? ACCENT_DIM : ACCENT, 0);
+            lv_obj_set_style_bg_color(lv_obj_get_child(shutter, 1), down ? ACCENT_DIM : ACCENT, 0);
         };
         lv_obj_add_event_cb(shutter, press, LV_EVENT_PRESSED, nullptr);
         lv_obj_add_event_cb(shutter, press, LV_EVENT_RELEASED, nullptr);
         lv_obj_add_event_cb(shutter, press, LV_EVENT_PRESS_LOST, nullptr);
-        lv_obj_add_event_cb(shutter, [](lv_event_t *) { shutter_tap(); }, LV_EVENT_CLICKED, nullptr);
+        lv_obj_add_event_cb(shutter, [](lv_event_t *) { ui_shutter(); }, LV_EVENT_CLICKED, nullptr);
         // the tip: a pill over the foot of the picture
         hold_tip = lv_obj_create(scr);
         lv_obj_remove_style_all(hold_tip);

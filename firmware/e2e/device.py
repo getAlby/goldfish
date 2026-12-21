@@ -209,8 +209,12 @@ class Device:
         self.cmd("page %s" % path)
 
     def shutter(self):
-        """Tap Scan seed's shutter: written words are only read at a tap."""
+        """Tap Scan seed's shutter: armed, the picture is taken once the view holds still."""
         self._tap(self._find("label", "{CAMERA}"))
+
+    def ring(self):
+        """How full the Scan seed shutter's ring is (0..100)."""
+        return int(next(w for w in self.widgets() if w.kind == "arc").text)
 
     def look_away(self):
         self.cmd("camera")
