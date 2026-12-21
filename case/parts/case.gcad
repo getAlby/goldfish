@@ -66,7 +66,7 @@ rect usbw usbt-usbb at=0,(usbt+usbb)/2 r=2.5
 usb: cut t+pd
 chamfer 0.5 usb.side&<Y
 let fl=zb+t wi=oh/2-t cx=-0.25 fy=19.8 ft=-8.13 fz=-10.68 fw=18.6 fm=17.6 sy=9.6 rt=-8.6
-let pt=-7.83 pb=-11.63 dy=28 dz=-12.03 pkw=2*(1.5*6.754+1.2-0.05*6.754)+0.8 pk=3.2 pr=0.45
+let pt=-7.83 pb=-11.63 dy=28 dz=-12.03 pkw=2*(1.45*6.8+1.2)+0.8 pk=3.2 pr=0.45
 plane XY offset=fl
 rect fw+3 wi+0.5-fy at=cx,(wi+0.5+fy)/2
 funnelblock: extrude ft+0.4-fl
@@ -97,5 +97,75 @@ clickridge: extrude 4
 plane YZ offset=-9.6
 circle 2 at=dy,dz
 clickridge2: extrude 4
+let lu=0.68
+let ed=0.4 lw=0.6
+plane case.start
+rect 9*lu 9*lu at=camx+(0-20)*lu,-camy+(20-20)*lu r=2*lu
+rect 9*lu-2*lw 9*lu-2*lw at=camx+(0-20)*lu,-camy+(20-20)*lu r=2*lu-lw
+logo0: cut ed
+plane case.start
+rect 9*lu 9*lu at=camx+(0-20)*lu,-camy+(20-30)*lu r=2*lu
+rect 9*lu-2*lw 9*lu-2*lw at=camx+(0-20)*lu,-camy+(20-30)*lu r=2*lu-lw
+logo1: cut ed
+plane case.start
+rect 9*lu 9*lu at=camx+(0-20)*lu,-camy+(20-40)*lu r=2*lu
+rect 9*lu-2*lw 9*lu-2*lw at=camx+(0-20)*lu,-camy+(20-40)*lu r=2*lu-lw
+logo2: cut ed
+plane case.start
+rect 9*lu 9*lu at=camx+(0-20)*lu,-camy+(20-50)*lu r=2*lu
+rect 9*lu-2*lw 9*lu-2*lw at=camx+(0-20)*lu,-camy+(20-50)*lu r=2*lu-lw
+logo3: cut ed
+plane case.start
+rect 9*lu 9*lu at=camx+(10-20)*lu,-camy+(20-40)*lu r=2*lu
+rect 9*lu-2*lw 9*lu-2*lw at=camx+(10-20)*lu,-camy+(20-40)*lu r=2*lu-lw
+logo4: cut ed
+plane case.start
+rect 9*lu 9*lu at=camx+(10-20)*lu,-camy+(20-50)*lu r=2*lu
+rect 9*lu-2*lw 9*lu-2*lw at=camx+(10-20)*lu,-camy+(20-50)*lu r=2*lu-lw
+logo5: cut ed
+plane case.start
+rect 9*lu 9*lu at=camx+(20-20)*lu,-camy+(20-0)*lu r=2*lu
+rect 9*lu-2*lw 9*lu-2*lw at=camx+(20-20)*lu,-camy+(20-0)*lu r=2*lu-lw
+logo6: cut ed
+plane case.start
+rect 9*lu 9*lu at=camx+(20-20)*lu,-camy+(20-40)*lu r=2*lu
+rect 9*lu-2*lw 9*lu-2*lw at=camx+(20-20)*lu,-camy+(20-40)*lu r=2*lu-lw
+logo7: cut ed
+plane case.start
+rect 9*lu 9*lu at=camx+(20-20)*lu,-camy+(20-50)*lu r=2*lu
+rect 9*lu-2*lw 9*lu-2*lw at=camx+(20-20)*lu,-camy+(20-50)*lu r=2*lu-lw
+logo8: cut ed
+plane case.start
+rect 9*lu 9*lu at=camx+(30-20)*lu,-camy+(20-40)*lu r=2*lu
+rect 9*lu-2*lw 9*lu-2*lw at=camx+(30-20)*lu,-camy+(20-40)*lu r=2*lu-lw
+logo9: cut ed
+plane case.start
+rect 9*lu 9*lu at=camx+(30-20)*lu,-camy+(20-50)*lu r=2*lu
+rect 9*lu-2*lw 9*lu-2*lw at=camx+(30-20)*lu,-camy+(20-50)*lu r=2*lu-lw
+logo10: cut ed
+plane case.start
+rect 9*lu 9*lu at=camx+(40-20)*lu,-camy+(20-20)*lu r=2*lu
+rect 9*lu-2*lw 9*lu-2*lw at=camx+(40-20)*lu,-camy+(20-20)*lu r=2*lu-lw
+logo11: cut ed
+plane case.start
+rect 9*lu 9*lu at=camx+(40-20)*lu,-camy+(20-30)*lu r=2*lu
+rect 9*lu-2*lw 9*lu-2*lw at=camx+(40-20)*lu,-camy+(20-30)*lu r=2*lu-lw
+logo12: cut ed
+plane case.start
+rect 9*lu 9*lu at=camx+(40-20)*lu,-camy+(20-40)*lu r=2*lu
+rect 9*lu-2*lw 9*lu-2*lw at=camx+(40-20)*lu,-camy+(20-40)*lu r=2*lu-lw
+logo13: cut ed
+plane case.start
+rect 9*lu 9*lu at=camx+(40-20)*lu,-camy+(20-50)*lu r=2*lu
+rect 9*lu-2*lw 9*lu-2*lw at=camx+(40-20)*lu,-camy+(20-50)*lu r=2*lu-lw
+logo14: cut ed
+plane case.start
+rect 29*lu 29*lu at=camx,-camy r=3*lu
+rect 29*lu-2*lw 29*lu-2*lw at=camx,-camy r=3*lu-lw
+logo15: cut ed
+plane case.start
+rect 19*lu+2*lw 19*lu+2*lw at=camx,-camy r=1.5*lu+lw
+rect 19*lu 19*lu at=camx,-camy r=1.5*lu
+logo16: cut ed
 color #1c1c1c
 material pla

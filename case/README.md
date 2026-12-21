@@ -158,12 +158,13 @@ Ender-3 V2 profile at 0.20 mm it takes about 9 minutes.
 
 The grip is the goldfish mark's tail (`marketing/mascot/goldfish-mark.svg`): one
 solid 2.8 mm plate (`fin`, `tt`), flush with the strip on the screen side, with
-0.2 mm rounded edges. Its six modules sit on a 6.75 mm pitch (`p`), 0.9 of a
+0.15 mm rounded edges. Its six modules sit on a 6.8 mm pitch (`p`), the case
+back's pitch and columns, 0.9 of a
 cell like the mark's, outlined by 0.6 mm grooves 0.4 mm deep just inside their
 edges in its back face (`pixel0`..`pixel5`, `gw`). The outline runs exactly 1.2
-mm from each module (`pd`, 1.0 mm flat and the 0.2 mm rounding), and 1.0 mm
+mm from each module (`pd`, 1.05 mm flat and the 0.15 mm rounding), and 1.0 mm
 from the wall to the first row. So its corners follow the modules' corners at
-2.55 mm, the necks to the tips are where those arcs cross (about 1.8 mm wide,
+2.56 mm, the necks to the tips are where those arcs cross (about 1.8 mm wide,
 2.8 mm thick), and the sharp points where they meet are rounded 0.3 mm. The
 outline's lines and arcs are worked out from those numbers; change the pitch or
 the padding and they need working out again. The tail's root carries on 2.66
@@ -177,5 +178,17 @@ grip's back in the part hidden in the case. Sliding in, the grip rides over the
 ridges and the strip bends 0.2 mm, then they drop into the grooves with the
 card seated; the pocket has room above the grip for that (`pt`).
 
-This version (the third print) works on one board, printed in PLA and tried
+The back carries the goldfish mark from `marketing/mascot/goldfish-mark.svg`
+in its own proportions, head and body: the tail's three columns don't fit in
+the case's length, so the tray's grip is the tail. Its eye is centred on the
+camera lens, the lens hole standing in for the finder's centre. One SVG unit is
+`lu`, 0.68 mm (6.8 mm pitch): as large as fits with the eye on the lens, so
+the body reaches to about 1 mm from the far end and the tail on the tray sits
+only about 1.4 mm further out than in the mark (the end wall has to sit
+between them); about 1.9 mm padding to the sides. Each module and the eye ring is outlined by a
+0.6 mm wide, 0.4 mm deep groove just inside its edge (`logo0`..`logo16`, `lw`,
+`ed`), so the module faces print flat on the bed and only the narrow grooves
+bridge.
+
+The third print (with the tail at 6.75 mm and no mark on the back) worked on one board, printed in PLA and tried
 through a copy of the case with a window cut in its back to watch the card.
