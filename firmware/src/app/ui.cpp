@@ -1885,8 +1885,8 @@ void ui_seed_entry(UiScreen method, int words, bool draw) {
 }
 
 // New seed makes 12 words unless "Make it 24 words" was tapped; Home starts at
-// 12, Back keeps what was picked. Enter words starts at 12; the length button
-// in its top bar changes it at any word (words_length_cb).
+// 12, Back keeps what was picked. Enter words starts at 12; the number
+// in "Word 3 of 12" is a button that changes it at any word (words_length_cb).
 static void method_cb(lv_event_t *e) { ui_seed_entry((UiScreen)(intptr_t)lv_event_get_user_data(e), new_words); }
 static void draw_cb(lv_event_t *) { ui_seed_entry(UI_ENTER_WORDS, new_words, true); }
 static void to_new_seed_cb(lv_event_t *) { ui_seed_entry(UI_NEW_SEED, new_words); }
@@ -2179,7 +2179,7 @@ static void last_ok_fill() {
     secure_zero(last, sizeof(last));
 }
 
-// The length button in Enter words' top bar ("24", or "12" back): the length can change at any word and
+// The number in Enter words' "Word 3 of 12", a button: the length can change at any word and
 // the words entered stay (a backup's first words are the same either way).
 // Back to 12 from word 13 or later goes to word 12, and the words after it
 // stay too, so a tap by mistake is undone by tapping 24 (load_words takes
@@ -2262,35 +2262,47 @@ static void words_back_cb(lv_event_t *) {
 
 static void build_enter_words() {
     lv_obj_t *scr = screen();
-    char title[24];
-    snprintf(title, sizeof(title), "Word %d of %d", (edit_slot >= 0 ? edit_slot : word_n) + 1,
-             drawing ? new_words - 1 : new_words);
-    // Turned: the field is in the bar, with which word this is ("3 of 12") at
-    // its end in place of the title; under it one row with the two suggestions
-    // and, at its right, what upright goes around them.
-    constexpr int FIELD_X = 50, ROW_Y = BAR + 2, ROW_H = 38;
+    // "Word 3 of 12", or turned "3 of 12" right of the field. Where the length
+    // can change, its number is a highlighted button: a tap switches 12 and 24.
     const bool length_switch = !drawing && edit_slot < 0;   // not for a drawn seed, nor while fixing one word of a page
+    const int total = drawing ? new_words - 1 : new_words;
+    char title[24], num[4];
+    snprintf(title, sizeof(title), length_switch ? "Word %d of" : "Word %d of %d", (edit_slot >= 0 ? edit_slot : word_n) + 1, total);
+    snprintf(num, sizeof(num), "%d", total);
+    // Turned: the field is in the bar, with which word this is at its right in
+    // place of the title; under it one row with the two suggestions and, at
+    // its right, what upright goes around them.
+    constexpr int FIELD_X = 50, ROW_Y = BAR + 2, ROW_H = 38, COUNT_W = 72;
+    const lv_font_t *cf = landscape ? &inter_13 : &inter_17_semi;
     lv_obj_t *bar = topbar(scr, landscape ? "" : title, words_back_cb);
     lv_obj_set_width(bar, scr_w());
     turn_button(bar);
-    constexpr int LEN_W = 34;
+    lv_obj_t *count = landscape ? text(bar, title + 5, cf, TEXT_3) : lv_obj_get_child(bar, 0);   // past "Word "
+    if (landscape) lv_obj_align(count, LV_ALIGN_RIGHT_MID, -2 - TURN_W - 8, 2);
     if (length_switch) {
-        // Left of the turn button: the other length, "24" while it is 12. The
-        // title moves left to make room ("Word 12 of 24" is ~110 px).
-        if (!landscape) lv_obj_align(lv_obj_get_child(bar, 0), LV_ALIGN_CENTER, -18, 2);
+        const int PW = landscape ? 30 : 34, GAP = 5;
         lv_obj_t *sw = lv_button_create(bar);
         lv_obj_remove_style_all(sw);
-        lv_obj_set_size(sw, LEN_W - 4, 28);
-        lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -2 - TURN_W - 2, 2);
-        lv_obj_set_ext_click_area(sw, 8);
+        lv_obj_set_size(sw, PW, landscape ? 24 : 28);
+        lv_obj_set_ext_click_area(sw, 10);
         lv_obj_set_style_radius(sw, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_bg_color(sw, SURFACE_2, 0);
+        lv_obj_set_style_bg_color(sw, ACCENT_DIM, 0);
         lv_obj_set_style_bg_opa(sw, LV_OPA_COVER, 0);
-        lv_obj_set_style_bg_color(sw, ACCENT_DIM, LV_STATE_PRESSED);
+        lv_obj_set_style_bg_color(sw, ACCENT, LV_STATE_PRESSED);
         lv_obj_add_event_cb(sw, words_length_cb, LV_EVENT_CLICKED, nullptr);
-        lv_obj_center(text(sw, new_words == 12 ? "24" : "12", &inter_13, TEXT_2));
+        lv_obj_center(text(sw, num, cf, ACCENT));
+        lv_obj_move_to_index(sw, lv_obj_get_index(count) + 1);   // read right after the words it ends
+        if (landscape) {
+            lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -2 - TURN_W - 4, 2);
+            lv_obj_align_to(count, sw, LV_ALIGN_OUT_LEFT_MID, -GAP, 0);
+        } else {
+            // The words and the number, centred together.
+            const int tw = lv_text_get_width(title, strlen(title), cf, 0);
+            lv_obj_align(count, LV_ALIGN_CENTER, -(GAP + PW) / 2, 2);
+            lv_obj_align(sw, LV_ALIGN_CENTER, (tw + GAP) / 2, 2);
+        }
     }
-    lv_obj_t *f = landscape ? card(bar, scr_w() - FIELD_X - TURN_W - 4 - (length_switch ? LEN_W : 0), 40) : card(scr, CW, 40);
+    lv_obj_t *f = landscape ? card(bar, scr_w() - FIELD_X - TURN_W - 4 - COUNT_W, 40) : card(scr, CW, 40);
     lv_obj_set_style_pad_ver(f, 0, 0);
     if (landscape) lv_obj_align(f, LV_ALIGN_LEFT_MID, FIELD_X, 2);
     else lv_obj_align(f, LV_ALIGN_TOP_MID, 0, BAR + 2);
@@ -2299,7 +2311,6 @@ static void build_enter_words() {
     word_field = text(f, "", &mono_22, TEXT, LV_TEXT_ALIGN_LEFT);
     lv_obj_align(word_field, LV_ALIGN_LEFT_MID, 0, 0);
     if (landscape) {
-        lv_obj_align(text(f, title + 5, &inter_13, TEXT_3), LV_ALIGN_RIGHT_MID, 0, 0);   // past "Word "
         if (word_is_last()) {
             lv_obj_t *l = text(scr, "fits the checksum", &inter_13, TEXT_3, LV_TEXT_ALIGN_RIGHT);
             lv_obj_set_width(l, 76);   // two lines

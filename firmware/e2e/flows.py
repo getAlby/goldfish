@@ -24,7 +24,7 @@ def type_words(dev, mnemonic):
 def load_by_words(dev, mnemonic):
     dev.tap("Enter words")
     if len(mnemonic.split()) == 24:
-        dev.tap("24")              # the length button in the top bar
+        dev.tap("12")              # the number in "Word 1 of 12": a tap makes it 24
     type_words(dev, mnemonic)
     assert dev.screen == "WALLET", dev.text()
 

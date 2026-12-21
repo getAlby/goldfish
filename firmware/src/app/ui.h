@@ -24,7 +24,7 @@
 //        -> back to where the scanner came from; Scan QR now takes its transactions / addresses
 //        One at a time: while one is in use the scanner refuses another. Not one of its keys
 //        and no passphrase set: asks once whether there is one (-> Passphrase -> the scanner)
-//   Home -> Enter words (12; a "24" / "12" button in the bar, words kept) -> one screen
+//   Home -> Enter words (12; the number in "Word 3 of 12" switches 12 and 24, words kept) -> one screen
 //        per word (Back shows the word entered there) -> Wallet
 //   Enter words and Passphrase, the two with a keyboard: the button at the right of the bar
 //        turns the screen on its side (wider keys) and back; every other screen is upright

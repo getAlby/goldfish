@@ -520,27 +520,27 @@ def test_signed_qr_size_too_coarse_says_so(dev):
 
 
 def test_24_words_by_hand(dev):
-    """Enter words starts at 12; the "24" / "12" button in the top bar changes the
-    length at any word and keeps the words entered. Back to 12 past word 12
+    """Enter words starts at 12; the number in "Word 6 of 12" is a button that
+    changes the length at any word and keeps the words entered. Back to 12 past word 12
     goes to word 12 and keeps the words after it, so 24 again brings them
     back. A 24-word seed loads like any other."""
     words = ("zoo " * 23 + "vote").split()
     field = lambda: next(t for t in dev.texts() if t.endswith("_"))
     dev.tap("Enter words")
     type_words(dev, " ".join(words[:5]))
-    assert "Word 6 of 12" in dev.text()
+    assert "Word 6 of\n12" in dev.text()
     dev.key("z")
-    dev.tap("24")
-    assert "Word 6 of 24" in dev.text() and field() == "z_"   # letters typed stay too
+    dev.tap("12")
+    assert "Word 6 of\n24" in dev.text() and field() == "z_"   # letters typed stay too
     dev.key("Del")
     type_words(dev, " ".join(words[5:14]))
-    assert "Word 15 of 24" in dev.text()
-    dev.tap("12")
-    assert "Word 12 of 12" in dev.text()
+    assert "Word 15 of\n24" in dev.text()
     dev.tap("24")
-    assert "Word 12 of 24" in dev.text() and field() == "zoo_"
+    assert "Word 12 of\n12" in dev.text()
+    dev.tap("12")
+    assert "Word 12 of\n24" in dev.text() and field() == "zoo_"
     dev.tap("zoo")
-    assert "Word 13 of 24" in dev.text() and field() == "zoo_"   # words 13-14 survived the tap on 12
+    assert "Word 13 of\n24" in dev.text() and field() == "zoo_"   # words 13-14 survived the switch to 12
     type_words(dev, " ".join(words[12:]))
     assert dev.screen == "WALLET"
     assert fingerprint_on_screen(dev) == Seed(" ".join(words)).fingerprint
@@ -683,23 +683,23 @@ def test_typing_screens_turn_on_their_side(dev):
     dev.tap_icon("ROTATE")
     assert dev.screen == "ENTER_WORDS" and dev.screenshot().size == (320, 240)
     assert key_width() > upright * 1.3
-    assert "1 of 12" in dev.texts() and "24" in dev.texts()   # the count, and the length button
+    assert "1 of\n12" in dev.text()            # the count right of the field, its number the length button
     dev.cmd("tap 60 26")                         # the field's start, in the back arrow's reach: back
     assert dev.screen == "HOME"
     dev.tap("Enter words")                       # turned, as it was left
     assert dev.screenshot().size == (320, 240)
     type_words(dev, "crew")
-    assert "2 of 12" in dev.texts()              # the next word: still turned
+    assert "2 of\n12" in dev.text()              # the next word: still turned
     for letter in "mar":
         dev.key(letter)
     dev.tap_icon("ROTATE")                       # back upright, the letters kept
     assert dev.screenshot().size == (240, 320) and key_width() == upright
-    assert "Word 2 of 12" in dev.texts() and field() == "mar_"
+    assert "Word 2 of\n12" in dev.text() and field() == "mar_"
     dev.tap_icon("ROTATE")
     assert field() == "mar_" and "marble" in dev.texts()
     dev.tap("marble")
     type_words(dev, " ".join(MNEMONIC.split()[2:11]))
-    assert "12 of 12" in dev.texts() and "fits the checksum" in dev.texts()
+    assert "12 of\n12" in dev.text() and "fits the checksum" in dev.texts()
     dev.back()                                   # asks over the turned screen
     for _ in range(11):
         dev.back()
@@ -742,13 +742,13 @@ def test_back_shows_the_word_entered_there(dev):
     dev.tap("Enter words")
     field = lambda: next(t for t in dev.texts() if t.endswith("_"))
     type_words(dev, "crew marble private")
-    assert "Word 4 of 12" in dev.text() and field() == "_"
+    assert "Word 4 of\n12" in dev.text() and field() == "_"
     dev.back()
-    assert "Word 3 of 12" in dev.text() and field() == "private_"
+    assert "Word 3 of\n12" in dev.text() and field() == "private_"
     dev.back()
-    assert "Word 2 of 12" in dev.text() and field() == "marble_"
+    assert "Word 2 of\n12" in dev.text() and field() == "marble_"
     dev.tap("marble")                            # as it was: the next one is still there
-    assert "Word 3 of 12" in dev.text() and field() == "private_"
+    assert "Word 3 of\n12" in dev.text() and field() == "private_"
     dev.back()
     for _ in "ble":                              # changed: the ones after it stay
         dev.key("Del")
@@ -756,13 +756,13 @@ def test_back_shows_the_word_entered_there(dev):
         dev.key(letter)
     assert field() == "marke_"
     dev.tap("market")
-    assert "Word 3 of 12" in dev.text() and field() == "private_"
+    assert "Word 3 of\n12" in dev.text() and field() == "private_"
     dev.tap("private")
-    assert "Word 4 of 12" in dev.text() and field() == "_"
+    assert "Word 4 of\n12" in dev.text() and field() == "_"
 
     for _ in range(3):
         dev.back()
-    assert "Word 1 of 12" in dev.text() and field() == "crew_"
+    assert "Word 1 of\n12" in dev.text() and field() == "crew_"
     dev.back()
     assert "Discard these words?" in dev.text() and dev.screen == "ENTER_WORDS"
     dev.tap("Cancel")
