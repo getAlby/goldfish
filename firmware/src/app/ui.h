@@ -27,15 +27,15 @@
 //   Home -> Enter words (12) -> one screen per word (Back shows the word entered there) -> Wallet
 //        The three dots at the right of its bar open a menu: Turn screen (on its side, wider
 //        keys, and back) and Seed words 12 | 24 (at any word, words kept)
-//   Passphrase, the other screen with a keyboard: the button at the right of the bar turns
-//        the screen; every other screen is upright
+//   Passphrase, the other screen with a keyboard: Turn screen in its three dots' menu too;
+//        every other screen is upright
 //   Scan seed -> held still on written words (a photo of the backup)
 //        -> (hold still: a second, sharper picture) -> Words found (the photo, each
 //        word boxed) -> Read (or Retake: back to Scan seed) -> Reading words -> Check words (12 or 24, from how many were found): the
 //        words in order, "?" where unread; tap one -> its picture -> Change /
 //        Remove / Add a word before (keyboard, then back to the list) -> "Matches
 //        my backup" once there are 12/24 words with a valid checksum -> Wallet
-//   Home -> New seed (12 words, or "Make it 24 words") -> dice rolls | coin flips | draw words + coins for the last
+//   Home -> New seed (12 words; Seed words 12 | 24 in the three dots' menu) -> dice rolls | coin flips | draw words + coins for the last
 //        -> (rolls or flips look made up? start over, or "I really rolled these")
 //        -> offline warning -> write down the words -> Seed ready: Use it (-> Wallet) |
 //        Enter words (types it in again from the backup, which tests it)
@@ -138,7 +138,7 @@ void ui_entropy_input(char c); // a dice key ('1'..'6') or coin key ('1' heads, 
 void ui_entropy_accept();      // "I really rolled these" on the made-up warning
 void ui_entropy_restart();     // "Start over" there
 bool ui_enter_word(const char *word);           // tap the suggestion for this word
-void ui_words_menu();                           // the three dots on Enter words: the menu
+void ui_words_menu();                           // the three dots on New seed, Enter words and Passphrase: the menu
 void ui_backup_next();         // "Next part"
 // The backup QR as drawn on screen (qrcodegen buffer), nullptr if none. For
 // the simulator, which scans exactly this as the hand-made card.
@@ -170,5 +170,5 @@ const char *ui_child_number();        // the child number as typed
 // "Del", "abc", "ABC", "123", "#+=", "OK" (asks to confirm, then derives the key); "Clear" for the control
 // in the field that empties it.
 void ui_passphrase_key(const char *key);
-// The turn button on Enter words and Passphrase: landscape, and back.
+// Turn screen in Enter words' and Passphrase's menu: landscape, and back.
 void ui_turn();
