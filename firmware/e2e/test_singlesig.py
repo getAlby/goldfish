@@ -520,7 +520,7 @@ def test_signed_qr_size_too_coarse_says_so(dev):
 
 
 def test_24_words_by_hand(dev):
-    """Enter words starts at 12; the 12 | 24 switch above the keyboard changes the
+    """Enter words starts at 12; the "24" / "12" button in the top bar changes the
     length at any word and keeps the words entered. Back to 12 past word 12
     goes to word 12 and keeps the words after it, so 24 again brings them
     back. A 24-word seed loads like any other."""
@@ -681,7 +681,7 @@ def test_typing_screens_turn_on_their_side(dev):
     dev.tap_icon("ROTATE")
     assert dev.screen == "ENTER_WORDS" and dev.screenshot().size == (320, 240)
     assert key_width() > upright * 1.3
-    assert "1 of 12" in dev.texts() and "24" in dev.texts()   # the count, and the 12 | 24 switch
+    assert "1 of 12" in dev.texts() and "24" in dev.texts()   # the count, and the length button
     dev.cmd("tap 60 26")                         # the field's start, in the back arrow's reach: back
     assert dev.screen == "HOME"
     dev.tap("Enter words")                       # turned, as it was left
@@ -697,7 +697,7 @@ def test_typing_screens_turn_on_their_side(dev):
     assert field() == "mar_" and "marble" in dev.texts()
     dev.tap("marble")
     type_words(dev, " ".join(MNEMONIC.split()[2:11]))
-    assert "fits the checksum" in dev.texts()   # in the count's place: the 12 | 24 switch is beside the suggestions
+    assert "12 of 12" in dev.texts() and "fits the checksum" in dev.texts()
     dev.back()                                   # asks over the turned screen
     for _ in range(11):
         dev.back()
