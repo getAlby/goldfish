@@ -474,10 +474,98 @@ static void menu_dots(lv_obj_t *bar) {
     }
 }
 
+// What the goldfish says, in a white pill: its thoughts in the screensaver, and
+// its answers on Home.
+static lv_obj_t *speech_pill(lv_obj_t *parent, lv_obj_t **label) {
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_remove_style_all(o);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(o, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_color(o, SURFACE, 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(o, 1, 0);
+    lv_obj_set_style_border_color(o, BORDER, 0);
+    lv_obj_set_style_radius(o, 12, 0);
+    lv_obj_set_style_pad_hor(o, 10, 0);
+    lv_obj_set_style_pad_ver(o, 5, 0);
+    *label = text(o, "", &inter_13, TEXT);
+    lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+    return o;
+}
+
+// Home's three crossed-out icons answer a tap: the goldfish says it in a pill
+// over its head, wiggles and blows a few bubbles, and the icon shakes. Wi-Fi
+// and Bluetooth give the plain fact first, then the fish's own lines, round and
+// round. USB only says what to plug in: the device can't tell what is on the
+// other end of the cable.
+constexpr int N_RADIOS = 3, RADIO_LINES = 4, N_PUFFS = 4, SAY_MS = 3000;
+static const char *const radio_lines[N_RADIOS][RADIO_LINES] = {
+    {"No Wi-Fi chip.", "Still no Wi-Fi.", "I checked. No chip.", "No Wi-Fi. Just water."},
+    {"No Bluetooth chip.", "Bluetooth? I blow bubbles.", "Nothing to pair with.", "Still no Bluetooth."},
+    {"Power bank or charger."},
+};
+static lv_obj_t *home_logo, *home_say, *home_say_l, *home_radio[N_RADIOS], *home_puff[N_PUFFS];
+static int radio_taps[N_RADIOS];
+
+// The animations run from 0 to 1000 and belong to their objects, so they go with the screen.
+static int32_t swing(int32_t v, int turns, int32_t size) {   // dies down towards the end
+    return lv_trigo_sin((int16_t)(v * 360 * turns / 1000 % 360)) * size / 32767 * (1000 - v) / 1000;
+}
+static void radio_shake(void *o, int32_t v) { lv_obj_set_style_translate_x((lv_obj_t *)o, swing(v, 3, 3), 0); }
+static void logo_wiggle(void *o, int32_t v) {
+    lv_image_set_rotation((lv_obj_t *)o, swing(v, 2, 70));   // tenths of a degree
+    lv_obj_set_style_translate_y((lv_obj_t *)o, -3 * lv_trigo_sin((int16_t)(v * 180 / 1000)) / 32767, 0);
+}
+static void puff_rise(void *o, int32_t v) {
+    // Out of the mouth and up to the left, clear of the pill.
+    lv_obj_set_style_translate_x((lv_obj_t *)o, -30 * v / 1000, 0);
+    lv_obj_set_style_translate_y((lv_obj_t *)o, -16 * v / 1000 + swing(v, 2, 2), 0);
+    lv_obj_set_style_border_opa((lv_obj_t *)o, (lv_opa_t)(255 * (1000 - v) / 1000), 0);
+}
+static void say_hold(void *, int32_t) {}
+static void run_anim(lv_obj_t *o, lv_anim_exec_xcb_t exec, uint32_t ms, uint32_t delay = 0,
+                     lv_anim_start_cb_t start = nullptr, lv_anim_completed_cb_t done = nullptr) {
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, o);
+    lv_anim_set_exec_cb(&a, exec);   // starting it again replaces the one still running
+    lv_anim_set_values(&a, 0, 1000);
+    lv_anim_set_duration(&a, ms);
+    lv_anim_set_delay(&a, delay);
+    lv_anim_set_early_apply(&a, false);
+    if (start) lv_anim_set_start_cb(&a, start);
+    if (done) lv_anim_set_completed_cb(&a, done);
+    lv_anim_start(&a);
+}
+static void anim_show(lv_anim_t *a) { lv_obj_remove_flag((lv_obj_t *)a->var, LV_OBJ_FLAG_HIDDEN); }
+static void anim_hide(lv_anim_t *a) { lv_obj_add_flag((lv_obj_t *)a->var, LV_OBJ_FLAG_HIDDEN); }
+
+void ui_radio_tap(int i) {
+    if (current != UI_HOME || i < 0 || i >= N_RADIOS) return;
+    int n = 0;
+    while (n < RADIO_LINES && radio_lines[i][n]) n++;
+    int k = radio_taps[i];
+    radio_taps[i] = k + 1 < n ? k + 1 : LV_MIN(1, n - 1);   // the fact once, then the rest go round
+    lv_label_set_text(home_say_l, radio_lines[i][k]);
+    lv_obj_remove_flag(home_say, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_update_layout(home_say);
+    // Beside the icons, so the next one can be tapped; a long line starts further left.
+    lv_obj_set_pos(home_say, LV_MIN(66, W - 4 - lv_obj_get_width(home_say)), 2);
+    run_anim(home_say, say_hold, SAY_MS, 0, nullptr, anim_hide);
+    run_anim(home_radio[i], radio_shake, 420);
+    run_anim(home_logo, logo_wiggle, 900);
+    for (int p = 0; p < N_PUFFS; p++) {
+        lv_obj_add_flag(home_puff[p], LV_OBJ_FLAG_HIDDEN);
+        run_anim(home_puff[p], puff_rise, 1600, p * 170, anim_show, anim_hide);
+    }
+}
+
 static void build_home() {
     lv_obj_t *scr = screen();
-    lv_obj_t *logo = lv_image_create(scr);
+    lv_obj_t *logo = home_logo = lv_image_create(scr);
     lv_image_set_src(logo, &goldfish_logo);
+    lv_image_set_pivot(logo, goldfish_logo.header.w / 2, goldfish_logo.header.h / 2);
     // Logo, name and tagline (about 116px tall) centred in the 176px above Enter words.
     lv_obj_align(logo, LV_ALIGN_TOP_MID, 0, 30);
     lv_obj_align(text(scr, "goldfish", &rethink_32, TEXT), LV_ALIGN_TOP_MID, 0, 88);
@@ -491,12 +579,40 @@ static void build_home() {
     lv_obj_add_event_cb(ver, go_cb, LV_EVENT_CLICKED, GO(UI_UPDATE));
     // The board has no Wi-Fi or Bluetooth hardware, and this firmware has no USB stack
     // (USB is power only): say so where a phone shows its radios.
-    lv_obj_t *radios = text(scr, ICON_WIFI_OFF "  " ICON_BT_OFF, &inter_13, TEXT_3);
-    lv_obj_align(radios, LV_ALIGN_TOP_LEFT, 8, 6);
-    lv_obj_t *usb = lv_image_create(scr);
-    lv_image_set_src(usb, &usb_off_13);
-    lv_obj_update_layout(radios);
-    lv_obj_align_to(usb, radios, LV_ALIGN_OUT_RIGHT_MID, 7, 0);
+    // Each answers a tap (ui_radio_tap), through a finger-sized strip of the corner.
+    home_radio[0] = text(scr, ICON_WIFI_OFF, &inter_13, TEXT_3);
+    lv_obj_align(home_radio[0], LV_ALIGN_TOP_LEFT, 8, 6);
+    home_radio[1] = text(scr, ICON_BT_OFF, &inter_13, TEXT_3);
+    lv_obj_align_to(home_radio[1], home_radio[0], LV_ALIGN_OUT_RIGHT_MID, 2 * lv_font_get_glyph_width(&inter_13, ' ', 0), 0);
+    home_radio[2] = lv_image_create(scr);
+    lv_image_set_src(home_radio[2], &usb_off_13);
+    lv_obj_align_to(home_radio[2], home_radio[1], LV_ALIGN_OUT_RIGHT_MID, 7, 0);
+    for (int i = 0; i < N_RADIOS; i++) {
+        radio_taps[i] = 0;
+        lv_obj_update_layout(home_radio[i]);
+        lv_area_t at;
+        lv_obj_get_coords(home_radio[i], &at);
+        lv_obj_t *hit = lv_obj_create(scr);
+        lv_obj_remove_style_all(hit);
+        lv_obj_set_pos(hit, i ? at.x1 - 4 : 0, 0);
+        lv_obj_set_size(hit, at.x2 + 4 - lv_obj_get_x(hit), 30);
+        lv_obj_add_event_cb(hit, [](lv_event_t *e) { ui_radio_tap((int)(intptr_t)lv_event_get_user_data(e)); },
+                            LV_EVENT_CLICKED, (void *)(intptr_t)i);
+    }
+    // The bubbles start at the fish's mouth.
+    for (lv_obj_t *&puff : home_puff) {
+        puff = lv_obj_create(scr);
+        lv_obj_remove_style_all(puff);
+        lv_obj_remove_flag(puff, LV_OBJ_FLAG_CLICKABLE);
+        int d = lv_rand(3, 6);
+        lv_obj_set_size(puff, d, d);
+        lv_obj_align_to(puff, logo, LV_ALIGN_OUT_LEFT_TOP, 6, 14);
+        lv_obj_set_style_radius(puff, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_border_width(puff, 1, 0);
+        lv_obj_set_style_border_color(puff, lv_color_hex(0xB9C4CA), 0);
+        lv_obj_add_flag(puff, LV_OBJ_FLAG_HIDDEN);
+    }
+    home_say = speech_pill(scr, &home_say_l);
     // Loading a seed you have: scan it or type it, grouped at the bottom.
     lv_obj_t *words = btn_ghost(scr, ICON_KEYBOARD "   Enter words", restore_cb, nullptr, TEXT);
     lv_obj_set_height(words, 48);
@@ -5118,18 +5234,7 @@ void ui_screensaver(bool open) {
     lv_image_set_src(saver_fish, fish_facing(fish_dir));
     lv_image_set_pivot(saver_fish, FISH_W / 2, FISH_H / 2);
 
-    saver_thought = saver_part(lv_obj_create(saver));
-    lv_obj_remove_style_all(saver_thought);
-    lv_obj_set_size(saver_thought, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(saver_thought, SURFACE, 0);
-    lv_obj_set_style_bg_opa(saver_thought, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(saver_thought, 1, 0);
-    lv_obj_set_style_border_color(saver_thought, BORDER, 0);
-    lv_obj_set_style_radius(saver_thought, 12, 0);
-    lv_obj_set_style_pad_hor(saver_thought, 10, 0);
-    lv_obj_set_style_pad_ver(saver_thought, 5, 0);
-    saver_thought_l = text(saver_thought, "", &inter_13, TEXT);
-    lv_obj_add_flag(saver_thought, LV_OBJ_FLAG_HIDDEN);
+    saver_thought = speech_pill(saver, &saver_thought_l);
 
     saver_t0 = saver_last = lv_tick_get();
     next_bubble = saver_t0 + 300;

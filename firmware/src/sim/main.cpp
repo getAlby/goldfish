@@ -327,6 +327,8 @@ static int run_shots(const char *dir) {
     setenv("SIM_CAMERA", "sim/samples/does-not-exist.png", 1);
     ui_build();
     pump(300); save(dir, "1_home");
+    ui_radio_tap(0); pump(1100); save(dir, "1e_home_no_wifi");
+    pump(3000);
     ui_brightness_panel(true); pump(300); save(dir, "1c_brightness");
     ui_brightness_panel(false); pump(300);
     ui_screensaver(true); pump(3000); save(dir, "1d_screensaver");

@@ -117,6 +117,7 @@ UiScreen ui_current();
 bool ui_scanning_multisig();   // the wallet scanner was opened to load a descriptor
 // Screensaver (a minute untouched on Home or Wallet): the goldfish swims about, now and then a thought. Any tap closes it.
 void ui_screensaver(bool open);
+void ui_radio_tap(int i);      // Home: tap the crossed-out Wi-Fi (0), Bluetooth (1) or USB (2); the fish answers
 
 // For the simulator's scripted run: the same actions as the on-screen controls.
 void ui_confirm(bool yes);     // the confirmation over the screen: its own button, or Cancel
