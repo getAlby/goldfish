@@ -9,7 +9,7 @@ import pytest
 from embit.networks import NETWORKS
 
 from flows import (back_to, set_network, address_on_screen, connect_wallet, fingerprint_on_screen, load_by_words,
-                   review_and_sign, verify_address)
+                   review_and_sign, use_wallet, verify_address)
 from hostwallet import Seed, Wallet, parse_key_export, psbt_parts, ur_parts, ur_single
 from device import qr_image
 from urtypes import Bytes
@@ -77,7 +77,7 @@ def test_linked_key_to_broadcastable_transaction(dev):
     assert dev.screen == "PSBT_ERROR", "an unconfirmed descriptor was used"
     dev.tap("Scan it")
     scan_descriptor(dev, wallet.descriptor(), wallet)
-    dev.tap("Use wallet")
+    use_wallet(dev)
     assert dev.screen == "SCAN"
 
     # Now the same transaction is reviewed against the wallet, and signed.
@@ -172,7 +172,7 @@ def test_descriptor_spellings(dev, spelling):
     loaded(dev)
     dev.tap("Scan QR")
     scan_descriptor(dev, SPELLINGS[spelling](wallet), wallet)
-    dev.tap("Use wallet")
+    use_wallet(dev)
     dev.back()
     result = verify_address(dev, wallet.address(11, change=True))
     assert "Address verified" in result and "CHANGE #11" in result
@@ -188,7 +188,7 @@ def test_three_of_five_after_a_cosigner(dev):
     loaded(dev)
     dev.tap("Scan QR")
     scan_descriptor(dev, ur_parts(*wallet.descriptor_ur(), fragment_len=100), wallet)
-    dev.tap("Use wallet")
+    use_wallet(dev)
     dev.scan_animated(psbt_parts(psbt, skip=7))
     assert dev.screen == "PSBT_OVERVIEW", dev.text()
     signed, seen = review_and_sign(dev)
@@ -288,7 +288,7 @@ def test_change_to_another_multisig_blocks_signing(dev):
     loaded(dev)
     dev.tap("Scan QR")
     dev.scan(wallet.descriptor())
-    dev.tap("Use wallet")
+    use_wallet(dev)
     dev.scan_animated(psbt_parts(psbt))
     assert dev.screen == "PSBT_ERROR", dev.text()
     assert "Don't sign this" in dev.text()
@@ -303,7 +303,7 @@ def test_change_far_down_the_list_asks_first(dev):
     loaded(dev)
     dev.tap("Scan QR")
     dev.scan(wallet.descriptor())
-    dev.tap("Use wallet")
+    use_wallet(dev)
     dev.scan_animated(psbt_parts(psbt))
     assert dev.screen == "PSBT_OVERVIEW", dev.text()
     dev.tap("Check addresses")
@@ -324,7 +324,7 @@ def test_descriptor_goes_with_the_seed(dev):
     loaded(dev)
     dev.tap("Scan QR")
     dev.scan(wallet.descriptor())
-    dev.tap("Use wallet")
+    use_wallet(dev)
     dev.scan_animated(psbt_parts(psbt))
     assert dev.screen == "PSBT_OVERVIEW"
     dev.back()
@@ -361,7 +361,7 @@ def test_multisig_screen(dev):
     assert dev.screen == "MULTISIG_OPTIONS"
     dev.tap("Load multisig")
     scan_descriptor(dev, wallet.descriptor(), wallet)
-    dev.tap("Use wallet")
+    use_wallet(dev)
 
     # The wallet in use: its details again, and no second Load multisig.
     assert dev.screen == "MULTISIG_OPTIONS", dev.text()
@@ -423,6 +423,19 @@ def test_multisig_screen(dev):
     assert dev.screen == "PSBT_ERROR" and "needs its wallet's descriptor" in dev.text()
 
 
+def test_use_wallet_waits_for_the_first_address(dev):
+    """The first address starts below the fold: Use wallet does nothing until
+    the details were scrolled to their end."""
+    wallet = two_of_three()
+    loaded(dev)
+    dev.tap("Scan QR")
+    scan_descriptor(dev, wallet.descriptor(), wallet)
+    dev.tap("Use wallet")
+    assert dev.screen == "MULTISIG", dev.text()
+    use_wallet(dev)
+    assert dev.screen == "SCAN", dev.text()
+
+
 def test_load_multisig_then_a_transaction(dev):
     """Load multisig's scanner shown a multisig transaction first: once the
     wallet is loaded from the error's "Scan it", Use wallet goes back to the
@@ -437,7 +450,7 @@ def test_load_multisig_then_a_transaction(dev):
     assert dev.screen == "PSBT_ERROR", dev.text()
     dev.tap("Scan it")
     scan_descriptor(dev, wallet.descriptor(), wallet)
-    dev.tap("Use wallet")
+    use_wallet(dev)
     assert dev.screen == "SCAN", dev.text()
     dev.scan_animated(psbt_parts(psbt))
     assert dev.screen == "PSBT_OVERVIEW", dev.text()
@@ -457,7 +470,7 @@ def test_my_key_is_the_one_in_the_wallet(dev):
     dev.back()
     dev.tap("Load multisig")
     scan_descriptor(dev, wallet.descriptor(), wallet)
-    dev.tap("Use wallet")
+    use_wallet(dev)
     dev.scroll_down()
     dev.tap("Show public key")
     assert "Tap for extra details" in dev.texts()
@@ -475,7 +488,7 @@ def test_one_wallet_at_a_time(dev):
     loaded(dev)
     dev.tap("Scan QR")
     dev.scan(wallet.descriptor())
-    dev.tap("Use wallet")
+    use_wallet(dev)
     assert dev.screen == "SCAN"
     dev.scan(other.descriptor())
     assert dev.screen == "SCAN" and "A wallet is in use" in dev.text(), dev.text()
@@ -513,7 +526,7 @@ def test_passphrase_is_asked_about(dev):
     dev.tap("Use")
     assert dev.screen == "SCAN", dev.text()
     scan_descriptor(dev, wallet.descriptor(), wallet)
-    dev.tap("Use wallet")
+    use_wallet(dev)
     assert dev.screen == "MULTISIG_OPTIONS" and "2 of 3 multisig" in dev.text()
 
 
@@ -537,7 +550,7 @@ def test_big_transaction_through_a_bad_camera(dev):
     loaded(dev)
     dev.tap("Scan QR")
     dev.scan(wallet.descriptor())
-    dev.tap("Use wallet")
+    use_wallet(dev)
     dev.scan_animated(bad_camera())
     assert dev.screen == "PSBT_OVERVIEW", dev.text()
     signed, _ = review_and_sign(dev)
@@ -554,7 +567,7 @@ def test_too_big_transaction_says_so(dev):
     loaded(dev)
     dev.tap("Scan QR")
     dev.scan(wallet.descriptor())
-    dev.tap("Use wallet")
+    use_wallet(dev)
     parts = psbt_parts(psbt, fragment_len=200)   # 86 parts: the size, not the part count, is too big
     for _ in range(3):
         dev.scan(next(parts), ms=200)
@@ -571,7 +584,7 @@ def test_child_seed_leaves_the_multisig_wallet(dev):
     loaded(dev)
     dev.tap("Scan QR")
     scan_descriptor(dev, wallet.descriptor(), wallet)
-    dev.tap("Use wallet")
+    use_wallet(dev)
     dev.back()
     assert dev.screen == "WALLET" and "2 OF 3" in dev.text(), dev.text()
     dev.tap("Wallet options")

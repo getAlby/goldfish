@@ -168,6 +168,29 @@ def test_scan_qr_zooms_on_a_tap(dev):
     assert "1x" in dev.texts()
 
 
+def test_only_a_slide_signs(dev):
+    """A tap on the track doesn't sign: a second tap on the last address's
+    Continue lands on the slider's right end."""
+    wallet = linked_wallet(dev)
+    psbt = wallet.create_psbt([wallet.fund(0, 90_000)], [(stranger_address(), 10_000)], fee=500)
+    dev.tap("Scan QR")
+    dev.scan_animated(psbt_parts(psbt))
+    dev.tap("Check addresses")
+    dev.tap("Next address")
+    dev.wait(300)
+    dev.cmd("tap 205 283")
+    assert dev.screen == "PSBT_SIGN", dev.text()
+    dev.wait(300)
+    dev.cmd("tap 205 283")
+    dev.wait(500)
+    assert dev.screen == "PSBT_SIGN", dev.text()
+    dev.cmd("drag 120 266 221 266")   # a drag from the middle of the track
+    dev.wait(500)
+    assert dev.screen == "PSBT_SIGN", dev.text()
+    dev.slide()
+    assert dev.screen == "PSBT_SIGNED", dev.text()
+
+
 def test_transaction_of_another_seed_is_refused(dev):
     load_by_words(dev, MNEMONIC)
     theirs = Wallet.singlesig(STRANGER.key("84h/1h/0h"))

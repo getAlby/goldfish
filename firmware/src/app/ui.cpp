@@ -2135,11 +2135,19 @@ static void final_flips_back_cb(lv_event_t *) {
     ui_goto(UI_ENTER_WORDS);
 }
 
+static void entropy_leave() { to_new_seed_cb(nullptr); }
+static void entropy_back_cb(lv_event_t *) {
+    if (!entropy_n) { entropy_leave(); return; }
+    ask(entropy_dice ? "Discard these rolls?" : "Discard these flips?",
+        entropy_dice ? "The rolls entered so far are forgotten." : "The flips entered so far are forgotten.",
+        "Discard", entropy_leave, true);
+}
+
 static void build_entropy(bool dice) {
     entropy_dice = dice;
     lv_obj_t *scr = screen();
     topbar(scr, final_flips ? "Last word" : dice ? "Dice rolls" : "Coin flips",
-           final_flips ? final_flips_back_cb : to_new_seed_cb);
+           final_flips ? final_flips_back_cb : entropy_back_cb);
     ent_count = text(scr, "", &rethink_24, TEXT);
     lv_obj_align(ent_count, LV_ALIGN_TOP_MID, 0, BAR + 2);
     ent_bar = lv_bar_create(scr);
@@ -4414,6 +4422,10 @@ static void build_psbt_sign() {
     lv_obj_set_style_text_color(sl, lv_color_white(), LV_PART_KNOB);
     lv_obj_add_event_cb(sl, swipe_cb, LV_EVENT_RELEASED, nullptr);
     lv_obj_add_event_cb(sl, swipe_cb, LV_EVENT_VALUE_CHANGED, nullptr);
+    // Only a drag that starts on the knob: elsewhere the knob would jump to the
+    // finger, and a second tap on the last address's Continue would sign.
+    lv_obj_add_flag(sl, LV_OBJ_FLAG_ADV_HITTEST);
+    lv_obj_set_ext_click_area(sl, 8);
     lv_obj_add_flag(sl, LV_OBJ_FLAG_SEND_DRAW_TASK_EVENTS);
     lv_obj_add_event_cb(sl, swipe_draw_cb, LV_EVENT_DRAW_TASK_ADDED, nullptr);
     lv_obj_align(sl, LV_ALIGN_BOTTOM_MID, 0, -(M + 26));
@@ -4750,6 +4762,14 @@ static int ms_details(lv_obj_t *parent, int y) {
     return y + ch;
 }
 
+// "Use wallet" only works once scrolled to the end: the first address to check
+// starts below the fold.
+static lv_obj_t *ms_use_btn;
+static void ms_scroll_cb(lv_event_t *e) {
+    if (lv_obj_get_scroll_bottom((lv_obj_t *)lv_event_get_target(e)) <= 2)
+        lv_obj_remove_state(ms_use_btn, LV_STATE_DISABLED);
+}
+
 static void build_multisig() {
     const MsInfo *ms = multisig_info();
     lv_obj_t *scr = screen();
@@ -4767,8 +4787,15 @@ static void build_multisig() {
     lv_obj_t *hint = para(scr, check, &inter_13, TEXT_3);
     lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(hint, LV_ALIGN_TOP_MID, 0, BAR + 2);
-    ms_details(scroll_area(scr, BAR + 44), 0);
-    bottom_pair(btn_ghost(scr, "Cancel", ms_cancel_cb, nullptr, TEXT), btn_primary(scr, "Use wallet", ms_use_cb));
+    lv_obj_t *area = scroll_area(scr, BAR + 44);
+    ms_details(area, 0);
+    ms_use_btn = btn_primary(scr, "Use wallet", ms_use_cb);
+    bottom_pair(btn_ghost(scr, "Cancel", ms_cancel_cb, nullptr, TEXT), ms_use_btn);
+    lv_obj_add_state(ms_use_btn, LV_STATE_DISABLED);
+    lv_obj_set_style_bg_opa(ms_use_btn, LV_OPA_30, LV_STATE_DISABLED);
+    lv_obj_add_event_cb(area, ms_scroll_cb, LV_EVENT_SCROLL, nullptr);
+    lv_obj_update_layout(area);
+    lv_obj_send_event(area, LV_EVENT_SCROLL, nullptr);   // details that fit need no scrolling
     show(scr);
 }
 

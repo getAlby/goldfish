@@ -15,7 +15,7 @@ COMPANION = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(COMPANION.parent / "firmware" / "e2e"))
 
 from device import BINARY, FIRMWARE, Device  # noqa: E402
-from flows import back_to, load_by_words, set_network  # noqa: E402
+from flows import back_to, load_by_words, set_network, use_wallet  # noqa: E402
 from hostwallet import Seed, Wallet  # noqa: E402
 
 MNEMONIC = "crew marble private differ race truly blush basket crater affair prepare unique"
@@ -151,7 +151,7 @@ def test_companion_multisig_two_of_three(tmp_path):
         dev.scan_animated(itertools.cycle(frames))
         assert dev.screen == "MULTISIG", dev.text()
         assert "2 of 3 multisig" in dev.text()
-        dev.tap("Use wallet")
+        use_wallet(dev)
         if dev.screen != "SCAN":
             dev.tap("Scan QR")
 

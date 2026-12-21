@@ -63,7 +63,7 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
    as verified but as "Single-key address": money sent there has no cosigners
 6. Sign transaction: tap Scan QR and show it a PSBT
    (animated UR `crypto-psbt`, or a single base64 frame), review the amount, fee and change, check each output's
-   address, slide to sign, then show the signed PSBT as an animated UR: 30-byte
+   address, slide to sign (a drag from the knob; a tap on the track does nothing), then show the signed PSBT as an animated UR: 30-byte
    fragments (SeedSigner's size) in alphanumeric mode at ECC low, so each frame
    is a 33-module QR at 5 px a module, a new one every 250 or 350 ms in turn (a
    wallet sampling at a fixed period, like Sparrow every 200 ms, can't lock in
@@ -297,6 +297,8 @@ typed. Each test gives a p-value, multiplied by the number of tests
   12 flips later too often, the longest run too long, heads too far from half.
 - The last word's 7 flips under Draw words are too few to judge.
 
+Back asks before it drops the rolls or flips entered so far.
+
 On fair input (200,000 simulated sequences per length, measured outside the
 repo since it keeps no RNG) the warning shows for 0.7% of 50 rolls, 0.8% of
 99, 0.7% of 128 flips and 0.7% of 256. It caught every simulated sequence
@@ -469,7 +471,8 @@ can name any cosigner keys next to ours:
   could put its own key under a cosigner's fingerprint and this screen would
   look the same, in Goldfish and in that app. The first address can't:
   another cosigner's device, or a backup sheet made before, shows a
-  different one. Only "Use wallet" makes the device
+  different one. Only "Use wallet" (which works once
+  the details have been scrolled to their end) makes the device
   use it; leaving the screen drops it. Use wallet goes back to the Multisig
   screen when the scanner came from there, otherwise to the scanner
 - One wallet at a time: while one is in use the scanner doesn't take another
