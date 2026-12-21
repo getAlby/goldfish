@@ -2186,9 +2186,12 @@ static void last_ok_fill() {
 // the first 12 and wipes the rest).
 static void words_length_cb(lv_event_t *) {
     new_words = new_words == 12 ? 24 : 12;
-    if (word_n > new_words - 1) word_n = new_words - 1;
+    const bool moved = word_n > new_words - 1;
+    if (moved) word_n = new_words - 1;
     if (word_is_last()) last_ok_fill();
-    word_recall();
+    // Letters typed stay if this is still the same word and they still lead to
+    // one (the last word takes only those that fit the checksum).
+    if (moved || !word_prefix[0] || !word_matches(word_prefix, nullptr, 0)) word_recall();
     ui_goto(UI_ENTER_WORDS);
 }
 

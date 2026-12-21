@@ -234,7 +234,7 @@
   </div>
   <div class="row"><span>Format</span>
     <fieldset id="layout">
-      <label class="opt"><input type="radio" name="layout" value="page" checked> Full page <small>5 mm squares</small></label>
+      <label class="opt"><input type="radio" name="layout" value="page" checked> Full page <small id="page-size">5 mm squares</small></label>
       <label class="opt"><input type="radio" name="layout" value="card"> Wallet card <small id="card-size">2 mm squares, fine pen</small></label>
     </fieldset>
   </div>
@@ -375,10 +375,13 @@ const store = `<div class="store">
     ${tip('check', 'Check yearly', 'Scan the word card with <b>Scan</b> and compare the fingerprint. If it struggles, make a new one.')}
   </div>`;
 
+// A full page's square: as big as the paper allows, with room for the header,
+// strip, steps and storage notes (~117 mm): big squares are easier to fill neatly.
+const pageCell = (n, [pw, ph]) => Math.min((pw - 2 * MARGIN) / (n + 6), (ph - 2 * MARGIN - 117) / (n + 6));
+const mm = (x) => x.toFixed(1).replace(/\.0$/, '');
+
 function qrPage(n, [pw, ph]) {
-  // As big as the paper allows, with room for the header, strip, steps and
-  // storage notes (~117 mm): big squares are easier to fill neatly.
-  const span = n + 6, cell = Math.min((pw - 2 * MARGIN) / span, (ph - 2 * MARGIN - 117) / span);
+  const cell = pageCell(n, [pw, ph]);
   const parts = Math.floor(n / 5) ** 2;
   return `${alert}
     <div class="body">
@@ -447,7 +450,8 @@ function wordPage(w) {
 function render() {
   const layout = document.querySelector('[name=layout]:checked').value;
   const w = words(), n = w === 24 ? 25 : 21;
-  document.getElementById('card-size').textContent = `${(54 / (n + 6)).toFixed(1).replace(/\.0$/, '')} mm squares, fine pen`;
+  document.getElementById('page-size').textContent = `${mm(pageCell(n, PAPER))} mm squares`;
+  document.getElementById('card-size').textContent = `${mm(54 / (n + 6))} mm squares, fine pen`;
   // The wallet card and the word card share one sheet; the full page gets its own.
   const pages = layout === 'page' ? [wordPage(w), qrPage(n, PAPER)] : [walletPage(w, n)];
   document.getElementById('sheets').classList.toggle('plain', document.getElementById('plain').checked);

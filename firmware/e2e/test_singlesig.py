@@ -529,8 +529,10 @@ def test_24_words_by_hand(dev):
     dev.tap("Enter words")
     type_words(dev, " ".join(words[:5]))
     assert "Word 6 of 12" in dev.text()
+    dev.key("z")
     dev.tap("24")
-    assert "Word 6 of 24" in dev.text()
+    assert "Word 6 of 24" in dev.text() and field() == "z_"   # letters typed stay too
+    dev.key("Del")
     type_words(dev, " ".join(words[5:14]))
     assert "Word 15 of 24" in dev.text()
     dev.tap("12")
