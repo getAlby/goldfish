@@ -8,7 +8,7 @@ No paid audit, and there won't be one: don't trust, verify. SECURITY.md lists th
 
 - [SECURITY.md](https://raw.githubusercontent.com/getAlby/goldfish/master/SECURITY.md): the security claims, known limits, and how to report a vulnerability privately
 - [REPRODUCIBLE.md](https://raw.githubusercontent.com/getAlby/goldfish/master/REPRODUCIBLE.md): rebuild a release yourself and compare its hash with the release's SHA256SUMS
-- [Releases](https://github.com/getAlby/goldfish/releases): firmware.uf2, SHA256SUMS and a build provenance attestation
+- [Latest release](https://github.com/getAlby/goldfish/releases/latest): firmware.uf2, SHA256SUMS and a build provenance attestation
 
 ## Docs
 
