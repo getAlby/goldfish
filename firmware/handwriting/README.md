@@ -21,6 +21,7 @@ device; it needs Python with PyTorch (a GPU helps, a CPU works).
 | `fetch_fonts.sh` | Downloads the handwriting fonts into `data/` |
 | `page_strips.py` | Cuts training strips from labelled page photos (e.g. `data/gptimage2/train`), several crops per word |
 | `device_strips.py` | The same, but cut by the firmware's own page reader (`out/page_cli`), matched to the labelled boxes |
+| `board_strips.py` | Training strips from board shots (`data/board`), cut by the board's own path (`out/board_cli`): each slot's strip gets that slot's seed word; only pages with as many slots as words and none offered in another's slot. `--cards` picks the cards, so others stay out to test on |
 | `make_sheets.py` | Printable test cards (`data/sheets/sheets.pdf` + `key.json`): test seeds in handwriting fonts, styles varied per card, and blank cards to fill in yourself |
 | `capture.py` | Shoots those cards with the board's own camera (the `camdump` test firmware), one folder per light setup, and scores them with `eval_pages.py` |
 | `fetch_gptimage2.py` | Downloads Haller's gptimage2-v2 set (1,444 AI-generated photos of handwritten test seeds, MIT) into `data/gptimage2/`: `train/` and `val/` (Haller's split, ~90/10), and by style `caps/`, `lower/`, `cursive/` |
@@ -349,3 +350,32 @@ reads a word that isn't there ("seat", `test_board_sized_bands`) and so much
 more before `page_band_refine` that refine no longer adds the 5 words
 `test_band_refine` asks for; run 3 reads "seat" and "pig".
 
+## One word per row
+
+`board_cli` prints each strip's 8 likeliest words (`top`) and its piece
+(`piece`), writes the strips as PGMs with `PAGE_DUMP=<dir>`, and every piece
+`page_find` found with `PAGE_DEBUG=1` (to stderr).
+
+On the board shots, most words in the wrong slot weren't misread: a dim
+still broke one word into a top and a bottom piece (13 pieces, so
+`page_fit_slots` dropped the narrowest unread one, a real word), ran two rows
+into one box (11), or a card's fingerprint written in boxes was read as two
+words over the right column. `page_find` now keeps one word per row: it joins
+pieces less than 0.6 of a row apart while the page has more pieces than a
+seed's 12 or 24 words, cuts a box over two rows while it has fewer, sets apart
+a row over a longer column that sits off the rows' spacing, and cuts a box
+that reaches into a second row of another column to the row beside it. With
+the shipped model, against the reader before:
+
+| | before | after |
+|---|---|---|
+| board shots (as above), in their place | 663 of 1,032 | 684 |
+| board shots, in the wrong slot | 32 | 8 |
+| board shots, offered, not on the card | 4 | 2 |
+| `val`, right / wrong | 1,432 / 4 | 1,439 / 4 |
+| `val`, in their place | 1,124 | 1,138 |
+| cards F05, F06, W02, P17 to P24 and the issue shots, best word in another word's slot | 23 | 0 |
+
+What's left in dim light is mostly reading: on those cards' dim shots the best
+word is right on 59 of 96 strips (47 before), and the darkest setup
+(`dim-exp868`) still gives boxes swollen with grain.
