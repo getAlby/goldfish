@@ -186,7 +186,7 @@ fn link(app: &mut App, text: &str) -> Res<Overview> {
 
 fn link_account(app: &mut App, account: Account) -> Res<Overview> {
     unlocked(app)?;
-    let wallet = account.wallet()?;
+    let mut wallet = account.wallet()?;
     let saved = account.saved.clone();
     // The same key may have been saved in another spelling: Goldfish showed a
     // zpub up to v0.5.2, an xpub since.
@@ -194,15 +194,16 @@ fn link_account(app: &mut App, account: Account) -> Res<Overview> {
         .is_some_and(|a| a.descriptor == account.descriptor);
     if !same {
         app.settings.labels = Labels::default();
+        (app.settings.receive_index, app.settings.birthday) = (None, None);
+    }
+    if let Some(i) = app.settings.receive_index {
+        let _ = wallet.reveal_addresses_to(KeychainKind::External, i);
     }
     let overview = overview(&account, &wallet, &app.settings.labels);
     (app.account, app.wallet) = (Some(account), Some(wallet));
     (app.unsigned, app.encoder, app.signed) = (None, None, None);
     app.scanner = PsbtScanner::default();
     stop_sync(app);
-    if !same {
-        (app.settings.receive_index, app.settings.birthday) = (None, None);
-    }
     app.settings.key = Some(saved);
     (app.settings.chain, app.settings.node_scan) = (None, None);
     app.settings.new_wallet = false;
@@ -1595,10 +1596,13 @@ mod tests {
         assert_eq!(app.settings.key.as_deref(), Some(XPUB));
         assert_eq!(app.settings.labels.get("tx", &txid), Some("rent"));
         assert_eq!((app.settings.receive_index, app.settings.birthday.as_deref()), (Some(7), Some("2024-02-29")));
+        // and the wallet itself goes on from there, not from the first address again
+        assert_eq!(app.wallet.as_ref().unwrap().derivation_index(KeychainKind::External), Some(7));
         // another wallet starts without them
         link(&mut app, TESTNET).unwrap();
         assert_eq!(app.settings.labels.get("tx", &txid), None);
         assert_eq!((app.settings.receive_index, app.settings.birthday.as_deref()), (None, None));
+        assert_eq!(app.wallet.as_ref().unwrap().derivation_index(KeychainKind::External), None);
     }
 
     #[test]
