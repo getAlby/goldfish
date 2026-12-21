@@ -58,7 +58,7 @@ Each `v*` tag gets a GitHub release built by
 none, so check it against its `SHA256SUMS` or rebuild it):
 
 ```bash
-gh attestation verify firmware.uf2 --repo getAlby/goldfish --cert-identity-regex "^https://github\.com/getAlby/goldfish/\.github/workflows/release\.yml@refs/tags/v"
+gh attestation verify firmware.uf2 --repo getAlby/goldfish --cert-identity-regex "^https://github.com/getAlby/goldfish/.github/workflows/release.yml@refs/tags/v"
 ```
 
 It passes only for a file that `release.yml` built from a `v*` tag, so it
