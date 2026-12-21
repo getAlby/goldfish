@@ -157,16 +157,12 @@ was left; every other screen is upright.
 
 Scan seed reads a handwritten backup, on any paper (plain, ruled, a printed card; one or more
 columns; numbered or not). A SeedQR is also read, as soon as it is in view. For written
-words, fit the page in view and hold still: after about 4 seconds with no QR
-finder pattern in view and at least 8 words found on the preview (checked at
-most twice a second), the device
-takes one picture; "Hold still" shows only from then until the camera is done.
-Under the preview sits a camera's shutter: while the view holds still, the
-shutter's ring fills; moving starts it over, and a ring that fills on no words says "No words found
-yet" until the view changes. For hands that can't hold still that long, a tap
-on the shutter, or anywhere on the preview, takes the picture at once. A status
+words, fit the page in view and tap the camera's shutter under the preview, or
+anywhere on the preview: nothing is taken before that tap, however long the
+view holds still, and a tap with a QR finder pattern in view is ignored.
+"Hold still" shows from the tap until the camera is done. A status
 (a QR that isn't a seed, a picture that failed) takes the shutter's place until
-the view moves. It
+the view moves. The device
 then takes one picture and finds the words (`src/app/page_reader.cpp`: the paper's
 brightness, how dark the page's darkest strokes are (so a hard pencil or a thin pen
 still counts as ink, in a washed-out picture too), the photo's tilt, ruled and margin lines erased, the letter height (the median
@@ -729,8 +725,8 @@ before finalizing the transaction. Coins are made up; nothing is broadcast.
 - Made-up rolls: counted dice and patterned coins warned only after the last
   one; Start over clears them, "I really rolled these" gives SeedSigner's
   words for them; fair rolls go straight on
-- Written words: a handwritten page held still on Scan seed is read without a
-  tap, and Retake waits for the view to change; a QR held still isn't
+- Written words: a handwritten page held still on Scan seed is read only at a
+  tap on the shutter or the picture, after Retake too
 - Forget: no SeedQR squares left in the QR reader and no written words left
   in LVGL's memory after Forget, after the seed loads, and after Back from the
   word list (the one suite that reads the simulator's memory, through `/proc`)

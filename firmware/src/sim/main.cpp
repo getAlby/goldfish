@@ -337,10 +337,10 @@ static int run_shots(const char *dir) {
     // The scan clip, one frame per 100 ms (2_scan_clip_NNN, made into 2_scan.webp;
     // three digits, as the clip runs past 100 frames and is put in order by name):
     // the empty desk, then a written backup sliding in until it is whole in view,
-    // held there until the shutter fires, the words found boxed, read, and the
+    // held there, the shutter tapped, the words found boxed, read, and the
     // list that ends on "Matches my backup".
     const char *card = "sim/samples/handwritten_page_demo.png";
-    setenv("SIM_CAMERA", card, 1);   // the sharper picture, once held still
+    setenv("SIM_CAMERA", card, 1);   // the sharper picture, once the shutter is tapped
     {
         int f = 0;
         char name[32];
@@ -354,14 +354,16 @@ static int run_shots(const char *dir) {
             shot();
             return true;
         };
-        // the empty desk: shorter than HOLD_GRACE_MS, so no ring on it yet
+        // the empty desk
         for (int i = 0; i < 2; i++) if (!frame(400)) { fprintf(stderr, "no %s\n", card); return 1; }
         for (int i = 17; i >= 0; i--) frame(260 * i * i / 400);   // eases in (from 20: off the edge before 17)
-        for (int i = 0; i < 29; i++) frame(0);                      // held in view, the ring nearly full
-        if (ui_current() != UI_SCAN_SEED) { fprintf(stderr, "the clip's page was read too soon\n"); return 1; }
-        // still held: the picture is taken and the words found are boxed. The
+        for (int i = 0; i < 10; i++) frame(0);                      // held in view
+        if (ui_current() != UI_SCAN_SEED) { fprintf(stderr, "the clip's page was read without a tap\n"); return 1; }
+        // the shutter: the picture is taken and the words found are boxed. The
         // file camera from here: the same view, and the only one with a still.
         cam_override = false;
+        shot();
+        if (!ui_page_read()) { fprintf(stderr, "no picture of the demo page\n"); return 1; }
         for (int i = 0; i < 80 && ui_current() == UI_SCAN_SEED; i++) shot();
         if (ui_current() != UI_PAGE_FOUND) { fprintf(stderr, "no words found on the demo page (screen %d)\n", ui_current()); return 1; }
         for (int i = 0; i < 15; i++) shot();
@@ -694,7 +696,7 @@ static int run_shots(const char *dir) {
     setenv("SIM_CAMERA", "sim/samples/handwritten_page.png", 1);
     ui_goto(UI_SCAN_SEED);
     pump(300); save(dir, "51_scan_page");
-    pump(1850); save(dir, "51a_page_ring");   // held still: it starts by itself, the words found before the sharp picture
+    if (!ui_page_read()) { fprintf(stderr, "no picture of the page\n"); return 1; }   // the shutter
     for (int i = 0; i < 400 && ui_current() == UI_SCAN_SEED; i++) pump(20);   // hold still: the words, then the sharp picture
     pump(300); save(dir, "51b_page_found");
     if (!ui_page_found_read()) { fprintf(stderr, "no words found (screen %d)\n", ui_current()); return 1; }
@@ -771,7 +773,7 @@ static int run_shots(const char *dir) {
 //
 //   widgets              what is on screen, one per line, tab separated:
 //                        kind x1 y1 x2 y2 flags text
-//                        kind: label, key (a keyboard key), slider, qr, arc (text: its value)
+//                        kind: label, key (a keyboard key), slider, qr
 //                        flags: "-", or "off" if scrolled out of view or disabled
 //   tap X Y              touch and release
 //   drag X1 Y1 X2 Y2     touch, move, release
@@ -800,12 +802,10 @@ static void dump_widgets(lv_obj_t *o, lv_area_t clip) {
     bool on = lv_area_intersect(&vis, &a, &clip);
     const char *kind = lv_obj_check_type(o, &lv_label_class) ? "label"
                      : lv_obj_check_type(o, &lv_slider_class) ? "slider"
-                     : lv_obj_check_type(o, &lv_qrcode_class) ? "qr"
-                     : lv_obj_check_type(o, &lv_arc_class) ? "arc" : nullptr;
+                     : lv_obj_check_type(o, &lv_qrcode_class) ? "qr" : nullptr;
     if (kind) {
         printf("%s\t%d\t%d\t%d\t%d\t%s\t", kind, (int)a.x1, (int)a.y1, (int)a.x2, (int)a.y2, on ? "-" : "off");
         if (kind[0] == 'l') dump_text(lv_label_get_text(o));
-        if (kind[0] == 'a') printf("%d", (int)lv_arc_get_value(o));
         putchar('\n');
     }
     if (lv_obj_check_type(o, &lv_buttonmatrix_class)) {

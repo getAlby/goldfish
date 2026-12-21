@@ -1,6 +1,6 @@
 """Scan seed: one screen for a SeedQR or a written backup. Written words are
-read once the camera holds still on them, or at a tap on the shutter or the
-picture; a QR never starts it.
+read at a tap on the shutter or the picture, never by themselves; a QR never
+starts it.
 
 The page is a public test seed (handwriting/make_page.py). Never real funds.
 """
@@ -13,63 +13,13 @@ PAGE = FIRMWARE / "sim" / "samples" / "handwritten_page.png"
 GREY = Image.new("L", (240, 180), 128)
 
 
-def test_written_page_starts_by_itself(dev):
+def test_written_page_waits_for_the_shutter(dev):
     dev.tap("Scan")
     assert dev.screen == "SCAN_SEED"
     dev.show_page(PAGE)
-    dev.wait_for(lambda: dev.screen == "PAGE_FOUND", ms=8000, what="the words to be found")
-    assert "found" in dev.text()
-
-    # Retake: the same view isn't taken again until the camera moves.
-    dev.wait(200)   # past the fade-in: a tap during it is dropped
-    dev.tap("Retake")
-    assert dev.screen == "SCAN_SEED"
-    dev.wait(5000)
-    assert dev.screen == "SCAN_SEED", dev.text()
-    dev.show(GREY)
-    dev.wait(300)
-    dev.show_page(PAGE)
-    dev.wait_for(lambda: dev.screen == "PAGE_FOUND", ms=8000, what="the words to be found again")
-
-
-def test_moving_restarts_the_countdown(dev):
-    """Holding still fills the shutter's ring (no "Hold still": nothing is taken yet); moving starts it over."""
-    dev.tap("Scan")
-    dev.show_page(PAGE)
-    dev.wait(1200)
+    dev.wait(6000)   # held still on the words: nothing is taken without a tap
     assert dev.screen == "SCAN_SEED", dev.text()
     assert "Hold still" not in dev.texts(), dev.text()
-    held = dev.ring()
-    assert held > 0, held
-
-    dev.show(GREY)   # moved: the ring empties at once
-    dev.wait(100)
-    assert dev.ring() == 0, dev.text()
-
-    # Still again: the wait starts from zero, not where it was.
-    dev.show_page(PAGE)
-    dev.wait(1200)
-    assert dev.screen == "SCAN_SEED", dev.text()
-    assert "Hold still" not in dev.texts(), dev.text()
-    assert 0 < dev.ring() <= held + 5, dev.ring()
-    dev.wait_for(lambda: dev.screen == "PAGE_FOUND", ms=8000, what="the words to be found")
-
-
-def test_shaky_hands_take_it_with_the_shutter(dev, tmp_path):
-    """A view that never holds still never starts by itself; the shutter, or
-    a tap on the picture, takes it anyway."""
-    shifted = tmp_path / "shifted.png"
-    img = Image.open(PAGE)
-    img.transform(img.size, Image.AFFINE, (1, 0, -12, 0, 1, -8), fillcolor=img.getpixel((0, 0))).save(shifted)
-
-    def shake():
-        for i in range(20):   # 4 s of shaking
-            dev.show_page(shifted if i % 2 else PAGE)
-            dev.wait(200)
-        assert dev.screen == "SCAN_SEED", dev.text()
-
-    dev.tap("Scan")
-    shake()
     w = dev._find("label", "{CAMERA}")   # the shutter
     dev.cmd("press %d %d" % ((w.x1 + w.x2) // 2, (w.y1 + w.y2) // 2))
     dev.cmd("release 50")
@@ -77,28 +27,18 @@ def test_shaky_hands_take_it_with_the_shutter(dev, tmp_path):
     dev.wait_for(lambda: dev.screen == "PAGE_FOUND", ms=8000, what="the words to be found")
     assert "found" in dev.text()
 
-    dev.wait(200)   # past the fade-in
+    # Retake: the live camera again, and again nothing until a tap; one on the picture will do.
+    dev.wait(200)   # past the fade-in: a tap during it is dropped
     dev.tap("Retake")
-    shake()
-    dev.cmd("tap 120 138")   # the middle of the picture
-    dev.wait_for(lambda: dev.screen == "PAGE_FOUND", ms=8000, what="the words to be found")
-
-
-def test_no_words_says_so_until_it_moves(dev):
-    dev.tap("Scan")
-    dev.show(GREY)
+    assert dev.screen == "SCAN_SEED"
     dev.wait(5000)
     assert dev.screen == "SCAN_SEED", dev.text()
-    assert "No words found yet" in dev.texts(), dev.text()
-    dev.show_page(PAGE)
-    dev.wait(100)
-    assert "No words found yet" not in dev.texts(), dev.text()
-    dev.wait_for(lambda: dev.screen == "PAGE_FOUND", ms=8000, what="the words to be found")
+    dev.cmd("tap 120 138")   # the middle of the picture
+    dev.wait_for(lambda: dev.screen == "PAGE_FOUND", ms=8000, what="the words to be found again")
 
 
 def test_status_gives_way_to_the_shutter_once_it_moves(dev):
-    """A QR that isn't a seed says so; moving off it brings the shutter back,
-    without holding still."""
+    """A QR that isn't a seed says so; moving off it brings the shutter back."""
     dev.tap("Scan")
     dev.show(Image.open(FIRMWARE / "sim" / "samples" / "testpsbt_height_demise_base64.png").convert("L"))
     dev.wait(1500)
@@ -110,14 +50,18 @@ def test_status_gives_way_to_the_shutter_once_it_moves(dev):
 
 
 def test_failed_picture_says_so_until_it_moves(dev):
-    """A status after the countdown (here: the camera gives no still) stays up; the shutter doesn't cover it."""
+    """The camera gives no still: the status stays up until the view moves, then the shutter is back."""
     dev.tap("Scan")
     dev.show(Image.open(PAGE).convert("L"))   # words in the preview, but no still to take
-    dev.wait(5000)
+    dev.wait(300)
+    dev.shutter()
     assert "No picture yet" in dev.texts(), dev.text()
     dev.wait(1000)
     assert "No picture yet" in dev.texts(), dev.text()
-    assert "Hold still" not in dev.texts(), dev.text()
+    dev.show(GREY)
+    dev.wait(100)
+    assert "No picture yet" not in dev.texts(), dev.text()
+    assert "{CAMERA}" in dev.texts(), dev.text()
 
 
 def test_written_page_is_read(dev):
@@ -125,6 +69,8 @@ def test_written_page_is_read(dev):
     has the board's heap: a step that doesn't fit shows "Out of memory")."""
     dev.tap("Scan")
     dev.show_page(PAGE)
+    dev.wait(300)
+    dev.shutter()
     dev.wait_for(lambda: dev.screen == "PAGE_FOUND", ms=8000, what="the words to be found")
     dev.wait(200)   # past the fade-in
     dev.tap("Read")
@@ -164,6 +110,8 @@ def test_demo_page_signs_the_demo_transaction(dev):
     aren't words."""
     dev.tap("Scan")
     dev.show_page(FIRMWARE / "sim" / "samples" / "handwritten_page_demo.png")
+    dev.wait(300)
+    dev.shutter()
     dev.wait_for(lambda: dev.screen == "PAGE_FOUND", ms=8000, what="the words to be found")
     dev.wait(200)   # past the fade-in
     dev.tap("Read")
@@ -185,6 +133,8 @@ def test_dim_light_reads_from_the_still(tmp_path):
     try:
         dev.tap("Scan")
         dev.show_page(FIRMWARE / "sim" / "samples" / "handwritten_page_demo.png")
+        dev.wait(300)
+        dev.shutter()
         dev.wait_for(lambda: dev.screen == "PAGE_FOUND", ms=8000, what="the words to be found")
         dev.wait(200)   # past the fade-in
         dev.tap("Read")
@@ -205,6 +155,8 @@ def test_wrong_word_elsewhere_gets_no_checksum_offer_on_the_last(dev):
     turn one wrong word into a valid seed with two."""
     dev.tap("Scan")
     dev.show_page(FIRMWARE / "sim" / "samples" / "handwritten_page_demo.png")
+    dev.wait(300)
+    dev.shutter()
     dev.wait_for(lambda: dev.screen == "PAGE_FOUND", ms=8000, what="the words to be found")
     dev.wait(200)   # past the fade-in
     dev.tap("Read")
@@ -237,8 +189,8 @@ def test_demo_seedqr_signs_the_demo_transaction(dev):
 
 
 def test_too_many_marks_asks_for_more_light(dev, tmp_path):
-    """Dozens of boxes (in dim light noise reads as ink) are no seed: no
-    picture is taken, and Scan seed asks for more light instead."""
+    """Dozens of boxes (in dim light noise reads as ink) are no seed:
+    Scan seed asks for more light instead."""
     from PIL import ImageDraw
     page = Image.new("L", (1400, 1800), 225)
     draw = ImageDraw.Draw(page)
@@ -251,9 +203,13 @@ def test_too_many_marks_asks_for_more_light(dev, tmp_path):
     page.save(path)
     dev.tap("Scan")
     dev.show_page(path)
+    dev.wait(300)
+    dev.shutter()
     dev.wait_for(lambda: "More light, fill the view" in dev.texts(), ms=8000, what="the tip")
     assert dev.screen == "SCAN_SEED", dev.text()
     dev.screenshot("crowded.ppm")
 
     dev.show_page(PAGE)   # a real page: read as before
+    dev.wait(300)
+    dev.shutter()
     dev.wait_for(lambda: dev.screen == "PAGE_FOUND", ms=8000, what="the words to be found")
