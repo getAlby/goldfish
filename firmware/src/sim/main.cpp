@@ -26,6 +26,7 @@
 #include "../app/address_verify.h"
 #include "../app/seed_create.h"
 #include "../app/ur.h"
+#include "../app/fw_update.h"
 #include <wally_core.h>
 #include "../../test/fixtures/multisig_vectors.h"   // SeedSigner's public 2-of-3 test wallet
 #include "src/libs/qrcode/qrcodegen.h"
@@ -217,6 +218,33 @@ void platform_landscape(bool) { sim_landscape(); }
 
 // The board vanishes from the screen and comes back as a drive; here, just quit.
 void platform_reboot_to_bootloader() { fprintf(stderr, "[sim] reboot to bootloader\n"); exit(0); }
+
+// The card is the folder $SIM_SDCARD (default sim/sdcard): no folder is no
+// card. A file that would fit the board's LittleFS is read through, then the
+// sim quits as the board would restart.
+FwResult platform_update_from_card(void (*progress)(int)) {
+    const char *dir = getenv("SIM_SDCARD");
+    if (!dir) dir = "sim/sdcard";
+    struct stat st;
+    if (stat(dir, &st) != 0 || !S_ISDIR(st.st_mode)) return FW_NO_CARD;
+    char path[512];
+    snprintf(path, sizeof(path), "%s/" FW_FILE, dir);
+    FILE *f = fopen(path, "rb");
+    if (!f) return FW_NO_FILE;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (n <= 0 || n > 4 * 1024 * 1024 - 8 * 4096) { fclose(f); return FW_BAD_FILE; }   // as the board: its 4 MB LittleFS less 8 blocks
+    static uint8_t chunk[1024];
+    long done = 0;
+    for (size_t k; (k = fread(chunk, 1, sizeof(chunk), f)) > 0;) {
+        done += (long)k;
+        if (progress) progress((int)(done * 100 / n));
+    }
+    fclose(f);
+    fprintf(stderr, "[sim] update from card: read, restarting\n");
+    exit(0);
+}
 
 // A still: the camera's view (the image fitted into CAM_W x CAM_H, as the
 // frame), and the same view CAM_ZOOM times as large, the sharper picture

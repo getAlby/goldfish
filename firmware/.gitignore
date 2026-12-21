@@ -11,3 +11,5 @@ fuzz/crash-*
 oracle/out/
 handwriting/out/
 handwriting/data/
+sim/sdcard/
+goldfish.bin
