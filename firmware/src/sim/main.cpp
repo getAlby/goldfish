@@ -488,6 +488,8 @@ static int run_shots(const char *dir) {
     ui_goto(UI_HOME);
     ui_seed_entry(UI_ENTER_WORDS, 24); pump(300); save(dir, "26b_restore_24");
     ui_seed_entry(UI_ENTER_WORDS, 12); pump(300); save(dir, "26_restore");
+    ui_words_menu(); pump(300); save(dir, "26c_restore_menu");   // the three dots: Turn screen, Seed words 12 | 24
+    ui_seed_entry(UI_ENTER_WORDS, 12);
     ui_turn(); pump(300); save(dir, "26b_restore_turned");   // on its side: 320x240
     ui_turn();
     const char *words[] = {"crew", "marble", "private", "differ", "race", "truly", "blush", "basket", "crater", "affair", "prepare"};

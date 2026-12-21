@@ -123,7 +123,7 @@ I?"), with the backlight at 10% (or the setting, if lower), which also hides the
 A tap brings the screen back at the set brightness and presses nothing.
 
 Enter words restores from a words backup: type each word. It starts at 12;
-the highlighted number in "Word 3 of 12" is a button that changes the length on any word and keeps
+the three dots at the right of the bar open a menu, where Seed words 12 | 24 changes the length on any word and keeps
 the words entered (back to 12 past word 12 goes to word 12 and keeps the
 words after it, so switching back to 24 brings them back). The keyboard
 only offers letters that lead to a word and, on the last word, only words
@@ -132,15 +132,17 @@ the word entered on the screen before, to accept again or change, and going
 forward again shows the words already entered after it; Back from the first
 word asks before they are forgotten.
 
-The two screens with a keyboard, Enter words and Passphrase, have a turn button
-at the right of the bar: it turns the screen on its side (320×240, the upright
+The two screens with a keyboard, Enter words and Passphrase, can be turned
+(Turn screen in Enter words' menu, a turn button at the right of Passphrase's
+bar): the screen goes on its side (320×240, the upright
 screen's right edge on top), where the keys are about a third wider, and back,
 keeping what was typed. Turned, the field sits in the bar beside the back arrow
-(Enter words shows "3 of 12" in it; a long passphrase shows its end), and the
+(Enter words shows "3 of 12" right of it; a long passphrase shows its end), and the
 confirmations come up the same way. The choice is kept in RAM until the cable
 comes out, so the next word and the next typing screen open as the last one
 was left; every other screen is upright.
 
+![Enter words' menu](docs/screens/26c_restore_menu.png)
 ![Enter words turned on its side](docs/screens/26b_restore_turned.png)
 
 Scan seed reads a handwritten backup, on any paper (plain, ruled, a printed card; one or more

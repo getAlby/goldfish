@@ -140,7 +140,7 @@ static void place_bottom(lv_obj_t *o) { lv_obj_align(o, LV_ALIGN_BOTTOM_MID, 0, 
 // wallet this is or throws something away: what will happen, Cancel, and the
 // step's own word on the button. It sits on the top layer, so the screen under
 // it and its state stay as they are; any change of screen closes it.
-static lv_obj_t *ask_scrim;
+static lv_obj_t *ask_scrim, *menu_scrim;   // a question; Enter words' menu
 static void (*ask_run)();
 static void ask_close() {
     if (ask_scrim) {
@@ -149,6 +149,11 @@ static void ask_close() {
     }
     ask_scrim = nullptr;
     ask_run = nullptr;
+    if (menu_scrim) {
+        lv_obj_add_flag(menu_scrim, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_delete_async(menu_scrim);
+    }
+    menu_scrim = nullptr;
 }
 void ui_confirm(bool yes) {
     void (*run)() = ask_run;
@@ -1885,8 +1890,8 @@ void ui_seed_entry(UiScreen method, int words, bool draw) {
 }
 
 // New seed makes 12 words unless "Make it 24 words" was tapped; Home starts at
-// 12, Back keeps what was picked. Enter words starts at 12; the number
-// in "Word 3 of 12" is a button that changes it at any word (words_length_cb).
+// 12, Back keeps what was picked. Enter words starts at 12; its menu
+// changes it at any word (words_length_cb).
 static void method_cb(lv_event_t *e) { ui_seed_entry((UiScreen)(intptr_t)lv_event_get_user_data(e), new_words); }
 static void draw_cb(lv_event_t *) { ui_seed_entry(UI_ENTER_WORDS, new_words, true); }
 static void to_new_seed_cb(lv_event_t *) { ui_seed_entry(UI_NEW_SEED, new_words); }
@@ -2179,7 +2184,7 @@ static void last_ok_fill() {
     secure_zero(last, sizeof(last));
 }
 
-// The number in Enter words' "Word 3 of 12", a button: the length can change at any word and
+// Seed words 12 | 24 in Enter words' menu: the length can change at any word and
 // the words entered stay (a backup's first words are the same either way).
 // Back to 12 from word 13 or later goes to word 12, and the words after it
 // stay too, so a tap by mistake is undone by tapping 24 (load_words takes
@@ -2260,48 +2265,102 @@ static void words_back_cb(lv_event_t *) {
     ui_goto(UI_ENTER_WORDS);
 }
 
+// Enter words' menu, under the three dots at the right of its bar: turn the
+// screen, 12 or 24 words. A pair shows which is in use.
+static void words_menu_cb(lv_event_t *e) {
+    const intptr_t what = (intptr_t)lv_event_get_user_data(e);
+    ask_close();
+    if (what == 0) ui_turn();
+    else if (new_words != what) words_length_cb(nullptr);
+}
+void ui_words_menu() {
+    if (ui_current() != UI_ENTER_WORDS) return;
+    ask_close();
+    menu_scrim = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(menu_scrim);
+    lv_obj_set_size(menu_scrim, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(menu_scrim, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(menu_scrim, LV_OPA_30, 0);
+    lv_obj_add_flag(menu_scrim, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(menu_scrim, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(menu_scrim, [](lv_event_t *) { ask_close(); }, LV_EVENT_CLICKED, nullptr);   // a tap beside it closes it
+    constexpr int IN = 184, ROW = 44, SEG = 40;
+    lv_obj_t *c = card(menu_scrim, IN + 16, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_all(c, 8, 0);
+    lv_obj_set_style_pad_row(c, 0, 0);
+    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
+    lv_obj_align(c, LV_ALIGN_TOP_RIGHT, -6, BAR - 4);
+    // Turn screen: the whole row is the button.
+    lv_obj_t *turn = lv_button_create(c);
+    lv_obj_remove_style_all(turn);
+    lv_obj_set_size(turn, IN, ROW);
+    lv_obj_set_style_radius(turn, 10, 0);
+    lv_obj_set_style_bg_color(turn, SURFACE_2, LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(turn, LV_OPA_COVER, LV_STATE_PRESSED);
+    lv_obj_add_event_cb(turn, words_menu_cb, LV_EVENT_CLICKED, nullptr);
+    lv_obj_align(text(turn, "Turn screen", &inter_15, TEXT), LV_ALIGN_LEFT_MID, 6, 0);
+    lv_obj_align(text(turn, ICON_ROTATE, &icons_17, TEXT_2), LV_ALIGN_RIGHT_MID, -12, 0);
+    // A row with two choices, the one in use highlighted.
+    auto pair = [&](const char *label, const char *a, const char *b, intptr_t va, intptr_t vb, bool second) {
+        lv_obj_t *row = lv_obj_create(c);
+        lv_obj_remove_style_all(row);
+        lv_obj_set_size(row, IN, ROW);
+        lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_align(text(row, label, &inter_15, TEXT), LV_ALIGN_LEFT_MID, 6, 0);
+        lv_obj_t *sw = lv_obj_create(row);
+        lv_obj_remove_style_all(sw);
+        lv_obj_remove_flag(sw, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_size(sw, 2 * SEG + 4, 32);
+        lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -2, 0);
+        lv_obj_set_style_radius(sw, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(sw, SURFACE_2, 0);
+        lv_obj_set_style_bg_opa(sw, LV_OPA_COVER, 0);
+        for (int i = 0; i < 2; i++) {
+            const bool on = (i == 1) == second;
+            lv_obj_t *k = lv_button_create(sw);
+            lv_obj_remove_style_all(k);
+            lv_obj_set_size(k, SEG, 28);
+            lv_obj_align(k, i ? LV_ALIGN_RIGHT_MID : LV_ALIGN_LEFT_MID, i ? -2 : 2, 0);
+            lv_obj_set_ext_click_area(k, 6);
+            lv_obj_set_style_radius(k, LV_RADIUS_CIRCLE, 0);
+            lv_obj_set_style_bg_color(k, ACCENT_DIM, 0);
+            lv_obj_set_style_bg_opa(k, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+            lv_obj_add_event_cb(k, words_menu_cb, LV_EVENT_CLICKED, (void *)(i ? vb : va));
+            lv_obj_center(text(k, i ? b : a, &inter_13, on ? ACCENT : TEXT_2));
+        }
+    };
+    if (!drawing && edit_slot < 0) pair("Seed words", "12", "24", 12, 24, new_words == 24);   // not for a drawn seed, nor while fixing one word of a page
+}
+
 static void build_enter_words() {
     lv_obj_t *scr = screen();
-    // "Word 3 of 12", or turned "3 of 12" right of the field. Where the length
-    // can change, its number is a highlighted button: a tap switches 12 and 24.
-    const bool length_switch = !drawing && edit_slot < 0;   // not for a drawn seed, nor while fixing one word of a page
-    const int total = drawing ? new_words - 1 : new_words;
-    char title[24], num[4];
-    snprintf(title, sizeof(title), length_switch ? "Word %d of" : "Word %d of %d", (edit_slot >= 0 ? edit_slot : word_n) + 1, total);
-    snprintf(num, sizeof(num), "%d", total);
-    // Turned: the field is in the bar, with which word this is at its right in
-    // place of the title; under it one row with the two suggestions and, at
-    // its right, what upright goes around them.
-    constexpr int FIELD_X = 50, ROW_Y = BAR + 2, ROW_H = 38, COUNT_W = 72;
-    const lv_font_t *cf = landscape ? &inter_13 : &inter_17_semi;
+    char title[24];
+    snprintf(title, sizeof(title), "Word %d of %d", (edit_slot >= 0 ? edit_slot : word_n) + 1,
+             drawing ? new_words - 1 : new_words);
+    // Turned: the field is in the bar, with which word this is ("3 of 12") at
+    // its right in place of the title; under it one row with the two
+    // suggestions and, at its right, what upright goes around them.
+    constexpr int FIELD_X = 50, ROW_Y = BAR + 2, ROW_H = 38, COUNT_W = 58;
     lv_obj_t *bar = topbar(scr, landscape ? "" : title, words_back_cb);
     lv_obj_set_width(bar, scr_w());
-    turn_button(bar);
-    lv_obj_t *count = landscape ? text(bar, title + 5, cf, TEXT_3) : lv_obj_get_child(bar, 0);   // past "Word "
-    if (landscape) lv_obj_align(count, LV_ALIGN_RIGHT_MID, -2 - TURN_W - 8, 2);
-    if (length_switch) {
-        const int PW = landscape ? 30 : 34, GAP = 5;
-        lv_obj_t *sw = lv_button_create(bar);
-        lv_obj_remove_style_all(sw);
-        lv_obj_set_size(sw, PW, landscape ? 24 : 28);
-        lv_obj_set_ext_click_area(sw, 10);
-        lv_obj_set_style_radius(sw, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_bg_color(sw, ACCENT_DIM, 0);
-        lv_obj_set_style_bg_opa(sw, LV_OPA_COVER, 0);
-        lv_obj_set_style_bg_color(sw, ACCENT, LV_STATE_PRESSED);
-        lv_obj_add_event_cb(sw, words_length_cb, LV_EVENT_CLICKED, nullptr);
-        lv_obj_center(text(sw, num, cf, ACCENT));
-        lv_obj_move_to_index(sw, lv_obj_get_index(count) + 1);   // read right after the words it ends
-        if (landscape) {
-            lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -2 - TURN_W - 4, 2);
-            lv_obj_align_to(count, sw, LV_ALIGN_OUT_LEFT_MID, -GAP, 0);
-        } else {
-            // The words and the number, centred together.
-            const int tw = lv_text_get_width(title, strlen(title), cf, 0);
-            lv_obj_align(count, LV_ALIGN_CENTER, -(GAP + PW) / 2, 2);
-            lv_obj_align(sw, LV_ALIGN_CENTER, (tw + GAP) / 2, 2);
-        }
+    // The menu: three small dots in a row at the right end of the bar, no heavier than the back arrow.
+    lv_obj_t *menu = lv_button_create(bar);
+    lv_obj_remove_style_all(menu);
+    lv_obj_set_size(menu, TURN_W, 44);
+    lv_obj_align(menu, LV_ALIGN_RIGHT_MID, -2, 2);
+    lv_obj_set_ext_click_area(menu, 8);
+    lv_obj_add_event_cb(menu, [](lv_event_t *) { ui_words_menu(); }, LV_EVENT_CLICKED, nullptr);
+    for (int i = -1; i <= 1; i++) {
+        lv_obj_t *dot = lv_obj_create(menu);
+        lv_obj_remove_style_all(dot);
+        lv_obj_remove_flag(dot, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_size(dot, 3, 3);
+        lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(dot, TEXT_2, 0);
+        lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+        lv_obj_align(dot, LV_ALIGN_CENTER, i * 6, 0);
     }
+    if (landscape) lv_obj_align(text(bar, title + 5, &inter_13, TEXT_3), LV_ALIGN_RIGHT_MID, -2 - TURN_W - 4, 2);   // past "Word "
     lv_obj_t *f = landscape ? card(bar, scr_w() - FIELD_X - TURN_W - 4 - COUNT_W, 40) : card(scr, CW, 40);
     lv_obj_set_style_pad_ver(f, 0, 0);
     if (landscape) lv_obj_align(f, LV_ALIGN_LEFT_MID, FIELD_X, 2);
