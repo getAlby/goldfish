@@ -52,14 +52,6 @@ def set_network(dev, network):
         dev.scroll_up()
 
 
-def use_wallet(dev):
-    """Multisig wallet: scroll the details to their end, then Use wallet."""
-    for _ in range(3):
-        dev.scroll_down()
-        dev.wait(500)
-    dev.tap("Use wallet")
-
-
 def back_to(dev, screen, most=4):
     """Tap Back until `screen` shows, at most `most` times."""
     for _ in range(most):
