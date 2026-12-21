@@ -296,7 +296,7 @@ without repeated neighbours, every one with face counts 9, 9, 8, 8, 8, 8, and
 
 Then an offline warning, the words to write down on one scrolling list ("Written down" works once
 it has been scrolled to its end), and the fingerprint to write on the backup ("Seed ready" only shows with it). Use it loads the seed (-> Wallet); Enter words
-wipes it and opens Enter words, so the seed is loaded from what you wrote, which checks the backup.
+wipes it and opens Enter words at the seed's length (12 or 24), so the seed is loaded from what you wrote, which checks the backup.
 
 Back up as QR (Wallet options) copies whatever seed is loaded onto a paper
 QR card: a Compact SeedQR (21×21 for 12 words, 25×25 for 24)

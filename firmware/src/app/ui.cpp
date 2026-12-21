@@ -1890,13 +1890,16 @@ void ui_seed_entry(UiScreen method, int words, bool draw) {
 }
 
 // New seed makes 12 words unless "Make it 24 words" was tapped; Home starts at
-// 12, Back keeps what was picked. Enter words starts at 12; its menu
+// 12, Back keeps what was picked. Enter words starts at 12 (from Seed ready, at
+// the new seed's length); its menu
 // changes it at any word (words_length_cb).
 static void method_cb(lv_event_t *e) { ui_seed_entry((UiScreen)(intptr_t)lv_event_get_user_data(e), new_words); }
 static void draw_cb(lv_event_t *) { ui_seed_entry(UI_ENTER_WORDS, new_words, true); }
 static void to_new_seed_cb(lv_event_t *) { ui_seed_entry(UI_NEW_SEED, new_words); }
 static void new_seed_cb(lv_event_t *) { ui_seed_entry(UI_NEW_SEED, 12); }
 static void restore_cb(lv_event_t *) { ui_seed_entry(UI_ENTER_WORDS, 12); }
+// Seed ready's Enter words: the backup just written has new_words words, so it starts there.
+static void retype_cb(lv_event_t *) { ui_seed_entry(UI_ENTER_WORDS, new_words); }
 // "Make it 24 words" / "12 words instead" under New seed's rows.
 static void new_length_cb(lv_event_t *) {
     new_words = new_words == 12 ? 24 : 12;
@@ -2299,7 +2302,6 @@ void ui_words_menu() {
     lv_obj_set_style_bg_opa(turn, LV_OPA_COVER, LV_STATE_PRESSED);
     lv_obj_add_event_cb(turn, words_menu_cb, LV_EVENT_CLICKED, nullptr);
     lv_obj_align(text(turn, "Turn screen", &inter_15, TEXT), LV_ALIGN_LEFT_MID, 6, 0);
-    lv_obj_align(text(turn, ICON_ROTATE, &icons_17, TEXT_2), LV_ALIGN_RIGHT_MID, -12, 0);
     // A row with two choices, the one in use highlighted.
     auto pair = [&](const char *label, const char *a, const char *b, intptr_t va, intptr_t vb, bool second) {
         lv_obj_t *row = lv_obj_create(c);
@@ -3546,7 +3548,7 @@ static void build_seed_ready() {
     if (child_seed) bottom_pair(btn_ghost(scr, "Done", to_home_cb, nullptr, TEXT), btn_primary(scr, "Use it", seed_use_cb));
     else {
         // "Enter words" needs more than the usual narrow left button; "Use it" needs little.
-        lv_obj_t *words = btn_ghost(scr, "Enter words", restore_cb, nullptr, TEXT), *use = btn_primary(scr, "Use it", seed_use_cb);
+        lv_obj_t *words = btn_ghost(scr, "Enter words", retype_cb, nullptr, TEXT), *use = btn_primary(scr, "Use it", seed_use_cb);
         bottom_pair(words, use);
         lv_obj_set_width(words, 120);
         lv_obj_set_width(use, CW - 120 - 8);

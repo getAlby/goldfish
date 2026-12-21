@@ -551,7 +551,8 @@ def test_24_words_by_hand(dev):
 
 def test_new_24_word_seed(dev):
     """New seed's "Make it 24 words": 24 words take 99 rolls, Back keeps the
-    length, Home starts at 12 again, and the 24 words written down load."""
+    length, Home starts at 12 again, and Seed ready's Enter words starts at 24
+    and loads the words written down."""
     dev.tap("Create new seed")
     assert "50 rolls of one die" in dev.texts()
     dev.tap("Make it 24 words")
@@ -580,7 +581,10 @@ def test_new_24_word_seed(dev):
     assert len(words) == 24 and bip39.mnemonic_is_valid(mnemonic)
     assert fingerprint_on_screen(dev) == Seed(mnemonic).fingerprint
 
-    load_by_words(dev, mnemonic)   # Seed ready's Enter words: it starts at 12 like Home's
+    dev.tap("Enter words")         # Seed ready's: it starts at the new seed's 24
+    assert "Word 1 of 24" in dev.text()
+    type_words(dev, mnemonic)
+    assert dev.screen == "WALLET", dev.text()
     assert fingerprint_on_screen(dev) == Seed(mnemonic).fingerprint
 
 
