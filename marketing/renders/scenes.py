@@ -451,17 +451,34 @@ PIPS = {1: ((0, 0),), 2: ((1, 1), (-1, -1)), 3: ((1, 1), (0, 0), (-1, -1)),
         6: ((1, 1), (-1, 1), (1, 0), (-1, 0), (1, -1), (-1, -1))}
 
 
+# a real die's faces, opposite faces adding up to 7: (normal, first tangent, second tangent)
+DIE_FACES = {1: ((0, 0, 1), (1, 0, 0), (0, 1, 0)), 6: ((0, 0, -1), (1, 0, 0), (0, -1, 0)),
+             2: ((0, -1, 0), (1, 0, 0), (0, 0, 1)), 5: ((0, 1, 0), (-1, 0, 0), (0, 0, 1)),
+             3: ((1, 0, 0), (0, 1, 0), (0, 0, 1)), 4: ((-1, 0, 0), (0, -1, 0), (0, 0, 1))}
+# the turn that brings each face to the top (Euler XYZ, radians)
+DIE_UP = {1: (0, 0, 0), 6: (math.pi, 0, 0), 2: (-math.pi / 2, 0, 0), 5: (math.pi / 2, 0, 0),
+          3: (0, -math.pi / 2, 0), 4: (0, math.pi / 2, 0)}
+
+
 def die(loc, rz, size=1.6, face=5):
-    """A white six-sided die, `face` up."""
+    """A white six-sided die with pips on every face, `face` up."""
     root = bpy.data.objects.new("kit_die", None); link(root)
+    body = bpy.data.objects.new("kit_die_body", None); link(body, root)
+    body.location = (0, 0, size / 2)
     rounded_box("die_body", size, size, size, size * 0.14, size * 0.1, mat("die", (0.82, 0.80, 0.76, 1), rough=0.3, coat=0.5),
-                root, (0, 0, size / 2))
+                body, (0, 0, 0))
     pip = mat("pip", (0.02, 0.02, 0.025, 1), rough=0.4)
     q = size * 0.27
-    for x, y in ((q * a, q * b) for a, b in PIPS[face]):
-        bpy.ops.mesh.primitive_uv_sphere_add(radius=size * 0.09, segments=24, ring_count=12, location=(x, y, size + 0.005))
-        o = bpy.context.object; o.scale = (1, 1, 0.35); o.parent = root
-        o.data.materials.append(pip); bpy.ops.object.shade_smooth()
+    for value, (n, u, v) in DIE_FACES.items():
+        n, u, v = Vector(n), Vector(u), Vector(v)
+        for a, b in PIPS[value]:
+            co = n * (size / 2 + 0.005) + u * (q * a) + v * (q * b)
+            bpy.ops.mesh.primitive_uv_sphere_add(radius=size * 0.09, segments=24, ring_count=12, location=co)
+            o = bpy.context.object; o.scale = (1, 1, 0.35)
+            o.rotation_euler = n.to_track_quat('Z', 'Y').to_euler()
+            o.parent = body
+            o.data.materials.append(pip); bpy.ops.object.shade_smooth()
+    body.rotation_euler = DIE_UP[face]
     root.location = (loc[0], loc[1], 0); root.rotation_euler = (0, 0, rz)
     return root
 
