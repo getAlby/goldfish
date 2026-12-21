@@ -33,7 +33,7 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
    a chip for a passphrase or a multisig wallet). A fingerprint icon marks the
    fingerprint on every screen that shows one. Scan QR for everyday use, and
    Wallet options for the rest:
-   Connect wallet, Passphrase and Multisig, then Back up as QR and Child seed,
+   Connect wallet, Passphrase and Multisig, then Back up and Child seed,
    then Network and Forget seed; the list scrolls
 3. Scan QR: one scanner for a transaction to sign, an address to verify, or a
    multisig descriptor; the device tells them apart by their format. A tap on
@@ -122,12 +122,28 @@ about, blowing the odd bubble and now and then thinking out loud ("Where was
 I?"), with the backlight at 10% (or the setting, if lower), which also hides the fingerprint.
 A tap brings the screen back at the set brightness and presses nothing.
 
-Enter words restores from a words backup: type each word. It starts at 12
-words; a 24-word backup taps "24 words" on the first word. The keyboard only offers letters that lead to a word and, on the last
-word, only words with a valid checksum. The seed loads right away. Back shows
+Enter words restores from a words backup: type each word. It starts at 12;
+the three dots at the right of the bar open a menu, where Seed words 12 | 24 changes the length on any word and keeps
+the words entered (back to 12 past word 12 goes to word 12 and keeps the
+words after it, so switching back to 24 brings them back). The keyboard
+only offers letters that lead to a word and, on the last word, only words
+with a valid checksum. The seed loads right away. Back shows
 the word entered on the screen before, to accept again or change, and going
 forward again shows the words already entered after it; Back from the first
 word asks before they are forgotten.
+
+The two screens with a keyboard, Enter words and Passphrase, can be turned
+(Turn screen in Enter words' menu, a turn button at the right of Passphrase's
+bar): the screen goes on its side (320×240, the upright
+screen's right edge on top), where the keys are about a third wider, and back,
+keeping what was typed. Turned, the field sits in the bar beside the back arrow
+(Enter words shows "3 of 12" right of it; a long passphrase shows its end), and the
+confirmations come up the same way. The choice is kept in RAM until the cable
+comes out, so the next word and the next typing screen open as the last one
+was left; every other screen is upright.
+
+![Enter words' menu](docs/screens/26c_restore_menu.png)
+![Enter words turned on its side](docs/screens/26b_restore_turned.png)
 
 Scan seed reads a handwritten backup, on any paper (plain, ruled, a printed card; one or more
 columns; numbered or not). A SeedQR is also read, as soon as it is in view. For written
@@ -225,8 +241,8 @@ was. On the board this is untested: the band capture, its timing and the
 reading speed are unmeasured.
 
 Passphrase (in Wallet options) opens a keyboard for a BIP-39 passphrase (the "25th word"):
-letters, digits and all ASCII symbols, up to 64 characters, with a Show/Hide
-switch. Every key, the layer keys and OK included, acts when the finger
+letters, digits and all ASCII symbols, up to 64 characters, with an eye in the
+bar that hides the text (crossed out while it is hidden) and shows it again. Every key, the layer keys and OK included, acts when the finger
 lifts and doesn't repeat while held, so Del takes one character a tap; Clear
 in the field empties it. OK shows the passphrase once more, in full, to confirm: every passphrase
 gives a wallet, so a typo can't be told from the right one afterwards. Then the
@@ -235,11 +251,12 @@ fingerprint of seed plus passphrase, to check against the wallet app.
 An empty passphrase removes it, also once confirmed. The
 device keeps only the derived key, not the passphrase; both go with Forget seed
 or unplugging. Signing, Verify address, Connect wallet and Child seed
-then all use the passphrase wallet. Back up as QR still writes the seed alone:
+then all use the passphrase wallet. Back up still writes the seed alone:
 the passphrase is never part of a backup. Characters outside ASCII and a
 passphrase QR aren't supported.
 
-New seed makes a 12-word seed and its backup. Seed ready offers Use it, which
+New seed makes a 12-word seed ("Make it 24 words" under the rows for 24;
+12 again when opened from Home) and its backup. Seed ready offers Use it, which
 loads it, or Enter words, which drops it and types it in again from what you
 wrote, which tests the backup. The device has no RNG of any kind, not even in tests: every bit
 comes from the user and can be re-checked offline.
@@ -247,11 +264,11 @@ comes from the user and can be re-checked offline.
 - A dice, coin or number key keeps its pressed colour for half a second after
   the finger lifts: the finger covers the key until then, and this shows which
   one registered.
-- Dice: 50 rolls; coins: 128 flips (heads = 1). The input
+- Dice: 50 rolls for 12 words, 99 for 24; coins: 128 or 256 flips (heads = 1). The input
   string is hashed with SHA256, same as SeedSigner and bitcoiner.guide/seed,
   so the result can be checked there.
-- Draw words: e.g. from a box. Type the first 11 words, then flip a
-  coin for each of the 7 free bits of the last word. The
+- Draw words: e.g. from a box. Type the first 11 words (23 for 24), then flip a
+  coin for each of the 7 free bits of the last word (3 for 24). The
   flips are the bits themselves, so the last word can be checked by hand.
 
 Once the last roll or flip is in (not before: stats shown while typing nudge
@@ -279,16 +296,45 @@ without repeated neighbours, every one with face counts 9, 9, 8, 8, 8, 8, and
 
 Then an offline warning, the words to write down on one scrolling list ("Written down" works once
 it has been scrolled to its end), and the fingerprint to write on the backup ("Seed ready" only shows with it). Use it loads the seed (-> Wallet); Enter words
-wipes it and opens Enter words, so the seed is loaded from what you wrote, which checks the backup.
+wipes it and opens Enter words at the seed's length (12 or 24), so the seed is loaded from what you wrote, which checks the backup.
 
-Back up as QR (Wallet options) copies whatever seed is loaded onto a paper
+Back up lists the ways to copy a seed off the device: Words, SeedQR,
+Word numbers and Hole punch. It is in Wallet options, for whatever seed is loaded, and on Seed ready
+for a seed just made ("More ways to back up"; the seed still isn't loaded, and
+leaving the menu comes back to Seed ready). Each way starts with the offline
+warning.
+
+Words is the same list of words a new seed shows, for paper or for letter
+stamps on metal (the first four letters of a word are enough to type it back
+in); "Written down" goes back to Wallet options, or to Seed ready for a seed
+just made.
+
+Word numbers shows every word as its place in the BIP-39 word list, counted from 1
+(`abandon` is 0001, `zoo` is 2048) and always four digits, with the word beside
+it to check against: for stamping numbers into metal. They are not the numbers
+inside a SeedQR, which count from 0.
+
+Hole punch draws the seed as center punch dots for steel washers, one washer
+per word, so nobody has to work the dots out. Five pages come first: what it
+takes (a washer per word, stainless, M8 or larger; an automatic center punch;
+paper and a pen), where a word's number comes from (its place in the BIP-39
+word list), how a word becomes dots (its number, 0001 to 2048, one digit
+per quarter, clockwise), the 12 o'clock dot (punched first, by the edge, which
+no other dot goes near: it marks the front) and the back (the word's place in
+the seed, as that many dots). Their example is `zoo`, 2048, never the seed's
+own word. Then each washer has two screens: its front, with the word, its
+number digit by digit, the dots on the cross that is drawn on paper and each
+quarter's digit in its corner; and its back. The drawing is a guide to how
+many dots go where, not to scale; `washer.cpp` has the layout.
+
+SeedQR copies the seed onto a paper
 QR card: a Compact SeedQR (21×21 for 12 words, 25×25 for 24)
 shown whole, then copied one part (5×5 squares) at a time, labelled with column letters
 and row numbers like the card's grid (21×21 splits 5+5+5+6, so no thin
 edge parts). Each part shows one ring of its neighbours greyed, to line up
 with what is already on the card; squares a card template pre-prints (the finder
 squares, the timing lines, the fixed dark module, and the alignment square on
-25×25) are hatched. The blank 12-word cards in [`cards/`](../cards) come with
+25×25) are hatched. The blank cards in [`cards/`](../cards) (12 or 24 words) come with
 them printed. Scanning the finished card checks it.
 
 Child seed derives a [BIP-85](https://github.com/bitcoin/bips/blob/master/bip-0085.mediawiki)
@@ -506,6 +552,9 @@ pio test -e test
 
 - SeedQR decoding, and Standard SeedQR encoding back to the same digits: the vectors in SeedSigner's SeedQR spec;
   16 or 32 characters from a QR that isn't byte mode are no Compact SeedQR
+- Hole punch washers: for every number from 1 to 2048, a dot per digit in its own quarter and the
+  12 o'clock dot alone at the rim; for every place from 1 to 24, that many dots on the back; all clear of
+  the cross, the hole, the rim and each other
 - QR scanning: the pictures in `sim/samples`, in a frame the size of the board camera's (240x180), each
   with its QR mode; every sample SeedQR loads
 - Key derivation: the BIP84 test vector (fingerprint `73c5da0a`, zpub, testnet vpub),
@@ -621,9 +670,13 @@ descriptors and PSBTs from the key it scans off Connect wallet, shows them as
 single or animated UR QR codes, and checks every signature that comes back
 before finalizing the transaction. Coins are made up; nothing is broadcast.
 
+- Back up (`test_backup.py`): the SeedQR card copied and checked, with a
+  wrong card refused; the words, in order; word numbers against embit's word list; the hole punch
+  pages and every washer's word, digits and place; and the same
+  menu from Seed ready for a seed just made, coming back to Seed ready
 - Single-sig: a new seed from dice rolls, its words typed back in, the wallet
   linked from the xpub QR, a receive address verified, a transaction with
-  change reviewed and signed; the same transaction signed twice giving the same bytes, embit's, all low R; a 24-word seed typed in; SeedQR Standard and Compact; the QR card check;
+  change reviewed and signed; the same transaction signed twice giving the same bytes, embit's, all low R; a 24-word seed typed in; SeedQR Standard and Compact;
   an animated PSBT joined mid-cycle (fountain parts only) both ways and a base64 frame; the signed QR read in full screen; its zoom buttons (from 6 px down to 2 px and back, greyed at each end, each size the whole transaction; a long PSBT opening at 3 px, its 2 px frames of 690 bytes, and the card's own frames after);
   Scan QR's zoom chip, 1x to 2x and back, an address read at 2x, and the next scanner at 1x again;
   another seed's transaction, another wallet's address, and fake change;
@@ -634,7 +687,9 @@ before finalizing the transaction. Coins are made up; nothing is broadcast.
   a transaction whose key has fingerprint `00000000` or no key path; 9 outputs;
   SIGHASH_NONE; a payment to bare multisig;
   a passphrase typed on the keyboard giving the key and signatures embit
-  derives from the same words and passphrase, and removed again; a BIP-85
+  derives from the same words and passphrase, and removed again; Enter words
+  and Passphrase turned on their side and back, the letters kept, loading the
+  same wallet; a BIP-85
   child from the keypad signing with Use it, and its Export: the Standard and
   Compact SeedQRs read off the screen give embit's child, Cancel on the warning
   goes back to the list, and Words shows the same words; the largest
@@ -805,9 +860,10 @@ computer, when a seed is loaded.
 - Buttons react where you touch. If touches are mirrored or swapped, fix the
   mapping in `src/board/touch.cpp` (marked TODO).
 - The scan screen shows the camera image. If it stays black, the line under
-  it says why: `Chip id 0x…, not 0x5640` (camera not found or not an OV5640)
-  or `No image within 1s` (no pixel clock or sync). If the image is
-  blurry on an autofocus module, tune `CAM_FOCUS` in `src/board/camera.cpp`.
+  it says why: `Not found: check its cable` (nothing answers on SCCB),
+  `Not an OV5640 (id 0x…)` (another sensor, by its chip id) or
+  `No picture: check its cable` (no pixel clock or sync within 1s). If the
+  image is blurry on an autofocus module, tune `CAM_FOCUS` in `src/board/camera.cpp`.
 - The picture is the right way up for the camera in Waveshare's -C kit
   (`DC-5M21-5640-803-V1` on its ribbon). Some other OV5640 modules sit the
   other way round in their holder (`FD5640 500W-V11`, from Amazon): the
