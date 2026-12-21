@@ -564,17 +564,19 @@ def test_new_24_word_seed(dev):
 
 
 def test_words_by_number(dev):
-    """Enter words: 123 turns the keyboard to digits, for a backup of word
+    """Enter words: Type by 123 in its menu turns the keyboard to digits, for a backup of word
     numbers (stamped, or punched washers). Four digits, 0001 to 2048, offer the
     one word with that number in the BIP-39 word list; only digits that lead
     to a word are on, and on the last word only numbers that fit the checksum.
-    Back shows the number entered there; abc turns back to letters, and the
-    seed loads like any other."""
+    Back shows the number entered there; Type by abc turns back to letters, and
+    the seed loads like any other. The letter keyboard has no 123 key."""
     words = MNEMONIC.split()
     number = lambda w: "%04d" % (bip39.WORDLIST.index(w) + 1)
     field = lambda: next(t for t in dev.texts() if t.endswith("_"))
     dev.tap("Enter words")
-    dev.key("123")
+    assert dev.has_key("q") and not dev.has_key("123")
+    words_menu(dev)
+    dev.tap("123")                               # Type by abc | 123
     assert not dev.has_key("q") and dev.has_key("0")
     dev.key("2")
     assert not dev.has_key("1")                  # 21xx is past 2048
@@ -597,7 +599,8 @@ def test_words_by_number(dev):
         dev.key(d)
     wrong = next(d for d in "0123456789" if d != last[3] and int(last[:3] + d) <= 2048)
     assert not dev.has_key(wrong)                # 1 in 16 fits the checksum, not that one
-    dev.key("abc")                               # letters again: the word in letters
+    words_menu(dev)
+    dev.tap("abc")                               # letters again: the word in letters
     assert dev.has_key("q")
     type_words(dev, words[-1])
     assert dev.screen == "WALLET", dev.text()

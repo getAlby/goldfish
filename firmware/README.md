@@ -133,11 +133,11 @@ forward again shows the words already entered after it; Back from the first
 word asks before they are forgotten.
 
 For a metal backup of word numbers (stamped, or punched as dots in washers),
-123 turns the keyboard to digits: a word's number is its place in the BIP-39
+Type by 123 in Enter words' menu turns the keyboard to digits: a word's number is its place in the BIP-39
 word list, counted from 1 (`abandon` is 0001, `zoo` is 2048). Four digits offer
 the one word with that number, to check and tap; only digits that lead to a
 word are on, and on the last word only numbers that fit the checksum. Back
-shows the number entered there, abc turns back to letters, and the keyboard
+shows the number entered there, Type by abc turns back to letters, and the keyboard
 stays as it was left for the next word.
 
 ![Enter words, a word by its number](docs/screens/26c_restore_numbers.png)
