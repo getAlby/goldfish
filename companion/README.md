@@ -78,12 +78,23 @@ must match `ui/`.
   (`.lan`, a bare name) go the way Use Tor says. Settings lists each kind of
   server with its usual address on the wallet's network (RPC 8332, peer
   8333, Electrum 50002/50001, Esplora `…/api`); picking one fills it in
-  with the host selected, to type over. Under My own node, `p2p://` needs
+  with the host selected, to type over. Under Other server, `p2p://` needs
   your node's `host:port`: with none it's Private's setting. TLS isn't checked against a domain on
   .onion, .local and private addresses, where self-signed certificates are
   normal. Public server (saved as `public`) is a public Electrum server
   (Blockstream on mainnet, mempool.space on signet): Esplora on
   mempool.space hangs on `/blocks` in the client's HTTP library.
+- An Electrum server stays connected while the app runs (`electrum.rs`):
+  the first sync subscribes to every address handed out plus 20 past the
+  last one used on each side, and later ones ask only about the addresses
+  the server says changed, and the new blocks. A ping every 15 s keeps the
+  connection open and reads the server's change notices; on one, the page
+  refreshes by itself, so a payment shows once it reaches the server's
+  mempool. Transactions the wallet has already are never downloaded again.
+  A dropped connection, or a first sync that didn't finish (stopped too),
+  is opened again on the next sync; after a server was too slow for a
+  first sync, that one subscribes one address per request. Esplora still
+  scans every address on each sync.
 - Receive shows the newest address handed out until coins reach it, then
   the next one; New address hands out a fresh one for each payer, so two
   payments can't be linked by their address. The newest one handed out is
@@ -92,7 +103,7 @@ must match `ui/`.
   from the seed (Sparrow by default) stop looking after 20 unused addresses
   in a row, so coins sent beyond that could be missed. Dove's own sync
   looks through every address it handed out, plus 20 more.
-- Broadcast: not through the server, even your own, but straight to Bitcoin's p2p
+- Broadcast: on Private and Public server, not through a server but straight to Bitcoin's p2p
   network over Tor built into Dove, so peers and anyone watching the network
   can't tell which IP it came from. The server still sees it at the next
   sync, since it knows the wallet's addresses. Tor is arti (it keeps its
@@ -119,9 +130,12 @@ must match `ui/`.
   and again if Tor or the peers can't be reached, Dove offers to send it
   through the server (if there is one; Private has none) or directly to
   peers, which then see your IP address.
-  Your own server or node gets the same: sent through it, the node would
-  tell its peers from its own IP address unless it runs over Tor, which
-  Umbrel's, say, doesn't by default. Only regtest gets it straight from the
+  Other server (your own node, or any server you enter) gets it itself:
+  whoever runs it can run it over Tor, and it then works on any network the
+  server is on. Its Skip this server when sending switch sends it to peers
+  as above instead, since a node tells its peers from its own IP address
+  unless it runs over Tor, which Umbrel's, say, doesn't by default. Even
+  with the box ticked, regtest gets it straight from the
   server, since its peers are only local, and a custom signet like
   Mutinynet (signet's genesis block, another block 1, checked when the
   server is saved), whose peers aren't signet's.
@@ -129,7 +143,8 @@ must match `ui/`.
   link: opening one from this computer right after the broadcast would tie
   its IP to the transaction. Activity shows it confirm.
 - Finding payments, in Settings: Private (the peer-to-peer network below,
-  `p2p://`), My own node (the fields above) or Public server, and a Use Tor
+  `p2p://`), Public server (its host named under it) or Other server (the
+  fields above, for your own node or any server you enter), and a Use Tor
   switch, on by default ("Hides your IP address from peers and servers, but
   syncing is slower"), for how all three reach peers and servers: the
   built-in Tor (proxy `tor` in the settings file), or with it off directly
@@ -430,6 +445,7 @@ must match `ui/`.
 | Part | Where |
 |---|---|
 | core: wallet logic, no UI (BDK, Electrum and Esplora, descriptors, PSBTs, UR codec, QR rendering) | `src-tauri/src/lib.rs` |
+| Electrum server kept open across syncs: subscriptions, change notices | `src-tauri/src/electrum.rs` |
 | firmware update: GitHub release download, SHA256SUMS and UF2 checks, the RP2350 drive (tests inside) | `src-tauri/src/firmware.rs` |
 | app: Tauri commands, webcam QR reader (a picker under the preview when there is more than one camera, remembered; V4L2 on Linux, nokhwa on macOS and Windows; MJPEG at 1280x720 or YUYV at 640x480, read with rxing, a port of ZXing, the reader Sparrow uses; in Rust because WebKitGTK's `getUserMedia` is unreliable; scanning Goldfish's screen on Linux it turns autofocus off, sets a short exposure, steps the focus to where most frames read and starts there next time, and puts the camera's settings back after), the page (plain HTML/JS, no build step) | `src-tauri/src/main.rs`, `src-tauri/src/camera.rs`, `ui/` |
 | tests for core | `#[cfg(test)]` in `lib.rs` |
