@@ -1788,7 +1788,7 @@ impl Wire for PeerConn {
             Transport::V2(protocol) => loop {
                 let payload = protocol.read().map_err(err)?;
                 if payload.packet_type() == bip324::PacketType::Decoy { continue; }
-                let msg = bip324::serde::deserialize(payload.contents()).map_err(err)?;
+                let msg = decode_v2(payload.contents())?;
                 break Ok(match msg {
                     NetworkMessage::Version(v) => Msg::Version(v),
                     NetworkMessage::Verack => Msg::Verack,
@@ -1801,6 +1801,17 @@ impl Wire for PeerConn {
                 });
             },
         }
+    }
+}
+
+/// A v2 message. bip324 0.10's decoder indexes the buffer before checking
+/// its length, so an empty message, or a long-form one (a 0 byte, then the
+/// 12-byte command) cut short, would panic instead of failing.
+fn decode_v2(contents: &[u8]) -> Res<NetworkMessage> {
+    match contents.first() {
+        None => Err("empty v2 message".into()),
+        Some(0) if contents.len() < 13 => Err("short v2 message".into()),
+        Some(_) => bip324::serde::deserialize(contents).map_err(err),
     }
 }
 
@@ -3252,6 +3263,15 @@ fn handshake(stream: &mut PeerConn, magic: Magic, need: ServiceFlags) -> Res<Ser
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn v2_short_messages_fail_without_panic() {
+        assert!(decode_v2(&[]).is_err());
+        assert!(decode_v2(&[0]).is_err());
+        assert!(decode_v2(&[0; 12]).is_err());
+        let verack = bip324::serde::serialize(NetworkMessage::Verack);
+        assert!(matches!(decode_v2(&verack), Ok(NetworkMessage::Verack)));
+    }
 
     #[test]
     fn v2_peer_serves_filters_and_block() {
