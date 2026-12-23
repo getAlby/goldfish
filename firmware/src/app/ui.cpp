@@ -818,8 +818,9 @@ static void view_watch() {
     if (lv_obj_has_flag(shutter, LV_OBJ_FLAG_HIDDEN) || !lv_obj_has_flag(hold_tip, LV_OBJ_FLAG_HIDDEN)) shutter_show(nullptr);
 }
 
-// Armed, every tick (smoother than the camera's frames): the ring, from how
-// long the view has held still, and the picture once it is full.
+// Armed, every tick (smoother than the camera's frames) once its frame, if
+// any, has been looked at: the ring, from how long the view has held still,
+// and the picture once it is full.
 static void armed_tick() {
     uint32_t held = lv_tick_elaps(steady_since);
     bool take = held >= ARM_STEADY_MS || lv_tick_elaps(armed_at) >= ARM_MAX_MS;
@@ -830,12 +831,12 @@ static void armed_tick() {
 
 static void scan_tick(lv_timer_t *) {
     if (ask_scrim) return;   // a question over the scanner: wait for the answer
-    if (armed && !cam_err) { armed_tick(); if (!scan_timer) return; }   // taken: this timer is gone
     int w, h;
     const uint8_t *frame = platform_camera_frame(&w, &h);
     if (!frame) {
         const char *err = platform_camera_error();
         if (err && !cam_err) { scan_status("Camera error", err, RED); cam_err = true; }
+        if (armed) armed_tick();   // no new frame to judge: the wait goes on
         return;
     }
     if (cam_err) { scan_status("Camera is back", "Show the QR again", TEXT); cam_err = false; }
@@ -871,7 +872,10 @@ static void scan_tick(lv_timer_t *) {
         st_frames = st_codes = st_ms = st_max = 0;
     }
     if (!found) {
-        if (scan_mode == SCAN_SEED) view_watch();
+        if (scan_mode == SCAN_SEED) {
+            view_watch();   // first: this frame's movement or QR counts before the picture is decided
+            if (armed) armed_tick();
+        }
         return;
     }
     if (scan_mode == SCAN_SEED) { steady_step(); handle_seed_payload(p); }

@@ -60,7 +60,7 @@ def test_moving_after_the_tap_starts_the_wait_over(dev, tmp_path):
         dev.show_page(PAGE if i % 2 else shifted)
         dev.wait(200)
         assert dev.screen == "SCAN_SEED", dev.text()
-    for i in range(10):   # and on: taken anyway
+    for i in range(4):    # and on: taken at the 3 s cap, 0.8 s after the 2.3 s of shaking
         dev.show_page(PAGE if i % 2 else shifted)
         dev.wait(200)
     assert dev.screen != "SCAN_SEED" or "Taking the picture" in dev.text(), dev.text()
