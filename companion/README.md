@@ -263,7 +263,9 @@ must match `ui/`.
   run by one operator can still sit on different circuits). Your own
   node is asked for BIP324's encrypted v2 transport first, then spoken to
   in plaintext (v1) if it doesn't have it, which Dove remembers until it's
-  closed. Other peers are spoken to in v1 (kyoto, for headers and
+  closed. That's opportunistic: someone on the path to your node can make
+  v2 fail and hide that the node offers it, and Dove then uses v1 without
+  saying so. Other peers are spoken to in v1 (kyoto, for headers and
   broadcasts, uses v2 with peers that offer it, but only without a
   proxy), so an exit,
   or directly anyone on the path, sees which blocks are fetched and a
