@@ -8,8 +8,8 @@ PSBT back from Goldfish's screen and broadcasts it. Draft brand name **Dove**
 
 Status: 0.3, in Tauri 2, tried on Linux: single-sig native segwit
 (`84h`) or `wsh(sortedmulti)` multisig, signet or mainnet. Releases also have
-macOS and Windows builds; CI builds them, but nobody has scanned a QR with
-them on a real Mac or PC yet. The macOS one is signed with Alby's Developer
+macOS and Windows builds: scanning a QR has been tested on a Mac, and nobody
+has tried the Windows one on a real PC yet. The macOS one is signed with Alby's Developer
 ID and notarized by Apple; the Windows one isn't signed yet, so SmartScreen
 warns before the first start. The first-use guide (`start/`) gives Dove's
 steps by default, with Sparrow's behind a toggle; its button and screen names
