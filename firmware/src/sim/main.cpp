@@ -212,6 +212,8 @@ const char *platform_camera_error() { return nullptr; }
 void platform_camera_stop() {}
 
 void platform_backlight(int) {}   // the window has no backlight
+static void sim_landscape();
+void platform_landscape(bool) { sim_landscape(); }
 
 // The board vanishes from the screen and comes back as a drive; here, just quit.
 void platform_reboot_to_bootloader() { fprintf(stderr, "[sim] reboot to bootloader\n"); exit(0); }
@@ -281,7 +283,8 @@ static bool save_ppm(const char *path) {
     lv_refr_now(shot_disp);
     FILE *f = fopen(path, "wb");
     if (!f) { perror(path); return false; }
-    fprintf(f, "P6\n240 320\n255\n");
+    fprintf(f, "P6\n%d %d\n255\n", (int)lv_display_get_horizontal_resolution(shot_disp),
+            (int)lv_display_get_vertical_resolution(shot_disp));   // 320 240 on a turned screen
     for (int i = 0; i < 240 * 320; i++) {
         uint16_t c = shot_buf[2 * i] | (shot_buf[2 * i + 1] << 8);
         uint8_t rgb[3] = {uint8_t((c >> 11) << 3), uint8_t(((c >> 5) & 0x3F) << 2), uint8_t((c & 0x1F) << 3)};
@@ -295,6 +298,19 @@ static void save(const char *dir, const char *name) {
     char path[512];
     snprintf(path, sizeof(path), "%s/%s.ppm", dir, name);
     if (save_ppm(path)) printf("wrote %s\n", path);
+}
+
+// The app turned its screen. Headless, the picture is taken the way the app
+// drew it (the same buffer, counted 320 across); in the window, the window is
+// turned, so a turned screen is read without turning one's head. Touches are
+// in the app's coordinates both ways.
+static lv_display_t *x11_disp;
+void sim_window_resize(lv_display_t *d);   // window.cpp
+static void sim_landscape() {
+    if (shot_disp)
+        lv_display_set_buffers(shot_disp, shot_buf, nullptr, sizeof(shot_buf), LV_DISPLAY_RENDER_MODE_DIRECT);
+    if (!x11_disp) return;
+    sim_window_resize(x11_disp);
 }
 
 static void headless_display() {
@@ -422,7 +438,9 @@ static int run_shots(const char *dir) {
     // words, copy a QR card and check it. New seed never loads the seed.
     wallet_wipe();
     cam_override = false;
-    ui_goto(UI_NEW_SEED); pump(300); save(dir, "15_new_seed");
+    ui_seed_entry(UI_NEW_SEED, 12); pump(300); save(dir, "15_new_seed");
+    ui_words_menu(); pump(300); save(dir, "15c_new_seed_menu");   // the three dots: Seed words 12 | 24
+    ui_seed_entry(UI_NEW_SEED, 24); pump(300); save(dir, "15b_new_seed_24");
     const char *rolls = "12345612345612345612345612345612345612345612345612";
     ui_seed_entry(UI_ENTROPY_DICE, 12);
     for (int i = 0; i < 23; i++) ui_entropy_input(rolls[i]);
@@ -466,10 +484,20 @@ static int run_shots(const char *dir) {
     if (strcmp(seed_word(all[11]), "prize")) { fprintf(stderr, "last word %s, not prize\n", seed_word(all[11])); return 1; }
     ui_goto(UI_HOME);
 
-    // Restore from words: loads straight away, then "Back up as QR" with an
+    // Restore from words: loads straight away, then Back up: word numbers, and the SeedQR with an
     // optional card check.
     ui_goto(UI_HOME);
+    ui_seed_entry(UI_ENTER_WORDS, 24); pump(300); save(dir, "26b_restore_24");
     ui_seed_entry(UI_ENTER_WORDS, 12); pump(300); save(dir, "26_restore");
+    ui_words_menu(); pump(300); save(dir, "26c_restore_menu");   // the three dots: Turn screen, Seed words 12 | 24, Type by abc | 123
+    ui_seed_entry(UI_ENTER_WORDS, 12);
+    ui_turn(); pump(300); save(dir, "26b_restore_turned");   // on its side: 320x240
+    ui_turn();
+    ui_words_numbers(true);                                  // a word by its number: crew is 0411
+    for (const char *k = "0411"; *k; k++) { char d[2] = {*k, 0}; ui_word_key(d); }
+    pump(300); save(dir, "26c_restore_numbers");
+    for (int i = 0; i < 4; i++) ui_word_key("Del");
+    ui_words_numbers(false);
     const char *words[] = {"crew", "marble", "private", "differ", "race", "truly", "blush", "basket", "crater", "affair", "prepare"};
     for (const char *w : words)
         if (!ui_enter_word(w)) { fprintf(stderr, "word %s refused\n", w); return 1; }
@@ -477,6 +505,29 @@ static int run_shots(const char *dir) {
     if (ui_enter_word("zoo")) { fprintf(stderr, "invalid last word accepted\n"); return 1; }
     if (!ui_enter_word("unique") || ui_current() != UI_WALLET) { fprintf(stderr, "words did not load\n"); return 1; }
     ui_goto(UI_WALLET_OPTIONS); pump(300); save(dir, "28_menu_backup");
+    ui_backup_options(); pump(300); save(dir, "28b_backup_options");
+    ui_backup_numbers();
+    if (ui_current() != UI_BACKUP_WARNING) { fprintf(stderr, "word numbers did not start\n"); return 1; }
+    ui_goto(UI_BACKUP_NUMBERS); pump(300); save(dir, "28c_backup_numbers");
+    ui_goto(UI_BACKUP_OPTIONS);
+    // Hole punch: the pages before the washers, then the first washer's two sides, a fuller front and the last back.
+    ui_backup_punch();
+    if (ui_current() != UI_BACKUP_WARNING) { fprintf(stderr, "hole punch did not start\n"); return 1; }
+    pump(300); save(dir, "28d_punch_warning");
+    ui_goto(UI_BACKUP_PUNCH_INTRO); pump(300); save(dir, "28e_punch_need");
+    ui_punch_next(); pump(300); save(dir, "28eb_punch_numbers");
+    ui_punch_next(); pump(300); save(dir, "28f_punch_how");
+    ui_punch_next(); pump(300); save(dir, "28g_punch_top");
+    ui_punch_next(); pump(300); save(dir, "28h_punch_back");
+    ui_punch_next(); pump(300); save(dir, "28i_punch_front_1");
+    ui_punch_next(); pump(300); save(dir, "28j_punch_back_1");
+    for (int i = 0; i < 9; i++) ui_punch_next();
+    pump(300); save(dir, "28k_punch_front_6");
+    for (int i = 0; i < 13; i++) ui_punch_next();
+    pump(300); save(dir, "28l_punch_back_12");
+    ui_punch_next();
+    if (ui_current() != UI_WALLET_OPTIONS) { fprintf(stderr, "hole punch did not end in Options\n"); return 1; }
+    ui_backup_options();
     ui_backup_loaded();
     if (ui_current() != UI_BACKUP_WARNING) { fprintf(stderr, "backup did not start\n"); return 1; }
     ui_goto(UI_BACKUP_QR);      pump(300); save(dir, "20_backup_qr");
@@ -529,7 +580,7 @@ static int run_shots(const char *dir) {
     pump(600); save(dir, "34_child_ready");
     char parent_fp[9], child_fp[9];
     wallet_fingerprint_hex(parent_fp);
-    ui_child_use();                   // Use it: the child replaces the loaded seed
+    ui_seed_use();                    // Use it: the child replaces the loaded seed
     wallet_fingerprint_hex(child_fp);
     if (ui_current() != UI_WALLET || !strcmp(parent_fp, child_fp)) { fprintf(stderr, "child not loaded\n"); return 1; }
     pump(300); save(dir, "34b_child_wallet");
@@ -543,6 +594,8 @@ static int run_shots(const char *dir) {
     if (!ui_enter_word("about") || ui_current() != UI_WALLET) { fprintf(stderr, "abandon seed did not load\n"); return 1; }
     pump(300); save(dir, "35_seed_loaded_link");
     ui_goto(UI_PASSPHRASE); pump(300); save(dir, "36_passphrase_empty");
+    ui_turn(); pump(300); save(dir, "36b_passphrase_turned");
+    ui_turn();
     ui_passphrase_key("OK");          // empty and none set: nothing happens
     if (ui_current() != UI_WALLET || wallet_has_passphrase()) { fprintf(stderr, "empty passphrase was applied\n"); return 1; }
     ui_goto(UI_PASSPHRASE);
@@ -816,7 +869,9 @@ static int run_control() {
     lv_indev_t *touch = lv_indev_create();
     lv_indev_set_type(touch, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(touch, [](lv_indev_t *, lv_indev_data_t *d) {
-        d->point = touch_at;
+        // (kept on the screen: a tap that turned it back upright was further right than it is wide)
+        d->point.x = LV_MIN(touch_at.x, lv_display_get_horizontal_resolution(nullptr) - 1);
+        d->point.y = LV_MIN(touch_at.y, lv_display_get_vertical_resolution(nullptr) - 1);
         d->state = touch_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
     });
     cam_override = true;   // no picture until a "camera" command
@@ -831,7 +886,8 @@ static int run_control() {
         const char *err = nullptr;
         int a, b, c, d;
         if (!strcmp(line, "widgets")) {
-            lv_area_t all = {0, 0, 239, 319};
+            lv_area_t all = {0, 0, lv_display_get_horizontal_resolution(nullptr) - 1,
+                             lv_display_get_vertical_resolution(nullptr) - 1};   // 320x240 on a turned screen
             dump_widgets(lv_screen_active(), all);
             dump_widgets(lv_layer_top(), all);   // the brightness panel
         } else if (sscanf(line, "tap %d %d", &a, &b) == 2) {
@@ -892,9 +948,13 @@ int main() {
     if (getenv("SIM_CONTROL")) return run_control();
 
     sim_heap_outside(true);   // the window's image is bigger than the board's heap
-    lv_display_t *d = lv_x11_window_create("RP2350 signer (sim)", 240, 320);
+    lv_display_t *d = x11_disp = lv_x11_window_create("RP2350 signer (sim)", 240, 320);
     lv_x11_inputs_create(d, nullptr);  // the X11 driver hides the system cursor
     sim_heap_outside(false);
+    // A turned screen: the driver makes its image again, off the app's heap as the first was.
+    lv_display_add_event_cb(d, [](lv_event_t *) { sim_heap_outside(true); },
+                            lv_event_code_t(LV_EVENT_RESOLUTION_CHANGED | LV_EVENT_PREPROCESS), nullptr);
+    lv_display_add_event_cb(d, [](lv_event_t *) { sim_heap_outside(false); }, LV_EVENT_RESOLUTION_CHANGED, nullptr);
     // Draw a fingertip-sized dot as the cursor instead.
     for (lv_indev_t *in = lv_indev_get_next(nullptr); in; in = lv_indev_get_next(in)) {
         if (lv_indev_get_type(in) != LV_INDEV_TYPE_POINTER) continue;

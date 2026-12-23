@@ -21,7 +21,7 @@ transactions go in and out through the camera and the screen.
 Status: the firmware runs on the Waveshare board
 (screen, touch and camera), in a desktop simulator, and in the browser
 (WebAssembly: plug in the device at the top of the website). It loads seeds from a
-photo of a handwritten backup, typed words or a SeedQR, makes new
+photo of a handwritten backup, typed words (or word numbers) or a SeedQR, makes new
 seeds from dice, coins or drawn words, and reviews and signs
 single-sig and multisig transactions. On a real board,
 one 2-of-3 multisig wallet has been set up with Sparrow 2.5.2 on signet and a
@@ -40,7 +40,7 @@ the website has [a prompt to hand your own coding agent](https://goldfish.getalb
 | [`companion/`](companion) | Dove (draft name), the wallet app for Goldfish (tried on Linux; untested macOS and Windows builds): a watch-only single-sig or multisig wallet that has Goldfish sign over QR codes |
 | [`case/`](case) | Printed case in gcad: glass on top, press-fit, no screws, STL and STEP exports |
 | [`hardware/`](hardware) | Parts list and board notes |
-| [`cards/`](cards) | Blank word and SeedQR cards for 12-word seeds, to print (open `index.html`, works offline) |
+| [`cards/`](cards) | Blank word and SeedQR cards for 12- or 24-word seeds, to print (open `index.html`, works offline) |
 | [`metal/`](metal) | Guide to stamping a 12-word seed into stainless steel washers on a bolt |
 | [`marketing/`](marketing) | Product renders made from the real case and firmware screens |
 
@@ -50,11 +50,14 @@ the website has [a prompt to hand your own coding agent](https://goldfish.getalb
    still in front of the camera, then check each word the device read
    against it (block capitals read best). Or type the words; a SeedQR scans too. The device shows
    the seed's fingerprint so you can match it with your wallet. New seed
-   makes a seed from dice rolls, coin flips or words you draw (the last
+   makes a 12- or 24-word seed from dice rolls, coin flips or words you draw (the last
    word from coin flips), warns when the rolls or flips look made up
    (advice only) and shows the words to write down. Blank word cards for
-   12-word seeds to print are in [`cards/`](cards). Any loaded seed can
-   also be copied onto a paper QR card, square by square (Back up as QR).
+   12- or 24-word seeds to print are in [`cards/`](cards). Any loaded seed can
+   also be shown as its words again, copied onto a paper QR card, square by square, or shown as word
+   numbers (1 to 2048) for a metal backup, or drawn washer by washer as
+   center punch dots for steel washers (Back up, in Wallet options and
+   after a new seed).
 2. Connect wallet (in Wallet options): show the public key as a QR, so
    Sparrow (or another wallet app) can set up a watch-only wallet that tracks
    your balance and builds transactions.

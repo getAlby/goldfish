@@ -2,7 +2,7 @@ name: Website
 
 # Publishes the project website on GitHub Pages:
 #   /          landing/ (the Goldfish landing page, with its screens and renders, plus
-#              robots.txt, the favicons and 404.html; sitemap.xml is made last;
+#              robots.txt, llms.txt, the favicons and 404.html; sitemap.xml is made last;
 #              the screens retaken from the latest release, so they show its tag)
 #   /flasher/  flasher/index.html plus firmware.uf2 and firmware.json
 #   /cards/    cards/index.html (blank backup cards to print)
@@ -16,6 +16,7 @@ name: Website
 #   /parts/    parts/ (what to buy, and the case files from case/exports to print)
 #   /assemble/ assemble/ (connecting the camera, closing the case)
 #   /start/    start/ (first use: a seed, then a wallet app; screens from firmware/docs/screens)
+#   /kit/      kit/index.html: a short link for kit boxes, redirects to /flasher/?build (the build steps from step 2)
 #   /contribute/ contribute/index.html plus camdump.uf2 and camdump.json: handwriting test
 #              shots with the board's camera (camdump is a test firmware, not the signer)
 #   /sim/      the firmware built for the browser (firmware/web) that the landing hero runs,
@@ -32,7 +33,7 @@ name: Website
 on:
   push:
     branches: [master]
-    paths: ['landing/**', 'flasher/**', 'contribute/**', 'cards/**', 'metal/**', 'workshop/**', 'hands-on/**', 'changelog/**', 'blog/**', 'compare/**', 'wallet/**', 'marketing/companion/*.svg', 'marketing/mascot/*.svg', 'parts/**', 'assemble/**', 'start/**', 'case/exports/**', 'firmware/src/**', 'firmware/web/**', 'firmware/platformio.ini', 'firmware/include/**', 'firmware/lib/**', 'firmware/sim/samples/**', 'firmware/docs/screens/**', 'marketing/renders/out/**', 'layout/**', '.github/workflows/pages.yml']
+    paths: ['landing/**', 'flasher/**', 'contribute/**', 'cards/**', 'metal/**', 'workshop/**', 'hands-on/**', 'changelog/**', 'blog/**', 'compare/**', 'wallet/**', 'marketing/companion/*.svg', 'marketing/mascot/*.svg', 'parts/**', 'assemble/**', 'start/**', 'kit/**', 'case/exports/**', 'firmware/src/**', 'firmware/web/**', 'firmware/platformio.ini', 'firmware/include/**', 'firmware/lib/**', 'firmware/sim/samples/**', 'firmware/docs/screens/**', 'marketing/renders/out/**', 'layout/**', '.github/workflows/pages.yml']
   workflow_run:
     workflows: [Release, Companion release]   # the changelog's chips show each product's latest version
     types: [completed]
@@ -92,7 +93,7 @@ jobs:
       # Until the first release exists, the commit being deployed (camdump too,
       # until a release has one).
       - if: steps.release.outputs.tag == '' || steps.release.outputs.camdump == ''
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: 0.13.9   # checked against the checksum this action version ships
           require-checksums: true
@@ -142,7 +143,7 @@ jobs:
         with:
           fetch-depth: 0   # the release tag
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: 0.13.9   # checked against the checksum this action version ships
           require-checksums: true
@@ -192,7 +193,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: 0.13.9   # checked against the checksum this action version ships
           require-checksums: true
@@ -233,7 +234,7 @@ jobs:
           cp cards/index.html site/cards/
           cp contribute/index.html site/contribute/
           # parts/files is a symlink too (case/exports); start/ uses the landing page's img/screens
-          cp -rL parts assemble start metal workshop hands-on wallet changelog compare site/
+          cp -rL parts assemble start kit metal workshop hands-on wallet changelog compare site/
           cp -r "$RUNNER_TEMP/sim" site/sim && rm -rf site/sim/obj
           # the shared nav, footer and their CSS go into every page here (layout/sync.py)
           python3 layout/sync.py site

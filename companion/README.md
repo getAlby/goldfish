@@ -53,7 +53,7 @@ must match `ui/`.
   wallet removes the key and the history.
 - The fingerprint pill in the top bar opens Wallet details: for single-sig
   the fingerprint, path (`m/84h/0h/0h`), first address and the public key
-  as Goldfish's Connect wallet shows it (zpub/vpub), with a Copy button, to check
+  as Goldfish's Connect wallet shows it (xpub/tpub), with a Copy button, to check
   against the signer; for multisig, "Connect your signers".
 - Optional password (offered in the first-use wizard after the server, or
   Settings → Password): the settings then go to
@@ -78,12 +78,23 @@ must match `ui/`.
   (`.lan`, a bare name) go the way Use Tor says. Settings lists each kind of
   server with its usual address on the wallet's network (RPC 8332, peer
   8333, Electrum 50002/50001, Esplora `…/api`); picking one fills it in
-  with the host selected, to type over. Under My own node, `p2p://` needs
+  with the host selected, to type over. Under Other server, `p2p://` needs
   your node's `host:port`: with none it's Private's setting. TLS isn't checked against a domain on
   .onion, .local and private addresses, where self-signed certificates are
   normal. Public server (saved as `public`) is a public Electrum server
   (Blockstream on mainnet, mempool.space on signet): Esplora on
   mempool.space hangs on `/blocks` in the client's HTTP library.
+- An Electrum server stays connected while the app runs (`electrum.rs`):
+  the first sync subscribes to every address handed out plus 20 past the
+  last one used on each side, and later ones ask only about the addresses
+  the server says changed, and the new blocks. A ping every 15 s keeps the
+  connection open and reads the server's change notices; on one, the page
+  refreshes by itself, so a payment shows once it reaches the server's
+  mempool. Transactions the wallet has already are never downloaded again.
+  A dropped connection, or a first sync that didn't finish (stopped too),
+  is opened again on the next sync; after a server was too slow for a
+  first sync, that one subscribes one address per request. Esplora still
+  scans every address on each sync.
 - Receive shows the newest address handed out until coins reach it, then
   the next one; New address hands out a fresh one for each payer, so two
   payments can't be linked by their address. The newest one handed out is
@@ -92,7 +103,7 @@ must match `ui/`.
   from the seed (Sparrow by default) stop looking after 20 unused addresses
   in a row, so coins sent beyond that could be missed. Dove's own sync
   looks through every address it handed out, plus 20 more.
-- Broadcast: not through the server, even your own, but straight to Bitcoin's p2p
+- Broadcast: on Private and Public server, not through a server but straight to Bitcoin's p2p
   network over Tor built into Dove, so peers and anyone watching the network
   can't tell which IP it came from. The server still sees it at the next
   sync, since it knows the wallet's addresses. Tor is arti (it keeps its
@@ -119,9 +130,12 @@ must match `ui/`.
   and again if Tor or the peers can't be reached, Dove offers to send it
   through the server (if there is one; Private has none) or directly to
   peers, which then see your IP address.
-  Your own server or node gets the same: sent through it, the node would
-  tell its peers from its own IP address unless it runs over Tor, which
-  Umbrel's, say, doesn't by default. Only regtest gets it straight from the
+  Other server (your own node, or any server you enter) gets it itself:
+  whoever runs it can run it over Tor, and it then works on any network the
+  server is on. Its Skip this server when sending switch sends it to peers
+  as above instead, since a node tells its peers from its own IP address
+  unless it runs over Tor, which Umbrel's, say, doesn't by default. Even
+  with the box ticked, regtest gets it straight from the
   server, since its peers are only local, and a custom signet like
   Mutinynet (signet's genesis block, another block 1, checked when the
   server is saved), whose peers aren't signet's.
@@ -129,7 +143,8 @@ must match `ui/`.
   link: opening one from this computer right after the broadcast would tie
   its IP to the transaction. Activity shows it confirm.
 - Finding payments, in Settings: Private (the peer-to-peer network below,
-  `p2p://`), My own node (the fields above) or Public server, and a Use Tor
+  `p2p://`), Public server (its host named under it) or Other server (the
+  fields above, for your own node or any server you enter), and a Use Tor
   switch, on by default ("Hides your IP address from peers and servers, but
   syncing is slower"), for how all three reach peers and servers: the
   built-in Tor (proxy `tor` in the settings file), or with it off directly
@@ -330,7 +345,7 @@ must match `ui/`.
   children, checksum checked when present, kept in its order) or from the
   cosigners' keys plus the signatures needed (listed in the descriptor in
   Sparrow's order, by each one's first receive key, so both apps show the
-  same text and checksum whatever order the keys were added in); Goldfish's key from Multisig -> Show public key (`Vpub`) is
+  same text and checksum whatever order the keys were added in); Goldfish's key from Multisig -> Show public key (`tpub`; `Vpub` up to v0.5.2) is
   one of them, and Scan a key or descriptor also reads a key the ways
   SeedSigner shows it for Export Xpub: a `crypto-account` UR, in parts or
   as one QR, the key's text (`[fingerprint/48'/0'/0'/2']Zpub…`) in one QR, or that text in `p1of3 …` pieces (Specter legacy); each lands in the list spelled the same,
@@ -369,18 +384,52 @@ must match `ui/`.
 - Fees: Fast / Normal / Slow suggestions from the server (next block, ~1 hour,
   ~1 day), fractional sat/vB, and Speed up (RBF) on a pending send, which
   Goldfish signs like any other transaction.
-- Coins: with two or more, Send lists them (confirmed first, biggest
+- Coins: Send lists them (confirmed first, biggest
   first). Ticked ones are the only ones spent; none ticked lets the wallet
   choose. All sends everything in them (or the whole wallet) less the fee,
   with no change. To merge coins into one, tick them, pick All and send to
   your own receive address; Goldfish shows it as a send to yourself.
+- Quantum check: a P2WPKH or P2WSH address shows only a hash of its key
+  until a payment spends from it; that spend puts the key (in a multisig,
+  every cosigner's) on the chain, where a large enough quantum computer
+  could use it. A Quantum check section under Wallet details (the
+  fingerprint pill; for multisig, the screen it opens) says "No keys on the
+  chain", or how much is on a used address (one spent from before), with
+  Move to a fresh address: Send with those coins ticked, for a send to a
+  fresh address of your own. Send's coin list tags them "used address". It
+  goes by the wallet's own history; every coin's key is also seen while its
+  spend waits in the mempool, which no check can help.
+- Transaction details: click an Activity row for its status, date, block
+  and confirmations, fee, size, the coins it spent and where it paid (this
+  wallet's addresses and change marked; another wallet's coins with their
+  address and amount when the sync brought them, else only counted), and
+  its ID to copy.
+  A pending send offers Speed up there too.
+- Freezing: Freeze (shown when the pointer or the keyboard is on a coin
+  in Send) keeps
+  that coin out of every send, Dove's picks, All and Speed up alike, until
+  it's unfrozen; a frozen coin can't be ticked. Saved as BIP-329's `spendable` on the coin, as Sparrow writes it,
+  so it goes out and comes in with the labels. Dust Dove froze by itself
+  (below) goes out frozen too. "Not enough bitcoin" counts only the coins
+  that aren't frozen, and says so.
+- Dust: Sparrow's rule. A coin of ₿1000 or less on an address that has
+  received before, in a transaction not all paid for by this wallet, is
+  marked "Possible dust attack" (with a warning sign) and frozen until you
+  unfreeze it: spent with your other coins, it would show they're one
+  wallet's. An attacker only sees addresses already on chain, so a tiny
+  first payment to a fresh one isn't flagged.
+- Lookalike addresses: Send refuses an address that isn't in the wallet's
+  history but shares 7 or more of its first and last characters (after
+  `bc1q`, `1` or `3`) with one that is, yours or one you paid. That's
+  address poisoning: a tiny payment from an address ground to look like one
+  you use, hoping you'll copy it. Addresses only in strangers' transactions
+  to you don't count as yours.
 - Labels (BIP-329): click an Activity row's title to label it, give an
   address a label on Receive (a payment to it shows that label) or the
   payment one on Send; coins in Send show theirs. Saved with the wallet,
   locked with it under a password. Settings → Labels imports and exports
   the BIP-329 file Sparrow and other wallets use; records Dove doesn't show
-  (xpub, input, `spendable`: Dove freezes no coins) go back out as they
-  came in.
+  (xpub, input) go back out as they came in.
 - Send pays P2PKH, P2SH, P2WPKH, P2WSH and P2TR addresses only. Other segwit
   versions and lengths (`bc1z…`, a `bc1p…` that isn't 32 bytes) parse as
   addresses but have no spending rules yet, so coins sent there are any
@@ -414,6 +463,7 @@ must match `ui/`.
 | Part | Where |
 |---|---|
 | core: wallet logic, no UI (BDK, Electrum and Esplora, descriptors, PSBTs, UR codec, QR rendering) | `src-tauri/src/lib.rs` |
+| Electrum server kept open across syncs: subscriptions, change notices | `src-tauri/src/electrum.rs` |
 | firmware update: GitHub release download, SHA256SUMS and UF2 checks, the RP2350 drive (tests inside) | `src-tauri/src/firmware.rs` |
 | app: Tauri commands, webcam QR reader (a picker under the preview when there is more than one camera, remembered; V4L2 on Linux, nokhwa on macOS and Windows; MJPEG at 1280x720 or YUYV at 640x480, read with rxing, a port of ZXing, the reader Sparrow uses; in Rust because WebKitGTK's `getUserMedia` is unreliable; scanning Goldfish's screen on Linux it turns autofocus off, sets a short exposure, steps the focus to where most frames read and starts there next time, and puts the camera's settings back after), the page (plain HTML/JS, no build step) | `src-tauri/src/main.rs`, `src-tauri/src/camera.rs`, `ui/` |
 | tests for core | `#[cfg(test)]` in `lib.rs` |
