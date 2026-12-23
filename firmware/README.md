@@ -226,7 +226,7 @@ words than the backup. Tap a word to see its own picture from the photo and
 change it, remove it (a heading, a passphrase line), or add a missing word
 before it. The button at the bottom always names the next step (Fix word 7, Add
 word 24) and becomes "Matches my backup" only once there are exactly 12 or 24
-words with a valid checksum; nothing goes in without it. The last word is read
+words with a valid checksum; nothing goes in without it. Back asks before the words read are forgotten. The last word is read
 like the others, not forced to fit the checksum, since a checksum that doesn't
 match is how a misread word further up shows; if it couldn't be read while all
 other words are known, its screen offers the word that fits, read again from
@@ -257,7 +257,7 @@ in the field empties it. OK shows the passphrase once more, in full, to confirm:
 gives a wallet, so a typo can't be told from the right one afterwards. Then the
 key is derived again ("Loading…" while it does), back to Wallet with the
 fingerprint of seed plus passphrase, to check against the wallet app.
-An empty passphrase removes it, also once confirmed. The
+An empty passphrase removes it, also once confirmed. Back with something typed asks before it is forgotten. The
 device keeps only the derived key, not the passphrase; both go with Forget seed
 or unplugging. Signing, Verify address, Connect wallet and Child seed
 then all use the passphrase wallet. Back up still writes the seed alone:
@@ -305,7 +305,7 @@ repo since it keeps no RNG) the warning shows for 0.7% of 50 rolls, 0.8% of
 without repeated neighbours, every one with face counts 9, 9, 8, 8, 8, 8, and
 98% of coin flips never run longer than two.
 
-Then an offline warning, the words to write down on one scrolling list ("Written down" works once
+Then an offline warning (its Discard asks before the new seed is forgotten), the words to write down on one scrolling list ("Written down" works once
 it has been scrolled to its end), and the fingerprint to write on the backup ("Seed ready" only shows with it). Use it loads the seed (-> Wallet); Enter words
 wipes it and opens Enter words at the seed's length (12 or 24), so the seed is loaded from what you wrote, which checks the backup.
 
@@ -336,7 +336,9 @@ the seed, as that many dots). Their example is `zoo`, 2048, never the seed's
 own word. Then each washer has two screens: its front, with the word, its
 number digit by digit, the dots on the cross that is drawn on paper and each
 quarter's digit in its corner; and its back. The drawing is a guide to how
-many dots go where, not to scale; `washer.cpp` has the layout.
+many dots go where, not to scale; `washer.cpp` has the layout. The arrow at
+the bottom goes one side back; Back in the top bar leaves for the Back up menu,
+and past the first side asks first, since Hole punch starts at washer 1 again.
 
 SeedQR copies the seed onto a paper
 QR card: a Compact SeedQR (21×21 for 12 words, 25×25 for 24)
