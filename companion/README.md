@@ -8,8 +8,8 @@ PSBT back from Goldfish's screen and broadcasts it. Draft brand name **Dove**
 
 Status: 0.3, in Tauri 2, tried on Linux: single-sig native segwit
 (`84h`) or `wsh(sortedmulti)` multisig, signet or mainnet. Releases also have
-macOS and Windows builds; CI builds them, but nobody has scanned a QR with
-them on a real Mac or PC yet. The macOS one is signed with Alby's Developer
+macOS and Windows builds: scanning a QR has been tested on a Mac, and nobody
+has tried the Windows one on a real PC yet. The macOS one is signed with Alby's Developer
 ID and notarized by Apple; the Windows one isn't signed yet, so SmartScreen
 warns before the first start. The first-use guide (`start/`) gives Dove's
 steps by default, with Sparrow's behind a toggle; its button and screen names
@@ -53,7 +53,7 @@ must match `ui/`.
   wallet removes the key and the history.
 - The fingerprint pill in the top bar opens Wallet details: for single-sig
   the fingerprint, path (`m/84h/0h/0h`), first address and the public key
-  as Goldfish's Connect wallet shows it (zpub/vpub), with a Copy button, to check
+  as Goldfish's Connect wallet shows it (xpub/tpub), with a Copy button, to check
   against the signer; for multisig, "Connect your signers".
 - Optional password (offered in the first-use wizard after the server, or
   Settings → Password): the settings then go to
@@ -235,7 +235,9 @@ must match `ui/`.
   are kept.
   `p2p://host:8333` is your own node as a peer. Before each sync (and on
   saving it in Settings, which then says what it found) Dove asks the node
-  what it offers, from its version message. It always gives the headers.
+  what it offers, from its version message; a node that can't be reached
+  is an error, and no other peer is asked in its place. It always gives
+  the headers, pruned or not.
   With filters (`blockfilterindex=1` and `peerblockfilters=1`) it gives
   those too, as they come (it's yours); with every block, the blocks, so
   the sync runs on it alone. Otherwise other peers send what it lacks: the
@@ -258,9 +260,14 @@ must match `ui/`.
   peers 15 seconds to connect rather than kyoto's 2, which a new Tor
   circuit often needs), and each connection gets its own circuit and
   exit, so no one exit relays more than one of the sync's peers (exits
-  run by one operator can still sit on different circuits). Peers are
-  spoken to in plaintext (v1), not BIP324's encrypted v2 transport (kyoto
-  uses v2 with peers that offer it, but only without a proxy), so an exit,
+  run by one operator can still sit on different circuits). Your own
+  node is asked for BIP324's encrypted v2 transport first, then spoken to
+  in plaintext (v1) if it doesn't have it, which Dove remembers until it's
+  closed. That's opportunistic: someone on the path to your node can make
+  v2 fail and hide that the node offers it, and Dove then uses v1 without
+  saying so. Other peers are spoken to in v1 (kyoto, for headers and
+  broadcasts, uses v2 with peers that offer it, but only without a
+  proxy), so an exit,
   or directly anyone on the path, sees which blocks are fetched and a
   broadcast transaction; filters are all fetched, so they tell nothing.
   Proxy `tor` works for Electrum servers as well. A wallet's first sync
@@ -271,13 +278,16 @@ must match `ui/`.
   an incoming payment shows once it is in a block. Fee suggestions are
   what the last three blocks paid on average, at least 0.1 sat/vB. Each sync, broadcast and fee
   lookup runs only for as long as it needs.
-- Your own Bitcoin Core over its RPC (`src/node.rs`), pruned or not, with
-  no Electrum, Esplora or Core wallet in between (nothing is imported, the
-  node never rescans): `bitcoind://127.0.0.1:8332`, logging in with the
-  node's cookie file (the default data folder for the key's network, or
-  `?cookie=/path/.cookie`) or `bitcoind://user:password@host:port`. The
-  node needs `server=1`. The node itself is always reached directly, at any
-  address, never over Tor (so not at an .onion); Use Tor covers the other
+- Your own Bitcoin Core or RBitcoin over its RPC (`src/node.rs`), pruned or
+  not, with no Electrum, Esplora or node wallet in between (nothing is
+  imported, the node never rescans). For Core, use
+  `bitcoind://127.0.0.1:8332` with its default cookie, add
+  `?cookie=/path/.cookie`, or use `bitcoind://user:password@host:port`.
+  For RBitcoin, use `bitcoind://host:port?token=HEX` with contents of its
+  `rpc.token` file (Bearer authentication). Core needs `server=1`;
+  RBitcoin needs its TCP RPC listener enabled. RPC uses plain HTTP, so
+  use a trusted network or secure tunnel for a remote node. The node
+  itself is always reached directly, never over Tor; Use Tor covers the other
   peers it needs. Where `p2p://` treats your node as a peer (no
   login; its filters only with `peerblockfilters=1`, else other peers'),
   `bitcoind://` uses its filter index with `blockfilterindex=1` alone,
@@ -337,7 +347,7 @@ must match `ui/`.
   children, checksum checked when present, kept in its order) or from the
   cosigners' keys plus the signatures needed (listed in the descriptor in
   Sparrow's order, by each one's first receive key, so both apps show the
-  same text and checksum whatever order the keys were added in); Goldfish's key from Multisig -> Show public key (`Vpub`) is
+  same text and checksum whatever order the keys were added in); Goldfish's key from Multisig -> Show public key (`tpub`; `Vpub` up to v0.5.2) is
   one of them, and Scan a key or descriptor also reads a key the ways
   SeedSigner shows it for Export Xpub: a `crypto-account` UR, in parts or
   as one QR, the key's text (`[fingerprint/48'/0'/0'/2']Zpub…`) in one QR, or that text in `p1of3 …` pieces (Specter legacy); each lands in the list spelled the same,
@@ -512,9 +522,14 @@ It passes for a file that workflow built from any `dove-v*` tag; the release's
 `SHA256SUMS` says which release a file belongs to.
 
 To try a change before a release: `.github/workflows/companion-build.yml` builds a
-`.deb` (amd64) on every `master` and pull request run that changes `companion/` and keeps it under
-Artifacts on the run's page (`dove-amd64-deb`). It carries no attestation, so
-it is for testing only.
+`.deb` (amd64) and a `.dmg` (Intel and Apple silicon) on every `master` and pull request run that changes `companion/` and keeps them under
+Artifacts on the run's page (`dove-amd64-deb`, `dove-macos-dmg`). They carry no attestation, so
+they are for testing only. The `.dmg` is signed by Alby and notarized like a
+release's on `master` and on a pull request from a branch of this repository.
+A pull request from a fork gets no signing secrets from GitHub: its `.dmg` is
+not signed by Alby or notarized, so macOS refuses to open the app until its
+quarantine mark is taken off: after dragging Dove to Applications,
+`xattr -dr com.apple.quarantine /Applications/Dove.app`.
 
 ## Not done yet
 
