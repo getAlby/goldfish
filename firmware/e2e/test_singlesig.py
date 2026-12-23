@@ -720,6 +720,20 @@ def test_passphrase_del_takes_one_and_clear_takes_all(dev):
     dev.tap("Clear")
     assert field() == "_"
     assert not any(t == "Clear" for t in dev.texts())
+    dev.back()                                   # nothing typed, nothing to ask
+    assert dev.screen == "WALLET_OPTIONS"
+    dev.tap("Passphrase")
+    for letter in "abcd":
+        dev.key(letter)
+    dev.back()
+    assert "Discard this passphrase?" in dev.text() and dev.screen == "PASSPHRASE"
+    dev.tap("Cancel")
+    assert field() == "abcd_"
+    dev.back()
+    dev.tap("Discard")
+    assert dev.screen == "WALLET_OPTIONS"
+    dev.tap("Passphrase")
+    assert field() == "_"
 
 
 def test_typing_screens_turn_on_their_side(dev):

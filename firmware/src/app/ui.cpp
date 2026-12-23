@@ -130,7 +130,6 @@ static void loading_hide() {
 static void go_cb(lv_event_t *e) { ui_goto((UiScreen)(intptr_t)lv_event_get_user_data(e)); }
 static void to_menu_cb(lv_event_t *) { ui_goto(UI_WALLET_OPTIONS); }
 static void to_wallet_cb(lv_event_t *) { ui_goto(UI_WALLET); }
-static void to_scan_cb(lv_event_t *) { ui_goto(UI_SCAN); }
 static void go_cb_multisig(lv_event_t *) { ui_goto(UI_MULTISIG_OPTIONS); }
 static void to_home_cb(lv_event_t *) { ui_goto(UI_HOME); }
 #define GO(s) ((void *)(intptr_t)(s))
@@ -1347,11 +1346,18 @@ static void pass_toggle_cb(lv_event_t *) {
 }
 
 
+// Back with something typed asks first: it is up to 64 characters to type again.
+static void pass_leave() { ui_goto(pass_from_scan ? UI_SCAN : UI_WALLET_OPTIONS); }
+static void pass_back_cb(lv_event_t *) {
+    if (pass_buf[0]) ask("Discard this passphrase?", "The text typed so far is forgotten.", "Discard", pass_leave, true);
+    else pass_leave();
+}
+
 static void build_passphrase() {
     lv_obj_t *scr = screen();
     // Turned, there is no height for a title and four lines: the field is one
     // line in the bar, between the back arrow and the eye.
-    lv_obj_t *bar = topbar(scr, landscape ? "" : "Passphrase", pass_from_scan ? to_scan_cb : to_menu_cb);
+    lv_obj_t *bar = topbar(scr, landscape ? "" : "Passphrase", pass_back_cb);
     lv_obj_set_width(bar, scr_w());
     lv_obj_align(lv_obj_get_child(bar, 0), LV_ALIGN_LEFT_MID, 50, 2);   // the title: centred, it would run under the eye
     menu_dots(bar);   // Turn screen
@@ -3017,10 +3023,13 @@ static void page_pick_extra_cb(lv_event_t *) { page_picking_extra = true; ui_got
 static void page_cancel_pick_cb(lv_event_t *) { page_picking_extra = false; ui_goto(UI_PAGE_REVIEW); }
 static void page_add_cb(lv_event_t *) { ui_page_add(); }
 static void page_confirm_cb(lv_event_t *) { ui_page_confirm(); }
-static void page_back_cb(lv_event_t *) {
-    if (page_picking_extra) { page_picking_extra = false; ui_goto(UI_PAGE_REVIEW); return; }   // cancel picking
+static void page_leave() {
     page_flow_wipe();
     ui_goto(UI_ENTER_WORDS);
+}
+static void page_back_cb(lv_event_t *) {
+    if (page_picking_extra) { page_picking_extra = false; ui_goto(UI_PAGE_REVIEW); return; }   // cancel picking
+    ask("Discard these words?", "The words read from the picture are forgotten.", "Discard", page_leave, true);
 }
 static void page_list_cb(lv_event_t *) { ui_goto(UI_PAGE_REVIEW); }
 static void page_type_cb(lv_event_t *) { ui_page_type(); }
@@ -3296,11 +3305,14 @@ static bool backup_make_qr(bool standard = false) {
     return ok && qr_n == (standard || new_words == 24 ? 25 : 21);
 }
 
-// Cancel/Discard: wipe the seed and go back to where the flow started.
-static void backup_cancel_cb(lv_event_t *) {
+// Discard, once confirmed: wipe the seed and go back to where the flow started.
+static void backup_discard() {
     UiScreen to = backup_cancel;
     new_seed_wipe();
     ui_goto(to);
+}
+static void backup_cancel_cb(lv_event_t *) {
+    ask("Discard this seed?", "The new seed is forgotten.", "Discard", backup_discard, true);
 }
 
 static void build_backup_warning() {
@@ -3430,7 +3442,13 @@ static lv_obj_t *white_card(lv_obj_t *parent, int w, int h) {
 }
 
 static void to_warning_cb(lv_event_t *) { ui_goto(UI_BACKUP_WARNING); }
-static void to_whole_qr_cb(lv_event_t *) { ui_goto(UI_BACKUP_QR); }
+// Back on a part leaves the copying (the arrow at the bottom is one part back):
+// past the first part it asks, since Start copying begins at part 1.
+static void block_leave() { ui_goto(UI_BACKUP_QR); }
+static void block_back_cb(lv_event_t *) {
+    if (block_i) ask("Stop copying?", "Copying starts at part 1 again.", "Stop", block_leave);
+    else block_leave();
+}
 
 
 static void block_start_cb(lv_event_t *) { block_i = 0; ui_goto(UI_BACKUP_BLOCK); }
@@ -3485,7 +3503,7 @@ static void build_backup_block() {
     int bs = blocks_per_side(), n = bs * bs;
     char title[32];
     snprintf(title, sizeof(title), "Part %d of %d", block_i + 1, n);
-    lv_obj_t *bar = topbar(scr, title, to_whole_qr_cb);
+    lv_obj_t *bar = topbar(scr, title, block_back_cb);
 
     // Where this block sits in the QR: one square per block, this one lit,
     // the ones already copied dimmed.
@@ -3799,6 +3817,13 @@ void ui_punch_prev() {
 }
 static void punch_next_cb(lv_event_t *) { ui_punch_next(); }
 static void punch_prev_cb(lv_event_t *) { ui_punch_prev(); }
+// Back on a washer leaves for the Back up menu (the arrow at the bottom is one
+// side back): past the first side it asks, since Hole punch begins at washer 1.
+static void punch_leave() { ui_goto(UI_BACKUP_OPTIONS); }
+static void punch_back_cb(lv_event_t *) {
+    if (punch_i || punch_back) ask("Stop punching?", "Hole punch starts at washer 1 again.", "Stop", punch_leave);
+    else punch_leave();
+}
 
 // Before the first washer, once: what it takes, where a word's number comes from, how it becomes dots, the
 // 12 o'clock dot (first, and alone at the edge), and the back. The example is
@@ -3873,7 +3898,7 @@ static void build_punch() {
     lv_obj_t *scr = screen();
     char title[32];
     snprintf(title, sizeof(title), "Washer %d of %d", punch_i + 1, new_words);
-    topbar(scr, title, to_backup_options_cb);
+    topbar(scr, title, punch_back_cb);
     uint16_t idx[24];
     seed_word_indexes(pending, idx);
     const int number = idx[punch_i] + 1;
