@@ -332,6 +332,37 @@ def test_own_outputs_say_which_list_and_where(dev):
     assert "YOUR CHANGE" in change and "CHANGE ADDRESS #2" in change and "= " + wallet.address(2, change=True) in change
 
 
+def test_moving_coins_far_down_the_receive_list_asks_first(dev):
+    """Everything to one of our own receive addresses, at an index no wallet
+    app scans to: the amount on the first screen is amber, as the Change row
+    is for change, and the address screen shows the path and asks."""
+    def amber(dev):
+        w = next(w for w in dev.widgets() if "89,500" in w.text)
+        box = dev.screenshot().crop((w.x1, w.y1, w.x2 + 1, w.y2 + 1))
+        return any(r - b > 100 for r, g, b in box.get_flattened_data())   # theme.cpp's AMBER, not its TEXT
+
+    wallet = linked_wallet(dev)
+    far = 2_000_000_000
+    for index in (5, far):
+        psbt = wallet.create_psbt([wallet.fund(0, 90_000)], [(wallet.address(index), 89_500)], fee=500)
+        wallet._describe(psbt.outputs[0], index, False)
+        dev.tap("Scan QR")
+        dev.scan_animated(psbt_parts(psbt))
+        assert dev.screen == "PSBT_OVERVIEW" and "TO YOURSELF" in dev.text(), dev.text()
+        assert amber(dev) == (index == far)
+        dev.tap("Check addresses")
+        mine = dev.text()
+        assert "YOUR ADDRESS" in mine and "RECEIVE ADDRESS #%d" % index in mine
+        assert ("may not find it" in mine and "m/84h/1h/0h/0/%d" % far in mine) == (index == far)
+        if index == far:
+            dev.tap("Cancel")
+        else:   # no Cancel to offer: back to Review, and out
+            assert "Cancel" not in dev.texts()
+            dev.back()
+            dev.back()
+        assert dev.screen == "WALLET", dev.text()
+
+
 def test_change_in_another_account_is_refused(dev):
     """Our own key, but in an account the transaction doesn't spend from:
     with the account free as well, nobody finds it again."""

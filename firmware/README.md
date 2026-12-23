@@ -387,7 +387,7 @@ shows the wallet got that far. Change or a receive address of ours at index 100
 or more, and more than 20 past every input in its account (on either chain:
 receive and change indexes grow at their own pace), is shown in amber with a
 warning and its derivation path, with Cancel next to Continue; the overview's
-Change turns amber too. Below 100 a wallet app finds it with a raised gap
+Change turns amber too, or its amount when everything goes to yourself. Below 100 a wallet app finds it with a raised gap
 limit. From index 1000 on it is warned about whatever is spent, so a coin sent
 to a high index can't vouch for the ones after it. Single-sig change or a
 receive address in an account none of the inputs is from is refused.
@@ -694,7 +694,8 @@ before finalizing the transaction. Coins are made up; nothing is broadcast.
   another seed's transaction, another wallet's address, and fake change;
   a payment to our own receive address, with it and the change each named with its list and number;
   change at an index no wallet scans, warned about with its path, cancelled, then accepted and signed, and not
-  warned about when a coin from the index before is spent; change in another account refused;
+  warned about when a coin from the index before is spent; everything moved to a receive address of ours at such
+  an index, its amount amber on Review and warned about with its path; change in another account refused;
   two coins without their previous transactions refused, saying what the wallet app left out, and one coin signed;
   a transaction whose key has fingerprint `00000000` or no key path; 9 outputs;
   SIGHASH_NONE; a payment to bare multisig;

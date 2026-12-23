@@ -4193,16 +4193,20 @@ static void build_psbt_overview() {
     lv_obj_t *cl = caption(scr, cap);
     if (review.testnet) lv_obj_set_style_text_color(cl, AMBER, 0);
     lv_obj_align(cl, LV_ALIGN_TOP_MID, 0, BAR + 12);
-    lv_obj_align(amount(scr, headline, TEXT), LV_ALIGN_TOP_MID, 0, BAR + 32);
+    // Amber for what is ours but far down its list: its address screen says why.
+    bool far_change = false, far_self = false;
+    for (int i = 0; i < review.n_outputs; i++) {
+        const PsbtOutput &o = review.outputs[i];
+        far_change = far_change || (o.is_change && o.far);
+        far_self = far_self || (o.is_self && o.far);
+    }
+    lv_obj_align(amount(scr, headline, self_only && far_self ? AMBER : TEXT), LV_ALIGN_TOP_MID, 0, BAR + 32);
 
     int nrec = recipient_count();
     char rec[8], fee[40], chg[40];
     snprintf(rec, sizeof(rec), "%d", nrec);
     fmt_btc(review.fee, fee, sizeof(fee));
     fmt_btc(review.change, chg, sizeof(chg));
-    // Amber if some of it is far down its list: its address screen says why.
-    bool far_change = false;
-    for (int i = 0; i < review.n_outputs; i++) far_change = far_change || (review.outputs[i].is_change && review.outputs[i].far);
     const KvRow rows[] = {
         {nrec == 1 ? "Recipient" : "Recipients", rec, TEXT, false},
         {"Fee", fee, fee_color(TEXT), true},
