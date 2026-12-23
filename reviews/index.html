@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What others say · Goldfish</title>
+<meta name="description" content="What people who built, tested or wrote about Goldfish say: review videos, articles and listings, each linked to its source.">
+<link rel="canonical" href="https://goldfish.getalby.com/reviews/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Goldfish">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="What others say · Goldfish">
+<meta property="og:description" content="What people who built, tested or wrote about Goldfish say: review videos, articles and listings, each linked to its source.">
+<meta property="og:url" content="https://goldfish.getalby.com/reviews/">
+<meta property="og:image" content="https://goldfish.getalby.com/img/social/landing.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Goldfish, a camera-based bitcoin signer">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@getAlby">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rethink+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* Follows the landing page's brand (landing/index.html), same as parts/. */
+  :root {
+    --bg: #FFFFFF; --raised: #EDF2F4; --rule: #D9E2E6;
+    --text: #14222B; --muted: #5A6B75; --faint: #75858E; --accent: #C2501A;
+    --amber: #A16207; --amber-dim: #F5E6C4;
+    --sans: "Rethink Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.55 var(--sans); -webkit-font-smoothing: antialiased; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+  a { color: var(--accent); }
+
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+  /* layout:css */
+
+  main.wrap { padding-top: 32px; padding-bottom: 96px; }
+  h1 { font-size: clamp(36px, 5.6vw, 52px); font-weight: 700; letter-spacing: -0.02em; line-height: 1.05; margin: 0; }
+  .lede { color: var(--muted); max-width: 58ch; margin: 14px 0 0; }
+  h2 { font-size: 28px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.2; margin: 56px 0 0; }
+  @media (max-width: 640px) { h2 { margin-top: 40px; font-size: 24px; } }
+
+  /* the same cards as the landing page's "What others say" */
+  .vids { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 20px; }
+  .vid { display: block; text-decoration: none; color: var(--muted); font-size: 14px; line-height: 1.4; }
+  .vid .pic { position: relative; display: block; border-radius: 14px; overflow: hidden; background: var(--raised); margin-bottom: 10px; }
+  .vid .pic img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
+  .vid .pic::after { content: ""; position: absolute; right: 12px; bottom: 12px; width: 36px; height: 36px; border-radius: 50%;
+    background: rgba(20, 34, 43, .82) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9.5 7.5v9l7-4.500z' fill='%23fff'/%3E%3C/svg%3E") center / 24px no-repeat; }
+  .vid b { display: block; color: var(--text); font-size: 16px; font-weight: 600; }
+  .vid:hover b { color: var(--accent); }
+  /* favorite quotes: one card per post, linked to where it was posted */
+  .says { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; margin-top: 20px; }
+  .say { display: flex; flex-direction: column; gap: 18px; margin: 0; padding: 22px; border-radius: 16px; background: var(--raised); }
+  .say blockquote { margin: 0; color: var(--text); font-size: 17px; line-height: 1.5; }
+  .say figcaption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-top: auto; font-size: 14px; color: var(--muted); }
+  .say figcaption b { color: var(--text); font-weight: 600; }
+  .say figcaption a { margin-left: auto; color: var(--accent); text-underline-offset: 3px; white-space: nowrap; }
+  .list { list-style: none; margin: 20px 0 0; padding: 0; max-width: 760px; border-top: 1px solid var(--rule); }
+  .list li { padding: 14px 0; border-bottom: 1px solid var(--rule); color: var(--muted); font-size: 15px; }
+  .list b { display: block; color: var(--text); font-size: 17px; font-weight: 600; }
+  .list a { color: var(--muted); text-underline-offset: 3px; }
+  .list a:hover { color: var(--accent); }
+  @media (max-width: 760px) { .vids, .says { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<!-- layout:header -->
+
+<main class="wrap">
+  <h1>What others say</h1>
+  <p class="lede">Quotes, videos and articles from people who built a Goldfish, tested it or wrote about it. Each one links to where it was published.</p>
+
+  <h2 id="quotes">Favorite quotes</h2>
+  <div class="says">
+    <figure class="say"><blockquote>Love to see another group jumping in with a concept similar to SeedSigner. For a long time I've thought our project solved for a lot of the issues that the HWW industry has introduced over time, and this post spells those issues out really well. 🧡</blockquote><figcaption><b>Seed</b><span>@sesi_the_man</span><a href="https://x.com/sesi_the_man/status/2135543421301633237">on X</a></figcaption></figure>
+  </div>
+
+  <h2 id="videos">Videos</h2>
+  <div class="vids">
+    <a class="vid" href="https://www.youtube.com/watch?v=aQqc9SDnjuA"><span class="pic"><img src="img/forresthodl.jpg" alt="" width="640" height="360" loading="lazy"></span><b>ForrestHODL</b><span>$20 Simple COLD wallet built from generic Hardware | GOLDFISH guide &amp; Review</span></a>
+    <a class="vid" href="https://www.youtube.com/watch?v=d8imf-0DJ-8"><span class="pic"><img src="img/crypto-guide.jpg" alt="" width="640" height="360" loading="lazy"></span><b>Crypto Guide</b><span>Goldfish: A $22 DIY Bitcoin Signer That Forgets Everything</span></a>
+    <a class="vid" href="https://www.youtube.com/watch?v=KKvm9X2oh2k"><span class="pic"><img src="img/bitcoin-research-lab.jpg" alt="" width="640" height="360" loading="lazy"></span><b>Bitcoin Research Lab</b><span>Goldfish tutorial (Japanese)</span></a>
+    <a class="vid" href="https://www.youtube.com/watch?v=cG9zaJEgRZg"><span class="pic"><img src="img/bitcoin-street-journal.jpg" alt="" width="640" height="360" loading="lazy"></span><b>The Bitcoin Street Journal</b><span>Goldfish: Alby's $20 Bitcoin Signer That Forgets Everything (On Purpose)</span></a>
+    <a class="vid" href="https://www.youtube.com/watch?v=GZnwzHf2M3Y"><span class="pic"><img src="img/stacker-news-live.jpg" alt="" width="640" height="360" loading="lazy"></span><b>Stacker News Live</b><span>Goldfish — $20 bitcoin signer that stores nothing</span></a>
+  </div>
+
+  <h2 id="articles">Articles</h2>
+  <ul class="list">
+    <li><b>Bitcoin Research Lab</b><a href="https://bitcoin-research.jp/en/goldfish-diy-bitcoin-signing-device-review/">Goldfish Review: Building Alby's DIY Bitcoin Signing Device</a> · <a href="https://bitcoin-research.jp/goldfish-diy-signer/">Japanese original</a></li>
+    <li><b>Crypto Guide</b><a href="https://cryptoguide.tips/2026/12/18/goldfish-diy-bitcoin-signer-review/">Goldfish: A $22 DIY Bitcoin Signer That Forgets Everything</a></li>
+    <li><b>The Bitcoin Manual</b><a href="https://thebitcoinmanual.com/articles/goldfish/">What Is GoldFish?</a></li>
+    <li><b>Bitcoin Breakdown</b><a href="https://bbreakdown.com/latest-news/alby-goldfish-20-dollar-bitcoin-signer-forgets-seed">Alby's $20 Open-Source Goldfish Signer Keeps Nothing Once Unplugged</a></li>
+    <li><b>Área Bitcoin</b><a href="https://blog.areabitcoin.com.br/goldfish/">Goldfish: cold wallet barata, sem chip e sem Bluetooth</a> · Portuguese</li>
+  </ul>
+
+  <h2 id="listed">Listed on</h2>
+  <ul class="list">
+    <li><b>WalletScrutiny</b><a href="https://walletscrutiny.com/hardware/albygoldfish/">Alby Goldfish</a></li>
+  </ul>
+</main>
+
+<!-- layout:footer -->
+</body>
+</html>

@@ -35,6 +35,7 @@ PAGES = {
     "metal":     dict(here=None),
     "workshop":  dict(here=None),
     "hands-on":  dict(here=None),
+    "reviews":   dict(here=None),
     "compare":   dict(here=None),
     "compare/seedsigner": dict(root="../../", here=None),
     "compare/seedsigner-esp32": dict(root="../../", here=None),
