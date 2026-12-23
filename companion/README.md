@@ -512,9 +512,11 @@ It passes for a file that workflow built from any `dove-v*` tag; the release's
 `SHA256SUMS` says which release a file belongs to.
 
 To try a change before a release: `.github/workflows/companion-build.yml` builds a
-`.deb` (amd64) on every `master` and pull request run that changes `companion/` and keeps it under
-Artifacts on the run's page (`dove-amd64-deb`). It carries no attestation, so
-it is for testing only.
+`.deb` (amd64) and a `.dmg` (Intel and Apple silicon) on every `master` and pull request run that changes `companion/` and keeps them under
+Artifacts on the run's page (`dove-amd64-deb`, `dove-macos-dmg`). They carry no attestation, so
+they are for testing only. The `.dmg` is not signed by Alby or notarized, so
+macOS refuses to open the app until its quarantine mark is taken off: after
+dragging Dove to Applications, `xattr -dr com.apple.quarantine /Applications/Dove.app`.
 
 ## Not done yet
 
