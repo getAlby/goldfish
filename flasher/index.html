@@ -221,12 +221,14 @@
   <div class="guide">
     <figure class="board">
       <svg viewBox="0 0 220 300" role="img" aria-labelledby="board-title">
-        <title id="board-title">The board: BOOT is right of the USB-C socket, seen from the back</title>
+        <title id="board-title">The board, seen from the back: BOOT is right of the USB-C socket, RST left of it</title>
         <g class="back">
           <rect class="body" x="40" y="16" width="140" height="200" rx="16"/>
           <circle class="ink" cx="110" cy="54" r="11"/>
           <circle cx="110" cy="54" r="4" fill="var(--text)"/>
           <rect x="95" y="211" width="30" height="8" rx="4" fill="var(--text)"/>
+          <circle cx="70" cy="215" r="3.5" fill="var(--text-3)"/>
+          <text x="70" y="240" text-anchor="middle" font-size="12" fill="var(--text-3)">RST</text>
           <circle cx="150" cy="215" r="3.5" fill="var(--accent)"/>
           <circle class="ring" cx="150" cy="215" r="7"/>
           <text x="150" y="240" text-anchor="middle" font-size="12" font-weight="600" fill="var(--accent)">BOOT</text>
@@ -278,8 +280,9 @@
       <li class="active" id="step-boot">
         <div class="mark"><span>1</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
         <h2>Start update mode</h2>
-        <p><b>New board:</b> hold BOOT (right of the USB-C socket, seen from
-           the back) and plug it into your computer. Let go once the cable is in.</p>
+        <p><b>New board:</b> turn it screen down. Of the two buttons beside the
+           USB-C socket, BOOT is the one on the right (the board is labelled). Keep it
+           held down while you plug the cable into your computer, then let go.</p>
         <p><b>Already runs Goldfish:</b> plug it in, tap the version number in
            the top right corner of the home screen, then Restart.</p>
         <p>A drive called <code>RP2350</code> appears on your computer.</p>
@@ -288,6 +291,7 @@
           <ul>
             <li>Use a cable that carries data. Some only charge.</li>
             <li>Unplug and try again: the board only looks at BOOT when it gets power.</li>
+            <li>Pressed the other button? That is RST, which only restarts the board. Unplug and try again with BOOT.</li>
             <li>If the board is in its case and won't start, take it out to reach BOOT.</li>
           </ul>
         </details>
