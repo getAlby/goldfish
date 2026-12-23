@@ -687,6 +687,15 @@ static bool handle_descriptor_text(const QrPayload &p) {
     return true;
 }
 
+// How much of an animated QR has come in: the status and the bar.
+static void ur_progress_show() {
+    char m[32];
+    snprintf(m, sizeof(m), "%d%% received", ur_decoder_percent(&ur_dec));
+    scan_status(m, "Hold steady until it's done", ACCENT);
+    lv_obj_remove_flag(scan_bar, LV_OBJ_FLAG_HIDDEN);
+    lv_bar_set_value(scan_bar, ur_decoder_percent(&ur_dec), LV_ANIM_ON);
+}
+
 // A UR part: a transaction or a multisig descriptor.
 static void handle_ur(QrPayload &p) {
     const uint8_t *payload; size_t plen;
@@ -699,11 +708,7 @@ static void handle_ur(QrPayload &p) {
         if (m != MS_NOT_DESCRIPTOR) descriptor_result(m);
         else scan_status("Nothing to sign or verify", "Show a transaction or an address", AMBER);
     } else if (r == UR_PROGRESS) {
-        char m[32];
-        snprintf(m, sizeof(m), "%d%% received", ur_decoder_percent(&ur_dec));
-        scan_status(m, "Hold steady until it's done", ACCENT);
-        lv_obj_remove_flag(scan_bar, LV_OBJ_FLAG_HIDDEN);
-        lv_bar_set_value(scan_bar, ur_decoder_percent(&ur_dec), LV_ANIM_ON);
+        ur_progress_show();
     } else if (r == UR_WRONG_TYPE) {
         scan_status("Nothing to sign or verify", "Show a transaction or an address", AMBER);
     } else if (r == UR_TOO_BIG && starts_with_ci(p, "ur:crypto-psbt")) {
@@ -769,6 +774,7 @@ static bool cam_err;   // the scan screen is showing platform_camera_error()
 #define SHUTTER 64
 // Scan seed's shutter in place of a status, and the tip over the picture (none: hidden)
 static void shutter_show(const char *tip) {
+    unread_said = false;   // the status it takes the place of
     lv_obj_add_flag(scan_msg, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(scan_sub, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(shutter, LV_OBJ_FLAG_HIDDEN);
@@ -924,6 +930,8 @@ static void unread_clear() {
     if (!unread_said) return;
     unread_said = false;
     if (scan_mode == SCAN_SEED) { shutter_show(nullptr); return; }   // the shutter again, in its place
+    // an animated QR part way in: its progress again
+    if (scan_mode == SCAN_WALLET && !lv_obj_has_flag(scan_bar, LV_OBJ_FLAG_HIDDEN)) { ur_progress_show(); return; }
     lv_label_set_text(scan_msg, scan_prompt);
     lv_obj_set_style_text_color(scan_msg, TEXT, 0);
     lv_label_set_text(scan_sub, "");

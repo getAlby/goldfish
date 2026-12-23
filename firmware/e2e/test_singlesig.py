@@ -219,6 +219,28 @@ def test_scan_qr_says_when_it_sees_a_code_it_cannot_read(dev):
     assert dev.screen == "VERIFY_RESULT", dev.text()
 
 
+def test_unread_code_gives_the_progress_back(dev):
+    """Part way into an animated transaction, the line for a code that isn't
+    read takes the progress's place, and the progress comes back after it."""
+    wallet = linked_wallet(dev)
+    psbt = wallet.create_psbt([wallet.fund(0, 90_000)], [(stranger_address(), 10_000)], fee=500)
+    dev.tap("Scan QR")
+    part = qr_image(next(iter(psbt_parts(psbt))))
+    dev.show(part)
+    dev.wait(600)
+    progress = [t for t in dev.texts() if t.endswith("% received")]
+    assert progress, dev.text()
+    covered = part.copy()
+    w, h = covered.size
+    covered.paste(128, (w * 3 // 10, h * 3 // 10, w * 7 // 10, h * 7 // 10))   # more than its error correction mends
+    dev.show(covered)
+    dev.wait(2100)
+    assert "Can't read this QR yet" in dev.texts() and progress[0] not in dev.texts()
+    dev.show(Image.new("L", part.size, 128))
+    dev.wait(1000)
+    assert progress[0] in dev.texts() and "Hold steady until it's done" in dev.texts()
+
+
 def test_scan_seed_says_when_it_sees_a_code_it_cannot_read(dev):
     """The same on Scan seed, where the line takes the shutter's place and
     the shutter comes back once the code is out of view."""
