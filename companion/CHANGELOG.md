@@ -40,8 +40,8 @@ keeps Dove up to date by itself, and a fix for Mac cameras that didn't open.
 - **Wallet details** open from the fingerprint at the top: the path, the
   first address and the public key, to copy or check against Goldfish. They
   have a **Quantum check** too: it says how much sits on addresses you have
-  already spent from, whose public key is on the chain, with **Move these
-  coins**.
+  already spent from, whose public key is on the chain, with **Move to a
+  fresh address**.
 - **Your own node**: Dove asks it for the encrypted v2 connection first, and
   an RBitcoin node works over its RPC with `bitcoind://host:port?token=HEX`.
 - **Linking the same key again** as an `xpub`, the way Goldfish now shows
