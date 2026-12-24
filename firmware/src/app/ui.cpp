@@ -1736,6 +1736,9 @@ static size_t page_room;
 struct StoredStrip { uint32_t off; uint8_t sw, med; };   // sw 0: the store was full
 static StoredStrip stored[PAGE_MAX_WORDS];
 static size_t store_used;
+#ifdef HALLER_READER
+static int stored_h = WR_H;   // the stored strips' rows: fewer when a page's pictures would not fit at WR_H
+#endif
 static uint8_t *band_buf;   // one band of the sharper picture, band_rows x page_w * CAM_ZOOM
 static int band_rows;
 enum PageStep { PAGE_FIND, PAGE_BANDS, PAGE_READ,
@@ -1805,6 +1808,9 @@ static void page_flow_wipe() {
     page_still = nullptr;
     secure_zero(stored, sizeof(stored));
     store_used = 0;
+#ifdef HALLER_READER
+    stored_h = WR_H;
+#endif
     word_reader_free();
     secure_zero(&page, sizeof(page));
     secure_zero(cands, sizeof(cands));
@@ -2350,6 +2356,14 @@ static void page_store(int piece, int sw) {
 
 static void page_restore(int piece) {
     const StoredStrip &st = stored[piece];
+#ifdef HALLER_READER
+    if (stored_h < WR_H) {   // a smaller picture, halfway down the strip
+        memset(page_strip_buf, st.sw ? st.med : 230, sizeof(page_strip_buf));
+        for (int y = 0; y < stored_h; y++)
+            memcpy(page_strip_buf + (y + (WR_H - stored_h) / 2) * WR_W, page_still + st.off + y * st.sw, st.sw);
+        return;
+    }
+#endif
     for (int y = 0; y < WR_H; y++) {
         memcpy(page_strip_buf + y * WR_W, page_still + st.off + y * st.sw, st.sw);
         memset(page_strip_buf + y * WR_W + st.sw, st.sw ? st.med : 230, WR_W - st.sw);
@@ -2716,24 +2730,41 @@ static bool haller_page_start() {
     return true;
 }
 
-// A word's picture for Check words: cut from the picture into the still's
-// memory (the strips' store), as wide as the word for its height. From the
-// JPEG, its rows are decoded into preview_buf first (free until the list).
-static void haller_store_word(const HallerPicture &pic, const haller_result *r, int k) {
+// The columns of word k's picture when it is h rows high: the word's own shape, at most a strip's width.
+static int haller_word_columns(const haller_result *r, int k, int h) {
     const haller_point *o = r->words[k].outline;
-    float a = hypotf(o[1].x - o[0].x, o[1].y - o[0].y), b = hypotf(o[2].x - o[1].x, o[2].y - o[1].y);
-    int sw = b > 0 ? int(WR_H * a / b + 0.5f) : WR_W;
-    sw = sw < 16 ? 16 : sw > WR_W ? WR_W : sw;
-    memset(page_strip_buf, r->words[k].paper, sizeof(page_strip_buf));
-    if (haller_page_word_image(pic, r, k, page_still + page_room - (size_t)WR_H * sw, sw, WR_H,
-                               {preview_buf, sizeof(preview_buf)}) &&
-        store_used + (size_t)WR_H * sw <= page_room - (size_t)WR_H * sw) {
-        for (int y = 0; y < WR_H; y++) memcpy(page_strip_buf + y * WR_W, page_still + page_room - (size_t)WR_H * sw + y * sw, sw);
-        page_store(k, sw);
-    } else {
-        stored[k] = {0, 0, 0};
+    const float a = hypotf(o[1].x - o[0].x, o[1].y - o[0].y), b = hypotf(o[2].x - o[1].x, o[2].y - o[1].y);
+    const float w = b > 0 ? h * a / b + 0.5f : WR_W;
+    return w < 16 ? 16 : w > WR_W ? WR_W : int(w);
+}
+
+// The words' pictures for Check words, each cut from the page's picture straight into its place in the still's memory
+// (the strips' store). Their height is the page's largest, up to WR_H rows, at which all of them fit: every word has its
+// own picture, whole. From the JPEG, a word's rows are decoded first, into the heap block that the reading gave back: 144
+// rows of 480 (preview_buf, if it is gone, holds 80, and the word of a page read close or tilted can span more).
+static void haller_store_words(const HallerPicture &pic, const haller_result *r) {
+    const auto bytes = [&](int h) {
+        size_t n = 0;
+        for (int k = 0; k < r->count; k++) n += (size_t)h * haller_word_columns(r, k, h);
+        return n;
+    };
+    stored_h = WR_H;
+    while (stored_h > 1 && bytes(stored_h) > page_room) stored_h--;
+    store_used = 0;
+    uint8_t *heap = (uint8_t *)malloc(HALLER_SCRATCH_BYTES);
+    const HallerBlock work = heap ? HallerBlock{heap, HALLER_SCRATCH_BYTES} : HallerBlock{preview_buf, sizeof(preview_buf)};
+    for (int k = 0; k < r->count; k++) {
+        const int sw = haller_word_columns(r, k, stored_h);
+        const size_t n = (size_t)stored_h * sw;
+        if (store_used + n > page_room ||
+            !haller_page_word_image(pic, r, k, page_still + store_used, sw, stored_h, work)) {
+            stored[k] = {0, 0, 0};   // the word's screen says that there is no picture
+            continue;
+        }
+        stored[k] = {uint32_t(store_used), uint8_t(sw), r->words[k].paper};
+        store_used += n;
     }
-    secure_zero(page_strip_buf, sizeof(page_strip_buf));
+    free(heap);   // haller_page_word_image wiped it
 }
 
 static void haller_fail(const char *msg, const char *sub) {
@@ -2817,11 +2848,11 @@ static void haller_page_tick() {
         for (int k = 0; k < r->count; k++) {
             const haller_word &w = r->words[k];
             hl_words[k] = int16_t(w.word);
-            haller_store_word(pic, r, k);
             // every word goes on the list; a doubtful one is shown amber, to compare first
             slots[nslots++] = {int16_t(w.word), int16_t(k), false};
             if (w.doubtful) hl_doubtful |= 1u << k;
         }
+        haller_store_words(pic, r);
         secure_zero(word_idx, sizeof(word_idx));
         word_n = 0;
     } else if (err == HALLER_ERR_MEMORY) {
@@ -3354,9 +3385,16 @@ static void build_page_word() {
         lv_obj_t *frame = card(scr, CW, WR_H + 16);
         lv_obj_set_style_pad_all(frame, 8, 0);
         lv_obj_align(frame, LV_ALIGN_TOP_MID, 0, y);
+#ifdef HALLER_READER
+        if (!stored[sl.piece].sw) lv_obj_center(text(frame, "No picture: look at your backup", &inter_13, AMBER));
+        else {
+#endif
         lv_obj_t *img = lv_image_create(frame);
         lv_image_set_src(img, page_strip_src());
         lv_obj_center(img);
+#ifdef HALLER_READER
+        }
+#endif
         y += WR_H + 28;
     } else {
         lv_obj_align(text(scr, "Typed", &inter_13, TEXT_3), LV_ALIGN_TOP_MID, 0, y + 12);

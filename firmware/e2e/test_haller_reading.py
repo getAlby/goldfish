@@ -380,6 +380,64 @@ def test_larger_cache_changes_only_the_work(tmp_path, monkeypatch, capfd):
               % (preview[1], loan[1], preview[2], loan[2], preview[3], loan[3], loan[4]))
 
 
+# 24 long words in capitals (the last one fits the checksum): more columns of word pictures than the store holds at full size
+WIDE_SEED = ("abstract announce bachelor category congress cupboard decorate dinosaur disorder electric "
+             "envelope exercise festival hospital indicate interest marriage midnight multiply ordinary "
+             "position priority question sentence").split()
+
+
+STRIP = (24, 64, 216, 96)   # where a word's screen shows its picture
+
+
+def shape(img):
+    """The ink of a picture of a dark word on light paper, cut to its edges, at a fixed size, zero mean, norm 1."""
+    img = img.convert("L")
+    dark, light = img.getextrema()
+    if light - dark < 60:
+        return None
+    box = img.point(lambda v: 255 if v < (dark + light) / 2 else 0).getbbox()
+    v = img.crop(box).resize((96, 16), Image.BILINEAR).tobytes()
+    mean = sum(v) / len(v)
+    norm = sum((x - mean) ** 2 for x in v) ** 0.5
+    return [(x - mean) / norm for x in v]
+
+
+def test_each_word_shows_its_own_picture(hdev, tmp_path):
+    """Check words shows each word its own picture, whole, on a page whose pictures would not all fit at full size."""
+    font, page = ImageFont.load_default(58), Image.new("L", (1280, 960), 225)
+    draw, drawn = ImageDraw.Draw(page), []
+    for i, word in enumerate(WIDE_SEED):
+        x, y = 40 + 630 * (i // 12), 30 + 76 * (i % 12)
+        draw.text((x, y), "%d." % (i + 1), fill=25, font=font)
+        draw.text((x + 110, y), word.upper(), fill=25, font=font)
+        alone = Image.new("L", (640, 100), 225)
+        ImageDraw.Draw(alone).text((20, 10), word.upper(), fill=25, font=font)
+        drawn.append(shape(alone))
+    page.save(tmp_path / "page.png")
+    read_page(hdev, tmp_path / "page.png")
+    assert hdev.screen == "PAGE_REVIEW", hdev.text()
+    wrong = []
+    for i, word in enumerate(WIDE_SEED):
+        for _ in range(12):
+            if any(w.text == word and w.on and w.y2 < 250 for w in hdev.widgets()):
+                break
+            hdev.cmd("drag 120 200 120 130")
+            hdev.wait(300)
+        hdev.tap(word)
+        hdev.wait_for(lambda: hdev.screen == "PAGE_WORD", what="word %d to open" % (i + 1))
+        hdev.wait(300)
+        assert "Word %d of 24" % (i + 1) in hdev.text(), hdev.text()
+        shown = shape(hdev.screenshot("word.ppm").crop(STRIP))
+        like = [sum(a * b for a, b in zip(shown, d)) for d in drawn] if shown else [0] * 24
+        best = like.index(max(like))
+        if best != i or like[i] < 0.75:
+            wrong.append("%d %s: %s" % (i + 1, word, "%.2f, most like %s" % (like[i], WIDE_SEED[best]) if shown else "no picture"))
+        hdev.back()
+        hdev.wait_for(lambda: hdev.screen == "PAGE_REVIEW", what="the list to come back")
+        hdev.wait(300)
+    assert not wrong, "\n".join(wrong)
+
+
 @pytest.mark.parametrize("hdev", [WHOLE], indirect=True)
 def test_code_one_letter_wrong_keeps_the_check(hdev, tmp_path):
     read_page(hdev, page_with(tmp_path, OTHER_CODE, FINGERPRINT))

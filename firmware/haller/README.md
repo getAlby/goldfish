@@ -81,7 +81,10 @@ as `haller/selftest/expected.txt`; the full reading of this firmware has not. Wh
   Haller, the list has no green and no "valid seed" for it. It says "Verified" only when the fingerprint written on
   the page matches the words, and only while the list is still the words read; you still check each word. The check
   is optional only when the Word Check Code written on the page matches too. In every other case the list asks to
-  check each word. The ticks beside the words are green only when the check is optional. You confirm the list in all
+  check each word. The ticks beside the words are green only when the check is optional. A word's
+  screen shows its own picture, whole: the pictures of a page share the camera frame, all at one height, 32 rows or
+  the largest at which they fit (24 rows at the least on my test pages). A word that spans more than 144 rows of the
+  page's picture is still cut. You confirm the list in all
   cases. When Haller reads
   no seed, or a page needs more memory than the device has, the screen says why and offers to type the words. The
   readings in the simulator are the same, bit for bit, as those of the engine built for a computer on the same
@@ -162,7 +165,7 @@ Goldfish with Haller reading the page:
 ```bash
 pio run -e sim_haller && .pio/build/sim_haller/program     # the simulator (needs libx11-dev)
 uv run --with-requirements e2e/requirements.txt pytest e2e/test_haller_reading.py
-# the "Verified" test and screenshot use a synthetic page of the Haller regression cases (seedsigner-haller):
+# one more "Verified" test and its screenshot use a synthetic page of the Haller regression cases (seedsigner-haller):
 HALLER_REGRESSION_DIR=.../tests/handwriting_regression uv run --with-requirements e2e/requirements.txt pytest e2e/test_haller_reading.py
 SIM_SHOTS=DIR .pio/build/sim_haller/program              # screenshots of the reading (PPM) into DIR
 pio run -e rp2350_haller                                    # the board firmware: builds, not usable yet (above)
