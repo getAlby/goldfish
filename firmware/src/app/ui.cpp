@@ -2565,6 +2565,7 @@ static haller_line hl_fp;
 static char hl_fp_text[9];
 static int hl_count;
 static int16_t hl_words[HALLER_MAX_WORDS];   // the words read, for "Verified" while the list is unchanged
+static bool hl_code_ok;        // the Word Check Code written on the page is the words' own too: review optional
 static uint32_t hl_doubtful;   // bit k: Haller was not sure of word k (shown amber until changed)
 static lv_obj_t *hl_bar, *hl_stage, *hl_detail;
 // The picture the reading takes: the camera's JPEG re-encoded as a gray JPEG
@@ -2591,6 +2592,7 @@ static void haller_flow_wipe() {
     hl_status = HALLER_NOT_FOUND;
     hl_fp = HALLER_LINE_ABSENT;
     hl_count = 0;
+    hl_code_ok = false;
     hl_doubtful = 0;
     secure_zero(hl_fp_text, sizeof(hl_fp_text));
     secure_zero(hl_words, sizeof(hl_words));
@@ -2603,14 +2605,18 @@ static bool haller_doubtful(int i) {
            ((hl_doubtful >> slots[i].piece) & 1) && slots[i].word == hl_words[slots[i].piece];
 }
 
-// Verified: the fingerprint written on the page is the words' own, and the
-// list is still exactly the words read.
-static bool haller_verified() {
-    if (!hl_active || hl_status != HALLER_VERIFIED || nslots != hl_count) return false;
+// The list is still exactly the words read: what the reading compared with the
+// page still holds.
+static bool haller_unchanged() {
+    if (!hl_active || nslots != hl_count) return false;
     for (int i = 0; i < nslots; i++)
         if (slots[i].word != hl_words[i]) return false;
     return true;
 }
+
+// Verified: the fingerprint written on the page is the words' own. The checksum
+// alone never is: any 12 words pass it one time in 16.
+static bool haller_verified() { return hl_status == HALLER_VERIFIED && haller_unchanged(); }
 
 static const char *haller_stage_text(haller_stage s) {
     switch (s) {
@@ -2803,6 +2809,7 @@ static void haller_page_tick() {
     if (err == HALLER_OK && r->status != HALLER_NOT_FOUND && (r->count == 12 || r->count == 24)) {
         hl_status = r->status;
         hl_fp = r->fingerprint;
+        hl_code_ok = r->review_optional;   // the fingerprint and the Word Check Code both match
         memcpy(hl_fp_text, r->fingerprint_text, sizeof(hl_fp_text));
         hl_count = r->count;
         new_words = r->count;
@@ -3118,6 +3125,10 @@ static void page_row_draw_cb(lv_event_t *e) {
     d.align = LV_TEXT_ALIGN_RIGHT;
     d.text = sl.word < 0 ? ICON_WARNING : sl.typed || sl.piece < 0 ? ICON_KEYBOARD : ICON_CHECK;
     d.color = sl.word < 0 ? AMBER : sl.typed || sl.piece < 0 ? TEXT_3 : GREEN;
+#ifdef HALLER_READER
+    // a word read is not a word checked: green only when the check is optional
+    if (lv_color_eq(d.color, GREEN) && !(haller_verified() && hl_code_ok)) d.color = TEXT_3;
+#endif
     lv_area_t ia = {a.x2 - 40, a.y1 + 11, a.x2 - CARD_PX, a.y2};
     lv_draw_label(layer, &d, &ia);
 }
@@ -3188,6 +3199,16 @@ static void build_page_review() {
         snprintf(action, sizeof(action), "Matches my backup");
         act = page_confirm_cb;
         sc = GREEN;
+#ifdef HALLER_READER
+        // the checksum alone says nothing about the backup: no green and no
+        // "valid seed" without the fingerprint written on the page
+        if (haller_verified()) {
+            snprintf(status, sizeof(status), ICON_CHECK "  Verified: %s", hl_fp_text);
+        } else {
+            snprintf(status, sizeof(status), typed ? "%d words" : "All %d read", nslots);
+            sc = TEXT_2;
+        }
+#endif
     }
     // the status in a tinted pill as wide as the list, centred over it
     lv_obj_t *pill = lv_obj_create(scr);
@@ -3200,25 +3221,23 @@ static void build_page_review() {
     lv_obj_center(text(pill, status, &inter_15, sc));
     lv_obj_align(pill, LV_ALIGN_TOP_MID, 0, BAR);
 #ifdef HALLER_READER
-    int list_y = BAR + 38;
-    if (hl_active) {   // what the page itself says about these words
-        char line[64];
-        lv_color_t lc = TEXT_2;
-        if (haller_verified()) {
-            snprintf(line, sizeof(line), ICON_CHECK "  Verified: fingerprint %s", hl_fp_text);
-            lc = GREEN;
-        } else if (hl_fp == HALLER_LINE_MISMATCH && nslots == hl_count) {
-            snprintf(line, sizeof(line), "Fingerprint doesn't match: check each word");
-            lc = AMBER;
-        } else {
-            snprintf(line, sizeof(line), "Not verified: check each word");
-        }
-        lv_obj_t *l = text(scr, line, &inter_13, lc, LV_TEXT_ALIGN_CENTER);
-        lv_obj_set_width(l, CW);
-        lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
-        lv_obj_align(l, LV_ALIGN_TOP_MID, 0, BAR + 34);
-        list_y += 20;
+    // under the status: whether the words still need checking one by one
+    const char *line = "Not verified: check each word";
+    lv_color_t lc = TEXT_2;
+    if (haller_verified() && hl_code_ok) {
+        line = "Word Check OK: review optional";
+        lc = GREEN;
+    } else if (haller_verified()) {
+        line = "Still check each word";
+    } else if (hl_fp == HALLER_LINE_MISMATCH && haller_unchanged()) {
+        line = "Fingerprint differs: check all";
+        lc = AMBER;
     }
+    lv_obj_t *l = text(scr, line, &inter_13, lc, LV_TEXT_ALIGN_CENTER);
+    lv_obj_set_width(l, CW);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_align(l, LV_ALIGN_TOP_MID, 0, BAR + 34);
+    int list_y = BAR + 58;
 #endif
 
     // the words in a card, like the menus: rows with a rule between them

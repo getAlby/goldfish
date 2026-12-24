@@ -2,7 +2,10 @@
 built with it (env sim_haller). Scan seed takes the still as usual; Haller
 then reads the whole page from that one picture, in memory the signer lends
 it, and its words go to the same Check words list as the word reader's. The
-user checks every word; Haller never skips that. When Haller reads no seed,
+screen says "Verified" only when the fingerprint written on the page is the
+words' own, and that the check is optional only when the Word Check Code
+written there is too; the checksum alone gives no green, and the ticks beside
+the words are green only when the check is optional. When Haller reads no seed,
 or the page needs more memory than the device has, the screen says so and
 offers to type the words.
 
@@ -25,7 +28,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 import device
 from device import FIRMWARE, Device
@@ -67,6 +70,39 @@ def read_page(dev, page):
     dev.wait(200)   # past the fade-in
 
 
+GREEN = [int(c, 16) for c in re.search(r"\bGREEN = LV_COLOR_MAKE\((0x\w+), (0x\w+), (0x\w+)\)",
+                                      (FIRMWARE / "src/app/theme.cpp").read_text()).groups()]
+
+
+def shows_green(dev):
+    """Any pixel of the theme's green, as the 16-bit screen renders it."""
+    want = tuple(c >> s for c, s in zip(GREEN, (3, 2, 3)))
+    img = dev.screenshot().convert("RGB")
+    return any(tuple(c >> s for c, s in zip(px, (3, 2, 3))) == want for _, px in img.getcolors(1 << 16))
+
+
+def assert_not_verified(dev):
+    text = dev.text()
+    assert "valid seed" not in text and "Verified:" not in text and "optional" not in text, text
+    assert "{CHECK}  " not in text and not shows_green(dev), text
+
+
+def ticks(dev):
+    """The colour of the tick at the right of each word row in view: True if green."""
+    want = tuple(c >> s for c, s in zip(GREEN, (3, 2, 3)))
+    img = dev.screenshot().convert("RGB")
+    out = []
+    for w in dev.widgets():
+        if w.kind != "label" or w.text not in DEMO_SEED + ["hard"] or not w.on or w.y2 > 256:
+            continue   # not a word row, or one cut off by the bottom button
+        box = img.crop((w.x2 - 40, w.y1 + 6, w.x2 - 10, w.y2 - 6))
+        colors = [px for _, px in box.getcolors(1 << 16)]
+        assert len(colors) > 1, "no mark beside %s:\n%s" % (w.text, dev.text())
+        out.append(any(tuple(c >> s for c, s in zip(px, (3, 2, 3))) == want for px in colors))
+    assert len(out) >= 3, dev.text()
+    return out
+
+
 def test_demo_card_is_read_whole_and_checked(hdev):
     """The landing page's card: all 12 words from one picture, no "Words
     found" step. Its fingerprint is written one digit per box, which Haller
@@ -77,6 +113,7 @@ def test_demo_card_is_read_whole_and_checked(hdev):
     text = hdev.text()
     assert "All 12 read" in text, text
     assert "Not verified: check each word" in text, text
+    assert_not_verified(hdev)   # the checksum passes: that alone is no green
     assert [w for w in DEMO_SEED[:4] if w in hdev.texts()] == DEMO_SEED[:4], text
     hdev.tap("Matches my backup")
     hdev.wait_for(lambda: hdev.screen == "WALLET", what="the seed to load")
@@ -106,8 +143,9 @@ def test_24_word_page_one_word_to_fix(hdev):
     hdev.tap("Change")
     type_words(hdev, "vendor")
     hdev.wait_for(lambda: hdev.screen == "PAGE_REVIEW", what="the list to come back")
-    assert "valid seed" in hdev.text(), hdev.text()
+    assert "24 words" in hdev.text(), hdev.text()
     assert "Not verified" in hdev.text(), hdev.text()
+    assert_not_verified(hdev)
     hdev.tap("Matches my backup")
     hdev.wait_for(lambda: hdev.screen == "WALLET", what="the seed to load")
 
@@ -143,6 +181,125 @@ def test_no_seed_offers_typing(hdev, tmp_path):
     hdev.wait_for(lambda: hdev.screen == "SCAN_SEED", what="the camera again")
 
 
+# A clean page of DEMO_SEED drawn for the test, with lines under the words: the
+# seed's own fingerprint and Word Check Code, and others that aren't.
+FINGERPRINT, OTHER_FINGERPRINT = "963EE9D9", "9B03D1A6"
+CODE, OTHER_CODE = "THM HZQ", "THM HZR"
+
+
+def page_with(tmp_path, *lines):
+    page = Image.new("L", (1280, 960), 225)
+    draw = ImageDraw.Draw(page)
+    font = ImageFont.load_default(68)
+    for i, word in enumerate(DEMO_SEED):
+        draw.text((110 + 600 * (i // 6), 90 + 105 * (i % 6)), "%d. %s" % (i + 1, word.upper()), fill=25, font=font)
+    for i, line in enumerate(lines):
+        draw.text((330, 740 + 110 * i), line, fill=25, font=font)
+    path = tmp_path / "page.png"
+    page.save(path)
+    return path
+
+
+def change_first_word(dev, to="hard", shown="happy"):
+    dev.tap(shown)
+    dev.wait_for(lambda: dev.screen == "PAGE_WORD", what="word 1 to open")
+    dev.tap("Change")
+    type_words(dev, to)
+    dev.wait_for(lambda: dev.screen == "PAGE_REVIEW", what="the list to come back")
+
+
+@pytest.mark.parametrize("hdev", [WHOLE], indirect=True)
+def test_matching_fingerprint_verifies_and_still_asks_to_check(hdev, tmp_path):
+    read_page(hdev, page_with(tmp_path, FINGERPRINT))
+    assert hdev.screen == "PAGE_REVIEW", hdev.text()
+    text = hdev.text()
+    assert "Verified: " + FINGERPRINT.lower() in text, text
+    assert "Still check each word" in text and "optional" not in text, text
+    assert shows_green(hdev)   # the status
+    assert not any(ticks(hdev)), "green ticks while each word is still to be checked"
+    change_first_word(hdev)
+    assert "Not verified: check each word" in hdev.text() or "Invalid checksum" in hdev.text(), hdev.text()
+    assert_not_verified(hdev)
+
+
+@pytest.mark.parametrize("hdev", [WHOLE], indirect=True)
+def test_other_fingerprint_is_not_verified(hdev, tmp_path):
+    read_page(hdev, page_with(tmp_path, OTHER_FINGERPRINT))
+    assert hdev.screen == "PAGE_REVIEW", hdev.text()
+    assert_not_verified(hdev)
+    assert "Fingerprint differs: check all" in hdev.text(), hdev.text()
+
+
+@pytest.mark.parametrize("hdev", [WHOLE], indirect=True)
+def test_matching_code_makes_the_check_optional(hdev, tmp_path):
+    read_page(hdev, page_with(tmp_path, CODE, FINGERPRINT))
+    assert hdev.screen == "PAGE_REVIEW", hdev.text()
+    assert "Word Check OK: review optional" in hdev.text(), hdev.text()
+    assert "Verified: " in hdev.text(), hdev.text()
+    assert all(ticks(hdev)), "the check is optional: green ticks"
+    change_first_word(hdev)
+    assert_not_verified(hdev)
+
+
+@pytest.mark.parametrize("hdev", [WHOLE], indirect=True)
+def test_code_without_fingerprint_is_not_verified(hdev, tmp_path):
+    read_page(hdev, page_with(tmp_path, CODE))
+    assert hdev.screen == "PAGE_REVIEW", hdev.text()
+    assert_not_verified(hdev)
+
+
+@pytest.mark.parametrize("hdev", [WHOLE], indirect=True)
+@pytest.mark.parametrize("code", [False, True], ids=["fingerprint", "word_check"])
+def test_word_put_back_is_verified_again(hdev, tmp_path, code):
+    """"Verified" is about the list as it stands: the fingerprint of the page
+    is that of these words again once the changed word is put back."""
+    read_page(hdev, page_with(tmp_path, *([CODE] if code else []), FINGERPRINT))
+    change_first_word(hdev)
+    assert_not_verified(hdev)
+    change_first_word(hdev, to="happy", shown="hard")
+    text = hdev.text()
+    assert "Verified: " + FINGERPRINT.lower() in text, text
+    assert ("Word Check OK: review optional" if code else "Still check each word") in text, text
+    marks = ticks(hdev)
+    assert not marks[0], "a typed word has no green tick"
+    assert all(marks[1:]) if code else not any(marks), marks
+
+
+@pytest.mark.parametrize("hdev", [{"SIM_HALLER_PICTURE": "none"}], indirect=True)
+def test_own_word_reader_gets_no_green(hdev):
+    """A build with Haller where the platform has no picture for it: the
+    signer's own word reader reads, and the list vouches for nothing."""
+    hdev.tap("Scan")
+    hdev.show_page(SAMPLES / "handwritten_page_demo.png")
+    hdev.wait_for(lambda: hdev.screen == "PAGE_FOUND", ms=8000, what="the words to be found")
+    hdev.wait(200)
+    hdev.tap("Read")
+    hdev.wait_for(lambda: hdev.screen == "PAGE_REVIEW", ms=30000, what="the words to be read")
+    hdev.wait(200)
+    text = hdev.text()
+    assert "All 12 read" in text and "Not verified: check each word" in text, text
+    assert_not_verified(hdev)
+    assert not any(ticks(hdev))
+
+
+@pytest.mark.parametrize("hdev", [WHOLE], indirect=True)
+def test_next_page_keeps_nothing_of_a_verified_one(hdev, tmp_path):
+    (tmp_path / "first").mkdir()
+    (tmp_path / "second").mkdir()
+    read_page(hdev, page_with(tmp_path / "first", CODE, FINGERPRINT))
+    assert "Word Check OK: review optional" in hdev.text(), hdev.text()
+    hdev.back()
+    hdev.wait_for(lambda: hdev.screen == "ENTER_WORDS", what="the keyboard")
+    hdev.wait(200)
+    hdev.back()
+    hdev.wait(200)
+    read_page(hdev, page_with(tmp_path / "second"))
+    assert hdev.screen == "PAGE_REVIEW", hdev.text()
+    assert "Not verified: check each word" in hdev.text(), hdev.text()
+    assert_not_verified(hdev)
+    assert not any(ticks(hdev))
+
+
 REGRESSION = os.environ.get("HALLER_REGRESSION_DIR")
 
 
@@ -155,7 +312,7 @@ def test_fingerprint_on_the_page_verifies(hdev):
     takes "Verified" away."""
     read_page(hdev, Path(REGRESSION) / "images" / "s-fingerprint-after-last-word.jpg")
     assert hdev.screen == "PAGE_REVIEW", hdev.text()
-    assert "Verified: fingerprint" in hdev.text(), hdev.text()
+    assert "Verified: " in hdev.text(), hdev.text()
     assert "Matches my backup" in hdev.texts(), hdev.text()
     first = next(t for t in hdev.texts() if t in ("gas",))
     hdev.tap(first)
@@ -221,3 +378,11 @@ def test_larger_cache_changes_only_the_work(tmp_path, monkeypatch, capfd):
     with capfd.disabled():
         print("cache bytes %d -> %d, reader runs %d -> %d, columns %d -> %d (JPEG %d B)"
               % (preview[1], loan[1], preview[2], loan[2], preview[3], loan[3], loan[4]))
+
+
+@pytest.mark.parametrize("hdev", [WHOLE], indirect=True)
+def test_code_one_letter_wrong_keeps_the_check(hdev, tmp_path):
+    read_page(hdev, page_with(tmp_path, OTHER_CODE, FINGERPRINT))
+    assert hdev.screen == "PAGE_REVIEW", hdev.text()
+    assert "Verified: " in hdev.text(), hdev.text()
+    assert "Still check each word" in hdev.text() and "optional" not in hdev.text(), hdev.text()

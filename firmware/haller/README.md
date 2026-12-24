@@ -76,9 +76,12 @@ Not yet run on a real board. Where each statement comes from:
 - **Reading a page in the simulator**: with `sim_haller`, Scan seed takes the picture as usual (the simulator encodes
   it as a color JPEG, as the board's camera will, of quality `SIM_CAMERA_QUALITY` (95), and the app re-encodes it;
   `SIM_HALLER_PICTURE=whole` gives the raw picture instead), Haller reads the whole page from it, then the words go to the same Check words list as with the Goldfish word reader. Words Haller
-  is not sure of are shown in amber. The list says "Verified" only when the fingerprint written on the page matches
-  the words, and only while the list is still the words read; otherwise it says "Not verified: check each word".
-  In every case you compare the words with your backup and confirm them: Haller never skips that. When Haller reads
+  is not sure of are shown in amber. The BIP39 checksum picks the words but vouches for nothing: in a build with
+  Haller, the list has no green and no "valid seed" for it. It says "Verified" only when the fingerprint written on
+  the page matches the words, and only while the list is still the words read; you still check each word. The check
+  is optional only when the Word Check Code written on the page matches too. In every other case the list asks to
+  check each word. The ticks beside the words are green only when the check is optional. You confirm the list in all
+  cases. When Haller reads
   no seed, or a page needs more memory than the device has, the screen says why and offers to type the words. The
   readings in the simulator are the same, bit for bit, as those of the engine built for a computer on the same
   picture. A JPEG is not the raw picture, so a page can read differently from it: on the regression page with a

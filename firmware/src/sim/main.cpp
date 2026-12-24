@@ -273,7 +273,7 @@ bool platform_camera_band(int y0, int rows, uint8_t *buf) {
 // re-encodes it as the gray JPEG the reading takes (SIM_HALLER_QUALITY: that JPEG's quality instead of the app's).
 // SIM_HALLER_PICTURE picks another picture: "whole" the sharper picture itself (no JPEG), "decoded" the same gray JPEG
 // (quality 90 or SIM_HALLER_QUALITY) decoded whole: the same pixels as the JPEG's rows, so the readings of "decoded"
-// and of the JPEG must be the same, bit for bit.
+// and of the JPEG must be the same, bit for bit; "none" no picture at all, so the signer's own word reader reads.
 static uint8_t *decoded;
 static uint8_t camera_frame[86400];   // the board camera's frame buffer (240x180x2), where its JPEG would be
 
@@ -303,7 +303,7 @@ const uint8_t *platform_camera_jpeg(size_t *size) {
 
 // The whole sharper picture: the simulator keeps it beside the still (the board can't).
 const uint8_t *platform_camera_picture(int *width, int *height) {
-    if (!zoomed) return nullptr;
+    if (!zoomed || !strcmp(picture_mode(), "none")) return nullptr;
     *width = still_w * CAM_ZOOM;
     *height = still_h * CAM_ZOOM;
     if (!strcmp(picture_mode(), "decoded")) {
