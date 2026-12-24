@@ -2743,8 +2743,7 @@ static void haller_fail(const char *msg, const char *sub) {
     ui_goto(UI_PAGE_FOUND);
 }
 
-// The reading, in one tick: it holds the screen (about 11 to 15 s on the board,
-// estimated), the bar drawn by its progress.
+// The reading, in one tick: it holds the screen, the bar drawn by its progress.
 static void haller_page_tick() {
     lv_timer_delete(page_timer);
     page_timer = nullptr;

@@ -14,7 +14,8 @@ draft pull request; nothing is merged.
 
 ## Status
 
-Not yet run on a real board. Where each statement comes from:
+On a real board only the networks have run so far, in the self test (`haller/selftest/`), with the same output hashes
+as `haller/selftest/expected.txt`; the full reading of this firmware has not. Where each statement comes from:
 
 - **Same bits on the computer and on a Cortex-M33** (tested here, `haller/selftest/`): the 8-bit detector and
   reader give the same output bits on a computer and on an emulated Cortex-M33 (QEMU, machine `mps2-an505`, with the
@@ -25,11 +26,11 @@ Not yet run on a real board. Where each statement comes from:
 - **Accuracy** (measured on my test sets with the desktop build of the same engine; these results are not
   published yet): the memory-saving options give the same readings, page for page, as the engine without them. The
   8-bit networks and the board's smaller picture keep the number of seeds read exactly within about 1 % of the full
-  engine, and no wrong seed was ever marked "Verified" (Verified: the words agree with the fingerprint or the Word
-  Check Code written on the page). The evaluation of the full Haller-2 engine is published with the
+  engine, and no wrong seed was ever marked "Verified" (Verified: the words agree with the fingerprint
+  written on the page). The evaluation of the full Haller-2 engine is published with the
   [haller-2 release](https://github.com/haller-project/haller/releases/tag/haller-2) (`EVALUATION.md`).
-- **Time to read a page**: an estimate from the emulator (instruction counts and the cycle costs of the
-  Cortex-M33): about 11 to 15 s for a 24-word page on both cores at 150 MHz. Not measured on the board.
+- **Time to read a page**: not measured for this version. My earlier estimate from the emulator (11 to 15 s for a
+  24-word page) was too low.
 - **Memory** (measured with the engine's memory counters on my test sets, and in the simulator): Haller needs no
   memory of its own. During a reading it borrows three blocks that Goldfish does not use at that time, and wipes them
   before it gives them back:
