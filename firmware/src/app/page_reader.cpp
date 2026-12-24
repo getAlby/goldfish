@@ -912,6 +912,153 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
 
         // per column, for the heading and the gaps below
         static float steps[PAGE_MAX_WORDS], hts[PAGE_MAX_WORDS], u0s[PAGE_MAX_WORDS];   // not on the stack
+        static PageWord out[PAGE_MAX_WORDS];   // a list being rebuilt (one word per row, gaps)
+
+        // One word per row: a blurry still can break a word into a top and a
+        // bottom piece (closer than 0.6 of a row: joined, while the page has
+        // more pieces than a seed's 12 or 24 words and the column isn't
+        // shorter than another), or run two rows into one piece (two rows
+        // tall: cut at its middle, while the page has fewer pieces than that
+        // and the column is shorter than another). Either would move every
+        // later word in its column by one slot. The row spacing and height
+        // are the page's: its columns share their lines.
+        {
+            int cn = 0, sn = 0;
+            for (int i = 0; i < page->n; i++) {
+                const PageWord &q = page->words[i];
+                if (q.unsure || q.apart) continue;
+                hts[cn++] = q.v1 - q.v0;
+                if (i > 0 && page->words[i - 1].column == q.column && !page->words[i - 1].unsure && !page->words[i - 1].apart) {
+                    float d = (q.v0 + q.v1) / 2 - (page->words[i - 1].v0 + page->words[i - 1].v1) / 2;
+                    steps[sn++] = d;
+                }
+            }
+            if (cn >= 6 && sn >= 4) {
+                qsort(hts, cn, sizeof(float), cmp_float);
+                qsort(steps, sn, sizeof(float), cmp_float);
+                float ht = hts[cn / 2], step = steps[sn / 2];
+                if (step > 1.2f * ht) {
+                    // pieces per column (the first 16; a page has a few)
+                    int cnt[16] = {0};
+                    for (int i = 0; i < page->n; i++)
+                        if (!page->words[i].apart && page->words[i].column < 16) cnt[page->words[i].column]++;
+                    auto other_most = [&](int c) {   // the most pieces in another column
+                        int m = 0;
+                        for (int k = 0; k < 16; k++)
+                            if (k != c && cnt[k] > m) m = cnt[k];
+                        return m;
+                    };
+                    // a seed has 12 or 24 words: join only while there are more
+                    // pieces than that, cut only while there are fewer
+                    int total = 0;
+                    for (int k = 0; k < 16; k++) total += cnt[k];
+                    const int want = total > 16 ? 24 : 12;
+                    int n2 = 0;
+                    for (int i = 0; i < page->n && n2 < PAGE_MAX_WORDS; i++) {
+                        const PageWord &q = page->words[i];
+                        bool listed = !q.apart && !q.guessed && q.column < 16;
+                        if (n2 > 0 && listed) {
+                            PageWord &a = out[n2 - 1];
+                            float da = (q.v0 + q.v1) / 2 - (a.v0 + a.v1) / 2;
+                            float ov = fminf(a.u1, q.u1) - fmaxf(a.u0, q.u0);
+                            if (a.column == q.column && !a.apart && !a.guessed && total > want && cnt[q.column] >= other_most(q.column) &&
+                                da < 0.6f * step && ov > 0.5f * fminf(a.u1 - a.u0, q.u1 - q.u0)) {
+                                a.u0 = fminf(a.u0, q.u0); a.u1 = fmaxf(a.u1, q.u1); a.u_text = fminf(a.u_text, q.u_text);
+                                a.v0 = fminf(a.v0, q.v0); a.v1 = fmaxf(a.v1, q.v1);
+                                a.unsure = a.unsure && q.unsure; a.edge = a.edge && q.edge;
+                                cnt[q.column]--;
+                                total--;
+                                continue;
+                            }
+                        }
+                        float h = q.v1 - q.v0;
+                        if (listed && total < want && cnt[q.column] < other_most(q.column) && h > fmaxf(1.7f * ht, step + 0.3f * ht) &&
+                            h < 2 * step + 0.5f * ht && n2 + 2 <= PAGE_MAX_WORDS) {
+                            float mid = (q.v0 + q.v1) / 2;
+                            out[n2] = q; out[n2++].v1 = mid;
+                            out[n2] = q; out[n2++].v0 = mid;
+                            cnt[q.column]++;
+                            total++;
+                            continue;
+                        }
+                        out[n2++] = q;
+                    }
+                    memcpy(page->words, out, sizeof(PageWord) * n2);
+                    page->n = n2;
+
+                    // A box far taller than a row that reaches into a second
+                    // row of another column (grain or
+                    // a neighbour's letters taken in, on a dark noisy still)
+                    // cut to the row of a normal box beside it in another
+                    // column: the strip would show the word small, with other
+                    // rows' ink.
+                    for (int i = 0; i < page->n; i++) {
+                        PageWord &q = page->words[i];
+                        if (q.apart || q.guessed || q.v1 - q.v0 <= 1.5f * ht) continue;
+                        int best = -1, rows_in = 0;
+                        float best_ov = 0;
+                        for (int j = 0; j < page->n; j++) {
+                            const PageWord &r = page->words[j];
+                            if (r.column == q.column || r.apart || r.guessed || r.v1 - r.v0 > 1.3f * ht) continue;
+                            float ov = fminf(q.v1, r.v1) - fmaxf(q.v0, r.v0);
+                            rows_in += ov > 0.3f * ht;
+                            if (ov > best_ov) { best_ov = ov; best = j; }
+                        }
+                        if (best < 0 || best_ov < 0.5f * (page->words[best].v1 - page->words[best].v0)) continue;
+                        // a tail ("g", "y") is tall too, but stays in its row
+                        if (rows_in < 2) continue;
+                        const PageWord &r = page->words[best];
+                        float vc = (r.v0 + r.v1) / 2, half = 0.65f * fmaxf(ht, r.v1 - r.v0);
+                        q.v0 = fmaxf(q.v0, vc - half);
+                        q.v1 = fminf(q.v1, vc + half);
+                    }
+
+                    // A row over a column's list, more than a row higher than the
+                    // first row of a shorter column next to it of at least 4
+                    // words and off its row spacing (a card's fingerprint
+                    // written in boxes, a title over one column): not a word of
+                    // the list. Set apart, after the columns. A whole number of
+                    // rows higher is a word: a column may start a row early.
+                    int ncol = 0;
+                    for (int i = 0; i < page->n; i++)
+                        if (!page->words[i].apart && page->words[i].column + 1 > ncol) ncol = page->words[i].column + 1;
+                    for (int c = 0; c < ncol; c++) {
+                        int cnt = 0;
+                        float top = 1e9f;
+                        for (int i = 0; i < page->n; i++) {
+                            const PageWord &q = page->words[i];
+                            if (q.apart || q.column != c) continue;
+                            cnt++;
+                            top = fminf(top, (q.v0 + q.v1) / 2);
+                        }
+                        bool over = false;
+                        for (int c2 = 0; c2 < ncol && !over; c2++) {
+                            if (c2 == c) continue;
+                            int cnt2 = 0;
+                            float top2 = 1e9f;
+                            for (int i = 0; i < page->n; i++) {
+                                const PageWord &q = page->words[i];
+                                if (q.apart || q.column != c2) continue;
+                                cnt2++;
+                                top2 = fminf(top2, (q.v0 + q.v1) / 2);
+                            }
+                            float off = (top2 - top) / step;   // rows above: a whole number is a word in its row
+                            over = cnt2 >= 4 && cnt > cnt2 && off > 1.2f && fabsf(off - roundf(off)) > 0.25f;
+                        }
+                        if (!over) continue;
+                        for (int i = 0; i < page->n; i++) {
+                            PageWord &q = page->words[i];
+                            if (!q.apart && q.column == c && (q.v0 + q.v1) / 2 < top + 0.5f * step) { q.apart = true; q.column = ncol; }
+                        }
+                    }
+                    // apart words after the columns, the rest in their order
+                    for (int i = 1; i < page->n; i++)
+                        for (int j = i; j > 0 && page->words[j - 1].apart && !page->words[j].apart; j--) {
+                            PageWord t2 = page->words[j - 1]; page->words[j - 1] = page->words[j]; page->words[j] = t2;
+                        }
+                }
+            }
+        }
 
         // A heading: a column's first piece, small and about one and a half
         // rows above the list (a printed label like a card's "FINGERPRINT"),
@@ -957,7 +1104,6 @@ bool page_find(const uint8_t *gray, int w, int h, Page *page) {
         // into specks). Put a guessed word there, so it gets a picture and a
         // place in the list instead of every later word moving up one. Only in
         // columns of at least 4 words, and for at most 2 missing in a row.
-        static PageWord out[PAGE_MAX_WORDS];
         int no = 0;
         // the longest column, and how far down its words go: a shorter column
         // ending higher up is missing its last words. Spacing, length and gaps
