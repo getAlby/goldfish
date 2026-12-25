@@ -164,6 +164,7 @@ void ui_confirm(bool yes) {
 static void ask_no_cb(lv_event_t *) { ui_confirm(false); }
 static void ask_yes_cb(lv_event_t *) { ui_confirm(true); }
 // mono: text to check character by character, shown as it is (not copied: it may be a secret).
+// Without a step to run it only tells: one button, `yes`, that closes it.
 static void ask(const char *title, const char *body, const char *yes, void (*run)(), bool danger = false,
                 const char *mono = nullptr) {
     ask_close();
@@ -193,12 +194,21 @@ static void ask(const char *title, const char *body, const char *yes, void (*run
     lv_obj_t *row = lv_obj_create(c);
     lv_obj_remove_style_all(row);
     lv_obj_set_size(row, IN, 44);
+    if (!run) {
+        lv_obj_set_size(btn_primary(row, yes, ask_no_cb), IN, 44);
+        return;
+    }
     lv_obj_t *no = btn_ghost(row, "Cancel", ask_no_cb, nullptr, TEXT);
     lv_obj_set_size(no, 72, 44);
     lv_obj_align(no, LV_ALIGN_LEFT_MID, 0, 0);
     lv_obj_t *go = danger ? btn_danger(row, yes, ask_yes_cb) : btn_primary(row, yes, ask_yes_cb);
     lv_obj_set_size(go, IN - 72 - 8, 44);
     lv_obj_align(go, LV_ALIGN_RIGHT_MID, 0, 0);
+}
+// A seed whose key couldn't be worked out, shown over the screen it leaves for.
+// Running out of memory is the one cause that can happen; a restart clears it.
+static void seed_failed_note() {
+    ask("Couldn't load this seed", "Goldfish ran out of memory. Unplug it, plug it back in and try again.", "OK", nullptr);
 }
 
 // Secondary + primary side by side at the bottom.
@@ -624,6 +634,7 @@ static void handle_seed_payload(QrPayload &p) {
         bool ok = wallet_load(e);
         seedqr_wipe(&e);
         ui_goto(ok ? UI_WALLET : UI_HOME);
+        if (!ok) seed_failed_note();
         return;
     }
     seedqr_wipe(&e);
@@ -1949,8 +1960,10 @@ static void page_flow_wipe() {
     edit_slot = -1;
 }
 
+static char ready_fp[9];                 // Seed ready's and Child #n's fingerprint, worked out by ui_goto
 static void new_seed_wipe() {
     page_flow_wipe();
+    ready_fp[0] = 0;
     seedqr_wipe(&pending);
     secure_zero(entropy_in, sizeof(entropy_in));
     secure_zero(word_idx, sizeof(word_idx));
@@ -2376,13 +2389,14 @@ static bool word_accept(int idx) {
 // All of word_idx in: load the seed (or back to the start if the checksum is wrong).
 static bool load_words() {
     SeedEntropy e;
-    bool ok = seed_from_words(word_idx, word_n, &e);
+    bool sum = seed_from_words(word_idx, word_n, &e);
     secure_zero(word_idx, sizeof(word_idx));
     word_n = word_have = 0;
-    if (ok) loading_show();
-    ok = ok && wallet_load(e);
+    if (sum) loading_show();
+    bool ok = sum && wallet_load(e);
     seedqr_wipe(&e);
     ui_goto(ok ? UI_WALLET : UI_HOME);
+    if (sum && !ok) seed_failed_note();
     return ok;
 }
 
@@ -3985,6 +3999,7 @@ static void seed_load() {
     }
     new_seed_wipe();
     ui_goto(ok ? UI_WALLET : UI_HOME);
+    if (!ok) seed_failed_note();
 }
 void ui_seed_use() {
     if (ui_current() != UI_SEED_READY && (ui_current() != UI_CHILD_READY || !child_seed)) return;
@@ -3999,11 +4014,10 @@ static void go_cb_child_index(lv_event_t *) { ui_goto(UI_CHILD_INDEX); }
 // The end of New seed. Test backup wipes the seed and types it in again from
 // the backup, which tests what was written down, so it asks whether all of it
 // was written; Use now loads it untested, so it asks too. The fingerprint (PBKDF2) is worked out before the screen
-// is built, so "Seed ready" never shows without it.
+// is built (by ui_goto, which doesn't come here without it), so "Seed ready" never shows without it.
 static void build_seed_ready() {
-    char fp[9], spaced[12];
-    seed_fingerprint_hex(pending, fp);
-    snprintf(spaced, sizeof(spaced), "%.4s %.4s", fp, fp + 4);
+    char spaced[12];
+    snprintf(spaced, sizeof(spaced), "%.4s %.4s", ready_fp, ready_fp + 4);
     lv_obj_t *scr = screen();
     lv_obj_align(icon_badge(scr, ICON_CHECK, GREEN, GREEN_DIM, 52), LV_ALIGN_TOP_MID, 0, 28);
     char title[32];
@@ -4089,9 +4103,8 @@ static void build_child_qr() {
 // Signing here needs no words: the seed and the number make the child again.
 // Like Seed ready, the fingerprint is worked out before the screen is built.
 static void build_child_ready() {
-    char fp[9], spaced[12];
-    seed_fingerprint_hex(pending, fp);
-    snprintf(spaced, sizeof(spaced), "%.4s %.4s", fp, fp + 4);
+    char spaced[12];
+    snprintf(spaced, sizeof(spaced), "%.4s %.4s", ready_fp, ready_fp + 4);
     lv_obj_t *scr = screen();
     char title[24];
     snprintf(title, sizeof(title), "Child #%s", child_num);
@@ -5246,6 +5259,10 @@ void ui_goto(UiScreen s) {
     bool no_seed_yet = s == UI_HOME || s == UI_UPDATE || s == UI_SCAN_SEED || seed_entry_screen(s);
     if (!no_seed_yet && !backup_screen(s) && !wallet_has_seed()) s = UI_HOME;
     if (no_seed_yet && wallet_has_seed()) { new_seed_wipe(); s = UI_WALLET; }
+    // Seed ready and Child #n show the fingerprint of the seed in `pending`. If it can't
+    // be worked out the seed couldn't be loaded either: say so, where there is a screen to go to.
+    bool failed = (s == UI_SEED_READY || s == UI_CHILD_READY) && !seed_fingerprint_hex(pending, ready_fp);
+    if (failed) { new_seed_wipe(); s = wallet_has_seed() ? UI_WALLET : UI_HOME; }
     current = s;
     orient(kb_landscape && (s == UI_ENTER_WORDS || s == UI_PASSPHRASE));
     switch (s) {
@@ -5294,6 +5311,7 @@ void ui_goto(UiScreen s) {
     }
     apply_backlight();
     loading_hide();   // after the build: Seed ready's PBKDF2 would otherwise count as the cover's fade time
+    if (failed) seed_failed_note();
 }
 
 UiScreen ui_current() { return current; }

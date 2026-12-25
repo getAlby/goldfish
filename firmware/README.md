@@ -312,6 +312,8 @@ Then an offline warning (its Discard asks before the new seed is forgotten), the
 it has been scrolled to its end), and the fingerprint to write on the backup ("Seed ready" only shows with it). Test backup
 wipes it and opens Enter words at the seed's length (12 or 24), so the seed is loaded from what you wrote, which checks the backup; since the seed is forgotten there, it asks first ("Wrote it all down?"). Use now loads the seed (-> Wallet) without that check, so it asks too ("Use without testing?": a mistake in the backup could lose the funds).
 
+If a seed's key can't be worked out (the device ran out of memory), a message says so ("Couldn't load this seed", with a restart to try again) over Home, or over Wallet when a seed is still loaded: when loading a seed by scanning, typing, Use now or a child's Use it, and when Seed ready or Child #n would show its fingerprint.
+
 Back up lists the ways to copy a seed off the device: Words, SeedQR,
 Word numbers and Hole punch. It is in Wallet options, for whatever seed is loaded; Seed ready
 says so for a seed just made. Each way starts with the offline
