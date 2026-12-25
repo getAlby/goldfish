@@ -930,8 +930,8 @@ static void unread_clear() {
     if (!unread_said) return;
     unread_said = false;
     if (scan_mode == SCAN_SEED) { shutter_show(nullptr); return; }   // the shutter again, in its place
-    // an animated QR part way in: its progress again
-    if (scan_mode == SCAN_WALLET && !lv_obj_has_flag(scan_bar, LV_OBJ_FLAG_HIDDEN)) { ur_progress_show(); return; }
+    // an animated QR part way in (the decoder's word: the bar can outlast it): its progress again
+    if (scan_mode == SCAN_WALLET && ur_dec.seq_len && ur_dec.found < ur_dec.seq_len) { ur_progress_show(); return; }
     lv_label_set_text(scan_msg, scan_prompt);
     lv_obj_set_style_text_color(scan_msg, TEXT, 0);
     lv_label_set_text(scan_sub, "");
