@@ -57,18 +57,18 @@ cd companion && uv run --with-requirements ../firmware/e2e/requirements.txt pyte
 
 Goldfish (`v*` tags, `firmware/CHANGELOG.md`) and Dove (`dove-v*` tags, `companion/CHANGELOG.md`) are released the same way: a small release PR, then a signed tag on its merged commit. Pushing the tag is the release; nothing is built or uploaded by hand.
 
-1. **The release PR.** Add the version's section at the top of the changelog, drafted as that file's header says and dated the day it will be tagged: `## v0.6.0 · 25 December 2026` for Goldfish, `## 0.6.0 · 25 December 2026` for Dove. Dove also needs the version in `companion/src-tauri/Cargo.toml`, `tauri.conf.json` and `Cargo.lock` (`cargo metadata --locked` reads it back). Goldfish has no version file: the tag is its version.
+1. **The release PR.** Add the version's section at the top of the changelog, drafted as that file's header says and dated the day it will be tagged: `## v0.7.0 · 25 December 2026` for Goldfish, `## 0.6.0 · 25 December 2026` for Dove. Dove also needs the version in `companion/src-tauri/Cargo.toml`, `tauri.conf.json` and `Cargo.lock` (`cargo metadata --locked` reads it back). Goldfish has no version file: the tag is its version.
 2. **The tag**, on the release PR's merged commit, by hash (master may have moved on since), signed and annotated, with the message earlier tags have:
 
    ```bash
    git fetch <remote>                              # the remote for getAlby/goldfish
-   git tag -s v0.6.0 <hash> -m "v0.6.0"            # Goldfish
+   git tag -s v0.7.0 <hash> -m "v0.7.0"            # Goldfish
    git tag -s dove-v0.6.0 <hash> -m "Dove 0.6.0"   # Dove
    git push <remote> <tag>
    ```
 
    Only a repository admin can create a `v*` or `dove-v*` tag, it must be signed, and it can't be moved or deleted afterwards. So before pushing, check that the hash is the release PR's commit and that the changelog section (and Dove's version) are in it.
-3. **The workflow** the push starts (`release.yml` or `companion-release.yml`) stops at once if the changelog section is missing or Dove's version doesn't match the tag. Otherwise it builds, attests and publishes the GitHub release: a draft while it builds (Dove takes about 45 minutes), then published and immutable. Goldfish's becomes the latest release, Dove's never does. The site then deploys by itself: the flasher offers the new firmware, `/wallet/` links Dove's new files, and the changelog's chips show the versions.
+3. **The workflow** the push starts (`release.yml` or `companion-release.yml`) stops at once if the changelog section is missing or Dove's version doesn't match the tag. Otherwise it builds, attests and publishes the GitHub release, which appears only once every file is built (Goldfish about 5 minutes, Dove about 40) and is immutable from then on. Goldfish's becomes the latest release, Dove's never does. The site then deploys by itself: the flasher offers the new firmware, `/wallet/` links Dove's new files, and the changelog's chips show the versions.
 
 ## Firmware architecture
 
