@@ -295,7 +295,12 @@
           status.hidden = true;
           button.textContent = 'Stop the camera';
           stop = GoldfishCheck.watch(video, function (data, w, h) { return jsQR(data, w, h); }, want, say);
-        }, function () { loading = null; off = null; say('no-reader'); });
+        }, function () {
+          loading = null;            // so the next click tries again
+          if (off !== mine) return;   // stopped, or the other step's button clicked, while loading
+          off = null;
+          say('no-reader');
+        });
       });
     });
   })();

@@ -236,6 +236,9 @@
     if (der.length < 8 || der[0] !== 0x30 || der[1] !== der.length - 2 || der[2] !== 2) return false;
     var rl = der[3], sAt = 4 + rl;
     if (sAt + 2 > der.length || der[sAt] !== 2 || sAt + 2 + der[sAt + 1] !== der.length) return false;
+    // strict DER, as bitcoin asks (BIP 66): a number isn't empty or negative, and has no zero byte it doesn't need
+    function strict(n) { return n.length > 0 && !(n[0] & 0x80) && !(n.length > 1 && n[0] === 0 && !(n[1] & 0x80)); }
+    if (!strict(der.subarray(4, sAt)) || !strict(der.subarray(sAt + 2))) return false;
     var r = big(der.subarray(4, sAt)), s = big(der.subarray(sAt + 2));
     if (r < 1n || r >= N || s < 1n || s >= N) return false;
     if (pub.length !== 33 || (pub[0] !== 2 && pub[0] !== 3)) return false;
@@ -335,7 +338,11 @@
       video.play();
       say('looking');
       tick();
-    }, function () { stop(); say('no-camera'); });
+    }, function () {
+      if (stopped) return;   // stopped while the camera was still being asked for
+      stop();
+      say('no-camera');
+    });
     return stop;
   }
 
