@@ -49,13 +49,13 @@ class Seed:
 
 
 def parse_key_export(text):
-    """The signer's Connect wallet QR: "[fingerprint/84h/1h/0h]vpub...", or
-    "[fingerprint/48h/1h/0h/2h]Vpub..." for a multisig wallet.
+    """The signer's Connect wallet QR: "[fingerprint/84h/1h/0h]tpub...", or
+    "[fingerprint/48h/1h/0h/2h]tpub..." for a multisig wallet.
     Returns (fingerprint, path, descriptor key with a plain tpub)."""
     m = re.fullmatch(r"\[([0-9a-f]{8})/([0-9h'/]+)\]([a-zA-Z0-9]+)", text)
     assert m, "not a key export: %r" % text
     fingerprint, path, xpub = m.groups()
-    tpub = bip32.HDKey.from_string(xpub).to_base58(NET["xpub"])   # vpub and Vpub are SLIP-132 spellings of the same key
+    tpub = bip32.HDKey.from_string(xpub).to_base58(NET["xpub"])
     return fingerprint, path, "[%s/%s]%s" % (fingerprint, path, tpub)
 
 
@@ -151,6 +151,21 @@ class Wallet:
     def descriptor_bytes_ur(self):
         """The descriptor text in a bytes UR."""
         return "bytes", Bytes(self.descriptor().encode()).to_cbor()
+
+    def setup_file(self):
+        """The Coldcard-style multisig setup file, as Bitcoin Safe and Passport write it."""
+        assert self.desc.is_basic_multisig and self.desc.is_sorted
+        lines = ["# Passport Multisig setup file (created by Bitcoin Safe)", "", "Name: MyWallet",
+                 "Policy: %d of %d" % (self.desc.miniscript.args[0].num, len(self.desc.keys)), "Format: P2WSH"]
+        for k in self.desc.keys:
+            path = "".join("/%d%s" % (i & 0x7FFFFFFF, "'" if i >= 0x80000000 else "") for i in k.origin.derivation)
+            lines += ["", "Derivation: m" + path,
+                      "%s: %s" % (k.origin.fingerprint.hex(), k.key.to_base58())]
+        return "\n".join(lines) + "\n"
+
+    def setup_file_bytes_ur(self):
+        """The setup file in a bytes UR."""
+        return "bytes", Bytes(self.setup_file().encode()).to_cbor()
 
     def fingerprints(self):
         return [k.origin.fingerprint.hex() for k in self.desc.keys]

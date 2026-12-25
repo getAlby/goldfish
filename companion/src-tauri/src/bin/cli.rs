@@ -31,7 +31,7 @@ fn run(args: &[String]) -> Res<()> {
         [cmd, export, to, amount] if cmd == "demo-psbt" => {
             let mut w = demo_wallet(export)?;
             let amount = if amount == "all" { None } else { Some(amount.parse().map_err(|e| format!("{e}"))?) };
-            let psbt = build_spend(&mut w, to, amount, 2.0, &[])?;
+            let psbt = build_spend(&mut w, to, amount, 2.0, &[], &[])?;
             println!("PSBT {}", psbt_base64(&psbt));
             let mut enc = psbt_encoder(&psbt)?;
             let first = enc.next_part().map_err(|e| e.to_string())?;
@@ -69,6 +69,14 @@ fn run(args: &[String]) -> Res<()> {
             let a = multisig_from_keys(threshold.parse().map_err(|e| format!("{e}"))?, &keys)?;
             println!("DESCRIPTOR {}", a.descriptor);
             println!("ADDRESS {}", a.wallet()?.peek_address(bdk_wallet::KeychainKind::External, 0).address);
+            // the descriptor as Connect your signers plays it
+            let mut enc = output_encoder(&a.descriptor)?;
+            let first = enc.next_part().map_err(|e| e.to_string())?;
+            let n = fragment_count(&first);
+            println!("FRAME {}", first.to_uppercase());
+            for _ in 1..3 * n {
+                println!("FRAME {}", enc.next_part().map_err(|e| e.to_string())?.to_uppercase());
+            }
             Ok(())
         }
         _ => Err("usage: companion-cli demo-psbt <key> <to> <sat|all> | finalize <key> <unsigned b64>".into()),

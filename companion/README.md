@@ -8,8 +8,8 @@ PSBT back from Goldfish's screen and broadcasts it. Draft brand name **Dove**
 
 Status: 0.3, in Tauri 2, tried on Linux: single-sig native segwit
 (`84h`) or `wsh(sortedmulti)` multisig, signet or mainnet. Releases also have
-macOS and Windows builds; CI builds them, but nobody has scanned a QR with
-them on a real Mac or PC yet. The macOS one is signed with Alby's Developer
+macOS and Windows builds: scanning a QR has been tested on a Mac, and nobody
+has tried the Windows one on a real PC yet. The macOS one is signed with Alby's Developer
 ID and notarized by Apple; the Windows one isn't signed yet, so SmartScreen
 warns before the first start. The first-use guide (`start/`) gives Dove's
 steps by default, with Sparrow's behind a toggle; its button and screen names
@@ -51,6 +51,10 @@ must match `ui/`.
   the app's data folder (`~/.local/share/dev.goldfish.companion/` on Linux),
   so the wallet reopens on start with its history. Settings → Forget this
   wallet removes the key and the history.
+- The fingerprint pill in the top bar opens Wallet details: for single-sig
+  the fingerprint, path (`m/84h/0h/0h`), first address and the public key
+  as Goldfish's Connect wallet shows it (xpub/tpub), with a Copy button, to check
+  against the signer; for multisig, "Connect your signers".
 - Optional password (offered in the first-use wizard after the server, or
   Settings → Password): the settings then go to
   `settings.age` instead, encrypted in the [age](https://age-encryption.org)
@@ -74,12 +78,23 @@ must match `ui/`.
   (`.lan`, a bare name) go the way Use Tor says. Settings lists each kind of
   server with its usual address on the wallet's network (RPC 8332, peer
   8333, Electrum 50002/50001, Esplora `…/api`); picking one fills it in
-  with the host selected, to type over. Under My own node, `p2p://` needs
+  with the host selected, to type over. Under Other server, `p2p://` needs
   your node's `host:port`: with none it's Private's setting. TLS isn't checked against a domain on
   .onion, .local and private addresses, where self-signed certificates are
   normal. Public server (saved as `public`) is a public Electrum server
   (Blockstream on mainnet, mempool.space on signet): Esplora on
   mempool.space hangs on `/blocks` in the client's HTTP library.
+- An Electrum server stays connected while the app runs (`electrum.rs`):
+  the first sync subscribes to every address handed out plus 20 past the
+  last one used on each side, and later ones ask only about the addresses
+  the server says changed, and the new blocks. A ping every 15 s keeps the
+  connection open and reads the server's change notices; on one, the page
+  refreshes by itself, so a payment shows once it reaches the server's
+  mempool. Transactions the wallet has already are never downloaded again.
+  A dropped connection, or a first sync that didn't finish (stopped too),
+  is opened again on the next sync; after a server was too slow for a
+  first sync, that one subscribes one address per request. Esplora still
+  scans every address on each sync.
 - Receive shows the newest address handed out until coins reach it, then
   the next one; New address hands out a fresh one for each payer, so two
   payments can't be linked by their address. The newest one handed out is
@@ -88,7 +103,7 @@ must match `ui/`.
   from the seed (Sparrow by default) stop looking after 20 unused addresses
   in a row, so coins sent beyond that could be missed. Dove's own sync
   looks through every address it handed out, plus 20 more.
-- Broadcast: not through the server, even your own, but straight to Bitcoin's p2p
+- Broadcast: on Private and Public server, not through a server but straight to Bitcoin's p2p
   network over Tor built into Dove, so peers and anyone watching the network
   can't tell which IP it came from. The server still sees it at the next
   sync, since it knows the wallet's addresses. Tor is arti (it keeps its
@@ -115,15 +130,21 @@ must match `ui/`.
   and again if Tor or the peers can't be reached, Dove offers to send it
   through the server (if there is one; Private has none) or directly to
   peers, which then see your IP address.
-  Your own server or node gets the same: sent through it, the node would
-  tell its peers from its own IP address unless it runs over Tor, which
-  Umbrel's, say, doesn't by default. Only regtest gets it straight from the
-  server, since its peers are only local.
+  Other server (your own node, or any server you enter) gets it itself:
+  whoever runs it can run it over Tor, and it then works on any network the
+  server is on. Its Skip this server when sending switch sends it to peers
+  as above instead, since a node tells its peers from its own IP address
+  unless it runs over Tor, which Umbrel's, say, doesn't by default. Even
+  with the box ticked, regtest gets it straight from the
+  server, since its peers are only local, and a custom signet like
+  Mutinynet (signet's genesis block, another block 1, checked when the
+  server is saved), whose peers aren't signet's.
 - Sent shows the transaction ID with a Copy button and no block explorer
   link: opening one from this computer right after the broadcast would tie
   its IP to the transaction. Activity shows it confirm.
 - Finding payments, in Settings: Private (the peer-to-peer network below,
-  `p2p://`), My own node (the fields above) or Public server, and a Use Tor
+  `p2p://`), Public server (its host named under it) or Other server (the
+  fields above, for your own node or any server you enter), and a Use Tor
   switch, on by default ("Hides your IP address from peers and servers, but
   syncing is slower"), for how all three reach peers and servers: the
   built-in Tor (proxy `tor` in the settings file), or with it off directly
@@ -214,7 +235,9 @@ must match `ui/`.
   are kept.
   `p2p://host:8333` is your own node as a peer. Before each sync (and on
   saving it in Settings, which then says what it found) Dove asks the node
-  what it offers, from its version message. It always gives the headers.
+  what it offers, from its version message; a node that can't be reached
+  is an error, and no other peer is asked in its place. It always gives
+  the headers, pruned or not.
   With filters (`blockfilterindex=1` and `peerblockfilters=1`) it gives
   those too, as they come (it's yours); with every block, the blocks, so
   the sync runs on it alone. Otherwise other peers send what it lacks: the
@@ -237,9 +260,14 @@ must match `ui/`.
   peers 15 seconds to connect rather than kyoto's 2, which a new Tor
   circuit often needs), and each connection gets its own circuit and
   exit, so no one exit relays more than one of the sync's peers (exits
-  run by one operator can still sit on different circuits). Peers are
-  spoken to in plaintext (v1), not BIP324's encrypted v2 transport (kyoto
-  uses v2 with peers that offer it, but only without a proxy), so an exit,
+  run by one operator can still sit on different circuits). Your own
+  node is asked for BIP324's encrypted v2 transport first, then spoken to
+  in plaintext (v1) if it doesn't have it, which Dove remembers until it's
+  closed. That's opportunistic: someone on the path to your node can make
+  v2 fail and hide that the node offers it, and Dove then uses v1 without
+  saying so. Other peers are spoken to in v1 (kyoto, for headers and
+  broadcasts, uses v2 with peers that offer it, but only without a
+  proxy), so an exit,
   or directly anyone on the path, sees which blocks are fetched and a
   broadcast transaction; filters are all fetched, so they tell nothing.
   Proxy `tor` works for Electrum servers as well. A wallet's first sync
@@ -250,13 +278,16 @@ must match `ui/`.
   an incoming payment shows once it is in a block. Fee suggestions are
   what the last three blocks paid on average, at least 0.1 sat/vB. Each sync, broadcast and fee
   lookup runs only for as long as it needs.
-- Your own Bitcoin Core over its RPC (`src/node.rs`), pruned or not, with
-  no Electrum, Esplora or Core wallet in between (nothing is imported, the
-  node never rescans): `bitcoind://127.0.0.1:8332`, logging in with the
-  node's cookie file (the default data folder for the key's network, or
-  `?cookie=/path/.cookie`) or `bitcoind://user:password@host:port`. The
-  node needs `server=1`. The node itself is always reached directly, at any
-  address, never over Tor (so not at an .onion); Use Tor covers the other
+- Your own Bitcoin Core or RBitcoin over its RPC (`src/node.rs`), pruned or
+  not, with no Electrum, Esplora or node wallet in between (nothing is
+  imported, the node never rescans). For Core, use
+  `bitcoind://127.0.0.1:8332` with its default cookie, add
+  `?cookie=/path/.cookie`, or use `bitcoind://user:password@host:port`.
+  For RBitcoin, use `bitcoind://host:port?token=HEX` with contents of its
+  `rpc.token` file (Bearer authentication). Core needs `server=1`;
+  RBitcoin needs its TCP RPC listener enabled. RPC uses plain HTTP, so
+  use a trusted network or secure tunnel for a remote node. The node
+  itself is always reached directly, never over Tor; Use Tor covers the other
   peers it needs. Where `p2p://` treats your node as a peer (no
   login; its filters only with `peerblockfilters=1`, else other peers'),
   `bitcoind://` uses its filter index with `blockfilterindex=1` alone,
@@ -313,10 +344,24 @@ must match `ui/`.
     and sending still go through the node. Settings and the sync card say which.
   - Not yet: other script types.
 - Multisig: link from the wallet's descriptor (`<0;1>`, `{0,1}` or `0`
-  children, checksum checked when present) or from the cosigners' keys plus
-  the signatures needed; Goldfish's key from Multisig -> Show public key (`Vpub`) is
-  one of them. "Connect your signers" shows the descriptor for Goldfish's Scan
-  QR (a text QR, or an animated `bytes` UR when long); Goldfish keeps it in
+  children, checksum checked when present, kept in its order) or from the
+  cosigners' keys plus the signatures needed (listed in the descriptor in
+  Sparrow's order, by each one's first receive key, so both apps show the
+  same text and checksum whatever order the keys were added in); Goldfish's key from Multisig -> Show public key (`tpub`; `Vpub` up to v0.5.2) is
+  one of them, and Scan a key or descriptor also reads a key the ways
+  SeedSigner shows it for Export Xpub: a `crypto-account` UR, in parts or
+  as one QR, the key's text (`[fingerprint/48'/0'/0'/2']Zpub…`) in one QR, or that text in `p1of3 …` pieces (Specter legacy); each lands in the list spelled the same,
+  `[fingerprint/48h/0h/0h/2h]xpub…`. The
+  single-sig Scan QR reads the same forms. Tested with what SeedSigner's own
+  encoder makes for each (`src-tauri/tests/fixtures/seedsigner_keys.json`),
+  and a new multisig was set up with a Goldfish and a SeedSigner. "Connect your signers" shows the descriptor for Goldfish's Scan
+  QR, and for SeedSigner's (always an animated `crypto-output` UR, written
+  as Sparrow writes it, without children: one QR of even a 2-of-2's
+  descriptor is too dense for Goldfish's camera, and SeedSigner doesn't take
+  a descriptor as a `bytes` UR; like the PSBT, it plays in 25-byte parts, 33
+  modules a side, and in bigger parts, up to the 256 bytes Goldfish reads,
+  only when it would pass 40; scanned with a Goldfish and a SeedSigner);
+  Goldfish keeps it in
   RAM only, so it is connected again whenever it is plugged in. Each
   cosigner's signed PSBT is merged in, and the QR then carries the
   signatures so far for the next one; Broadcast once enough have signed.
@@ -341,11 +386,52 @@ must match `ui/`.
 - Fees: Fast / Normal / Slow suggestions from the server (next block, ~1 hour,
   ~1 day), fractional sat/vB, and Speed up (RBF) on a pending send, which
   Goldfish signs like any other transaction.
-- Coins: with two or more, Send lists them (confirmed first, biggest
+- Coins: Send lists them (confirmed first, biggest
   first). Ticked ones are the only ones spent; none ticked lets the wallet
   choose. All sends everything in them (or the whole wallet) less the fee,
   with no change. To merge coins into one, tick them, pick All and send to
   your own receive address; Goldfish shows it as a send to yourself.
+- Quantum check: a P2WPKH or P2WSH address shows only a hash of its key
+  until a payment spends from it; that spend puts the key (in a multisig,
+  every cosigner's) on the chain, where a large enough quantum computer
+  could use it. A Quantum check section under Wallet details (the
+  fingerprint pill; for multisig, the screen it opens) says "No keys on the
+  chain", or how much is on a used address (one spent from before), with
+  Move to a fresh address: Send with those coins ticked, for a send to a
+  fresh address of your own. Send's coin list tags them "used address". It
+  goes by the wallet's own history; every coin's key is also seen while its
+  spend waits in the mempool, which no check can help.
+- Transaction details: click an Activity row for its status, date, block
+  and confirmations, fee, size, the coins it spent and where it paid (this
+  wallet's addresses and change marked; another wallet's coins with their
+  address and amount when the sync brought them, else only counted), and
+  its ID to copy.
+  A pending send offers Speed up there too.
+- Freezing: Freeze (shown when the pointer or the keyboard is on a coin
+  in Send) keeps
+  that coin out of every send, Dove's picks, All and Speed up alike, until
+  it's unfrozen; a frozen coin can't be ticked. Saved as BIP-329's `spendable` on the coin, as Sparrow writes it,
+  so it goes out and comes in with the labels. Dust Dove froze by itself
+  (below) goes out frozen too. "Not enough bitcoin" counts only the coins
+  that aren't frozen, and says so.
+- Dust: Sparrow's rule. A coin of ₿1000 or less on an address that has
+  received before, in a transaction not all paid for by this wallet, is
+  marked "Possible dust attack" (with a warning sign) and frozen until you
+  unfreeze it: spent with your other coins, it would show they're one
+  wallet's. An attacker only sees addresses already on chain, so a tiny
+  first payment to a fresh one isn't flagged.
+- Lookalike addresses: Send refuses an address that isn't in the wallet's
+  history but shares 7 or more of its first and last characters (after
+  `bc1q`, `1` or `3`) with one that is, yours or one you paid. That's
+  address poisoning: a tiny payment from an address ground to look like one
+  you use, hoping you'll copy it. Addresses only in strangers' transactions
+  to you don't count as yours.
+- Labels (BIP-329): click an Activity row's title to label it, give an
+  address a label on Receive (a payment to it shows that label) or the
+  payment one on Send; coins in Send show theirs. Saved with the wallet,
+  locked with it under a password. Settings → Labels imports and exports
+  the BIP-329 file Sparrow and other wallets use; records Dove doesn't show
+  (xpub, input) go back out as they came in.
 - Send pays P2PKH, P2SH, P2WPKH, P2WSH and P2TR addresses only. Other segwit
   versions and lengths (`bc1z…`, a `bc1p…` that isn't 32 bytes) parse as
   addresses but have no spending rules yet, so coins sent there are any
@@ -379,6 +465,7 @@ must match `ui/`.
 | Part | Where |
 |---|---|
 | core: wallet logic, no UI (BDK, Electrum and Esplora, descriptors, PSBTs, UR codec, QR rendering) | `src-tauri/src/lib.rs` |
+| Electrum server kept open across syncs: subscriptions, change notices | `src-tauri/src/electrum.rs` |
 | firmware update: GitHub release download, SHA256SUMS and UF2 checks, the RP2350 drive (tests inside) | `src-tauri/src/firmware.rs` |
 | app: Tauri commands, webcam QR reader (a picker under the preview when there is more than one camera, remembered; V4L2 on Linux, nokhwa on macOS and Windows; MJPEG at 1280x720 or YUYV at 640x480, read with rxing, a port of ZXing, the reader Sparrow uses; in Rust because WebKitGTK's `getUserMedia` is unreliable; scanning Goldfish's screen on Linux it turns autofocus off, sets a short exposure, steps the focus to where most frames read and starts there next time, and puts the camera's settings back after), the page (plain HTML/JS, no build step) | `src-tauri/src/main.rs`, `src-tauri/src/camera.rs`, `ui/` |
 | tests for core | `#[cfg(test)]` in `lib.rs` |
@@ -428,17 +515,24 @@ Goldfish's, whose tags are `v*`. These builds aren't reproducible, unlike the
 firmware.
 
 ```bash
-gh attestation verify dove-0.3.2-amd64.deb --repo getAlby/goldfish \
-  --signer-workflow getAlby/goldfish/.github/workflows/companion-release.yml --source-ref refs/tags/dove-v0.2.0
+gh attestation verify dove-0.3.2-amd64.deb --repo getAlby/goldfish --cert-identity-regex "^https://github\.com/getAlby/goldfish/\.github/workflows/companion-release\.yml@refs/tags/dove-v"
 ```
 
+It passes for a file that workflow built from any `dove-v*` tag; the release's
+`SHA256SUMS` says which release a file belongs to.
+
 To try a change before a release: `.github/workflows/companion-build.yml` builds a
-`.deb` (amd64) on every `master` and pull request run that changes `companion/` and keeps it under
-Artifacts on the run's page (`dove-amd64-deb`). It carries no attestation, so
-it is for testing only.
+`.deb` (amd64) and a `.dmg` (Intel and Apple silicon) on every `master` and pull request run that changes `companion/` and keeps them under
+Artifacts on the run's page (`dove-amd64-deb`, `dove-macos-dmg`). They carry no attestation, so
+they are for testing only. The `.dmg` is signed by Alby and notarized like a
+release's on `master` and on a pull request from a branch of this repository.
+A pull request from a fork gets no signing secrets from GitHub: its `.dmg` is
+not signed by Alby or notarized, so macOS refuses to open the app until its
+quarantine mark is taken off: after dragging Dove to Applications,
+`xattr -dr com.apple.quarantine /Applications/Dove.app`.
 
 ## Not done yet
 
-Android/iOS builds, CPFP, coin control and labels, multisig descriptors as
+Android/iOS builds, CPFP, multisig descriptors as
 `crypto-output` UR (only text is read), swaps and buying. With your own
 Bitcoin Core: Dove running `bitcoind` itself.

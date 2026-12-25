@@ -217,16 +217,43 @@
     </div>
   </header>
 
+  <section class="week" id="dec-21" data-week="2026-12-21">
+    <div class="when"><h2><span class="ago"></span><span class="dates">21 December</span></h2></div>
+
+    <div class="also">
+      <div class="grp "><h4>Goldfish</h4><ul>
+        <li><b>Backing up a seed</b> has two ways made for steel: <b>Back up</b> in Options opens a menu with <b>SeedQR</b>, <b>Word numbers</b> (each word as its number, 0001 to 2048) and <b>Hole punch</b>, which draws every washer's dots for a center punch. To read numbers back, Enter words' menu has <b>Type by 123</b>: four digits offer the word.</li>
+        <li><b>Scanning</b> shows what the camera sees: a QR code is outlined, amber while it can't be read and green once it is, with "Can't read this QR yet" when it stays amber. Written words on Scan seed are photographed only after you tap the shutter and hold still.</li>
+        <li><b>Slide to sign</b> takes a slide: a tap at its right end no longer signs. And Back during dice rolls or coin flips asks before dropping them.</li>
+        <li><b>Your public key</b>, on Connect wallet and on Multisig's Show public key, is written as a plain <code>xpub</code> (<code>tpub</code> on testnet) with its fingerprint and path. It is the same key, in the spelling more wallet apps read.</li>
+      </ul></div>
+      <div class="grp d"><h4>Dove</h4><ul>
+        <li><b>A payment's details</b> open from its row in Activity: amount, label, status, fee, the coins it spent and where it paid, with <b>Show diagram</b> for the flow from inputs to outputs.</li>
+        <li><b>Wallet details</b> open from the fingerprint at the top: the path, the first address and the public key, to copy or check against Goldfish. They have a <b>Quantum check</b> too: it says how much sits on addresses you have already spent from, whose public key is on the chain, with <b>Move to a fresh address</b>.</li>
+        <li><b>Scanning on a Mac</b> works with more cameras: with some, Dove said "The camera didn't open" as soon as you tapped <b>Scan QR</b>. Those cameras open now.</li>
+      </ul></div>
+      <div class="grp s"><h4>Site and case</h4><ul>
+        <li><b>The <a href="../metal/?mark=dots">steel backup guide</a></b> has a second way, Dots: an automatic center punch instead of a hammer and letter punches, with the washers Hole punch draws.</li>
+      </ul></div>
+    </div>
+  </section>
+
   <section class="week" id="dec-14" data-week="2026-12-14">
     <div class="when"><h2><span class="ago"></span><span class="dates">14 December</span></h2></div>
 
     <div class="also">
       <div class="grp "><h4>Goldfish</h4><ul>
+        <li><b>Loading a multisig wallet</b> also takes the multisig setup file Coldcard made, which other wallet apps export too (<code>Policy: 2 of 3</code>, a <code>Derivation</code> and a key per cosigner), as plain text or an animated QR. It gets the same checks as a descriptor, and so does a descriptor with comment lines above it.</li>
         <li><b>The signed QR code's density</b> is yours to set: in full screen, zoom out for finer squares or in for larger ones, so a webcam that struggles gets a code it can read and a sharp one gets fewer frames.</li>
+        <li><b>Typing words and passphrases</b> can be done in landscape: tap <b>Turn screen</b> in the menu at the top right of Enter words or Passphrase, and it turns on its side, with keys about a third wider and easier to hit. Tap it again to turn back; what you typed stays.</li>
         <li><b>Checking a release</b> has <a href="https://github.com/getAlby/goldfish/blob/master/REPRODUCIBLE.md">its own page</a>: build it yourself in Docker, in the same image the release is now built in, and compare the hash. A plain build matches only on Linux.</li>
+        <li><b>24-word seeds</b>: the menu at the top right of New seed and Enter words has <b>Seed words 12 | 24</b> (a new 24-word seed takes 99 dice rolls or 256 coin flips), and in Enter words you can switch at any word without losing what you typed. The <a href="../cards/">backup cards</a> print for 24 words too.</li>
       </ul></div>
       <div class="grp d"><h4>Dove</h4><ul>
         <li><b>Sending</b> can start from a QR code: tap <b>Scan QR</b> next to <b>To</b> and hold up an address or a payment request, or paste a <code>bitcoin:</code> link into <b>To</b>, and Dove fills in the address, and the amount when the request asks for one.</li>
+        <li><b>Coins in Send</b> can be frozen, so Dove never spends them. A tiny coin someone else sends to an address you've used is marked as a possible dust attack and frozen for you, and Send refuses an address made to look like one from your history.</li>
+        <li><b>Your own Electrum server</b> keeps Dove up to date by itself: Dove stays connected, and a payment shows within seconds of reaching the server, without a tap on <b>Refresh</b>. After the first refresh, one asks only about what changed, so it takes seconds instead of minutes.</li>
+        <li><b>Finding payments</b> names the server behind <b>Public server</b>, and <b>My own node</b> is now <b>Other server</b>, for any server you enter, and the top bar shows which one. Payments you broadcast go through that server, unless you turn on <b>Skip this server when sending</b>.</li>
       </ul></div>
     </div>
   </section>

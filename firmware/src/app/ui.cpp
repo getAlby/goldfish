@@ -16,6 +16,7 @@
 #include "page_reader.h"
 #include "psbt_review.h"
 #include "seed_create.h"
+#include "washer.h"
 #include "entropy_check.h"
 #include "qrscan.h"
 #include "seedqr.h"
@@ -79,13 +80,34 @@ static void screen_loaded_cb(lv_event_t *) {
     lv_timer_resume(wipe_timer);
 }
 
+// The typing screens (Enter words, Passphrase) can be turned on their side:
+// the keys are then a third wider, the device held like a phone typing in
+// landscape. The button at the right end of their bar turns the screen and
+// turns it back; the choice is kept until the cable comes out, and every other
+// screen stays upright. The display then counts 320 across and 240 down and
+// the platform turns the panel and the touches (platform_landscape).
+static bool kb_landscape;   // as the turn button left it
+static bool landscape;      // how the display is turned now
+static bool turned;         // by the ui_goto under way
+static int scr_w() { return landscape ? H : W; }
+static int scr_h() { return landscape ? W : H; }
+static void orient(bool on) {
+    if (on == landscape) return;
+    landscape = on;
+    turned = true;
+    lv_display_set_resolution(nullptr, scr_w(), scr_h());
+    platform_landscape(on);
+}
+
 static void show(lv_obj_t *scr) {
     if (!wipe_timer) {
         wipe_timer = lv_timer_create(wipe_timer_cb, 0, nullptr);
         lv_timer_pause(wipe_timer);
     }
     lv_obj_add_event_cb(scr, screen_loaded_cb, LV_EVENT_SCREEN_LOADED, nullptr);
-    lv_screen_load_anim(scr, LV_SCR_LOAD_ANIM_FADE_IN, 120, 0, true);
+    // No fade when the display was just turned: the screen before is laid out for the other way.
+    lv_screen_load_anim(scr, turned ? LV_SCR_LOAD_ANIM_NONE : LV_SCR_LOAD_ANIM_FADE_IN, turned ? 0 : 120, 0, true);
+    turned = false;
 }
 
 // Before a step that holds the screen (deriving a key from a seed): "Loading…"
@@ -98,7 +120,7 @@ static void loading_show() {
     loading = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(loading);
     lv_obj_remove_flag(loading, LV_OBJ_FLAG_CLICKABLE);   // taps reach the next screen while it fades
-    lv_obj_set_size(loading, W, H);
+    lv_obj_set_size(loading, LV_PCT(100), LV_PCT(100));   // the display may be turned under it
     lv_obj_set_style_bg_opa(loading, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(loading, BG, 0);
     lv_obj_center(text(loading, "Loading" "\xE2\x80\xA6", &rethink_24, TEXT));
@@ -114,7 +136,6 @@ static void loading_hide() {
 static void go_cb(lv_event_t *e) { ui_goto((UiScreen)(intptr_t)lv_event_get_user_data(e)); }
 static void to_menu_cb(lv_event_t *) { ui_goto(UI_WALLET_OPTIONS); }
 static void to_wallet_cb(lv_event_t *) { ui_goto(UI_WALLET); }
-static void to_scan_cb(lv_event_t *) { ui_goto(UI_SCAN); }
 static void go_cb_multisig(lv_event_t *) { ui_goto(UI_MULTISIG_OPTIONS); }
 static void to_home_cb(lv_event_t *) { ui_goto(UI_HOME); }
 #define GO(s) ((void *)(intptr_t)(s))
@@ -125,7 +146,7 @@ static void place_bottom(lv_obj_t *o) { lv_obj_align(o, LV_ALIGN_BOTTOM_MID, 0, 
 // wallet this is or throws something away: what will happen, Cancel, and the
 // step's own word on the button. It sits on the top layer, so the screen under
 // it and its state stay as they are; any change of screen closes it.
-static lv_obj_t *ask_scrim;
+static lv_obj_t *ask_scrim, *menu_scrim;   // a question; Enter words' menu
 static void (*ask_run)();
 static void ask_close() {
     if (ask_scrim) {
@@ -134,6 +155,11 @@ static void ask_close() {
     }
     ask_scrim = nullptr;
     ask_run = nullptr;
+    if (menu_scrim) {
+        lv_obj_add_flag(menu_scrim, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_delete_async(menu_scrim);
+    }
+    menu_scrim = nullptr;
 }
 void ui_confirm(bool yes) {
     void (*run)() = ask_run;
@@ -150,13 +176,13 @@ static void ask(const char *title, const char *body, const char *yes, void (*run
     ask_run = run;
     ask_scrim = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(ask_scrim);
-    lv_obj_set_size(ask_scrim, W, H);
+    lv_obj_set_size(ask_scrim, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_color(ask_scrim, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(ask_scrim, LV_OPA_50, 0);
     lv_obj_add_flag(ask_scrim, LV_OBJ_FLAG_CLICKABLE);       // taps beside the card go nowhere
     lv_obj_remove_flag(ask_scrim, LV_OBJ_FLAG_SCROLLABLE);
-    constexpr int IN = CW - 28;
-    lv_obj_t *c = card(ask_scrim, CW, LV_SIZE_CONTENT);
+    const int IN = scr_w() - 2 * M - 28;
+    lv_obj_t *c = card(ask_scrim, IN + 28, LV_SIZE_CONTENT);
     lv_obj_set_style_pad_all(c, 14, 0);
     lv_obj_set_style_pad_row(c, 10, 0);
     lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
@@ -286,6 +312,7 @@ static void qr_set(lv_obj_t *canvas, const char *s, lv_obj_t *also = nullptr,
 // ---------------------------------------------------------------- home
 static lv_obj_t *quiet_link(lv_obj_t *parent, const char *s, lv_event_cb_t cb, void *ud);
 static void restore_cb(lv_event_t *);
+static void new_seed_cb(lv_event_t *);
 static void child_start_cb(lv_event_t *);
 
 // The keys are narrower than a fingertip, so every key (KB_CHAR: characters,
@@ -381,7 +408,7 @@ static void kb_draw_cb(lv_event_t *e) {
     lv_draw_task_get_area(t, &a);                 // the key and the row above it
     a.y2 = a.y1 + (a.y2 - a.y1) / 2 - 2 - KB_RAISE;   // the row above, and KB_RAISE higher: clear of a thumb
     a.y1 -= KB_RAISE;
-    a.x1 = LV_CLAMP(2, (a.x1 + a.x2 + 1 - BW) / 2, W - 2 - BW);
+    a.x1 = LV_CLAMP(2, (a.x1 + a.x2 + 1 - BW) / 2, scr_w() - 2 - BW);
     a.x2 = a.x1 + BW - 1;
     lv_draw_rect_dsc_t r;
     lv_draw_rect_dsc_init(&r);
@@ -423,6 +450,35 @@ static void kb_style(lv_obj_t *kb) {
     lv_obj_add_event_cb(kb, kb_ext_cb, LV_EVENT_REFR_EXT_DRAW_SIZE, nullptr);
 }
 
+// Turn screen in the typing screens' menu: the screen is built again the
+// other way, with what was typed (see orient).
+constexpr int TURN_W = 40;
+void ui_turn() {
+    if (ui_current() != UI_ENTER_WORDS && ui_current() != UI_PASSPHRASE) return;
+    kb_landscape = !kb_landscape;
+    ui_goto(ui_current());
+}
+// New seed's, Enter words' and Passphrase's menu button: three small dots stacked at the
+// right end of the bar, no heavier than the back arrow (ui_words_menu).
+static void menu_dots(lv_obj_t *bar) {
+    lv_obj_t *menu = lv_button_create(bar);
+    lv_obj_remove_style_all(menu);
+    lv_obj_set_size(menu, TURN_W, 44);
+    lv_obj_align(menu, LV_ALIGN_RIGHT_MID, -2, 2);
+    lv_obj_set_ext_click_area(menu, 8);
+    lv_obj_add_event_cb(menu, [](lv_event_t *) { ui_words_menu(); }, LV_EVENT_CLICKED, nullptr);
+    for (int i = -1; i <= 1; i++) {
+        lv_obj_t *dot = lv_obj_create(menu);
+        lv_obj_remove_style_all(dot);
+        lv_obj_remove_flag(dot, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_size(dot, 3, 3);
+        lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(dot, TEXT_2, 0);
+        lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+        lv_obj_align(dot, LV_ALIGN_CENTER, 0, i * 6);
+    }
+}
+
 static void build_home() {
     lv_obj_t *scr = screen();
     lv_obj_t *logo = lv_image_create(scr);
@@ -454,7 +510,7 @@ static void build_home() {
     lv_obj_t *scan = btn_primary(scr, ICON_CAMERA "   Scan", go_cb, GO(UI_SCAN_SEED));
     lv_obj_align(scan, LV_ALIGN_BOTTOM_MID, 0, -40);
     // Making a new seed is a different job, so it sits apart and quieter.
-    lv_obj_align(quiet_link(scr, ICON_DICE "  Create new seed", go_cb, GO(UI_NEW_SEED)), LV_ALIGN_BOTTOM_MID, 0, -4);
+    lv_obj_align(quiet_link(scr, ICON_DICE "  Create new seed", new_seed_cb, nullptr), LV_ALIGN_BOTTOM_MID, 0, -4);
     show(scr);
 }
 
@@ -486,11 +542,11 @@ static_assert(sizeof(preview_buf) >= WR_LEND_BYTES, "the word reader's loan does
 static lv_image_dsc_t preview_dsc;
 static lv_obj_t *preview_img, *scan_msg, *scan_sub, *scan_bar;
 static lv_obj_t *scan_hints;   // what the wallet scanner takes, until a status
-// Scan seed: a shutter under the picture, its ring filling while the view
-// holds still until the picture is taken by itself; a tap takes it now. A
-// tip over the picture says that no words were found; "Hold still" waits
-// for the camera's pictures (ui_page_read), when moving would spoil them. A
-// status (two lines) takes the shutter's place.
+// Scan seed: a shutter under the picture. A tap arms it: its ring fills while
+// the view holds still, then the picture is taken. A tip over the picture
+// says "Hold still" meanwhile, or why a picture was no use; the status "Hold
+// still" waits for the camera's pictures (ui_page_read), when moving would
+// spoil them. A status (two lines) takes the shutter's place.
 static lv_obj_t *shutter, *shutter_ring, *hold_tip;
 // Scan speed, per second: frames from the camera, QRs decoded, quirc's time
 // per frame (average and slowest). A long press on the preview shows it in
@@ -498,7 +554,7 @@ static lv_obj_t *shutter, *shutter_ring, *hold_tip;
 static lv_obj_t *scan_stats;
 static uint32_t st_t0, st_frames, st_codes, st_ms, st_max;
 static lv_timer_t *scan_timer;
-// SCAN_SEED: written words, read once the camera holds still on them, or a SeedQR, read as soon as it is seen
+// SCAN_SEED: written words, read once the shutter is tapped and the view holds still, or a SeedQR, read as soon as it is seen
 enum ScanMode { SCAN_SEED, SCAN_WALLET, SCAN_CONFIRM };
 static ScanMode scan_mode;
 // Scan QR starts with a short shutter, which keeps animated QRs on a screen
@@ -520,16 +576,17 @@ static UrDecoder ur_dec;
 static PsbtReview review;
 static int out_index;
 
-// Written words on Scan seed are read once the view has held still on them
-// for STEADY_MS (the sharper picture that follows needs the user still
-// anyway), or at a tap on the shutter or the picture. A QR never starts it
-// (any finder pattern seen restarts the wait, and a tap is ignored), but a
-// blurry one can look like words: Words found offers Retake.
-#define STEADY_MS 4000
-#define PROBE_MS 500        // at most this often: finding the words takes a while on the board
+// Written words on Scan seed are never read by themselves: a view at rest
+// says nothing about being ready. A tap on the shutter or the picture arms
+// it, and the picture is taken once the view has then held still for
+// ARM_STEADY_MS (the tap itself shakes the device; a picture at the tap
+// would be the blurred one), or after ARM_MAX_MS for hands that never hold
+// still. A second tap disarms. A QR never starts it (a tap is ignored while
+// a finder pattern is seen, and one seen disarms), but a blurry one can look
+// like words: Words found offers Retake.
+#define ARM_STEADY_MS 700
+#define ARM_MAX_MS 3000
 #define STEADY_DIFF 6       // mean change per pixel between frames (of 255) that counts as moving
-#define PAGE_MIN_WORDS 8
-#define HOLD_GRACE_MS 300   // a pause this short shows nothing: the pill only shows after it
 // the last preview, small: a picture of the seed, wiped by scan_stop
 #ifdef HALLER_READER
 static uint8_t (&steady_ref)[(PREV_W / 4) * (PREV_H / 4)] = scan_bufs.steady;
@@ -537,16 +594,8 @@ static uint8_t (&steady_ref)[(PREV_W / 4) * (PREV_H / 4)] = scan_bufs.steady;
 static uint8_t steady_ref[(PREV_W / 4) * (PREV_H / 4)];
 #endif
 static bool steady_have;
-static uint32_t steady_since, last_probe;
-// hold_missed: the ring filled on no words; nothing more shows until the view moves.
-static bool hold_shown, hold_missed;
-static int hold_last = -1;   // the ring's fill as last drawn (0..100)
-// The view moved (no QR in it) since the last status: the status gives way to
-// the shutter again, even for a hand that never holds still.
-static bool view_moved;
-// Back from the page flow (Retake, Back, a failure): no new try until the
-// view changes, or the same picture would be taken again at once.
-static bool page_retake, page_armed;
+static bool armed;
+static uint32_t armed_at, steady_since;
 
 // camera_off false: just the preview stops (reading a page takes more pictures)
 static void scan_stop(bool camera_off = true) {
@@ -560,8 +609,7 @@ static void scan_stop(bool camera_off = true) {
     memset(preview_buf, 0, sizeof(preview_buf));
     memset(steady_ref, 0, sizeof(steady_ref));
     steady_have = false;
-    hold_shown = hold_missed = false;
-    hold_last = -1;
+    armed = false;
 }
 
 static bool starts_with_ci(const QrPayload &p, const char *s) {
@@ -574,12 +622,15 @@ static bool looks_like_psbt(const QrPayload &p) {
            (p.len >= 5 && memcmp(p.data, "psbt\xff", 5) == 0);
 }
 
+static bool unread_said;        // the status is outline_show's "Can't read this QR yet"
+static const char *scan_prompt;   // scan_msg's line before any status
+
 static void scan_status(const char *msg, const char *sub, lv_color_t c) {
+    unread_said = false;
     if (scan_hints) lv_obj_add_flag(scan_hints, LV_OBJ_FLAG_HIDDEN);
     if (shutter) lv_obj_add_flag(shutter, LV_OBJ_FLAG_HIDDEN);
     if (hold_tip) lv_obj_add_flag(hold_tip, LV_OBJ_FLAG_HIDDEN);
-    hold_shown = false;   // a status ends the countdown: the next one is drawn from the start
-    view_moved = false;
+    if (armed) { armed = false; lv_arc_set_value(shutter_ring, 0); }   // a status ends the wait
     lv_obj_remove_flag(scan_msg, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(scan_sub, LV_OBJ_FLAG_HIDDEN);
     lv_label_set_text(scan_msg, msg);
@@ -653,6 +704,8 @@ static void descriptor_result(MsResult r) {
         scan_status("Key fingerprint missing", "Re-add keys with fingerprints", AMBER);
     } else if (r == MS_UNSUPPORTED) {
         scan_status("Not supported yet", "Only wsh(sortedmulti) multisig", AMBER);
+    } else if (r == MS_NOT_P2WSH) {
+        scan_status("Not supported yet", "Only native segwit (P2WSH)", AMBER);
     } else {
         scan_status("Damaged descriptor", "Export it again", RED);
     }
@@ -664,6 +717,15 @@ static bool handle_descriptor_text(const QrPayload &p) {
     if (r == MS_NOT_DESCRIPTOR) return false;
     descriptor_result(r);
     return true;
+}
+
+// How much of an animated QR has come in: the status and the bar.
+static void ur_progress_show() {
+    char m[32];
+    snprintf(m, sizeof(m), "%d%% received", ur_decoder_percent(&ur_dec));
+    scan_status(m, "Hold steady until it's done", ACCENT);
+    lv_obj_remove_flag(scan_bar, LV_OBJ_FLAG_HIDDEN);
+    lv_bar_set_value(scan_bar, ur_decoder_percent(&ur_dec), LV_ANIM_ON);
 }
 
 // A UR part: a transaction or a multisig descriptor.
@@ -678,11 +740,7 @@ static void handle_ur(QrPayload &p) {
         if (m != MS_NOT_DESCRIPTOR) descriptor_result(m);
         else scan_status("Nothing to sign or verify", "Show a transaction or an address", AMBER);
     } else if (r == UR_PROGRESS) {
-        char m[32];
-        snprintf(m, sizeof(m), "%d%% received", ur_decoder_percent(&ur_dec));
-        scan_status(m, "Hold steady until it's done", ACCENT);
-        lv_obj_remove_flag(scan_bar, LV_OBJ_FLAG_HIDDEN);
-        lv_bar_set_value(scan_bar, ur_decoder_percent(&ur_dec), LV_ANIM_ON);
+        ur_progress_show();
     } else if (r == UR_WRONG_TYPE) {
         scan_status("Nothing to sign or verify", "Show a transaction or an address", AMBER);
     } else if (r == UR_TOO_BIG && starts_with_ci(p, "ur:crypto-psbt")) {
@@ -741,51 +799,20 @@ static void handle_wallet_payload(QrPayload &p) {
 }
 
 static void handle_confirm_payload(QrPayload &p);
-static bool page_probe(const uint8_t *frame, int w, int h);
-static const char *const SEED_MISSED = "No words found yet";
 static const char *const SEED_CROWDED = "More light, fill the view";   // PAGE_CROWDED
-static const char *seed_miss = SEED_MISSED;   // why the last look found no words
 
 static bool cam_err;   // the scan screen is showing platform_camera_error()
 
-// The shutter, or a tap on the picture: take it now
 #define SHUTTER 64
-static void shutter_tap() {
-    if (scan_timer && !cam_err && !qrscan_finders() && !ui_page_read()) hold_missed = true;
-}
-
 // Scan seed's shutter in place of a status, and the tip over the picture (none: hidden)
 static void shutter_show(const char *tip) {
+    unread_said = false;   // the status it takes the place of
     lv_obj_add_flag(scan_msg, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(scan_sub, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(shutter, LV_OBJ_FLAG_HIDDEN);
     if (tip) lv_label_set_text(lv_obj_get_child(hold_tip, 0), tip);
     if (tip) lv_obj_remove_flag(hold_tip, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(hold_tip, LV_OBJ_FLAG_HIDDEN);
-}
-
-// The shutter's ring on Scan seed, from how long the view has held still.
-static void hold_show() {
-    bool on = steady_have && page_armed && !hold_missed && !qrscan_finders() &&
-              lv_tick_elaps(steady_since) >= HOLD_GRACE_MS;
-    if (!on) {
-        // the countdown gone, or a miss or another status the view has since moved off
-        bool missed_shown = !lv_obj_has_flag(hold_tip, LV_OBJ_FLAG_HIDDEN) &&
-                            !strcmp(lv_label_get_text(lv_obj_get_child(hold_tip, 0)), seed_miss);
-        if (hold_shown || (!hold_missed && missed_shown) ||
-            (view_moved && lv_obj_has_flag(shutter, LV_OBJ_FLAG_HIDDEN))) {
-            hold_shown = false;
-            shutter_show(hold_missed ? seed_miss : nullptr);
-        }
-        if (hold_last) lv_arc_set_value(shutter_ring, hold_last = 0);
-        return;
-    }
-    uint32_t held = lv_tick_elaps(steady_since);
-    int pct = held >= STEADY_MS ? 100 : int((held - HOLD_GRACE_MS) * 100 / (STEADY_MS - HOLD_GRACE_MS));
-    if (pct != hold_last) lv_arc_set_value(shutter_ring, hold_last = pct);
-    if (hold_shown) return;
-    hold_shown = true;
-    shutter_show(nullptr);   // the ring alone: moving now only starts it over
 }
 
 // The preview's mean change per pixel since the last frame (also one with a
@@ -802,32 +829,56 @@ static int steady_step() {
     return diff / k;
 }
 
-// True once the view has held still on what looks like written words.
-static bool page_watch(const uint8_t *frame, int w, int h) {
-    uint32_t now = lv_tick_get();
-    int diff = steady_step();
-    if (diff < 0) { steady_since = now; return false; }
-    if (diff > STEADY_DIFF) page_armed = true;
-    if (diff > STEADY_DIFF && !qrscan_finders()) view_moved = true;
-    if (diff > STEADY_DIFF || qrscan_finders()) { steady_since = now; hold_missed = false; return false; }
-    if (!page_armed || now - steady_since < STEADY_MS || now - last_probe < PROBE_MS) return false;
-    last_probe = now;
-    if (page_probe(frame, w, h)) return true;
-    hold_missed = true;   // still probed every PROBE_MS: the camera may settle on them
-    // the reason can change between probes (the camera settling): show the latest
-    if (!hold_shown && strcmp(lv_label_get_text(lv_obj_get_child(hold_tip, 0)), seed_miss)) shutter_show(seed_miss);
-    return false;
+static void disarm() {
+    armed = false;
+    lv_arc_set_value(shutter_ring, 0);
+    shutter_show(nullptr);
+}
+
+// The shutter, or a tap on the picture: armed, and a second tap disarms
+void ui_shutter() {
+    if (ui_current() != UI_SCAN_SEED || !scan_timer || cam_err) return;
+    if (armed) { disarm(); return; }
+    if (qrscan_finders()) return;
+    armed = true;
+    armed_at = steady_since = lv_tick_get();
+    shutter_show("Hold still");
+}
+
+// A camera frame on Scan seed with no QR read. Armed: moving starts the
+// wait over. Not armed: a status or a tip the view has moved off (no QR in
+// it) gives way to the shutter again.
+static void view_watch() {
+    bool moved = steady_step() > STEADY_DIFF;
+    if (armed) {
+        if (qrscan_finders()) disarm();
+        else if (moved) steady_since = lv_tick_get();
+        return;
+    }
+    if (!moved || qrscan_finders()) return;
+    if (lv_obj_has_flag(shutter, LV_OBJ_FLAG_HIDDEN) || !lv_obj_has_flag(hold_tip, LV_OBJ_FLAG_HIDDEN)) shutter_show(nullptr);
+}
+
+// Armed, every tick (smoother than the camera's frames) once its frame, if
+// any, has been looked at: the ring, from how long the view has held still,
+// and the picture once it is full.
+static void armed_tick() {
+    uint32_t held = lv_tick_elaps(steady_since);
+    bool take = held >= ARM_STEADY_MS || lv_tick_elaps(armed_at) >= ARM_MAX_MS;
+    lv_arc_set_value(shutter_ring, take ? 100 : int(held * 100 / ARM_STEADY_MS));
+    if (take) ui_page_read();   // its status disarms, a picture or none
 }
 
 
+static void outline_show(bool read, int w, int h);
 static void scan_tick(lv_timer_t *) {
     if (ask_scrim) return;   // a question over the scanner: wait for the answer
-    if (scan_mode == SCAN_SEED && !cam_err) hold_show();   // every tick: smoother than the camera's frames
     int w, h;
     const uint8_t *frame = platform_camera_frame(&w, &h);
     if (!frame) {
         const char *err = platform_camera_error();
         if (err && !cam_err) { scan_status("Camera error", err, RED); cam_err = true; }
+        if (armed) armed_tick();   // no new frame to judge: the wait goes on
         return;
     }
     if (cam_err) { scan_status("Camera is back", "Show the QR again", TEXT); cam_err = false; }
@@ -844,6 +895,7 @@ static void scan_tick(lv_timer_t *) {
     uint32_t t = lv_tick_get();
     bool found = qrscan_frame(frame, &p);
     uint32_t dt = lv_tick_elaps(t);
+    outline_show(found, w, h);
     st_frames++;
     st_codes += found;
     st_ms += dt;
@@ -863,8 +915,10 @@ static void scan_tick(lv_timer_t *) {
         st_frames = st_codes = st_ms = st_max = 0;
     }
     if (!found) {
-        // read: this timer is gone now; no picture: its status stays until the view moves
-        if (scan_mode == SCAN_SEED && page_watch(frame, w, h) && !ui_page_read()) hold_missed = true;
+        if (scan_mode == SCAN_SEED) {
+            view_watch();   // first: this frame's movement or QR counts before the picture is decided
+            if (armed) armed_tick();
+        }
         return;
     }
     if (scan_mode == SCAN_SEED) { steady_step(); handle_seed_payload(p); }
@@ -880,7 +934,6 @@ static lv_timer_t *page_timer;
 static void scan_back_cb(lv_event_t *) {
     if (scan_mode == SCAN_SEED && page_timer) {   // finding the words: cancel, the live camera again
         page_flow_wipe();
-        page_retake = true;
         ui_goto(UI_SCAN_SEED);
         return;
     }
@@ -888,6 +941,66 @@ static void scan_back_cb(lv_event_t *) {
     ur_decoder_reset(&ur_dec);
     ui_goto(scan_mode == SCAN_SEED ? UI_HOME : scan_mode == SCAN_CONFIRM ? UI_BACKUP_BLOCK
             : ms_scan ? UI_MULTISIG_OPTIONS : UI_WALLET);
+}
+
+// The QR the camera sees, outlined on the preview where it is, as in Dove's
+// scanner: amber while it can't be read yet (too far, blurred, moving), green
+// once it was read. The camera gives a few frames a second and a code comes
+// and goes between them, so the outline (and its green) is kept
+// OUTLINE_HOLD_MS past the last frame that had it. A code seen for UNREAD_MS
+// without a read gets a status under the picture that says so and what to
+// do; it goes when the code is read or leaves the view.
+#define OUTLINE_HOLD_MS 600
+#define UNREAD_MS 1500
+static lv_obj_t *outline;
+static lv_point_precise_t outline_pts[5];
+static bool outline_read;
+static uint32_t outline_seen, outline_read_at, unread_since;
+static bool unread_have;
+
+static void unread_clear() {
+    if (!unread_said) return;
+    unread_said = false;
+    if (scan_mode == SCAN_SEED) { shutter_show(nullptr); return; }   // the shutter again, in its place
+    // an animated QR part way in (the decoder's word: the bar can outlast it): its progress again
+    if (scan_mode == SCAN_WALLET && ur_dec.seq_len && ur_dec.found < ur_dec.seq_len) { ur_progress_show(); return; }
+    lv_label_set_text(scan_msg, scan_prompt);
+    lv_obj_set_style_text_color(scan_msg, TEXT, 0);
+    lv_label_set_text(scan_sub, "");
+    if (scan_hints && lv_obj_has_flag(scan_stats, LV_OBJ_FLAG_HIDDEN)) lv_obj_remove_flag(scan_hints, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void outline_show(bool read, int w, int h) {
+    int xy[8];
+    if (!qrscan_outline(xy)) {
+        if (lv_tick_elaps(outline_seen) >= OUTLINE_HOLD_MS) {
+            lv_obj_add_flag(outline, LV_OBJ_FLAG_HIDDEN);
+            unread_have = false;
+            unread_clear();
+        }
+        return;
+    }
+    outline_seen = lv_tick_get();
+    if (read) {
+        unread_have = false;
+        unread_clear();   // before the read's own status, if it has one
+    } else if (!unread_have) {
+        unread_have = true;
+        unread_since = outline_seen;
+    } else if (!unread_said && lv_tick_elaps(unread_since) >= UNREAD_MS) {
+        scan_status("Can't read this QR yet", "Move closer and hold steady", AMBER);
+        unread_said = true;
+    }
+    if (read) outline_read_at = outline_seen;
+    else if (outline_read && lv_tick_elaps(outline_read_at) < OUTLINE_HOLD_MS) read = true;
+    outline_read = read;
+    lv_obj_set_style_line_color(outline, read ? GREEN : AMBER, 0);
+    for (int i = 0; i < 5; i++) {
+        outline_pts[i].x = xy[i % 4 * 2] * PREV_W / w;
+        outline_pts[i].y = xy[i % 4 * 2 + 1] * PREV_H / h;
+    }
+    lv_line_set_points(outline, outline_pts, 5);
+    lv_obj_remove_flag(outline, LV_OBJ_FLAG_HIDDEN);
 }
 
 // Viewfinder corner brackets around the target area of the preview.
@@ -924,6 +1037,14 @@ static void preview_image(lv_obj_t *scr) {
     preview_img = lv_image_create(scr);
     lv_image_set_src(preview_img, &preview_dsc);
     lv_obj_set_pos(preview_img, 0, BAR);
+    outline = lv_line_create(scr);   // over the picture, under everything else on it
+    lv_obj_remove_flag(outline, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(outline, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_pos(outline, 0, BAR);
+    lv_obj_set_size(outline, PREV_W, PREV_H);
+    lv_obj_set_style_line_width(outline, 3, 0);
+    lv_obj_set_style_line_rounded(outline, true, 0);
+    outline_read = unread_have = unread_said = false;
 }
 
 void ui_scan_zoom() {
@@ -935,6 +1056,7 @@ void ui_scan_zoom() {
 static void build_scan(ScanMode mode) {
     scan_mode = mode;
     cam_err = false;
+    armed = false;
     bool seed = mode == SCAN_SEED;
     platform_camera_long_exposure(seed);   // a seed holds still; animated QRs need a short shutter
     qr_assist = qr_zoomed = false;
@@ -972,9 +1094,8 @@ static void build_scan(ScanMode mode) {
         else lv_obj_add_flag(scan_stats, LV_OBJ_FLAG_HIDDEN);
         if (scan_hints) lv_obj_add_flag(scan_hints, LV_OBJ_FLAG_HIDDEN);   // it would sit under the readout
     }, LV_EVENT_LONG_PRESSED, nullptr);
-    // Scan seed: a tap takes the picture now, for hands that can't hold still
-    // long enough for it to start by itself (a short tap: a long one is the readout)
-    if (seed) lv_obj_add_event_cb(preview_img, [](lv_event_t *) { shutter_tap(); }, LV_EVENT_SHORT_CLICKED, nullptr);
+    // Scan seed: a tap on the picture is the shutter too (a short tap: a long one is the readout)
+    if (seed) lv_obj_add_event_cb(preview_img, [](lv_event_t *) { ui_shutter(); }, LV_EVENT_SHORT_CLICKED, nullptr);
     zoom_chip = nullptr;
     if (!seed) {
         zoom_chip = chip(scr, "1x", TEXT, SURFACE);
@@ -988,11 +1109,8 @@ static void build_scan(ScanMode mode) {
     // a seed: a square as tall as the preview (a QR, or a written page, is still read anywhere in the picture)
     if (seed) corners(scr, W / 2, BAR + PREV_H / 2, PREV_H - 16, PREV_H - 16);
     else corners(scr, W / 2, BAR + PREV_H / 2, 150, 150);
-    page_armed = !page_retake;
-    page_retake = false;
-    last_probe = lv_tick_get();
 
-    scan_msg = text(scr, prompts[mode], &inter_17_semi, TEXT, LV_TEXT_ALIGN_CENTER);
+    scan_msg = text(scr, scan_prompt = prompts[mode], &inter_17_semi, TEXT, LV_TEXT_ALIGN_CENTER);
     lv_obj_align(scan_msg, LV_ALIGN_TOP_MID, 0, BAR + PREV_H + (seed ? 18 : 14));
     scan_sub = text(scr, "", &inter_13, TEXT_3, LV_TEXT_ALIGN_CENTER);
     // one line each, kept off the screen edge: status texts are written to fit, this only catches a slip
@@ -1004,9 +1122,8 @@ static void build_scan(ScanMode mode) {
     lv_obj_align(scan_sub, LV_ALIGN_TOP_MID, 0, BAR + PREV_H + (seed ? 44 : 40));
     scan_hints = nullptr;
     shutter = hold_tip = nullptr;
-    hold_last = 0;   // a new, empty ring
     if (seed) {
-        // a camera's shutter: an accent disc in a ring that fills as the view holds still
+        // a camera's shutter: an accent disc in a ring that fills, once tapped, as the view holds still
         shutter = lv_obj_create(scr);
         lv_obj_remove_style_all(shutter);
         lv_obj_remove_flag(shutter, LV_OBJ_FLAG_SCROLLABLE);
@@ -1045,7 +1162,7 @@ static void build_scan(ScanMode mode) {
         lv_obj_add_event_cb(shutter, press, LV_EVENT_PRESSED, nullptr);
         lv_obj_add_event_cb(shutter, press, LV_EVENT_RELEASED, nullptr);
         lv_obj_add_event_cb(shutter, press, LV_EVENT_PRESS_LOST, nullptr);
-        lv_obj_add_event_cb(shutter, [](lv_event_t *) { shutter_tap(); }, LV_EVENT_CLICKED, nullptr);
+        lv_obj_add_event_cb(shutter, [](lv_event_t *) { ui_shutter(); }, LV_EVENT_CLICKED, nullptr);
         // the tip: a pill over the foot of the picture
         hold_tip = lv_obj_create(scr);
         lv_obj_remove_style_all(hold_tip);
@@ -1169,12 +1286,15 @@ static void build_wallet() {
 // typed. The text lives in pass_buf until OK or until the screen is left
 // (ui_goto wipes it); after that only the derived key remains.
 constexpr int PASS_MAX = 64, PASS_COLS = 18;   // 4 lines of mono_16 in the field
+constexpr int PASS_COLS_TURNED = 26;           // turned: the confirmation is wider, 3 lines
 static char pass_buf[PASS_MAX + 1];
 static char txt_pass[PASS_MAX + 8];            // as shown: line breaks and the cursor
 static char txt_ask[PASS_MAX + 8];             // as shown on the confirmation: line breaks only
 static bool pass_hidden;
 static int pass_layer;                         // index into pass_maps
 static lv_obj_t *pass_field, *pass_note, *pass_kb, *pass_toggle, *pass_clear;
+static lv_obj_t *pass_line;                    // turned: the one line the text runs in,
+static int pass_room;                          // and the field's width inside
 static const char *const pass_maps[4][36] = {
     {"q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "\n",
      "a", "s", "d", "f", "g", "h", "j", "k", "l", "\n",
@@ -1204,11 +1324,28 @@ static void pass_wipe() {
 static void pass_refresh() {
     int n = (int)strlen(pass_buf), o = 0;
     for (int i = 0; i <= n; i++) {             // one cell per character, then the cursor
-        if (i && i % PASS_COLS == 0) txt_pass[o++] = '\n';
+        if (i && i % PASS_COLS == 0 && !landscape) txt_pass[o++] = '\n';
         txt_pass[o++] = i == n ? '_' : pass_hidden ? '*' : pass_buf[i];
     }
     txt_pass[o] = 0;
     lv_label_set_text_static(pass_field, txt_pass);
+    if (landscape) {
+        // One line beside Clear (and "Full"): its end stays in view, the start runs out on the left.
+        lv_obj_remove_flag(pass_line, LV_OBJ_FLAG_HIDDEN);
+        int room = pass_room - (n == PASS_MAX ? 76 : n ? 44 : 0);
+        lv_obj_set_width(pass_line, room);
+        bool fits = lv_text_get_width(txt_pass, o, &mono_16, 0) <= room;
+        lv_obj_align(pass_field, fits ? LV_ALIGN_LEFT_MID : LV_ALIGN_RIGHT_MID, 0, 0);
+        if (n == PASS_MAX) lv_label_set_text(pass_note, "Full");
+        // Empty: only what OK would do; what can be typed the keys already show (it took two lines here).
+        else lv_label_set_text(pass_note, n || !wallet_has_passphrase() ? "" : "Leave empty to remove it");
+        lv_obj_set_width(pass_note, n ? LV_SIZE_CONTENT : pass_room - 14);   // empty: after the cursor
+        lv_obj_align(pass_note, n ? LV_ALIGN_RIGHT_MID : LV_ALIGN_LEFT_MID, n ? -44 : 14, 0);
+        if (n) lv_obj_remove_flag(pass_clear, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(pass_clear, LV_OBJ_FLAG_HIDDEN);
+        lv_label_set_text(lv_obj_get_child(pass_toggle, 0), pass_hidden ? ICON_EYE_OFF : ICON_EYE);
+        return;
+    }
     // Bottom line of the field: what an empty passphrase does, or that it's full.
     if (n == PASS_MAX) lv_label_set_text(pass_note, "Full");   // short: it shares the last line with Clear
     else lv_label_set_text(pass_note, n ? "" : wallet_has_passphrase() ? "Leave empty to remove it"
@@ -1216,7 +1353,7 @@ static void pass_refresh() {
     lv_obj_align(pass_note, n ? LV_ALIGN_BOTTOM_RIGHT : LV_ALIGN_BOTTOM_LEFT, n ? -48 : 0, 0);
     if (n) lv_obj_remove_flag(pass_clear, LV_OBJ_FLAG_HIDDEN);   // beside it, right of the last line
     else lv_obj_add_flag(pass_clear, LV_OBJ_FLAG_HIDDEN);
-    lv_label_set_text(lv_obj_get_child(pass_toggle, 0), pass_hidden ? "Show" : "Hide");
+    lv_label_set_text(lv_obj_get_child(pass_toggle, 0), pass_hidden ? ICON_EYE_OFF : ICON_EYE);
 }
 
 static void pass_set_layer(int layer) {
@@ -1250,8 +1387,10 @@ static void pass_apply() {
     loading_hide();
     pass_refresh();                            // the old key is still loaded: say so, keep the text
     lv_label_set_text(pass_note, "Couldn't apply it. Try again.");
-    lv_obj_align(pass_note, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    if (landscape) lv_obj_set_width(pass_note, pass_room);   // two lines
+    lv_obj_align(pass_note, landscape ? LV_ALIGN_LEFT_MID : LV_ALIGN_BOTTOM_LEFT, 0, 0);
     lv_obj_add_flag(pass_clear, LV_OBJ_FLAG_HIDDEN);   // the note takes the whole line; a key brings Clear back
+    if (landscape) lv_obj_add_flag(pass_line, LV_OBJ_FLAG_HIDDEN);   // and the text's, which is the only one
 }
 
 void ui_passphrase_key(const char *k) {
@@ -1261,11 +1400,11 @@ void ui_passphrase_key(const char *k) {
         if (!n && !wallet_has_passphrase()) { ui_goto(pass_back()); return; }   // nothing to change
         // Every passphrase is valid and gives a wallet, so a typo can't be told
         // from the right one afterwards: the text to check, shown whatever
-        // Show/Hide says, before the key is derived.
+        // the eye says, before the key is derived.
         if (!n) { ask("Remove the passphrase?", "Back to the wallet of the seed alone.", "Remove", pass_apply); return; }
-        int o = 0;
+        int o = 0, cols = landscape ? PASS_COLS_TURNED : PASS_COLS;
         for (size_t i = 0; i < n; i++) {
-            if (i && i % PASS_COLS == 0) txt_ask[o++] = '\n';
+            if (i && i % cols == 0) txt_ask[o++] = '\n';
             txt_ask[o++] = pass_buf[i];
         }
         txt_ask[o] = 0;
@@ -1298,16 +1437,48 @@ static void pass_toggle_cb(lv_event_t *) {
 }
 
 
+// Back with something typed asks first: it is up to 64 characters to type again.
+static void pass_leave() { ui_goto(pass_from_scan ? UI_SCAN : UI_WALLET_OPTIONS); }
+static void pass_back_cb(lv_event_t *) {
+    if (pass_buf[0]) ask("Discard this passphrase?", "The text typed so far is forgotten.", "Discard", pass_leave, true);
+    else pass_leave();
+}
+
 static void build_passphrase() {
     lv_obj_t *scr = screen();
-    lv_obj_t *bar = topbar(scr, "Passphrase", pass_from_scan ? to_scan_cb : to_menu_cb);
-    pass_toggle = quiet_link(bar, "Hide", pass_toggle_cb, nullptr);
-    lv_obj_align(pass_toggle, LV_ALIGN_RIGHT_MID, -4, 2);
+    // Turned, there is no height for a title and four lines: the field is one
+    // line in the bar, between the back arrow and the eye.
+    lv_obj_t *bar = topbar(scr, landscape ? "" : "Passphrase", pass_back_cb);
+    lv_obj_set_width(bar, scr_w());
+    lv_obj_align(lv_obj_get_child(bar, 0), LV_ALIGN_LEFT_MID, 50, 2);   // the title: centred, it would run under the eye
+    menu_dots(bar);   // Turn screen
+    // An eye beside it: open while the passphrase is shown, crossed out while it is hidden.
+    constexpr int FIELD_X = 50, TOGGLE_W = 36;   // FIELD_X: past the back arrow
+    pass_toggle = lv_button_create(bar);
+    lv_obj_remove_style_all(pass_toggle);
+    lv_obj_set_size(pass_toggle, TOGGLE_W, 44);
+    lv_obj_align(pass_toggle, LV_ALIGN_RIGHT_MID, -2 - TURN_W, 2);
+    lv_obj_add_event_cb(pass_toggle, pass_toggle_cb, LV_EVENT_CLICKED, nullptr);
+    lv_obj_center(text(pass_toggle, ICON_EYE, &icons_17, TEXT_2));
 
-    lv_obj_t *f = card(scr, CW, 86);
-    lv_obj_set_style_pad_ver(f, 6, 0);
-    lv_obj_align(f, LV_ALIGN_TOP_MID, 0, BAR);
-    pass_field = text(f, "", &mono_16, TEXT, LV_TEXT_ALIGN_LEFT);
+    pass_room = scr_w() - FIELD_X - TOGGLE_W - TURN_W - 2 - 2 * 10;
+    lv_obj_t *f = landscape ? card(bar, pass_room + 2 * 10, 40) : card(scr, CW, 86);
+    lv_obj_set_style_pad_ver(f, landscape ? 0 : 6, 0);
+    if (landscape) lv_obj_set_style_pad_hor(f, 10, 0);
+    if (landscape) lv_obj_align(f, LV_ALIGN_LEFT_MID, FIELD_X, 2);
+    else lv_obj_align(f, LV_ALIGN_TOP_MID, 0, BAR);
+    pass_line = f;
+    if (landscape) {
+        // The back arrow's touch area reaches under the field's start: touches there are the arrow's.
+        lv_obj_remove_flag(f, LV_OBJ_FLAG_CLICKABLE);
+        pass_line = lv_obj_create(f);
+        lv_obj_remove_style_all(pass_line);
+        lv_obj_remove_flag(pass_line, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_remove_flag(pass_line, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_height(pass_line, 40);
+        lv_obj_align(pass_line, LV_ALIGN_LEFT_MID, 0, 0);
+    }
+    pass_field = text(pass_line, "", &mono_16, TEXT, LV_TEXT_ALIGN_LEFT);
     lv_obj_align(pass_field, LV_ALIGN_TOP_LEFT, 0, 0);
     pass_note = text(f, "", &inter_13, TEXT_3, LV_TEXT_ALIGN_LEFT);
     pass_clear = lv_button_create(f);            // the whole text at once: Del takes one character a tap
@@ -1315,10 +1486,10 @@ static void build_passphrase() {
     lv_obj_set_ext_click_area(pass_clear, 12);
     lv_obj_add_event_cb(pass_clear, pass_clear_cb, LV_EVENT_CLICKED, nullptr);
     text(pass_clear, "Clear", &inter_13, TEXT_2);
-    lv_obj_align(pass_clear, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+    lv_obj_align(pass_clear, landscape ? LV_ALIGN_RIGHT_MID : LV_ALIGN_BOTTOM_RIGHT, 0, 0);
 
     pass_kb = lv_buttonmatrix_create(scr);
-    lv_obj_set_size(pass_kb, W, 4 * 44 + 8);
+    lv_obj_set_size(pass_kb, scr_w(), landscape ? scr_h() - BAR : 4 * 44 + 8);
     lv_obj_align(pass_kb, LV_ALIGN_BOTTOM_MID, 0, 0);
     kb_style(pass_kb);
     lv_obj_set_style_bg_color(pass_kb, TEXT, LV_PART_ITEMS | LV_STATE_CHECKED);
@@ -1330,7 +1501,7 @@ static void build_passphrase() {
     show(scr);
 }
 
-static void backup_existing_cb(lv_event_t *);
+static void backup_options_cb(lv_event_t *);
 
 // Groups by what a row works on and how often: the wallet (Connect wallet once
 // per wallet, Passphrase every time one is used, as nothing is saved), then
@@ -1366,7 +1537,7 @@ static void build_wallet_options() {
         {ICON_SHIELD, "Passphrase", wallet_has_passphrase() ? "On, tap to change" : "Optional extra word", go_cb,
          GO(UI_PASSPHRASE)},
         {ICON_USERS, "Multisig", ms_sub, go_cb, GO(UI_MULTISIG_OPTIONS)},
-        {ICON_QR, "Back up as QR", "Draw it on paper", backup_existing_cb, nullptr},
+        {ICON_QR, "Back up", "Back up your seed", backup_options_cb, nullptr},
         {ICON_KEY, "Child seed", "Derived from this one", child_start_cb, nullptr},
         {ICON_COINS, "Network", wallet_testnet() ? "Testnet" : "Mainnet", go_cb, GO(UI_NETWORK)},
         {ICON_TRASH, "Forget seed", "Unplugging does it too", go_cb, GO(UI_WIPE_CONFIRM)},
@@ -1684,11 +1855,11 @@ static void build_update() {
 // ---------------------------------------------------------------- new seed, restore, backup
 // New seed is a tool: entropy only ever comes from the user (dice, coins, or
 // words drawn by hand with coin flips for the last word, see seed_create.h),
-// then the user writes down the words. The
-// new seed is never loaded: the user loads it like any other, by Scan seed or
-// Enter words. Enter words loads straight away. "Back up as QR" runs the card
+// then the user writes down the words. Seed
+// ready's Test backup drops the new seed, to be typed in from the backup, which
+// tests it; its Use now loads the seed untested. Both ask first. Enter words loads straight away. Back up, SeedQR runs the card
 // flow for the loaded seed.
-static int new_words = 12;               // 12; Enter words can switch to 24
+static int new_words = 12;               // 12 or 24: picked on New seed, or before Enter words
 static char entropy_in[257];             // dice '1'..'6' or coins '1'/'0' so far
 static int entropy_n;
 static bool entropy_dice;
@@ -1702,6 +1873,13 @@ static uint8_t qr_buf[qrcodegen_BUFFER_LEN_FOR_VERSION(2)];   // the pending see
 static int qr_n;                         // modules per side, 0: none
 static int block_i;
 static bool backup_existing;             // backing up the loaded seed, not a new one
+static int backup_kind;                  // what the warning leads to: 0 the words, 1 the QR card, 2 word numbers, 3 hole punch
+static bool backup_menu;                 // started from the Back up menu: Cancel and the last step go back there
+static int punch_step, punch_i;          // hole punch: which page before the washers, which washer
+static bool punch_back;                  // its back, after its front
+// What a washer drawing shows, read when it is drawn. number: the front, with the
+// 12 o'clock dot; 0 with mark: that dot alone; back: that many dots.
+static struct PunchView { int16_t number, back; bool mark, arrow; float px; } punch_view;
 static bool drawing;                     // Draw words: n-1 words by hand, then coins for the last
 static bool final_flips;                 // the coin screen is collecting the last word's bits
 static bool child_seed;                  // pending is a BIP-85 child of the loaded seed
@@ -1836,7 +2014,11 @@ static void new_seed_wipe() {
     secure_zero(txt_sugg, sizeof(txt_sugg));
     secure_zero(txt_tail, sizeof(txt_tail));
     entropy_n = word_n = word_have = qr_n = block_i = 0;
-    backup_existing = drawing = final_flips = child_seed = child_out = child_compact = false;
+    backup_existing = backup_menu = drawing = final_flips = child_seed = child_out = child_compact = false;
+    backup_kind = 0;
+    punch_step = punch_i = 0;
+    punch_back = false;
+    secure_zero(&punch_view, sizeof(punch_view));
     backup_cancel = UI_NEW_SEED;
 }
 
@@ -1847,29 +2029,71 @@ void ui_seed_entry(UiScreen method, int words, bool draw) {
     ui_goto(method);
 }
 
-// New seeds are always 12 words; 24 only exists for entering an existing seed.
-static void method_cb(lv_event_t *e) { ui_seed_entry((UiScreen)(intptr_t)lv_event_get_user_data(e), 12); }
-static void draw_cb(lv_event_t *) { ui_seed_entry(UI_ENTER_WORDS, 12, true); }
-static void to_new_seed_cb(lv_event_t *) { ui_seed_entry(UI_NEW_SEED, 12); }
+// New seed makes 12 words unless its menu was set to 24; Home starts at
+// 12, Back keeps what was picked. Enter words starts at 12 (from Seed ready, at
+// the new seed's length); its menu
+// changes it at any word (words_length_cb).
+static void method_cb(lv_event_t *e) { ui_seed_entry((UiScreen)(intptr_t)lv_event_get_user_data(e), new_words); }
+static void draw_cb(lv_event_t *) { ui_seed_entry(UI_ENTER_WORDS, new_words, true); }
+static void to_new_seed_cb(lv_event_t *) { ui_seed_entry(UI_NEW_SEED, new_words); }
+static void new_seed_cb(lv_event_t *) { ui_seed_entry(UI_NEW_SEED, 12); }
 static void restore_cb(lv_event_t *) { ui_seed_entry(UI_ENTER_WORDS, 12); }
-// "24 words" / "12 words" on the first word screen of Enter words.
-static void restore_length_cb(lv_event_t *) { ui_seed_entry(UI_ENTER_WORDS, new_words == 12 ? 24 : 12); }
+// Seed ready's Enter words: the backup just written has new_words words, so it starts there.
+static void retype_run() { ui_seed_entry(UI_ENTER_WORDS, new_words); }
+// Seed ready's Test backup: the new seed is forgotten here, so it asks first.
+void ui_seed_test() {
+    if (ui_current() != UI_SEED_READY || child_seed) return;
+    ask("Wrote it all down?", "Goldfish forgets this seed now, and you type it back in from your backup. Check you have every word and the fingerprint.",
+        "Continue", retype_run);
+}
+static void retype_cb(lv_event_t *) { ui_seed_test(); }
+// Seed words 12 | 24 in New seed's menu: 12 is the default and enough, so 24
+// stays out of the way, in the menu, for those who want it.
+static void new_length_cb(lv_event_t *) {
+    new_words = new_words == 12 ? 24 : 12;
+    ui_goto(UI_NEW_SEED);
+}
 
-void ui_backup_loaded() {
+// The Back up menu is reached from Wallet options, for the loaded seed: a copy
+// of it goes into `pending` for as long as the menu and what it leads to are open.
+static bool backup_take_loaded() {
     new_seed_wipe();
-    if (!wallet_entropy(&pending)) return;
+    if (!wallet_entropy(&pending)) return false;
     new_words = wallet_word_count();
     backup_existing = true;
-    backup_cancel = UI_WALLET_OPTIONS;
+    return true;
+}
+void ui_backup_options() {
+    if (backup_take_loaded()) ui_goto(UI_BACKUP_OPTIONS);
+}
+static void backup_options_cb(lv_event_t *) { ui_backup_options(); }
+static void backup_start(int kind) {
+    if (!pending.len) return;
+    backup_kind = kind;
+    punch_step = punch_i = 0;
+    punch_back = false;
+    backup_menu = true;
     ui_goto(UI_BACKUP_WARNING);
 }
-static void backup_existing_cb(lv_event_t *) { ui_backup_loaded(); }
-// Leaving the card flow: back to the wallet's options.
+void ui_backup_loaded() {
+    if (backup_take_loaded()) backup_start(1);
+}
+void ui_backup_numbers() {
+    if (backup_take_loaded()) backup_start(2);
+}
+void ui_backup_punch() {
+    if (backup_take_loaded()) backup_start(3);
+}
+static void backup_words_cb(lv_event_t *) { backup_start(0); }
+static void backup_existing_cb(lv_event_t *) { backup_start(1); }
+static void backup_numbers_cb(lv_event_t *) { backup_start(2); }
+static void backup_punch_cb(lv_event_t *) { backup_start(3); }
+// Leaving the Back up menu: back to Wallet options, where it was opened.
 static void backup_exit_cb(lv_event_t *) { ui_goto(UI_WALLET_OPTIONS); }
 
 static void build_new_seed() {
     lv_obj_t *scr = screen();
-    topbar(scr, "New seed", to_home_cb);
+    menu_dots(topbar(scr, "New seed", to_home_cb));   // Seed words 12 | 24
 
     lv_obj_t *c = card(scr, CW, 3 * 62 + 2 + 2);
     lv_obj_set_style_pad_all(c, 0, 0);
@@ -2031,11 +2255,19 @@ static void final_flips_back_cb(lv_event_t *) {
     ui_goto(UI_ENTER_WORDS);
 }
 
+static void entropy_leave() { to_new_seed_cb(nullptr); }
+static void entropy_back_cb(lv_event_t *) {
+    if (!entropy_n) { entropy_leave(); return; }
+    ask(entropy_dice ? "Discard these rolls?" : "Discard these flips?",
+        entropy_dice ? "The rolls entered so far are forgotten." : "The flips entered so far are forgotten.",
+        "Discard", entropy_leave, true);
+}
+
 static void build_entropy(bool dice) {
     entropy_dice = dice;
     lv_obj_t *scr = screen();
     topbar(scr, final_flips ? "Last word" : dice ? "Dice rolls" : "Coin flips",
-           final_flips ? final_flips_back_cb : to_new_seed_cb);
+           final_flips ? final_flips_back_cb : entropy_back_cb);
     ent_count = text(scr, "", &rethink_24, TEXT);
     lv_obj_align(ent_count, LV_ALIGN_TOP_MID, 0, BAR + 2);
     ent_bar = lv_bar_create(scr);
@@ -2072,6 +2304,11 @@ static int sugg_idx[2];
 static const char *kb_map[] = {"q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "\n",
                                "a", "s", "d", "f", "g", "h", "j", "k", "l", "\n",
                                "z", "x", "c", "v", "b", "n", "m", "Del", ""};
+// A word by its number, its place in the BIP-39 word list counted from 1 (0001
+// to 2048): read back from a metal backup of word numbers or punched washers.
+// Type by abc | 123 in Enter words' menu switches to it.
+static const char *num_map[] = {"1", "2", "3", "4", "\n", "5", "6", "7", "8", "\n", "9", "0", "Del", ""};
+static bool word_numbers;   // the keyboard has digits: the field holds a word's number
 
 static bool word_is_last() { return !drawing && word_n == new_words - 1; }
 static bool word_allowed(int i) { return !word_is_last() || ((last_ok[i >> 3] >> (i & 7)) & 1); }
@@ -2087,10 +2324,25 @@ static int word_matches(const char *prefix, int *out, int max) {
     return n;
 }
 
+// Whether a word may be picked whose number starts with these digits (up to four).
+static bool number_leads(const char *digits) {
+    int l = strlen(digits), lo = atoi(digits), span = 1;
+    for (int k = l; k < 4; k++) { lo *= 10; span *= 10; }
+    for (int v = lo < 1 ? 1 : lo; v < lo + span && v <= 2048; v++)
+        if (word_allowed(v - 1)) return true;
+    return false;
+}
+
 static void words_refresh() {
     snprintf(txt_field, sizeof(txt_field), "%s_", word_prefix);
     lv_label_set_text_static(word_field, txt_field);
-    int n = word_prefix[0] ? word_matches(word_prefix, sugg_idx, 2) : 0;
+    int n = 0;
+    if (word_numbers) {   // four digits: the one word with that number
+        int v = atoi(word_prefix);
+        if (strlen(word_prefix) == 4 && v >= 1 && v <= 2048 && word_allowed(v - 1)) sugg_idx[n++] = v - 1;
+    } else if (word_prefix[0]) {
+        n = word_matches(word_prefix, sugg_idx, 2);
+    }
     for (int i = 0; i < 2; i++) {
         if (i < n) {
             lv_obj_remove_flag(word_sugg[i], LV_OBJ_FLAG_HIDDEN);
@@ -2100,14 +2352,17 @@ static void words_refresh() {
             lv_obj_add_flag(word_sugg[i], LV_OBJ_FLAG_HIDDEN);
         }
     }
-    // Only letters that still lead to a word (on the last word: one with a valid checksum).
+    // Only letters (or digits) that still lead to a word (on the last word: one with a valid checksum).
     size_t l = strlen(word_prefix);
-    for (int b = 0; b < 26; b++) {
+    for (uint32_t b = 0, keys = word_numbers ? 11 : 27; b < keys; b++) {
+        const char *k = lv_buttonmatrix_get_button_text(word_kb, b);
+        if (k[1]) continue;   // Del
         char p[10];
         memcpy(p, word_prefix, l);
-        p[l] = lv_buttonmatrix_get_button_text(word_kb, b)[0];
+        p[l] = k[0];
         p[l + 1] = 0;
-        bool ok = l + 1 < sizeof(word_prefix) && word_matches(p, nullptr, 0) > 0;
+        bool ok = word_numbers ? l < 4 && number_leads(p)
+                               : l + 1 < sizeof(word_prefix) && word_matches(p, nullptr, 0) > 0;
         if (ok) lv_buttonmatrix_clear_button_ctrl(word_kb, b, LV_BUTTONMATRIX_CTRL_DISABLED);
         else lv_buttonmatrix_set_button_ctrl(word_kb, b, LV_BUTTONMATRIX_CTRL_DISABLED);
     }
@@ -2121,8 +2376,34 @@ static bool page_set_word(int idx);
 // or change. Without it Back showed an empty field, and one lost one's place.
 static void word_recall() {
     word_prefix[0] = 0;
-    if (word_n < word_have && word_allowed(word_idx[word_n]))
-        snprintf(word_prefix, sizeof(word_prefix), "%s", seed_word(word_idx[word_n]));
+    if (word_n < word_have && word_allowed(word_idx[word_n])) {
+        if (word_numbers) snprintf(word_prefix, sizeof(word_prefix), "%04d", word_idx[word_n] + 1);
+        else snprintf(word_prefix, sizeof(word_prefix), "%s", seed_word(word_idx[word_n]));
+    }
+}
+
+static void last_ok_fill() {
+    memset(last_ok, 0, sizeof(last_ok));
+    uint16_t last[128];
+    int n = seed_valid_last_words(word_idx, new_words, last);
+    for (int i = 0; i < n; i++) last_ok[last[i] >> 3] |= 1 << (last[i] & 7);
+    secure_zero(last, sizeof(last));
+}
+
+// Seed words 12 | 24 in Enter words' menu: the length can change at any word and
+// the words entered stay (a backup's first words are the same either way).
+// Back to 12 from word 13 or later goes to word 12, and the words after it
+// stay too, so a tap by mistake is undone by tapping 24 (load_words takes
+// the first 12 and wipes the rest).
+static void words_length_cb(lv_event_t *) {
+    new_words = new_words == 12 ? 24 : 12;
+    const bool moved = word_n > new_words - 1;
+    if (moved) word_n = new_words - 1;
+    if (word_is_last()) last_ok_fill();
+    // Letters typed stay if this is still the same word and they still lead to
+    // one (the last word takes only those that fit the checksum).
+    if (moved || !word_prefix[0] || !word_matches(word_prefix, nullptr, 0)) word_recall();
+    ui_goto(UI_ENTER_WORDS);
 }
 
 static bool word_accept(int idx) {
@@ -2138,13 +2419,7 @@ static bool word_accept(int idx) {
         return true;
     }
     if (word_n == new_words) return load_words();
-    if (word_is_last()) {
-        memset(last_ok, 0, sizeof(last_ok));
-        uint16_t last[128];
-        int n = seed_valid_last_words(word_idx, new_words, last);
-        for (int i = 0; i < n; i++) last_ok[last[i] >> 3] |= 1 << (last[i] & 7);
-        secure_zero(last, sizeof(last));
-    }
+    if (word_is_last()) last_ok_fill();
     word_recall();
     ui_goto(UI_ENTER_WORDS);
     return true;
@@ -2171,13 +2446,26 @@ bool ui_enter_word(const char *w) {
 
 static void sugg_cb(lv_event_t *e) { word_accept(sugg_idx[(intptr_t)lv_event_get_user_data(e)]); }
 
+void ui_word_key(const char *k) {
+    if (ui_current() != UI_ENTER_WORDS) return;
+    size_t l = strlen(word_prefix);
+    if (!strcmp(k, "Del")) { if (l) word_prefix[l - 1] = 0; }
+    else if (l + 1 < sizeof(word_prefix)) { word_prefix[l] = k[0]; word_prefix[l + 1] = 0; }
+    words_refresh();
+}
+
+// Type by abc | 123: the other keyboard, with this word (if entered before) in its terms.
+void ui_words_numbers(bool on) {
+    if (ui_current() != UI_ENTER_WORDS || word_numbers == on) return;
+    word_numbers = on;
+    if (edit_slot >= 0) word_prefix[0] = 0;
+    else word_recall();
+    ui_goto(UI_ENTER_WORDS);
+}
+
 static void kb_cb(lv_event_t *e) {
     uint32_t b = lv_buttonmatrix_get_selected_button(word_kb);
-    if (b == LV_BUTTONMATRIX_BUTTON_NONE || kb_sliding) return;
-    size_t l = strlen(word_prefix);
-    if (b == 26) { if (l) word_prefix[l - 1] = 0; }
-    else if (l + 1 < sizeof(word_prefix)) { word_prefix[l] = lv_buttonmatrix_get_button_text(word_kb, b)[0]; word_prefix[l + 1] = 0; }
-    words_refresh();
+    if (b != LV_BUTTONMATRIX_BUTTON_NONE && !kb_sliding) ui_word_key(lv_buttonmatrix_get_button_text(word_kb, b));
 }
 
 static void words_leave() {
@@ -2196,24 +2484,116 @@ static void words_back_cb(lv_event_t *) {
     ui_goto(UI_ENTER_WORDS);
 }
 
+// The menu under the three dots at the right of New seed's, Enter words' and
+// Passphrase's bars: Turn screen on the two with a keyboard, Seed words 12 | 24
+// on New seed and Enter words, and Type by abc | 123 (letters or word numbers)
+// on Enter words. A pair shows which is in use.
+static void words_menu_cb(lv_event_t *e) {
+    const intptr_t what = (intptr_t)lv_event_get_user_data(e);
+    const bool new_seed = ui_current() == UI_NEW_SEED;
+    ask_close();
+    if (what == 0) ui_turn();
+    else if (what == 1 || what == 2) ui_words_numbers(what == 2);
+    else if (new_words != what) new_seed ? new_length_cb(nullptr) : words_length_cb(nullptr);
+}
+void ui_words_menu() {
+    const bool new_seed = ui_current() == UI_NEW_SEED, words = ui_current() == UI_ENTER_WORDS;
+    if (!new_seed && !words && ui_current() != UI_PASSPHRASE) return;
+    ask_close();
+    menu_scrim = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(menu_scrim);
+    lv_obj_set_size(menu_scrim, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(menu_scrim, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(menu_scrim, LV_OPA_30, 0);
+    lv_obj_add_flag(menu_scrim, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(menu_scrim, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(menu_scrim, [](lv_event_t *) { ask_close(); }, LV_EVENT_CLICKED, nullptr);   // a tap beside it closes it
+    constexpr int IN = 184, ROW = 44, SEG = 40;
+    lv_obj_t *c = card(menu_scrim, IN + 16, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_all(c, 8, 0);
+    lv_obj_set_style_pad_row(c, 0, 0);
+    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
+    lv_obj_align(c, LV_ALIGN_TOP_RIGHT, -6, BAR - 4);
+    // Turn screen (not on New seed): the whole row is the button.
+    if (!new_seed) {
+        lv_obj_t *turn = lv_button_create(c);
+        lv_obj_remove_style_all(turn);
+        lv_obj_set_size(turn, IN, ROW);
+        lv_obj_set_style_radius(turn, 10, 0);
+        lv_obj_set_style_bg_color(turn, SURFACE_2, LV_STATE_PRESSED);
+        lv_obj_set_style_bg_opa(turn, LV_OPA_COVER, LV_STATE_PRESSED);
+        lv_obj_add_event_cb(turn, words_menu_cb, LV_EVENT_CLICKED, nullptr);
+        lv_obj_align(text(turn, "Turn screen", &inter_15, TEXT), LV_ALIGN_LEFT_MID, 6, 0);
+    }
+    // A row with two choices, the one in use highlighted.
+    auto pair = [&](const char *label, const char *a, const char *b, intptr_t va, intptr_t vb, bool second) {
+        lv_obj_t *row = lv_obj_create(c);
+        lv_obj_remove_style_all(row);
+        lv_obj_set_size(row, IN, ROW);
+        lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_align(text(row, label, &inter_15, TEXT), LV_ALIGN_LEFT_MID, 6, 0);
+        lv_obj_t *sw = lv_obj_create(row);
+        lv_obj_remove_style_all(sw);
+        lv_obj_remove_flag(sw, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_size(sw, 2 * SEG + 4, 32);
+        lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -2, 0);
+        lv_obj_set_style_radius(sw, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(sw, SURFACE_2, 0);
+        lv_obj_set_style_bg_opa(sw, LV_OPA_COVER, 0);
+        for (int i = 0; i < 2; i++) {
+            const bool on = (i == 1) == second;
+            lv_obj_t *k = lv_button_create(sw);
+            lv_obj_remove_style_all(k);
+            lv_obj_set_size(k, SEG, 28);
+            lv_obj_align(k, i ? LV_ALIGN_RIGHT_MID : LV_ALIGN_LEFT_MID, i ? -2 : 2, 0);
+            lv_obj_set_ext_click_area(k, 6);
+            lv_obj_set_style_radius(k, LV_RADIUS_CIRCLE, 0);
+            lv_obj_set_style_bg_color(k, ACCENT_DIM, 0);
+            lv_obj_set_style_bg_opa(k, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+            lv_obj_add_event_cb(k, words_menu_cb, LV_EVENT_CLICKED, (void *)(i ? vb : va));
+            lv_obj_center(text(k, i ? b : a, &inter_13, on ? ACCENT : TEXT_2));
+        }
+    };
+    if (new_seed || (words && !drawing && edit_slot < 0)) pair("Seed words", "12", "24", 12, 24, new_words == 24);   // not for a drawn seed, nor while fixing one word of a page
+    if (words) pair("Type by", "abc", "123", 1, 2, word_numbers);
+}
+
 static void build_enter_words() {
     lv_obj_t *scr = screen();
     char title[24];
     snprintf(title, sizeof(title), "Word %d of %d", (edit_slot >= 0 ? edit_slot : word_n) + 1,
              drawing ? new_words - 1 : new_words);
-    topbar(scr, title, words_back_cb);
-    lv_obj_t *f = card(scr, CW, 40);
+    // Turned: the field is in the bar, with which word this is ("3 of 12") at
+    // its right in place of the title; under it one row with the two
+    // suggestions and, at its right, what upright goes around them.
+    constexpr int FIELD_X = 50, ROW_Y = BAR + 2, ROW_H = 38, COUNT_W = 58;
+    lv_obj_t *bar = topbar(scr, landscape ? "" : title, words_back_cb);
+    lv_obj_set_width(bar, scr_w());
+    menu_dots(bar);
+    if (landscape) lv_obj_align(text(bar, title + 5, &inter_13, TEXT_3), LV_ALIGN_RIGHT_MID, -2 - TURN_W - 4, 2);   // past "Word "
+    lv_obj_t *f = landscape ? card(bar, scr_w() - FIELD_X - TURN_W - 4 - COUNT_W, 40) : card(scr, CW, 40);
     lv_obj_set_style_pad_ver(f, 0, 0);
-    lv_obj_align(f, LV_ALIGN_TOP_MID, 0, BAR + 2);
+    if (landscape) lv_obj_align(f, LV_ALIGN_LEFT_MID, FIELD_X, 2);
+    else lv_obj_align(f, LV_ALIGN_TOP_MID, 0, BAR + 2);
+    // The back arrow's touch area reaches under the field's start: touches there are the arrow's.
+    if (landscape) lv_obj_remove_flag(f, LV_OBJ_FLAG_CLICKABLE);
     word_field = text(f, "", &mono_22, TEXT, LV_TEXT_ALIGN_LEFT);
     lv_obj_align(word_field, LV_ALIGN_LEFT_MID, 0, 0);
-    if (word_is_last()) lv_obj_align(text(f, "fits the checksum", &inter_13, TEXT_3), LV_ALIGN_RIGHT_MID, 0, 0);
+    if (landscape) {
+        if (word_is_last()) {
+            lv_obj_t *l = text(scr, "fits the checksum", &inter_13, TEXT_3, LV_TEXT_ALIGN_RIGHT);
+            lv_obj_set_width(l, 76);   // two lines
+            lv_obj_align(l, LV_ALIGN_TOP_RIGHT, -M, ROW_Y + 3);
+        }
+    } else if (word_is_last()) {
+        lv_obj_align(text(f, "fits the checksum", &inter_13, TEXT_3), LV_ALIGN_RIGHT_MID, 0, 0);
+    }
 
     for (int i = 0; i < 2; i++) {
         lv_obj_t *s = lv_button_create(scr);
         lv_obj_remove_style_all(s);
-        lv_obj_set_size(s, (CW - 8) / 2, 40);
-        lv_obj_set_pos(s, M + i * ((CW - 8) / 2 + 8), BAR + 50);
+        lv_obj_set_size(s, (CW - 8) / 2, landscape ? ROW_H : 40);
+        lv_obj_set_pos(s, M + i * ((CW - 8) / 2 + 8), landscape ? ROW_Y : BAR + 50);
         lv_obj_set_style_radius(s, 12, 0);
         lv_obj_set_style_bg_color(s, ACCENT_DIM, 0);
         lv_obj_set_style_bg_opa(s, LV_OPA_COVER, 0);
@@ -2224,20 +2604,16 @@ static void build_enter_words() {
     }
 
     word_kb = lv_buttonmatrix_create(scr);
-    lv_buttonmatrix_set_map(word_kb, kb_map);
-    lv_obj_set_size(word_kb, W, 3 * 44 + 8);
+    lv_buttonmatrix_set_map(word_kb, word_numbers ? num_map : kb_map);
+    lv_obj_set_size(word_kb, scr_w(), landscape ? scr_h() - ROW_Y - ROW_H - 2 : 3 * 44 + 8);
     lv_obj_align(word_kb, LV_ALIGN_BOTTOM_MID, 0, 0);
     kb_style(word_kb);
     lv_obj_set_style_bg_opa(word_kb, LV_OPA_30, LV_PART_ITEMS | LV_STATE_DISABLED);
     lv_obj_set_style_text_color(word_kb, TEXT_3, LV_PART_ITEMS | LV_STATE_DISABLED);
-    lv_buttonmatrix_set_button_width(word_kb, 26, 2);   // "Del" spans two keys
-    for (int b = 0; b <= 26; b++) lv_buttonmatrix_set_button_ctrl(word_kb, b, lv_buttonmatrix_ctrl_t(KB_CHAR));   // Del too
+    const int keys = word_numbers ? 11 : 27;
+    lv_buttonmatrix_set_button_width(word_kb, keys - 1, 2);   // "Del" spans two keys
+    for (int b = 0; b < keys; b++) lv_buttonmatrix_set_button_ctrl(word_kb, b, lv_buttonmatrix_ctrl_t(KB_CHAR));   // Del too
     lv_obj_add_event_cb(word_kb, kb_cb, LV_EVENT_VALUE_CHANGED, nullptr);
-    // Enter words starts at 12; a seed with 24 switches here, before the first word.
-    if (!drawing && !word_have && edit_slot < 0)   // not while fixing one word of a page, nor once words are in
-        lv_obj_align(quiet_link(scr, new_words == 12 ? "24 words" : "12 words", restore_length_cb, nullptr),
-                     LV_ALIGN_TOP_MID, 0, BAR + 92);
-    lv_obj_move_foreground(word_kb);   // its key balloons go over the link
     words_refresh();
     show(scr);
 }
@@ -2288,6 +2664,7 @@ bool ui_page_read() {
     // The camera stays on for the sharper bands, and this screen stays up with the
     // preview frozen until Words found: about a second, the user holding still.
     if (scan_timer) { lv_timer_delete(scan_timer); scan_timer = nullptr; }
+    lv_obj_add_flag(outline, LV_OBJ_FLAG_HIDDEN);   // no more frames to take it away
     qrscan_free();   // the QR scanner's buffers: the sharp picture and the reader need the RAM
     qr_w = qr_h = 0;
     page_still = g; page_w = w; page_h = h;
@@ -2525,24 +2902,8 @@ static void page_make_slots() {
 
 static void page_fail(const char *msg, const char *sub) {
     page_flow_wipe();
-    page_retake = true;
     ui_goto(UI_SCAN_SEED);
     scan_status(msg, sub, AMBER);
-}
-
-// Does the camera's frame look like written words? Only how many are found
-// counts; the page itself is found again from the still.
-static bool page_probe(const uint8_t *frame, int w, int h) {
-    // The QR scanner's buffers make room for the page finder's (the heap holds
-    // one or the other); the next frame sets the scanner up again.
-    qrscan_free();
-    qr_w = qr_h = 0;
-    bool ok = page_find(frame, w, h, &page);
-    int found = 0;
-    for (int i = 0; ok && i < page.n; i++) found += !page.words[i].guessed && !page.words[i].unsure;
-    secure_zero(&page, sizeof(page));
-    seed_miss = found > PAGE_CROWDED ? SEED_CROWDED : SEED_MISSED;
-    return found >= PAGE_MIN_WORDS && found <= PAGE_CROWDED;
 }
 
 // Out of memory: which step, and the largest block left (found by trying),
@@ -2913,12 +3274,9 @@ static void page_tick(lv_timer_t *t) {
                 if (!page.words[cands[i].piece].guessed) lv_obj_set_style_border_color(page_boxes[i], TEXT_3, 0);
             }
             lv_refr_now(nullptr);   // each band holds the screen: show the boxes first
-        } else if (page_crowded) {   // the still had far more than the live look: the live camera again, and why
+        } else if (page_crowded) {   // far too many shapes for words: the live camera again, and why
             page_flow_wipe();
-            page_retake = true;
             ui_goto(UI_SCAN_SEED);
-            seed_miss = SEED_CROWDED;
-            hold_missed = true;
             shutter_show(SEED_CROWDED);
         } else { platform_camera_stop(); ui_goto(UI_PAGE_FOUND); }   // nothing found: the photo, to see why
         return;
@@ -2976,7 +3334,6 @@ static void page_tick(lv_timer_t *t) {
 // Back while reading, or Retake: stop, and take another picture.
 static void page_reading_back_cb(lv_event_t *) {
     page_flow_wipe();
-    page_retake = true;
     ui_goto(UI_SCAN_SEED);
 }
 
@@ -3117,10 +3474,13 @@ static void page_pick_extra_cb(lv_event_t *) { page_picking_extra = true; ui_got
 static void page_cancel_pick_cb(lv_event_t *) { page_picking_extra = false; ui_goto(UI_PAGE_REVIEW); }
 static void page_add_cb(lv_event_t *) { ui_page_add(); }
 static void page_confirm_cb(lv_event_t *) { ui_page_confirm(); }
-static void page_back_cb(lv_event_t *) {
-    if (page_picking_extra) { page_picking_extra = false; ui_goto(UI_PAGE_REVIEW); return; }   // cancel picking
+static void page_leave() {
     page_flow_wipe();
     ui_goto(UI_ENTER_WORDS);
+}
+static void page_back_cb(lv_event_t *) {
+    if (page_picking_extra) { page_picking_extra = false; ui_goto(UI_PAGE_REVIEW); return; }   // cancel picking
+    ask("Discard these words?", "The words read from the picture are forgotten.", "Discard", page_leave, true);
 }
 static void page_list_cb(lv_event_t *) { ui_goto(UI_PAGE_REVIEW); }
 static void page_type_cb(lv_event_t *) { ui_page_type(); }
@@ -3450,11 +3810,14 @@ static bool backup_make_qr(bool standard = false) {
     return ok && qr_n == (standard || new_words == 24 ? 25 : 21);
 }
 
-// Cancel/Discard: wipe the seed and go back to where the flow started.
-static void backup_cancel_cb(lv_event_t *) {
+// Discard, once confirmed: wipe the seed and go back to where the flow started.
+static void backup_discard() {
     UiScreen to = backup_cancel;
     new_seed_wipe();
     ui_goto(to);
+}
+static void backup_cancel_cb(lv_event_t *) {
+    ask("Discard this seed?", "The new seed is forgotten.", "Discard", backup_discard, true);
 }
 
 static void build_backup_warning() {
@@ -3462,14 +3825,20 @@ static void build_backup_warning() {
     lv_obj_align(icon_badge(scr, ICON_WARNING, AMBER, AMBER_DIM, 64), LV_ALIGN_TOP_MID, 0, 36);
     lv_obj_align(text(scr, child_out ? "Keep it private" : "Keep it offline", &rethink_24, TEXT), LV_ALIGN_TOP_MID, 0, 118);
     lv_obj_align(para(scr, child_out ? "Anyone with this QR can take the child's bitcoin.\nScan it only with the wallet you'll use."
-                           : backup_existing ? "Anyone with this QR can take your bitcoin.\nNever photograph it or scan it anywhere else."
-                                             : "Anyone with these words can take your bitcoin.\nNever photograph them or type them anywhere else."),
+                           : backup_kind == 3 ? "Anyone with these dots can take your bitcoin.\nNever photograph them or draw them anywhere else."
+                           : backup_kind == 2 ? "Anyone with these numbers can take your bitcoin.\nNever photograph them or type them anywhere else."
+                           : backup_kind == 1 ? "Anyone with this QR can take your bitcoin.\nNever photograph it or scan it anywhere else."
+                                              : "Anyone with these words can take your bitcoin.\nNever photograph them or type them anywhere else."),
                  LV_ALIGN_TOP_MID, 0, 154);
     // A child goes back to the Export list, still there: Child #n makes it again anyway.
+    // From the Back up menu: Cancel goes back to it, and the seed stays as it is.
+    // A new seed's first warning: Discard wipes it.
     bottom_pair(child_seed ? btn_ghost(scr, "Cancel", go_cb, GO(UI_CHILD_EXPORT), TEXT)
-                           : btn_ghost(scr, backup_existing ? "Cancel" : "Discard", backup_cancel_cb, nullptr, TEXT),
+                : backup_menu ? btn_ghost(scr, "Cancel", go_cb, GO(UI_BACKUP_OPTIONS), TEXT)
+                              : btn_ghost(scr, "Discard", backup_cancel_cb, nullptr, TEXT),
                 btn_primary(scr, "I understand", go_cb,
-                            GO(child_out ? UI_CHILD_QR : backup_existing ? UI_BACKUP_QR : UI_BACKUP_WORDS)));
+                            GO(child_out ? UI_CHILD_QR : backup_kind == 3 ? UI_BACKUP_PUNCH_INTRO : backup_kind == 2 ? UI_BACKUP_NUMBERS
+                               : backup_kind == 1 ? UI_BACKUP_QR : UI_BACKUP_WORDS)));
     show(scr);
 }
 
@@ -3578,7 +3947,13 @@ static lv_obj_t *white_card(lv_obj_t *parent, int w, int h) {
 }
 
 static void to_warning_cb(lv_event_t *) { ui_goto(UI_BACKUP_WARNING); }
-static void to_whole_qr_cb(lv_event_t *) { ui_goto(UI_BACKUP_QR); }
+// Back on a part leaves the copying (the arrow at the bottom is one part back):
+// past the first part it asks, since Start copying begins at part 1.
+static void block_leave() { ui_goto(UI_BACKUP_QR); }
+static void block_back_cb(lv_event_t *) {
+    if (block_i) ask("Stop copying?", "Copying starts at part 1 again.", "Stop", block_leave);
+    else block_leave();
+}
 
 
 static void block_start_cb(lv_event_t *) { block_i = 0; ui_goto(UI_BACKUP_BLOCK); }
@@ -3633,7 +4008,7 @@ static void build_backup_block() {
     int bs = blocks_per_side(), n = bs * bs;
     char title[32];
     snprintf(title, sizeof(title), "Part %d of %d", block_i + 1, n);
-    lv_obj_t *bar = topbar(scr, title, to_whole_qr_cb);
+    lv_obj_t *bar = topbar(scr, title, block_back_cb);
 
     // Where this block sits in the QR: one square per block, this one lit,
     // the ones already copied dimmed.
@@ -3697,6 +4072,7 @@ static void build_backup_block() {
 static lv_obj_t *words_done_btn;
 
 static void words_done_cb(lv_event_t *) {
+    if (backup_existing) { ui_goto(UI_WALLET_OPTIONS); return; }   // the loaded seed's, from the Back up menu
     loading_show();                          // Seed ready works out the fingerprint first
     ui_goto(UI_SEED_READY);
 }
@@ -3742,34 +4118,350 @@ static void build_backup_words() {
     show(scr);
 }
 
+// ---------------------------------------------------------------- backup options
+// Wallet options -> Back up: the ways to copy the seed off the device. Nothing secret is shown here; each way
+// starts with the offline warning.
+static void build_backup_options() {
+    lv_obj_t *scr = screen();
+    backup_kind = 0;
+    topbar(scr, "Back up", backup_exit_cb);
+    const int RH = 58;
+    struct Row { const char *icon, *title, *sub; lv_event_cb_t cb; };
+    const Row rows[] = {
+        {ICON_SIGN, "Words", "On paper or in metal", backup_words_cb},
+        {ICON_QR, "SeedQR", "Copy it onto a card", backup_existing_cb},
+        {ICON_HASH, "Word numbers", "For a metal backup", backup_numbers_cb},
+        {ICON_WASHER, "Hole punch", "Dots in steel washers", backup_punch_cb},
+    };
+    const int n = 4;
+    lv_obj_t *c = card(scr, CW, n * RH + n - 1);
+    lv_obj_set_style_pad_all(c, 0, 0);
+    lv_obj_set_style_clip_corner(c, true, 0);
+    lv_obj_align(c, LV_ALIGN_TOP_MID, 0, BAR + 8);
+    for (int i = 0; i < n; i++) {
+        if (i) divider(c, i * (RH + 1) - 1);
+        lv_obj_t *r = list_row(c, rows[i].icon, rows[i].title, rows[i].sub, rows[i].cb, nullptr);
+        lv_obj_set_height(r, RH);
+        lv_obj_align(r, LV_ALIGN_TOP_MID, 0, i * (RH + 1));
+    }
+    show(scr);
+}
+
+// Each word as its place in the BIP-39 word list, counted from 1 (abandon is 0001,
+// zoo is 2048) and always four digits, for number punches on metal. The word
+// is beside it to check against. Not the SeedQR's numbers: those count from 0.
+static void to_backup_options_cb(lv_event_t *) { ui_goto(UI_BACKUP_OPTIONS); }
+static void build_backup_numbers() {
+    lv_obj_t *scr = screen();
+    topbar(scr, "Word numbers", to_backup_options_cb);
+    uint16_t idx[24];
+    seed_word_indexes(pending, idx);
+    lv_obj_t *list = scroll_area(scr, BAR + 4);
+    lv_obj_set_style_pad_bottom(list, M - 4, 0);
+    lv_obj_align(para(list, "Each word's place in the BIP-39 word list, 1 to 2048.", &inter_13, TEXT_3), LV_ALIGN_TOP_MID, 0, 0);
+    lv_obj_t *c = card(list, CW, new_words * 44 + 16);
+    lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_align(c, LV_ALIGN_TOP_MID, 0, 44);
+    for (int w = 0; w < new_words; w++) {
+        char num[12];
+        snprintf(num, sizeof(num), "%d", w + 1);
+        lv_obj_t *n = text(c, num, &inter_15, TEXT_3, LV_TEXT_ALIGN_RIGHT);
+        lv_obj_set_width(n, 26);
+        lv_obj_align(n, LV_ALIGN_TOP_LEFT, 0, w * 44 + 6);
+        snprintf(txt_words[w], sizeof(txt_words[w]), "%04d", idx[w] + 1);
+        lv_obj_t *t = text(c, "", &mono_22, TEXT, LV_TEXT_ALIGN_LEFT);
+        lv_label_set_text_static(t, txt_words[w]);
+        lv_obj_align(t, LV_ALIGN_TOP_LEFT, 40, w * 44 + 2);
+        lv_obj_align(text(c, seed_word(idx[w]), &inter_13, TEXT_3, LV_TEXT_ALIGN_RIGHT), LV_ALIGN_TOP_RIGHT, 0, w * 44 + 8);
+        if (w) divider(c, w * 44 - 6);
+    }
+    secure_zero(idx, sizeof(idx));
+    place_bottom(btn_primary(scr, "Done", backup_exit_cb));
+    show(scr);
+}
+
+// ---------------------------------------------------------------- hole punch
+// Back up -> Hole punch: the seed as center punch dots in steel washers, one
+// washer per word (washer.h has the layout). A few pages first say what it
+// takes and how it works, word -> number -> four digits -> dots in four
+// quarters; then each washer's front and back are drawn to copy, so nobody has
+// to work the dots out. The cross on the screen is the one drawn on paper.
+static void punch_draw_cb(lv_event_t *e) {
+    const PunchView *v = (const PunchView *)lv_event_get_user_data(e);
+    lv_layer_t *layer = lv_event_get_layer(e);
+    lv_area_t a;
+    lv_obj_get_coords((lv_obj_t *)lv_event_get_target(e), &a);
+    const int cx = (a.x1 + a.x2) / 2, cy = (a.y1 + a.y2) / 2;
+    auto px = [&](float hundredths) { return (int)lroundf(hundredths * v->px / 100.0f); };
+    const lv_color_t line = LV_COLOR_MAKE(0xC4, 0xCE, 0xD6), edge = LV_COLOR_MAKE(0x8A, 0x97, 0x9E);
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.bg_opa = LV_OPA_COVER;
+    auto bar = [&](int x1, int y1, int x2, int y2) {
+        lv_area_t r = {x1, y1, x2, y2};
+        d.radius = 0; d.border_width = 0; d.bg_color = line;
+        lv_draw_rect(layer, &d, &r);
+    };
+    auto disc = [&](int x, int y, int r, lv_color_t fill, lv_color_t border, int bw) {
+        lv_area_t c = {cx + x - r, cy + y - r, cx + x + r, cy + y + r};
+        d.radius = LV_RADIUS_CIRCLE; d.bg_color = fill;
+        d.border_width = bw; d.border_color = border; d.border_opa = LV_OPA_COVER;
+        lv_draw_rect(layer, &d, &c);
+    };
+    // the paper's cross, to the edges; then the washer, its rim (kept clear) paler than where the dots go
+    bar(a.x1, cy, a.x2, cy);
+    bar(cx, a.y1, cx, a.y2);
+    disc(0, 0, px(WASHER_R), LV_COLOR_MAKE(0xEC, 0xEF, 0xF1), edge, 1);
+    disc(0, 0, px(WASHER_CLEAR), LV_COLOR_MAKE(0xD3, 0xDB, 0xE0), LV_COLOR_MAKE(0xB4, 0xBE, 0xC5), 1);
+    disc(0, 0, px(WASHER_HOLE), lv_color_white(), edge, 1);
+    bar(cx - px(WASHER_HOLE) + 1, cy, cx + px(WASHER_HOLE) - 1, cy);
+    bar(cx, cy - px(WASHER_HOLE) + 1, cx, cy + px(WASHER_HOLE) - 1);
+    WasherDot dots[WASHER_FRONT_MAX];
+    int n = v->number ? washer_front(v->number, dots) : v->back ? washer_back(v->back, dots) : 0;
+    if (!n && v->mark) n = washer_front(1, dots) ? 1 : 0;   // the 12 o'clock dot alone
+    const int r = LV_MAX(1, (int)(62 * v->px / 100.0f));
+    for (int i = 0; i < n; i++)
+        disc(px(dots[i].x), px(dots[i].y), r, i == 0 && !v->back ? ACCENT : TEXT, TEXT, 0);
+    secure_zero(dots, sizeof(dots));
+    if (v->arrow) {   // clockwise, outside the first quarter
+        lv_draw_arc_dsc_t arc;
+        lv_draw_arc_dsc_init(&arc);
+        arc.color = ACCENT; arc.width = 2; arc.center.x = cx; arc.center.y = cy;
+        arc.radius = px(WASHER_R) + 7; arc.start_angle = 288; arc.end_angle = 340;
+        lv_draw_arc(layer, &arc);
+        lv_draw_line_dsc_t ld;
+        lv_draw_line_dsc_init(&ld);
+        ld.color = ACCENT; ld.width = 2;
+        const int ex = cx + (int)lroundf((arc.radius - 1) * 0.94f), ey = cy - (int)lroundf((arc.radius - 1) * 0.342f);
+        ld.p1.x = ex; ld.p1.y = ey; ld.p2.x = ex - 7; ld.p2.y = ey - 2; lv_draw_line(layer, &ld);
+        ld.p2.x = ex + 2; ld.p2.y = ey - 7; lv_draw_line(layer, &ld);
+    }
+}
+
+// A white band across the screen with the washer in its middle; punch_view says what is on it.
+static lv_obj_t *punch_band(lv_obj_t *scr, int y, int h, float px) {
+    punch_view.px = px;
+    lv_obj_t *b = lv_obj_create(scr);
+    lv_obj_remove_style_all(b);
+    lv_obj_set_size(b, W, h);
+    lv_obj_set_pos(b, 0, y);
+    lv_obj_set_style_bg_color(b, lv_color_white(), 0);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(b, BORDER, 0);
+    lv_obj_set_style_border_width(b, 1, 0);
+    lv_obj_set_style_border_side(b, (lv_border_side_t)(LV_BORDER_SIDE_TOP | LV_BORDER_SIDE_BOTTOM), 0);
+    lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(b, punch_draw_cb, LV_EVENT_DRAW_MAIN, &punch_view);
+    if (punch_view.mark) {
+        lv_obj_t *f = text(b, "first", &inter_13, ACCENT, LV_TEXT_ALIGN_LEFT);
+        lv_obj_align(f, LV_ALIGN_CENTER, 24, -(int)lroundf(WASHER_R * px / 100.0f) + 4);
+    }
+    return b;
+}
+
+// The number's digits, each in the corner of its quarter (clockwise from the top right). `buf`: four strings that outlive the screen.
+static void punch_corners(lv_obj_t *band, int number, char buf[][12], const lv_font_t *f) {
+    const int digits[4] = {number / 1000, number / 100 % 10, number / 10 % 10, number % 10};
+    const lv_align_t where[4] = {LV_ALIGN_TOP_RIGHT, LV_ALIGN_BOTTOM_RIGHT, LV_ALIGN_BOTTOM_LEFT, LV_ALIGN_TOP_LEFT};
+    for (int q = 0; q < 4; q++) {
+        snprintf(buf[q], 12, "%d", digits[q]);
+        lv_obj_t *t = text(band, "", f, TEXT, LV_TEXT_ALIGN_CENTER);
+        lv_label_set_text_static(t, buf[q]);
+        lv_obj_align(t, where[q], q < 2 ? -12 : 12, q == 0 || q == 3 ? 4 : -4);
+    }
+}
+
+// "crew -> 0 4 1 1": the word, then its number with a box per digit. `word` and `buf` (four strings) outlive the screen.
+static lv_obj_t *punch_chain(lv_obj_t *scr, const char *word, int number, char buf[][12]) {
+    lv_obj_t *row = lv_obj_create(scr);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, LV_SIZE_CONTENT, 28);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, 4, 0);
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *w = text(row, "", &inter_15, TEXT_2, LV_TEXT_ALIGN_LEFT);
+    lv_label_set_text_static(w, word);
+    lv_obj_set_style_pad_hor(text(row, ICON_ARROW_RIGHT, &inter_15, TEXT_3), 4, 0);
+    const int digits[4] = {number / 1000, number / 100 % 10, number / 10 % 10, number % 10};
+    for (int q = 0; q < 4; q++) {
+        lv_obj_t *box = lv_obj_create(row);
+        lv_obj_remove_style_all(box);
+        lv_obj_set_size(box, 22, 26);
+        lv_obj_set_style_radius(box, 6, 0);
+        lv_obj_set_style_bg_color(box, SURFACE_2, 0);
+        lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+        snprintf(buf[q], 12, "%d", digits[q]);
+        lv_obj_t *t = text(box, "", &mono_16, TEXT);
+        lv_label_set_text_static(t, buf[q]);
+        lv_obj_center(t);
+    }
+    return row;
+}
+
+void ui_punch_next() {
+    if (ui_current() == UI_BACKUP_PUNCH_INTRO) {
+        if (punch_step < 4) { punch_step++; ui_goto(UI_BACKUP_PUNCH_INTRO); }
+        else { punch_i = 0; punch_back = false; ui_goto(UI_BACKUP_PUNCH); }
+    } else if (ui_current() == UI_BACKUP_PUNCH) {
+        if (!punch_back) { punch_back = true; ui_goto(UI_BACKUP_PUNCH); }
+        else if (punch_i + 1 < new_words) { punch_i++; punch_back = false; ui_goto(UI_BACKUP_PUNCH); }
+        else ui_goto(UI_WALLET_OPTIONS);
+    }
+}
+void ui_punch_prev() {
+    if (ui_current() == UI_BACKUP_PUNCH_INTRO) {
+        if (punch_step > 0) { punch_step--; ui_goto(UI_BACKUP_PUNCH_INTRO); }
+        else ui_goto(UI_BACKUP_OPTIONS);
+    } else if (ui_current() == UI_BACKUP_PUNCH) {
+        if (punch_back) { punch_back = false; ui_goto(UI_BACKUP_PUNCH); }
+        else if (punch_i > 0) { punch_i--; punch_back = true; ui_goto(UI_BACKUP_PUNCH); }
+        else { punch_step = 4; ui_goto(UI_BACKUP_PUNCH_INTRO); }
+    }
+}
+static void punch_next_cb(lv_event_t *) { ui_punch_next(); }
+static void punch_prev_cb(lv_event_t *) { ui_punch_prev(); }
+// Back on a washer leaves for the Back up menu (the arrow at the bottom is one
+// side back): past the first side it asks, since Hole punch begins at washer 1.
+static void punch_leave() { ui_goto(UI_BACKUP_OPTIONS); }
+static void punch_back_cb(lv_event_t *) {
+    if (punch_i || punch_back) ask("Stop punching?", "Hole punch starts at washer 1 again.", "Stop", punch_leave);
+    else punch_leave();
+}
+
+// Before the first washer, once: what it takes, where a word's number comes from, how it becomes dots, the
+// 12 o'clock dot (first, and alone at the edge), and the back. The example is
+// the list's last word, never the seed's.
+static void build_punch_intro() {
+    static char ex[4][12], corner[4][12];
+    lv_obj_t *scr = screen();
+    punch_view = {};
+    if (punch_step == 0) {
+        topbar(scr, "You need", punch_prev_cb);
+        static char washers[24];
+        snprintf(washers, sizeof(washers), "%d steel washers", new_words);
+        struct Row { const char *title, *sub; };
+        const Row rows[] = {
+            {washers, "Stainless, M8 or larger"},
+            {"A center punch", "Automatic: press until it clicks"},
+            {"Paper and a pen", "For a cross to work on"},
+        };
+        const int RH = 56;
+        lv_obj_t *c = card(scr, CW, 3 * RH + 2);
+        lv_obj_set_style_pad_all(c, 0, 0);
+        lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_align(c, LV_ALIGN_TOP_MID, 0, BAR + 8);
+        for (int i = 0; i < 3; i++) {
+            if (i) divider(c, i * (RH + 1) - 1);
+            lv_obj_set_pos(text(c, rows[i].title, &inter_17_semi, TEXT, LV_TEXT_ALIGN_LEFT), CARD_PX, i * (RH + 1) + 9);
+            lv_obj_set_pos(text(c, rows[i].sub, &inter_13, TEXT_3, LV_TEXT_ALIGN_LEFT), CARD_PX, i * (RH + 1) + 31);
+        }
+    } else if (punch_step == 1) {
+        topbar(scr, "Word numbers", punch_prev_cb);
+        lv_obj_align(para(scr, "Every seed word has a number: its place in the BIP-39 word list.", &inter_13, TEXT_2),
+                     LV_ALIGN_TOP_MID, 0, BAR + 4);
+        struct Row { const char *number, *word; };
+        const Row rows[] = {{"0001", "abandon"}, {"0002", "ability"}, {"0003", "able"}, {"...", ""}, {"2048", "zoo"}};
+        const int RH = 28;
+        lv_obj_t *c = card(scr, CW, 5 * RH + 12);
+        lv_obj_set_style_pad_all(c, 0, 0);
+        lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_align(c, LV_ALIGN_TOP_MID, 0, BAR + 46);
+        for (int i = 0; i < 5; i++) {
+            lv_obj_set_pos(text(c, rows[i].number, &mono_16, TEXT, LV_TEXT_ALIGN_LEFT), CARD_PX, 6 + i * RH + 4);
+            lv_obj_set_pos(text(c, rows[i].word, &inter_15, TEXT_2, LV_TEXT_ALIGN_LEFT), CARD_PX + 64, 6 + i * RH + 4);
+        }
+    } else if (punch_step == 2) {
+        topbar(scr, "How it works", punch_prev_cb);
+        lv_obj_align(punch_chain(scr, "zoo", 2048, ex), LV_ALIGN_TOP_MID, 0, BAR + 2);
+        punch_view.number = 2048; punch_view.mark = true; punch_view.arrow = true;
+        lv_obj_t *b = punch_band(scr, BAR + 34, 150, 5.4f);
+        lv_obj_delete(lv_obj_get_child(b, 0));       // "first" is the next page's; the arrow goes there
+        punch_corners(b, 2048, corner, &mono_22);
+        lv_obj_align(text(scr, "Its number, one digit per quarter", &inter_13, TEXT_2), LV_ALIGN_TOP_MID, 0, BAR + 188);
+    } else if (punch_step == 3) {
+        topbar(scr, "Start at the top", punch_prev_cb);
+        punch_view.mark = true;
+        punch_band(scr, BAR + 4, 144, 5.2f);
+        lv_obj_align(para(scr, "Punch the top dot first. It marks the front and 12 o'clock.\nNo other dot near the edge.",
+                          &inter_13, TEXT_2), LV_ALIGN_TOP_MID, 0, BAR + 153);
+    } else {
+        topbar(scr, "The back", punch_prev_cb);
+        punch_view.back = 3;
+        punch_band(scr, BAR + 4, 112, 4.1f);
+        lv_obj_align(para(scr, "Turn the washer over and punch which word it is: one dot for the first, as many as "
+                               "there are words for the last.", &inter_13, TEXT_2), LV_ALIGN_TOP_MID, 0, BAR + 124);
+    }
+    place_bottom(btn_primary(scr, punch_step == 4 ? "Start" : "Next", punch_next_cb));
+    show(scr);
+}
+
+// One side of one washer. Front: the word, its number digit by digit, and the
+// dots, each quarter's digit in its corner. Back: the word's place as dots.
+static void build_punch() {
+    lv_obj_t *scr = screen();
+    char title[32];
+    snprintf(title, sizeof(title), "Washer %d of %d", punch_i + 1, new_words);
+    topbar(scr, title, punch_back_cb);
+    uint16_t idx[24];
+    seed_word_indexes(pending, idx);
+    const int number = idx[punch_i] + 1;
+    punch_view = {};
+    if (!punch_back) {
+        snprintf(txt_tail, sizeof(txt_tail), "%d. %s", punch_i + 1, seed_word(idx[punch_i]));
+        lv_obj_align(punch_chain(scr, txt_tail, number, txt_words), LV_ALIGN_TOP_MID, 0, BAR + 2);
+        punch_view.number = number; punch_view.mark = true;
+        punch_corners(punch_band(scr, BAR + 34, 166, 6.1f), number, txt_words + 4, &mono_22);
+    } else {
+        snprintf(txt_tail, sizeof(txt_tail), "Back: word %d, %d %s", punch_i + 1, punch_i + 1, punch_i ? "dots" : "dot");
+        lv_obj_t *t = text(scr, "", &inter_15, TEXT_2);
+        lv_label_set_text_static(t, txt_tail);
+        lv_obj_align(t, LV_ALIGN_TOP_MID, 0, BAR + 7);
+        punch_view.back = punch_i + 1;
+        punch_band(scr, BAR + 34, 166, 6.1f);
+    }
+    secure_zero(idx, sizeof(idx));
+    bool last = punch_back && punch_i + 1 == new_words;
+    lv_obj_t *prev = btn_ghost(scr, ICON_LEFT, punch_prev_cb, nullptr, TEXT);
+    bottom_pair(prev, btn_primary(scr, last ? "Done" : punch_back ? "Next washer" : "Back side", punch_next_cb));
+    lv_obj_set_width(prev, 48);
+    lv_obj_set_width(lv_obj_get_child(scr, -1), CW - 48 - 8);
+    show(scr);
+}
+
 // "Use it" on Child (or on its Seed ready after Words): the child replaces the
 // loaded seed, like Forget seed and then loading the child by hand. The seed,
 // its passphrase and its multisig wallet are gone until the seed is loaded again.
-void ui_child_use() {
-    if ((ui_current() != UI_CHILD_READY && ui_current() != UI_SEED_READY) || !child_seed) return;
+// A new seed's Seed ready loads it the same way (nothing is loaded then), once
+// "Use now" there has asked: that seed's backup hasn't been tested.
+static void seed_load() {
+    bool child = child_seed;
+    loading_show();
     psbt_clear();
     multisig_clear();
     ms_confirmed = false;
     bool ok = wallet_load(pending);
-    new_seed_wipe();
-    if (ok) {
+    if (ok && child) {
         snprintf(loaded_child, sizeof(loaded_child), "%s", child_num);
         wallet_fingerprint(loaded_child_fp);
     }
+    new_seed_wipe();
     ui_goto(ok ? UI_WALLET : UI_HOME);
 }
-static void child_use_cb(lv_event_t *e) {
-    lv_label_set_text(lv_obj_get_child(lv_event_get_target_obj(e), 0), "Loading" "\xE2\x80\xA6");
-    lv_refr_now(nullptr);
-    ui_child_use();
+void ui_seed_use() {
+    if (ui_current() != UI_SEED_READY && (ui_current() != UI_CHILD_READY || !child_seed)) return;
+    if (child_seed) seed_load();
+    else ask("Use without testing?", "If your backup has a mistake, you could lose your funds.", "Use now", seed_load, true);
 }
+static void seed_use_cb(lv_event_t *) { ui_seed_use(); }
 
 static void go_cb_child_index(lv_event_t *) { ui_goto(UI_CHILD_INDEX); }
 
 // ---------------------------------------------------------------- seed ready
-// The end of New seed. The seed isn't loaded: Done wipes it from the device.
-// The fingerprint (PBKDF2) is worked out before the screen is built, so
-// "Seed ready" never shows without it.
+// The end of New seed. Test backup wipes the seed and types it in again from
+// the backup, which tests what was written down, so it asks whether all of it
+// was written; Use now loads it untested, so it asks too. The fingerprint (PBKDF2) is worked out before the screen
+// is built, so "Seed ready" never shows without it.
 static void build_seed_ready() {
     char fp[9], spaced[12];
     seed_fingerprint_hex(pending, fp);
@@ -3781,12 +4473,19 @@ static void build_seed_ready() {
     else snprintf(title, sizeof(title), "Seed ready");
     lv_obj_align(text(scr, title, &rethink_24, TEXT), LV_ALIGN_TOP_MID, 0, 92);
     lv_obj_align(fingerprint_pill(scr, spaced), LV_ALIGN_TOP_MID, 0, 136);
-    char note[96];
-    if (child_seed) snprintf(note, sizeof(note), "Note #%s and this fingerprint with your main seed's backup.", child_num);
-    else snprintf(note, sizeof(note), "Write this fingerprint on your backup. The seed is forgotten when you tap Done.");
+    char note[128];
+    if (child_seed) snprintf(note, sizeof(note), wallet_has_passphrase() ? "Note #%s and this fingerprint with your main seed's backup. It needs your passphrase too."
+                                                                         : "Note #%s and this fingerprint with your main seed's backup.", child_num);
+    else snprintf(note, sizeof(note), "Write this fingerprint on your backup. Other backup options are available after loading.");
     lv_obj_align(para(scr, note, &inter_13, TEXT_3), LV_ALIGN_TOP_MID, 0, 180);
-    if (child_seed) bottom_pair(btn_ghost(scr, "Done", to_home_cb, nullptr, TEXT), btn_primary(scr, "Use it", child_use_cb));
-    else place_bottom(btn_primary(scr, "Done", to_home_cb));
+    if (child_seed) bottom_pair(btn_ghost(scr, "Done", to_home_cb, nullptr, TEXT), btn_primary(scr, "Use it", seed_use_cb));
+    else {
+        // "Use now" needs a little more than the usual narrow left button.
+        lv_obj_t *use = btn_ghost(scr, "Use now", seed_use_cb, nullptr, TEXT), *test = btn_primary(scr, "Test backup", retype_cb);
+        bottom_pair(use, test);
+        lv_obj_set_width(use, 84);
+        lv_obj_set_width(test, CW - 84 - 8);
+    }
     show(scr);
 }
 
@@ -3861,11 +4560,14 @@ static void build_child_ready() {
     topbar(scr, title, go_cb_child_index);
     lv_obj_align(fingerprint_pill(scr, spaced), LV_ALIGN_TOP_MID, 0, BAR + 28);
     char note[96];
-    snprintf(note, sizeof(note), "Your seed and #%s make this child again. No words to write down.", child_num);
-    lv_obj_align(para(scr, note, &inter_13, TEXT_2), LV_ALIGN_TOP_MID, 0, BAR + 84);
-    lv_obj_align(para(scr, "Use it replaces your seed. To go back, load your seed again.", &inter_13, TEXT_3),
-                 LV_ALIGN_TOP_MID, 0, BAR + 136);
-    bottom_pair(btn_ghost(scr, "Export", go_cb, GO(UI_CHILD_EXPORT), TEXT), btn_primary(scr, "Use it", child_use_cb));
+    snprintf(note, sizeof(note), wallet_has_passphrase() ? "Your seed, passphrase and #%s make this child again. No words to write down."
+                                                         : "Your seed and #%s make this child again. No words to write down.", child_num);
+    lv_obj_t *made = para(scr, note, &inter_13, TEXT_2);   // three lines with a passphrase: the next one follows it
+    lv_obj_align(made, LV_ALIGN_TOP_MID, 0, BAR + 84);
+    lv_obj_update_layout(made);
+    lv_obj_align_to(para(scr, "Use it replaces your seed. To go back, load your seed again.", &inter_13, TEXT_3),
+                    made, LV_ALIGN_OUT_BOTTOM_MID, 0, 18);
+    bottom_pair(btn_ghost(scr, "Export", go_cb, GO(UI_CHILD_EXPORT), TEXT), btn_primary(scr, "Use it", seed_use_cb));
     show(scr);
 }
 
@@ -4243,6 +4945,10 @@ static void build_psbt_sign() {
     lv_obj_set_style_text_color(sl, lv_color_white(), LV_PART_KNOB);
     lv_obj_add_event_cb(sl, swipe_cb, LV_EVENT_RELEASED, nullptr);
     lv_obj_add_event_cb(sl, swipe_cb, LV_EVENT_VALUE_CHANGED, nullptr);
+    // Only a drag that starts on the knob: elsewhere the knob would jump to the
+    // finger, and a second tap on the last address's Continue would sign.
+    lv_obj_add_flag(sl, LV_OBJ_FLAG_ADV_HITTEST);
+    lv_obj_set_ext_click_area(sl, 8);
     lv_obj_add_flag(sl, LV_OBJ_FLAG_SEND_DRAW_TASK_EVENTS);
     lv_obj_add_event_cb(sl, swipe_draw_cb, LV_EVENT_DRAW_TASK_ADDED, nullptr);
     lv_obj_align(sl, LV_ALIGN_BOTTOM_MID, 0, -(M + 26));
@@ -4551,8 +5257,20 @@ void ui_multisig_use() {
 static void ms_use_cb(lv_event_t *) { ui_multisig_use(); }
 static void ms_cancel_cb(lv_event_t *) { ui_goto(UI_SCAN); }   // leaving unconfirmed drops it
 
+// The first address on top: it is what to check, and shows without scrolling.
 static int ms_details(lv_obj_t *parent, int y) {
     const MsInfo *ms = multisig_info();
+    char first[96] = "";
+    multisig_address(0, 0, first, sizeof(first));
+    lv_obj_t *c = card(parent, CW, 0);
+    lv_obj_align(c, LV_ALIGN_TOP_MID, 0, y);
+    lv_obj_t *cap = caption(c, ms->testnet ? "FIRST  \xC2\xB7  TESTNET" : "FIRST ADDRESS");
+    if (ms->testnet) lv_obj_set_style_text_color(cap, AMBER, 0);
+    lv_obj_align(cap, LV_ALIGN_TOP_LEFT, 0, 0);
+    int ch = 20 + address_chunks(c, first) + 2 * CARD_PY;
+    lv_obj_set_height(c, ch);
+    y += ch + 8;
+
     static char keys[MS_MAX_KEYS][20], fps[MS_MAX_KEYS][12];
     KvRow rows[MS_MAX_KEYS];
     for (int i = 0; i < ms->n; i++) {
@@ -4565,18 +5283,7 @@ static int ms_details(lv_obj_t *parent, int y) {
     lv_obj_t *kc = kv_card(parent, rows, ms->n, &mono_16);
     lv_obj_align(kc, LV_ALIGN_TOP_MID, 0, y);
     lv_obj_update_layout(kc);
-    y += lv_obj_get_height(kc) + 8;
-
-    char first[96] = "";
-    multisig_address(0, 0, first, sizeof(first));
-    lv_obj_t *c = card(parent, CW, 0);
-    lv_obj_align(c, LV_ALIGN_TOP_MID, 0, y);
-    lv_obj_t *cap = caption(c, ms->testnet ? "FIRST  \xC2\xB7  TESTNET" : "FIRST ADDRESS");
-    if (ms->testnet) lv_obj_set_style_text_color(cap, AMBER, 0);
-    lv_obj_align(cap, LV_ALIGN_TOP_LEFT, 0, 0);
-    int ch = 20 + address_chunks(c, first) + 2 * CARD_PY;
-    lv_obj_set_height(c, ch);
-    return y + ch;
+    return y + lv_obj_get_height(kc);
 }
 
 static void build_multisig() {
@@ -4610,7 +5317,9 @@ static bool seed_entry_screen(UiScreen s) {
 }
 // New seed's warning, words and Seed ready, and the QR card for the loaded seed.
 static bool backup_screen(UiScreen s) {
-    return s == UI_BACKUP_WARNING || s == UI_BACKUP_WORDS || s == UI_BACKUP_QR ||
+    return s == UI_BACKUP_WARNING || s == UI_BACKUP_WORDS || s == UI_BACKUP_QR || s == UI_BACKUP_NUMBERS ||
+           s == UI_BACKUP_PUNCH_INTRO || s == UI_BACKUP_PUNCH ||
+           s == UI_BACKUP_OPTIONS ||
            s == UI_BACKUP_BLOCK || s == UI_BACKUP_SCAN || s == UI_SEED_READY || s == UI_CHILD_READY ||
            s == UI_CHILD_EXPORT || s == UI_CHILD_QR;
 }
@@ -4700,7 +5409,7 @@ void ui_brightness_panel(bool open) {
     bright_scrim = lv_obj_create(lv_layer_top());
     apply_backlight();
     lv_obj_remove_style_all(bright_scrim);
-    lv_obj_set_size(bright_scrim, W, H);
+    lv_obj_set_size(bright_scrim, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_color(bright_scrim, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(bright_scrim, LV_OPA_50, 0);
     lv_obj_add_flag(bright_scrim, LV_OBJ_FLAG_CLICKABLE);
@@ -4710,7 +5419,7 @@ void ui_brightness_panel(bool open) {
     bright_panel = lv_obj_create(bright_scrim);
     lv_obj_remove_style_all(bright_panel);
     // Taller than shown by its radius, which sits off screen: only the bottom is rounded.
-    lv_obj_set_size(bright_panel, W, BRIGHT_H + 16);
+    lv_obj_set_size(bright_panel, LV_PCT(100), BRIGHT_H + 16);
     lv_obj_set_style_pad_top(bright_panel, 16, 0);
     lv_obj_set_style_bg_color(bright_panel, SURFACE, 0);
     lv_obj_set_style_bg_opa(bright_panel, LV_OPA_COVER, 0);
@@ -5000,6 +5709,7 @@ void ui_goto(UiScreen s) {
     if (!no_seed_yet && !backup_screen(s) && !wallet_has_seed()) s = UI_HOME;
     if (no_seed_yet && wallet_has_seed()) { new_seed_wipe(); s = UI_WALLET; }
     current = s;
+    orient(kb_landscape && (s == UI_ENTER_WORDS || s == UI_PASSPHRASE));
     switch (s) {
         case UI_HOME: build_home(); break;
         case UI_SCAN_SEED: build_scan(SCAN_SEED); break;
@@ -5023,6 +5733,10 @@ void ui_goto(UiScreen s) {
         case UI_ENTER_WORDS: build_enter_words(); break;
         case UI_BACKUP_WARNING: build_backup_warning(); break;
         case UI_BACKUP_WORDS: build_backup_words(); break;
+        case UI_BACKUP_OPTIONS: build_backup_options(); break;
+        case UI_BACKUP_NUMBERS: build_backup_numbers(); break;
+        case UI_BACKUP_PUNCH_INTRO: build_punch_intro(); break;
+        case UI_BACKUP_PUNCH: build_punch(); break;
         case UI_SEED_READY: build_seed_ready(); break;
         case UI_BACKUP_QR: build_backup_qr(); break;
         case UI_BACKUP_BLOCK: build_backup_block(); break;

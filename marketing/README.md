@@ -86,10 +86,24 @@ ONLY=a SAMPLES=64 PCT=50 blender -b -P marketing/renders/scenes.py
 | `out/16_kit.png` | The complete kit, flat lay for `/parts/` (`parts/img/16_kit.jpg`): board, case from the back, camera, coiled 1 m cable, die, blank word cards, sticker |
 | `out/parts_board.png`, `out/parts_cable.png`, `out/parts_case.png` | The three parts on `/parts/` (`parts/img/part_*.jpg`), in the kit's light |
 
+`renders/shot.py` composes one new picture from the command line, for a post or a page that
+needs its own: any case colour, any firmware screen (a name in `firmware/docs/screens`, or the
+path of a fresh simulator screenshot), props (dice showing random faces, word cards, the cable,
+the laptop, a second Goldfish), a ground and an angle. A few seconds on a GPU. Options are in
+the script's docstring.
+
+```bash
+blender -b -P marketing/renders/shot.py -- --screen 16_dice --color blue --ground linen \
+  --props dice=3 --angle three-quarter --out /tmp/dice.png
+```
+
 `renders/metal.py` renders the steel backup for the `/metal/` page
 (`out/15_metal_stack.png`): the device showing the words, nine stamped M8
 washers on a bolt and three loose ones (twelve in all), and the printed box with its lid off. Real
-part sizes; the stamped words are the screenshot seed's. `CPU=1` when the GPU is
+part sizes; the stamped words are the screenshot seed's. A second picture of the same
+scene without the box (`out/15_metal_dots.png`, for the page's Dots way) has the three loose washers punched
+with dots instead: two fronts, the first on its paper cross, and one back, next to an
+automatic center punch. `ONLY=letters` or `ONLY=dots` renders one of the two. `CPU=1` when the GPU is
 busy. The box is the [Knurled Blockmit Stackbox](https://makerworld.com/en/models/196485)
 by Printer_Gobrrr (CC BY-NC-SA), its body shortened to 45 mm for 12 washers
 (`hardware/stackbox_12.scad`);

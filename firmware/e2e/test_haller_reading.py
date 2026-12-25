@@ -62,12 +62,21 @@ def hdev(tmp_path, monkeypatch, request):
 
 
 def read_page(dev, page):
-    """Hold the page still on Scan seed until Haller has read it."""
+    """Hold the page still on Scan seed, tap the shutter, and wait until Haller has read it."""
     dev.tap("Scan")
     assert dev.screen == "SCAN_SEED"
     dev.show_page(page)
+    dev.wait(300)
+    dev.shutter()
     dev.wait_for(lambda: dev.screen not in ("SCAN_SEED", "PAGE_READING"), ms=30000, what="Haller to read the page")
     dev.wait(200)   # past the fade-in
+
+
+def leave_words(dev):
+    """Back on Check words, which asks first: the words read are dropped."""
+    dev.back()
+    dev.tap("Discard")
+    dev.wait_for(lambda: dev.screen == "ENTER_WORDS", what="the keyboard")
 
 
 GREEN = [int(c, 16) for c in re.search(r"\bGREEN = LV_COLOR_MAKE\((0x\w+), (0x\w+), (0x\w+)\)",
@@ -170,9 +179,7 @@ def test_no_seed_offers_typing(hdev, tmp_path):
     hdev.tap("Scan")
     hdev.show_page(blank)
     hdev.wait(300)
-    w = hdev._find("label", "{CAMERA}")   # the shutter
-    hdev.cmd("press %d %d" % ((w.x1 + w.x2) // 2, (w.y1 + w.y2) // 2))
-    hdev.cmd("release 50")
+    hdev.shutter()
     hdev.wait_for(lambda: hdev.screen not in ("SCAN_SEED", "PAGE_READING"), ms=30000, what="the reading to end")
     assert hdev.screen == "PAGE_FOUND", hdev.text()
     assert "Not read" in hdev.text(), hdev.text()
@@ -271,6 +278,8 @@ def test_own_word_reader_gets_no_green(hdev):
     signer's own word reader reads, and the list vouches for nothing."""
     hdev.tap("Scan")
     hdev.show_page(SAMPLES / "handwritten_page_demo.png")
+    hdev.wait(300)
+    hdev.shutter()
     hdev.wait_for(lambda: hdev.screen == "PAGE_FOUND", ms=8000, what="the words to be found")
     hdev.wait(200)
     hdev.tap("Read")
@@ -288,8 +297,7 @@ def test_next_page_keeps_nothing_of_a_verified_one(hdev, tmp_path):
     (tmp_path / "second").mkdir()
     read_page(hdev, page_with(tmp_path / "first", CODE, FINGERPRINT))
     assert "Word Check OK: review optional" in hdev.text(), hdev.text()
-    hdev.back()
-    hdev.wait_for(lambda: hdev.screen == "ENTER_WORDS", what="the keyboard")
+    leave_words(hdev)
     hdev.wait(200)
     hdev.back()
     hdev.wait(200)

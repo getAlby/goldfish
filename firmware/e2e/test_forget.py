@@ -68,6 +68,8 @@ def forget(dev):
 def read_demo_page(dev):
     dev.tap("Scan")
     dev.show_page(DEMO_PAGE)
+    dev.wait(300)
+    dev.shutter()
     dev.wait_for(lambda: dev.screen == "PAGE_FOUND", ms=8000, what="the words to be found")
     dev.wait(200)   # past the fade-in
     dev.tap("Read")
@@ -106,6 +108,7 @@ def test_written_words_go_when_the_list_is_left(dev):
     the app wipes), then Home."""
     read_demo_page(dev)
     dev.back()
+    dev.tap("Discard")
     dev.wait(300)
     assert dev.screen == "ENTER_WORDS", dev.text()
     assert words_in(lvgl_pool(dev)) == []
