@@ -20,8 +20,7 @@ Coldcard's setup file, and a scanner that shows what the camera sees.
 
 - **Back up** in Options opens a menu: **SeedQR**, **Word numbers** (each
   word as its number, 0001 to 2048) and **Hole punch**, which draws every
-  steel washer's dots for a center punch. A new seed has the same menu under
-  **More ways to back up**.
+  steel washer's dots for a center punch.
 - **Enter words** takes a word by its number: **Type by 123** in the menu at
   the top right, then four digits offer the word. That reads a steel backup
   back with Goldfish alone.
@@ -31,9 +30,10 @@ Coldcard's setup file, and a scanner that shows what the camera sees.
 - **Typing words and passphrases** works in landscape: **Turn screen** in the
   menu turns Enter words or Passphrase on its side, with keys about a third
   wider. What you typed stays.
-- **A new seed** can be used at once: Seed ready has **Use it**, which loads
-  it, and **Enter words**, to test your backup by typing it in. Back during
-  dice rolls or coin flips asks before dropping them.
+- **A new seed** ends with two buttons on Seed ready: **Test backup**, to
+  type the words back in from what you wrote, and **Use now**, to load it
+  without that test. Both ask first. Back during dice rolls or coin flips
+  asks before dropping them.
 - **Multisig** also loads from the setup file Coldcard made, which other
   wallet apps export too, as plain text or an animated QR, with the same
   checks as a descriptor. The wallet's screen shows the first address on
