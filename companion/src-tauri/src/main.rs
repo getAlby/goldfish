@@ -204,6 +204,8 @@ fn link_account(app: &mut App, account: Account) -> Res<Overview> {
     (app.unsigned, app.encoder, app.signed) = (None, None, None);
     app.scanner = PsbtScanner::default();
     stop_sync(app);
+    // the server kept open knows what the wallet before had synced, not this one
+    app.electrum = None;
     app.settings.key = Some(saved);
     (app.settings.chain, app.settings.node_scan) = (None, None);
     app.settings.new_wallet = false;
@@ -402,6 +404,7 @@ fn forget_wallet(handle: AppHandle, state: State<Shared>) -> Res<()> {
         unlocked(&app)?;
         stop_sync(&app);
         (app.account, app.wallet, app.unsigned, app.encoder, app.signed) = (None, None, None, None, None);
+        app.electrum = None;
         (app.settings.key, app.settings.receive_index, app.settings.birthday) = (None, None, None);
         app.settings.labels = Labels::default();
         (app.settings.chain, app.settings.node_scan) = (None, None);
@@ -1603,6 +1606,34 @@ mod tests {
         assert_eq!(app.settings.labels.get("tx", &txid), None);
         assert_eq!((app.settings.receive_index, app.settings.birthday.as_deref()), (None, None));
         assert_eq!(app.wallet.as_ref().unwrap().derivation_index(KeychainKind::External), None);
+    }
+
+    /// The same key loaded again is a new, empty wallet: a server kept open
+    /// for the one before has its addresses subscribed and synced already,
+    /// and would sync this one to "No transactions yet".
+    #[test]
+    fn loading_a_key_again_drops_the_electrum_server_kept_open() {
+        const KEY: &str = "[73c5da0a/84h/1h/0h]vpub5Y6cjg78GGuNLsaPhmYsiw4gYX3HoQiRBiSwDaBXKUafCt9bNwWQiitDk5VZ5BVxYnQdwoTyXSs2JHRPAgjAvtbBrf8ZhDYe2jWAqvZVnsc";
+        use std::io::{BufRead, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut app = App::default();
+        app.settings.server.url = format!("tcp://{}", listener.local_addr().unwrap());
+        // an Electrum server that answers the client's hello and nothing else
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut lines = std::io::BufReader::new(stream.try_clone().unwrap()).lines();
+            while let Some(Ok(line)) = lines.next() {
+                let id = serde_json::from_str::<serde_json::Value>(&line).unwrap()["id"].clone();
+                let answer = serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": ["test", "1.4"] });
+                writeln!(stream, "{answer}").unwrap();
+            }
+        });
+        link(&mut app, KEY).unwrap();
+        let Ok(Backend::Electrum(client)) = app.settings.server.connect(bdk_wallet::bitcoin::Network::Signet) else { panic!("not an Electrum server") };
+        let key = electrum_key(&mut app).unwrap();
+        app.electrum = Some(std::sync::Arc::new(companion::electrum::Watch::new(key, client, 1)));
+        link(&mut app, KEY).unwrap();
+        assert!(app.electrum.is_none());
     }
 
     #[test]
