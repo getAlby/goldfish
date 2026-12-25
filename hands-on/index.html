@@ -85,6 +85,13 @@
   .seg label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
   main:has(#s-qr:checked) .swritten, main:has(#s-written:checked) .sqr,
   main:has(#t-anim:checked) .still, main:has(#t-still:checked) .anim { display: none; }
+  /* The page reading Goldfish's screen: the camera's picture shows only once a button has asked for it. */
+  .check { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--rule); }
+  .check .full { margin-top: 12px; }
+  .check video { display: block; width: min(100%, 420px); margin-top: 14px; border-radius: 12px; background: var(--raised); }
+  .check [role=status] { margin: 12px 0 0; color: var(--text); font-weight: 600; }
+  .check [hidden] { display: none; }
+  ol.steps .after { margin: 18px 0 0; }
   .small { font-size: 15px; margin-top: 20px; }
   ul.more { margin: 8px 0 0; padding: 0; list-style: none; max-width: 62ch; }
   ul.more li { color: var(--muted); padding: 14px 0; border-bottom: 1px solid var(--rule); }
@@ -128,6 +135,21 @@
       </div>
     </li>
     <li>
+      <h3>Connect a wallet</h3>
+      <p>A wallet app starts with the seed's public key: with it the app finds your coins and prepares transactions, but can't spend.
+         Tap <b>Wallet options</b>, then <b>Connect wallet</b>. Goldfish shows the key as a QR code.</p>
+      <div class="scan">
+        <figure><img src="../img/screens/5_export_xpub.png" alt=""><figcaption><b>Your public key</b></figcaption></figure>
+      </div>
+      <div class="check" data-want="key" data-label="Scan the key">
+        <p>Now this page reads the key, as a wallet app does, with this device's camera. The picture stays on this page.</p>
+        <button type="button" class="full">Scan the key</button>
+        <video playsinline muted hidden></video>
+        <p role="status" hidden></p>
+      </div>
+      <p class="after">To go on, tap the arrow at the top left twice, back to <b>Ready to sign</b>.</p>
+    </li>
+    <li>
       <h3>Check an address</h3>
       <p>Tap <b>Scan QR</b> and scan this address. Goldfish says whether it belongs to the seed you loaded.</p>
       <div class="scan">
@@ -151,6 +173,13 @@
         <img class="qr anim" src="img/demo_transaction_animated.gif" alt="Animated QR code of a transaction of the demo seed">
         <img class="qr still" src="img/demo_transaction.png" alt="QR code of a transaction of the demo seed">
         <figure><img src="../img/screens/7_psbt_overview.png" alt=""><figcaption><b>Review</b>: you're sending ₿24,857</figcaption></figure>
+      </div>
+      <div class="check" data-want="signed" data-label="Check the signature">
+        <p>This page can check the signature, as a wallet app does before sending. It reads the code on Goldfish's screen
+           with this device's camera. The picture stays on this page.</p>
+        <button type="button" class="full">Check the signature</button>
+        <video playsinline muted hidden></video>
+        <p role="status" hidden></p>
       </div>
     </li>
     <li>
@@ -212,6 +241,63 @@
     var d = document.getElementById('card-full');
     document.getElementById('card-open').addEventListener('click', function () { d.showModal(); });
     d.addEventListener('click', function () { d.close(); });
+  })();
+  // Scan the key, Check the signature: the camera is asked for only once one of them is clicked, and the code
+  // that reads it (check.js, and jsQR from jsDelivr, refused by its hash if the file there changes) loads then too.
+  (function () {
+    var JSQR = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';
+    var JSQR_HASH = 'sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx';
+    var SAY = {
+      'looking': "Hold Goldfish's screen up to the camera.",
+      'key-ok': "This is the demo seed's key: a wallet app can now watch its coins.",
+      'key-other': "That's a key, but not the demo seed's.",
+      'ok': 'Signature valid: the demo seed signed this transaction.',
+      'unsigned': 'This is the transaction, but without a valid signature of the demo seed.',
+      'different': "That's a different transaction than the one above.",
+      'bad': "That code isn't a signed transaction.",
+      'no-camera': 'No camera to use. Allow the camera for this page, then try again.',
+      'no-reader': "The QR reader didn't load. Check your connection, then try again."
+    };
+    var OTHER = { key: "That code isn't Connect wallet's key.", signed: "That code isn't a signed transaction." };
+    var loading = null, off = null;   // off: turns off the camera that is on, in whichever step
+    function load(src, hash) {
+      return new Promise(function (ok, fail) {
+        var s = document.createElement('script');
+        s.src = src;
+        if (hash) { s.integrity = hash; s.crossOrigin = 'anonymous'; }
+        s.onload = ok;
+        s.onerror = function () { s.remove(); fail(); };
+        document.head.appendChild(s);
+      });
+    }
+    document.querySelectorAll('.check').forEach(function (box) {
+      var want = box.dataset.want, button = box.querySelector('button'), video = box.querySelector('video'), status = box.querySelector('[role=status]');
+      var stop = null;
+      function end() {
+        if (stop) stop();
+        stop = off = null;
+        video.hidden = true;
+        button.textContent = box.dataset.label;
+      }
+      function say(state, found, total) {
+        status.hidden = false;
+        status.textContent = state === 'progress' ? 'Reading: ' + found + ' of ' + total + ' parts' : state === 'other' ? OTHER[want] : SAY[state];
+        if (state !== 'looking' && state !== 'progress' && state !== 'other') end();   // an answer: the camera is off again
+      }
+      button.addEventListener('click', function () {
+        if (stop) { end(); status.hidden = true; return; }
+        if (off) off();
+        if (!loading) loading = Promise.all([load('check.js'), load(JSQR, JSQR_HASH)]);
+        var mine = off = function () { end(); status.hidden = true; };
+        loading.then(function () {
+          if (off !== mine) return;   // stopped, or the other step's button clicked, while loading
+          video.hidden = false;
+          status.hidden = true;
+          button.textContent = 'Stop the camera';
+          stop = GoldfishCheck.watch(video, function (data, w, h) { return jsQR(data, w, h); }, want, say);
+        }, function () { loading = null; off = null; say('no-reader'); });
+      });
+    });
   })();
   // Keep the choices in the address (?seed=written&tx=still), so a link or a reload opens the same codes.
   (function () {
