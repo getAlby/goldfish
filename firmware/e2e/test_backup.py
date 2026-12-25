@@ -1,8 +1,7 @@
 """Back up: the ways to copy a seed off the signer, from Wallet options for
-the loaded seed. Words is the list a
-new seed shows; SeedQR is the card
-flow with its optional check; Word numbers is each word's place in the BIP-39
-list.
+the loaded seed. Words is the list a new seed shows; SeedQR is the card flow
+with its optional check; Word numbers is each word's place in the BIP-39
+list. Seed ready, for a seed just made, only says where the menu is.
 
 All seeds here are public test seeds. Never real funds.
 """

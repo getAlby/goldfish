@@ -641,8 +641,8 @@ def test_24_words_by_hand(dev):
 
 def test_new_24_word_seed(dev):
     """New seed's menu, Seed words 12 | 24: 24 words take 99 rolls, Back keeps the
-    length, Home starts at 12 again, and Seed ready's Enter words starts at 24
-    and loads the words written down."""
+    length, Home starts at 12 again, and Seed ready's Test backup opens Enter
+    words at 24 and loads the words written down."""
     dev.tap("Create new seed")
     assert "50 rolls of one die" in dev.texts()
     assert not any("24 words" in t for t in dev.texts())   # only in the menu

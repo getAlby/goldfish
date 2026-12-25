@@ -319,8 +319,7 @@ warning.
 
 Words is the same list of words a new seed shows, for paper or for letter
 stamps on metal (the first four letters of a word are enough to type it back
-in); "Written down" goes back to Wallet options, or to Seed ready for a seed
-just made.
+in); "Written down" goes back to Wallet options.
 
 Word numbers shows every word as its place in the BIP-39 word list, counted from 1
 (`abandon` is 0001, `zoo` is 2048) and always four digits, with the word beside
