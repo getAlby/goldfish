@@ -13,7 +13,7 @@ Written once per release, not per PR: draft the section from
 (`changelog/index.html`), keep only what a user would notice, and merge it in a
 small release PR before pushing the tag.
 
-## 0.5.0 · 23 December 2026
+## 0.5.0 · 25 December 2026
 
 Freeze coins, open any payment for its details, an Electrum server that
 keeps Dove up to date by itself, and a fix for Mac cameras that didn't open.
@@ -27,12 +27,13 @@ keeps Dove up to date by itself, and a fix for Mac cameras that didn't open.
   one from your history.
 - **A payment's details** open from its row in Activity: amount, label,
   status, fee, the coins it spent and where it paid, with **Show diagram**
-  for the flow from inputs to outputs. A pending payment has **Speed up**
-  there too.
+  for the flow from inputs to outputs. A payment you sent that is still
+  pending has **Speed up** there too.
 - **Your own Electrum server** keeps Dove up to date by itself: Dove stays
   connected, and a payment shows within seconds of reaching the server.
   After the first refresh, one asks only about what changed, so it takes
-  seconds instead of minutes.
+  seconds instead of minutes. If the connection drops, **Refresh** connects
+  again.
 - **Finding payments** names the server behind **Public server**, and **My
   own node** is now **Other server**, for any server you enter. Payments you
   broadcast go through that server, unless you turn on **Skip this server
