@@ -140,6 +140,8 @@
   .ink { fill: none; stroke: var(--text); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
   .body { fill: var(--surface); stroke: var(--text); stroke-width: 2.5; }
   .front { display: none; }
+  .part { fill: var(--surface-2); stroke: var(--text-3); stroke-width: 1.2; }   /* the back's parts, drawn quieter than the outline */
+  .chip { fill: var(--text-3); }
   .ring { fill: none; stroke: var(--accent); stroke-width: 2; opacity: 0; transform-box: fill-box; transform-origin: center; }
   .flow { stroke-dasharray: 4 8; }
 
@@ -221,17 +223,43 @@
   <div class="guide">
     <figure class="board">
       <svg viewBox="0 0 220 300" role="img" aria-labelledby="board-title">
-        <title id="board-title">The board, seen from the back: BOOT is right of the USB-C socket, RST left of it</title>
+        <title id="board-title">The board, seen from the back: BOOT, in orange, is right of the USB-C socket, RST left of it</title>
         <g class="back">
-          <rect class="body" x="40" y="16" width="140" height="200" rx="16"/>
-          <circle class="ink" cx="110" cy="54" r="11"/>
-          <circle cx="110" cy="54" r="4" fill="var(--text)"/>
-          <rect x="95" y="211" width="30" height="8" rx="4" fill="var(--text)"/>
-          <circle cx="70" cy="215" r="3.5" fill="var(--text-3)"/>
-          <text x="70" y="240" text-anchor="middle" font-size="12" fill="var(--text-3)">RST</text>
-          <circle cx="150" cy="215" r="3.5" fill="var(--accent)"/>
-          <circle class="ring" cx="150" cy="215" r="7"/>
-          <text x="150" y="240" text-anchor="middle" font-size="12" font-weight="600" fill="var(--accent)">BOOT</text>
+          <rect class="body" x="40" y="16" width="140" height="200" rx="10"/>
+          <text x="110" y="27" text-anchor="middle" font-size="6.5" font-weight="600" fill="var(--text-3)">RP2350-Touch-LCD-2</text>
+          <circle class="part" cx="52.0" cy="203.6" r="6"/><circle cx="52.0" cy="203.6" r="2.6" fill="var(--text-3)"/>
+          <circle class="part" cx="52.0" cy="28.4" r="6"/><circle cx="52.0" cy="28.4" r="2.6" fill="var(--text-3)"/>
+          <circle class="part" cx="168.0" cy="203.6" r="6"/><circle cx="168.0" cy="203.6" r="2.6" fill="var(--text-3)"/>
+          <circle class="part" cx="168.0" cy="28.4" r="6"/><circle cx="168.0" cy="28.4" r="2.6" fill="var(--text-3)"/>
+          <rect class="part" x="44.4" y="42.1" width="9.2" height="147.8" rx="2"/>
+          <g fill="var(--text-3)"><circle cx="49.0" cy="47.5" r="1.7"/><circle cx="49.0" cy="58.0" r="1.7"/><circle cx="49.0" cy="68.6" r="1.7"/><circle cx="49.0" cy="79.1" r="1.7"/><circle cx="49.0" cy="89.6" r="1.7"/><circle cx="49.0" cy="100.2" r="1.7"/><circle cx="49.0" cy="110.7" r="1.7"/><circle cx="49.0" cy="121.3" r="1.7"/><circle cx="49.0" cy="131.8" r="1.7"/><circle cx="49.0" cy="142.4" r="1.7"/><circle cx="49.0" cy="152.9" r="1.7"/><circle cx="49.0" cy="163.4" r="1.7"/><circle cx="49.0" cy="174.0" r="1.7"/><circle cx="49.0" cy="184.5" r="1.7"/></g>
+          <rect class="part" x="166.4" y="42.1" width="9.2" height="147.8" rx="2"/>
+          <g fill="var(--text-3)"><circle cx="171.0" cy="47.5" r="1.7"/><circle cx="171.0" cy="58.0" r="1.7"/><circle cx="171.0" cy="68.6" r="1.7"/><circle cx="171.0" cy="79.1" r="1.7"/><circle cx="171.0" cy="89.6" r="1.7"/><circle cx="171.0" cy="100.2" r="1.7"/><circle cx="171.0" cy="110.7" r="1.7"/><circle cx="171.0" cy="121.3" r="1.7"/><circle cx="171.0" cy="131.8" r="1.7"/><circle cx="171.0" cy="142.4" r="1.7"/><circle cx="171.0" cy="152.9" r="1.7"/><circle cx="171.0" cy="163.4" r="1.7"/><circle cx="171.0" cy="174.0" r="1.7"/><circle cx="171.0" cy="184.5" r="1.7"/></g>
+          <rect class="chip" x="96.0" y="40.5" width="28.0" height="29.1" rx="1.5"/>
+          <rect class="part" x="134.0" y="49.0" width="12.8" height="10.4" rx="1.5"/>
+          <rect class="part" x="87.2" y="78.6" width="47.6" height="22.4" rx="1.5"/>
+          <rect class="chip" x="62.2" y="84.3" width="21.2" height="22.0" rx="1.5"/>
+          <rect class="part" x="124.4" y="113.1" width="32.4" height="18.3" rx="1.5"/>
+          <rect class="chip" x="104.0" y="112.3" width="12.0" height="12.5" rx="1"/>
+          <rect class="chip" x="62.8" y="118.9" width="12.0" height="10.8" rx="1"/>
+          <rect class="chip" x="80.8" y="118.9" width="12.0" height="10.8" rx="1"/>
+          <rect class="chip" x="62.0" y="145.5" width="10.4" height="10.8" rx="1"/>
+          <rect class="chip" x="146.8" y="162.5" width="10.4" height="10.8" rx="1"/>
+          <rect class="chip" x="141.2" y="176.2" width="12.8" height="13.3" rx="1"/>
+          <rect class="part" x="77.0" y="151.7" width="66.0" height="12.7" rx="1.5"/>
+          <rect class="chip" x="80.2" y="164.4" width="59.6" height="6.4" rx="1"/>
+          <path class="part" d="M96.1 110 L123.9 110 L135 151.7 L85 151.7 Z" stroke-linejoin="round"/>
+          <rect x="96.1" y="81.7" width="27.8" height="28.8" rx="3" fill="var(--surface)" stroke="var(--text-3)" stroke-width="1.6"/>
+          <circle cx="110" cy="96.1" r="9.5" fill="none" stroke="var(--text-3)" stroke-width="1.6"/>
+          <circle cx="110" cy="96.1" r="4" fill="var(--text-3)"/>
+          <rect x="92" y="192" width="36" height="29" rx="5" fill="var(--surface-2)" stroke="var(--text)" stroke-width="2"/>
+          <rect x="68.2" y="213" width="8" height="8" rx="1.5" fill="var(--text-3)"/>
+          <rect x="63.8" y="203" width="16.8" height="12" rx="2" fill="var(--surface)" stroke="var(--text-3)" stroke-width="2"/>
+          <rect x="143.8" y="213" width="8" height="8" rx="1.5" fill="var(--accent)"/>
+          <rect x="139.4" y="203" width="16.8" height="12" rx="2" fill="var(--accent)" stroke="var(--accent)" stroke-width="2"/>
+          <text x="72.2" y="240" text-anchor="middle" font-size="12" fill="var(--text-3)">RST</text>
+          <circle class="ring" cx="147.8" cy="211" r="9"/>
+          <text x="147.8" y="240" text-anchor="middle" font-size="12" font-weight="600" fill="var(--accent)">BOOT</text>
           <g class="cable">
             <rect class="body" x="99" y="222" width="22" height="30" rx="5"/>
             <line class="ink flow" x1="110" y1="252" x2="110" y2="300"/>
@@ -281,8 +309,8 @@
         <div class="mark"><span>1</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
         <h2>Start update mode</h2>
         <p><b>New board:</b> turn it screen down. Of the two buttons beside the
-           USB-C socket, BOOT is the one on the right (the board is labelled). Keep it
-           held down while you plug the cable into your computer, then let go.</p>
+           USB-C socket, BOOT is the one on the right (the board is labelled). Hold it
+           down while you plug the board in, then let go.</p>
         <p><b>Already runs Goldfish:</b> plug it in, tap the version number in
            the top right corner of the home screen, then Restart.</p>
         <p>A drive called <code>RP2350</code> appears on your computer.</p>
