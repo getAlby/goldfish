@@ -269,8 +269,8 @@ passphrase QR aren't supported.
 
 New seed makes a 12-word seed (Seed words 12 | 24 in the menu under the three dots for 24;
 12 again when opened from Home) and its backup. Seed ready offers Test backup, which
-drops it and types it in again from what you wrote, or Use it, which loads it
-untested and asks first. The device has no RNG of any kind, not even in tests: every bit
+drops it and types it in again from what you wrote, or Use now, which loads it
+untested. Both ask first. The device has no RNG of any kind, not even in tests: every bit
 comes from the user and can be re-checked offline.
 
 - A dice, coin or number key keeps its pressed colour for half a second after
@@ -310,7 +310,7 @@ without repeated neighbours, every one with face counts 9, 9, 8, 8, 8, 8, and
 
 Then an offline warning (its Discard asks before the new seed is forgotten), the words to write down on one scrolling list ("Written down" works once
 it has been scrolled to its end), and the fingerprint to write on the backup ("Seed ready" only shows with it). Test backup
-wipes it and opens Enter words at the seed's length (12 or 24), so the seed is loaded from what you wrote, which checks the backup. Use it loads the seed (-> Wallet) without that check, so it asks first ("Use it without testing?": a mistake in the backup could lose the funds).
+wipes it and opens Enter words at the seed's length (12 or 24), so the seed is loaded from what you wrote, which checks the backup; since the seed is forgotten there, it asks first ("Wrote it all down?"). Use now loads the seed (-> Wallet) without that check, so it asks too ("Use without testing?": a mistake in the backup could lose the funds).
 
 Back up lists the ways to copy a seed off the device: Words, SeedQR,
 Word numbers and Hole punch. It is in Wallet options, for whatever seed is loaded; Seed ready

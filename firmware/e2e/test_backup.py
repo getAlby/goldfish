@@ -128,9 +128,9 @@ def test_seed_ready_points_to_options_for_other_backups(dev):
     ways are, and they are there once the seed is loaded."""
     words = new_seed_ready(dev)
     assert "More ways to back up" not in dev.texts()
-    assert "Other ways to back up are in Options" in dev.text()
-    dev.tap("Use it")
-    use = [w for w in dev.widgets() if w.kind == "label" and w.text == "Use it"][-1]   # the question's own, on top
+    assert "Other backup options are available after loading" in dev.text()
+    dev.tap("Use now")
+    use = [w for w in dev.widgets() if w.kind == "label" and w.text == "Use now"][-1]   # the question's own, on top
     dev._tap(use)
     dev.tap("Wallet options")
     dev.tap("Back up")

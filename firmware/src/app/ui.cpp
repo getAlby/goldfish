@@ -1825,7 +1825,7 @@ static void build_update() {
 // words drawn by hand with coin flips for the last word, see seed_create.h),
 // then the user writes down the words. Seed
 // ready's Test backup drops the new seed, to be typed in from the backup, which
-// tests it; its Use it loads the seed untested, after asking. Enter words loads straight away. Back up, SeedQR runs the card
+// tests it; its Use now loads the seed untested. Both ask first. Enter words loads straight away. Back up, SeedQR runs the card
 // flow for the loaded seed.
 static int new_words = 12;               // 12 or 24: picked on New seed, or before Enter words
 static char entropy_in[257];             // dice '1'..'6' or coins '1'/'0' so far
@@ -1987,7 +1987,14 @@ static void to_new_seed_cb(lv_event_t *) { ui_seed_entry(UI_NEW_SEED, new_words)
 static void new_seed_cb(lv_event_t *) { ui_seed_entry(UI_NEW_SEED, 12); }
 static void restore_cb(lv_event_t *) { ui_seed_entry(UI_ENTER_WORDS, 12); }
 // Seed ready's Enter words: the backup just written has new_words words, so it starts there.
-static void retype_cb(lv_event_t *) { ui_seed_entry(UI_ENTER_WORDS, new_words); }
+static void retype_run() { ui_seed_entry(UI_ENTER_WORDS, new_words); }
+// Seed ready's Test backup: the new seed is forgotten here, so it asks first.
+void ui_seed_test() {
+    if (ui_current() != UI_SEED_READY || child_seed) return;
+    ask("Wrote it all down?", "Goldfish forgets this seed now, and you type it back in from your backup. Check you have every word and the fingerprint.",
+        "Continue", retype_run);
+}
+static void retype_cb(lv_event_t *) { ui_seed_test(); }
 // Seed words 12 | 24 in New seed's menu: 12 is the default and enough, so 24
 // stays out of the way, in the menu, for those who want it.
 static void new_length_cb(lv_event_t *) {
@@ -3964,7 +3971,7 @@ static void build_punch() {
 // loaded seed, like Forget seed and then loading the child by hand. The seed,
 // its passphrase and its multisig wallet are gone until the seed is loaded again.
 // A new seed's Seed ready loads it the same way (nothing is loaded then), once
-// "Use it" there has asked: that seed's backup hasn't been tested.
+// "Use now" there has asked: that seed's backup hasn't been tested.
 static void seed_load() {
     bool child = child_seed;
     loading_show();
@@ -3982,8 +3989,7 @@ static void seed_load() {
 void ui_seed_use() {
     if (ui_current() != UI_SEED_READY && (ui_current() != UI_CHILD_READY || !child_seed)) return;
     if (child_seed) seed_load();
-    else ask("Use it without testing?", "If your backup has a mistake, you could lose your funds. Enter your words first to test it.",
-             "Use it", seed_load, true);
+    else ask("Use without testing?", "If your backup has a mistake, you could lose your funds.", "Use now", seed_load, true);
 }
 static void seed_use_cb(lv_event_t *) { ui_seed_use(); }
 
@@ -3991,8 +3997,8 @@ static void go_cb_child_index(lv_event_t *) { ui_goto(UI_CHILD_INDEX); }
 
 // ---------------------------------------------------------------- seed ready
 // The end of New seed. Test backup wipes the seed and types it in again from
-// the backup, which tests what was written down; Use it loads it untested,
-// so it asks first. The fingerprint (PBKDF2) is worked out before the screen
+// the backup, which tests what was written down, so it asks whether all of it
+// was written; Use now loads it untested, so it asks too. The fingerprint (PBKDF2) is worked out before the screen
 // is built, so "Seed ready" never shows without it.
 static void build_seed_ready() {
     char fp[9], spaced[12];
@@ -4008,10 +4014,16 @@ static void build_seed_ready() {
     char note[128];
     if (child_seed) snprintf(note, sizeof(note), wallet_has_passphrase() ? "Note #%s and this fingerprint with your main seed's backup. It needs your passphrase too."
                                                                          : "Note #%s and this fingerprint with your main seed's backup.", child_num);
-    else snprintf(note, sizeof(note), "Write this fingerprint on your backup. Other ways to back up are in Options, once the seed is loaded.");
+    else snprintf(note, sizeof(note), "Write this fingerprint on your backup. Other backup options are available after loading.");
     lv_obj_align(para(scr, note, &inter_13, TEXT_3), LV_ALIGN_TOP_MID, 0, 180);
     if (child_seed) bottom_pair(btn_ghost(scr, "Done", to_home_cb, nullptr, TEXT), btn_primary(scr, "Use it", seed_use_cb));
-    else bottom_pair(btn_ghost(scr, "Use it", seed_use_cb, nullptr, TEXT), btn_primary(scr, "Test backup", retype_cb));
+    else {
+        // "Use now" needs a little more than the usual narrow left button.
+        lv_obj_t *use = btn_ghost(scr, "Use now", seed_use_cb, nullptr, TEXT), *test = btn_primary(scr, "Test backup", retype_cb);
+        bottom_pair(use, test);
+        lv_obj_set_width(use, 84);
+        lv_obj_set_width(test, CW - 84 - 8);
+    }
     show(scr);
 }
 
