@@ -26,6 +26,12 @@
 #include "../app/address_verify.h"
 #include "../app/seed_create.h"
 #include "../app/ur.h"
+#ifdef HALLER_READER
+#include "../haller/haller_glue.h"
+#include "../haller/jpeg_rows.h"
+#include "../haller/jpeg_gray.h"
+#include "../haller/jpeg_regray.h"
+#endif
 #include <wally_core.h>
 #include "../../test/fixtures/multisig_vectors.h"   // SeedSigner's public 2-of-3 test wallet
 #include "src/libs/qrcode/qrcodegen.h"
@@ -244,6 +250,14 @@ uint8_t *platform_camera_still(int *width, int *height, size_t *room) {
     *width = still_w;
     *height = still_h;
     *room = (size_t)still_w * still_h * 2;
+#ifdef HALLER_READER
+    // a device with a smaller camera frame than the board's: the Haller reading has less room (tests of the
+    // "needs more memory" path)
+    if (const char *r = getenv("SIM_STILL_ROOM")) {
+        size_t n = (size_t)atol(r);
+        if (n >= (size_t)still_w * still_h && n < *room) *room = n;
+    }
+#endif
     return still;
 }
 
@@ -254,10 +268,79 @@ bool platform_camera_band(int y0, int rows, uint8_t *buf) {
     return true;
 }
 
+#ifdef HALLER_READER
+// The picture the Haller reading takes, as on the board: the camera's own JPEG of the sharper picture, made here by a
+// small encoder as a YCbCr 4:2:2 JPEG without restart markers (the OV5640's output; neutral chroma: the simulator's
+// picture is gray) of quality SIM_CAMERA_QUALITY (95), in a buffer the size of the board camera's frame; the app
+// re-encodes it as the gray JPEG the reading takes (SIM_HALLER_QUALITY: that JPEG's quality instead of the app's).
+// SIM_HALLER_PICTURE picks another picture: "whole" the sharper picture itself (no JPEG), "decoded" the same gray JPEG
+// (quality 90 or SIM_HALLER_QUALITY) decoded whole: the same pixels as the JPEG's rows, so the readings of "decoded"
+// and of the JPEG must be the same, bit for bit; "none" no picture at all, so the signer's own word reader reads.
+static uint8_t *decoded;
+static uint8_t camera_frame[86400];   // the board camera's frame buffer (240x180x2), where its JPEG would be
+
+static const char *picture_mode() {
+    const char *m = getenv("SIM_HALLER_PICTURE");
+    return m ? m : "jpeg";
+}
+
+static int jpeg_quality(int q) {
+    const char *e = getenv("SIM_HALLER_QUALITY");
+    return e ? atoi(e) : q;
+}
+
+// the camera's JPEG into camera_frame; its size, or 0 if it doesn't fit
+static size_t camera_jpeg() {
+    const char *e = getenv("SIM_CAMERA_QUALITY");
+    const int zw = still_w * CAM_ZOOM, zh = still_h * CAM_ZOOM;
+    return jpeg_camera_encode(zoomed, zw, zh, zw, e ? atoi(e) : 95, camera_frame, sizeof(camera_frame));
+}
+
+const uint8_t *platform_camera_jpeg(size_t *size) {
+    *size = 0;
+    if (strcmp(picture_mode(), "jpeg") || !zoomed) return nullptr;
+    *size = camera_jpeg();
+    return *size ? camera_frame : nullptr;
+}
+
+// The whole sharper picture: the simulator keeps it beside the still (the board can't).
+const uint8_t *platform_camera_picture(int *width, int *height) {
+    if (!zoomed || !strcmp(picture_mode(), "none")) return nullptr;
+    *width = still_w * CAM_ZOOM;
+    *height = still_h * CAM_ZOOM;
+    if (!strcmp(picture_mode(), "decoded")) {
+        if (!decoded) {
+            static jpeg_rows j;
+            const size_t n = (size_t)*width * *height;
+            uint8_t *jpeg = (uint8_t *)__real_malloc(2 * n);
+            const size_t cn = camera_jpeg(), wn = jpeg_regray_work_bytes(*width);
+            void *work = __real_malloc(wn);
+            size_t jn = jpeg && cn && work ? jpeg_regray(camera_frame, cn, jpeg_quality(90), jpeg, 2 * n, work, wn, nullptr) : 0;
+            __real_free(work);
+            memset(camera_frame, 0, sizeof(camera_frame));
+            decoded = (uint8_t *)__real_malloc(n);
+            if (decoded && (!jn || jpeg_rows_open(&j, jpeg, jn) || j.width != *width || j.height != *height ||
+                            jpeg_rows_read(&j, 0, *height, decoded))) {
+                __real_free(decoded);
+                decoded = nullptr;
+            }
+            if (jpeg) { memset(jpeg, 0, 2 * n); __real_free(jpeg); }
+        }
+        return decoded;
+    }
+    return zoomed;
+}
+#endif
+
 void platform_camera_still_free() {
     if (still) { memset(still, 0, (size_t)still_w * still_h * 2); __real_free(still); }
     if (zoomed) { memset(zoomed, 0, (size_t)still_w * still_h * CAM_ZOOM * CAM_ZOOM); __real_free(zoomed); }
     still = zoomed = nullptr;
+#ifdef HALLER_READER
+    if (decoded) { memset(decoded, 0, (size_t)still_w * still_h * CAM_ZOOM * CAM_ZOOM); __real_free(decoded); }
+    memset(camera_frame, 0, sizeof(camera_frame));
+    decoded = nullptr;
+#endif
 }
 
 void platform_camera_long_exposure(bool) {}
@@ -320,8 +403,78 @@ static void headless_display() {
     lv_display_set_flush_cb(shot_disp, [](lv_display_t *d, const lv_area_t *, uint8_t *) { lv_display_flush_ready(d); });
 }
 
+#ifdef HALLER_READER
+// The Haller reading's progress, for SIM_SHOTS: one screenshot mid-way.
+static const char *haller_shot_dir, *haller_shot_name;
+void platform_haller_progress(const haller_progress *p) {
+    if (haller_shot_dir && haller_shot_name && p->fraction >= 0.45f) {
+        save(haller_shot_dir, haller_shot_name);
+        haller_shot_name = nullptr;
+    }
+}
+
+// Holds a page up to the camera until Haller has read it: the screen it ends on.
+static UiScreen haller_read_page(const char *path, const char *dir, const char *held, const char *reading) {
+    wallet_wipe();
+    ui_goto(UI_HOME);
+    cam_override = false;
+    setenv("SIM_CAMERA", path, 1);
+    ui_goto(UI_SCAN_SEED);
+    pump(300);
+    ui_shutter();
+    pump(400);   // armed: the ring fills while the view holds still
+    if (held) save(dir, held);
+    haller_shot_dir = dir;
+    haller_shot_name = reading;
+    for (int i = 0; i < 400 && (ui_current() == UI_SCAN_SEED || ui_current() == UI_PAGE_READING); i++) pump(20);
+    haller_shot_name = nullptr;
+    pump(300);
+    return ui_current();
+}
+
+// SIM_SHOTS with Haller (env sim_haller): the reading of a written page, its word list, and the "Not read" screen.
+static int run_haller_shots(const char *dir) {
+    headless_display();
+    ui_build();
+    pump(300);
+    if (haller_read_page("sim/samples/handwritten_page_demo.png", dir, "h1_scan_card", "h2_reading") != UI_PAGE_REVIEW) {
+        fprintf(stderr, "the demo card was not read (screen %d)\n", ui_current());
+        return 1;
+    }
+    save(dir, "h3_card_list");
+    if (haller_read_page("sim/samples/handwritten_page.png", dir, nullptr, nullptr) != UI_PAGE_REVIEW) {
+        fprintf(stderr, "the 24-word page was not read (screen %d)\n", ui_current());
+        return 1;
+    }
+    save(dir, "h4_page_list");
+    ui_page_open(11);   // word 12, "vendor" on the page
+    pump(300);
+    save(dir, "h5_page_word");
+    // a page whose fingerprint matches (SIM_HALLER_VERIFIED_PAGE: a synthetic page of Haller's regression cases)
+    if (const char *v = getenv("SIM_HALLER_VERIFIED_PAGE")) {
+        if (haller_read_page(v, dir, nullptr, nullptr) != UI_PAGE_REVIEW) {
+            fprintf(stderr, "%s was not read (screen %d)\n", v, ui_current());
+            return 1;
+        }
+        save(dir, "h7_verified_list");
+    }
+    setenv("SIM_STILL_ROOM", "65536", 1);   // a smaller frame than the board's: this page doesn't fit
+    UiScreen end = haller_read_page("sim/samples/handwritten_page.png", dir, nullptr, nullptr);
+    unsetenv("SIM_STILL_ROOM");
+    if (end != UI_PAGE_FOUND) {
+        fprintf(stderr, "no memory message (screen %d)\n", ui_current());
+        return 1;
+    }
+    save(dir, "h6_not_read");
+    return 0;
+}
+#endif
+
 // Walk the flow: home, scan a 12-word written backup, wallet, options, xpub, wipe.
 static int run_shots(const char *dir) {
+#ifdef HALLER_READER
+    return run_haller_shots(dir);
+#endif
     headless_display();
 
     setenv("SIM_CAMERA", "sim/samples/does-not-exist.png", 1);

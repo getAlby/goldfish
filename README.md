@@ -2,6 +2,14 @@
 
 # Goldfish
 
+> **About this fork.** This is a fork of [getAlby/goldfish](https://github.com/getAlby/goldfish) maintained by the
+> [Haller project](https://github.com/haller-project). Its branch `haller-2-lite` holds an experiment: Haller-2 lite
+> (the Haller handwritten-seed reader with 8-bit networks and an engine trimmed for a microcontroller) on the Goldfish
+> board, see [`firmware/haller/README.md`](firmware/haller/README.md). It has not run on a real board yet; its
+> accuracy was measured with the desktop build of the same engine, and the time to read a page and the memory it
+> needs are estimates. The signer firmware is unchanged. Branch `master` tracks upstream unchanged; for Goldfish
+> itself, use the original repository. Goldfish and Haller are both MIT licensed.
+
 **Less to trust.** A Bitcoin signer you build from an off-the-shelf board and a printed case.
 Load your seed from a QR code, review and sign transactions, unplug and it forgets.
 Nothing is ever saved on the device, the board has no Wi-Fi or Bluetooth
