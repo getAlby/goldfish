@@ -56,9 +56,17 @@ def new_seed(dev):
 
 
 def test_new_seed_use_it(dev):
-    """Use it on Seed ready loads the new seed: no typing it in again."""
+    """Use it on Seed ready loads the new seed without typing it in again,
+    once it has asked: the backup hasn't been tested. Cancel stays on Seed ready."""
     mnemonic = new_seed(dev)
     dev.tap("Use it")
+    assert "Use it without testing?" in dev.text() and "lose your funds" in dev.text()
+    assert dev.screen == "SEED_READY"
+    dev.tap("Cancel")
+    assert dev.screen == "SEED_READY" and "Use it without testing?" not in dev.text()
+    dev.tap("Use it")
+    use = [w for w in dev.widgets() if w.kind == "label" and w.text == "Use it"][-1]   # the question's own, on top
+    dev._tap(use)
     assert dev.screen == "WALLET", dev.text()
     assert fingerprint_on_screen(dev) == Seed(mnemonic).fingerprint
     assert "CHILD" not in dev.text()
@@ -69,7 +77,7 @@ def test_new_seed_to_signed_transaction(dev):
     words, enter them again to test the backup, link the wallet app, check a
     receive address, sign."""
     mnemonic = new_seed(dev)
-    # Enter words on Seed ready: the new seed is dropped and typed in from the backup.
+    # Test backup on Seed ready: the new seed is dropped and typed in from the backup.
     wallet = linked_wallet(dev, mnemonic)
     assert fingerprint_on_screen(dev) == Seed(mnemonic).fingerprint
 
@@ -652,7 +660,7 @@ def test_new_24_word_seed(dev):
     assert len(words) == 24 and bip39.mnemonic_is_valid(mnemonic)
     assert fingerprint_on_screen(dev) == Seed(mnemonic).fingerprint
 
-    dev.tap("Enter words")         # Seed ready's: it starts at the new seed's 24
+    dev.tap("Test backup")         # Seed ready's: Enter words starts at the new seed's 24
     assert "Word 1 of 24" in dev.text()
     type_words(dev, mnemonic)
     assert dev.screen == "WALLET", dev.text()

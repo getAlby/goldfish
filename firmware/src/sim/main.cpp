@@ -460,6 +460,8 @@ static int run_shots(const char *dir) {
     pump(300); save(dir, "17_backup_warning");
     ui_goto(UI_BACKUP_WORDS);   pump(300); save(dir, "18_backup_words");
     ui_goto(UI_SEED_READY);     pump(300); save(dir, "23_seed_ready");   // "Written down"
+    ui_seed_use();              pump(300); save(dir, "23b_seed_use_ask");   // Use it asks: the backup is untested
+    ui_confirm(false);
 
     // Coin flips, up to the count.
     cam_override = false;
