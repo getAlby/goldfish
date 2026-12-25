@@ -917,14 +917,17 @@ static void scan_back_cb(lv_event_t *) {
 // and goes between them, so the outline (and its green) is kept
 // OUTLINE_HOLD_MS past the last frame that had it. A code seen for UNREAD_MS
 // without a read gets a status under the picture that says so and what to
-// do; it goes when the code is read or leaves the view.
+// do; it goes when the code is read or leaves the view. On Scan QR, a code
+// still not read after UNREAD_DENSE_MS may be one no distance mends (a wallet
+// app's Medium or High density), so the second line then says that instead.
 #define OUTLINE_HOLD_MS 600
 #define UNREAD_MS 1500
+#define UNREAD_DENSE_MS 6000
 static lv_obj_t *outline;
 static lv_point_precise_t outline_pts[5];
 static bool outline_read;
 static uint32_t outline_seen, outline_read_at, unread_since;
-static bool unread_have;
+static bool unread_have, unread_dense;
 
 static void unread_clear() {
     if (!unread_said) return;
@@ -958,6 +961,10 @@ static void outline_show(bool read, int w, int h) {
     } else if (!unread_said && lv_tick_elaps(unread_since) >= UNREAD_MS) {
         scan_status("Can't read this QR yet", "Move closer and hold steady", AMBER);
         unread_said = true;
+        unread_dense = false;
+    } else if (unread_said && !unread_dense && scan_mode == SCAN_WALLET && lv_tick_elaps(unread_since) >= UNREAD_DENSE_MS) {
+        lv_label_set_text(scan_sub, "Try a lower QR density");
+        unread_dense = true;
     }
     if (read) outline_read_at = outline_seen;
     else if (outline_read && lv_tick_elaps(outline_read_at) < OUTLINE_HOLD_MS) read = true;
