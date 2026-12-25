@@ -27,8 +27,8 @@ keeps Dove up to date by itself, and a fix for Mac cameras that didn't open.
   one from your history.
 - **A payment's details** open from its row in Activity: amount, label,
   status, fee, the coins it spent and where it paid, with **Show diagram**
-  for the flow from inputs to outputs. A payment you sent that is still
-  pending has **Speed up** there too.
+  for the flow from inputs to outputs. A pending payment you sent from
+  Dove has **Speed up** there too.
 - **Your own Electrum server** keeps Dove up to date by itself: Dove stays
   connected, and a payment shows within seconds of reaching the server.
   After the first refresh, one asks only about what changed, so it takes
