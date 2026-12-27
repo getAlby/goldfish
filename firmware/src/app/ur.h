@@ -18,6 +18,8 @@ enum UrResult {
     UR_PROGRESS,       // part accepted, more needed
     UR_COMPLETE,       // message assembled
     UR_TOO_BIG,        // a well-formed part of a message past UR_MAX_MESSAGE
+    UR_CONFLICT,       // a part that contradicts parts already read (another QR
+                       // copying the stream's header): the decoder starts over
 };
 
 enum UrType {
@@ -38,6 +40,7 @@ struct UrDecoder {
     Mixed mixed[64];
     uint8_t mixed_data[64][256];
     size_t mixed_n;
+    bool conflict;                              // a part contradicted what we know
 };
 
 void ur_decoder_reset(UrDecoder *d);

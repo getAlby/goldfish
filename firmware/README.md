@@ -66,7 +66,8 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
    now set), this seed's own single-key address isn't shown
    as verified but as "Single-key address": money sent there has no cosigners
 6. Sign transaction: tap Scan QR and show it a PSBT
-   (animated UR `crypto-psbt`, or a single base64 frame), review the amount, fee and change, check each output's
+   (animated UR `crypto-psbt`, or a single base64 frame; a part that contradicts the parts read so far, say from
+   another animated QR in view, starts the scan over and says "Two codes in view"), review the amount, fee and change, check each output's
    address, slide to sign (a drag from the knob; a tap on the track does nothing), then show the signed PSBT as an animated UR: 30-byte
    fragments (SeedSigner's size) in alphanumeric mode at ECC low, so each frame
    is a 33-module QR at 5 px a module, a new one every 250 or 350 ms in turn (a
@@ -587,7 +588,11 @@ pio test -e test
   parts whose header would overrun the decoder's buffer (sequence 0,
   more fragments than the message needs), a part of a message past 16 KB
   reported as too big, and a fountain part whose random draws all come out at
-  the top (rounding to exactly 1.0) still picking fragments inside the message
+  the top (rounding to exactly 1.0) still picking fragments inside the message,
+  and a part from another QR that copies the stream's header (a fragment read
+  again with other bytes, a fountain mix that contradicts known fragments, a
+  stored mix read again with other bytes) restarting the scan, while the
+  wallet's own parts read twice still complete
 - Multisig descriptor: SeedSigner's native segwit 2-of-3 test wallet, with
   addresses and a witness script worked out by embit; the three spellings of
   the chains, a `crypto-output` UR made with urtypes (also cut short at every

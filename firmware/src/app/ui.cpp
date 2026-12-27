@@ -721,6 +721,9 @@ static void handle_ur(QrPayload &p) {
         ui_goto(UI_PSBT_ERROR);
     } else if (r == UR_TOO_BIG) {
         scan_status("Too big", "More than this signer takes", AMBER);
+    } else if (r == UR_CONFLICT) {
+        lv_obj_add_flag(scan_bar, LV_OBJ_FLAG_HIDDEN);
+        scan_status("Two codes in view", "Show just one at a time", AMBER);
     }
 }
 
