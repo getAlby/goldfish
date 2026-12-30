@@ -53,6 +53,20 @@ void platform_camera_stop();
 //   if no picture came.
 #define CAM_ZOOM 2
 uint8_t *platform_camera_still(int *width, int *height, size_t *room);
+#ifdef HALLER_READER
+// Platform hook of the Haller reading (haller/README.md): the still's view at
+// CAM_ZOOM times its size, whole (width x height, rows contiguous), kept as
+// long as the still; nullptr where the platform can't hold it (the board).
+const uint8_t *platform_camera_picture(int *width, int *height);
+// The camera's own JPEG of the same picture (baseline; color YCbCr 4:2:2 on
+// the OV5640, restart markers not needed), held where the camera wrote it (the
+// board: its frame buffer, lent to the reading afterwards), its size in *size;
+// the camera no longer writes there. nullptr if the platform has none. The app
+// re-encodes it at once (src/haller/jpeg_regray.c) into the gray JPEG the
+// reading takes: the reading then holds only a band of rows, decoded as it asks
+// for them.
+const uint8_t *platform_camera_jpeg(size_t *size);
+#endif
 bool platform_camera_band(int y0, int rows, uint8_t *buf);
 void platform_camera_still_free();
 // Platform hook: Scan seed holds a seed still (a SeedQR or a written page), so
