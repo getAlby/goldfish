@@ -84,6 +84,7 @@ enum UiScreen {
     UI_BACKUP_SCAN,      // scan the hand-made card; must hold the same seed
     UI_BACKUP_OPTIONS,   // Back up: SeedQR | Word numbers
     UI_BACKUP_NUMBERS,   // each word's place in the BIP-39 word list, 1 to 2048
+    UI_BACKUP_DISK,      // MicroSeed disk layout: standard or compact, side by side
     UI_BACKUP_PUNCH_INTRO, // hole punch: what it takes and how it works, five pages
     UI_BACKUP_PUNCH,     // hole punch: one side of one washer, as dots
     UI_SEED_READY,       // end of New seed: fingerprint, Test backup or Use now (a child: Use it or Done)
@@ -132,6 +133,7 @@ void ui_seed_entry(UiScreen method, int words, bool draw = false);
 void ui_backup_options();      // Wallet options -> Back up
 void ui_backup_loaded();       // Back up -> SeedQR
 void ui_backup_numbers();      // Back up -> Word numbers
+void ui_backup_disk();         // Back up -> Disk
 void ui_backup_punch();        // Back up -> Hole punch
 void ui_punch_next();          // hole punch: the next page, side or washer; after the last, out
 void ui_punch_prev();          // hole punch: one back
@@ -139,6 +141,7 @@ void ui_entropy_input(char c); // a dice key ('1'..'6') or coin key ('1' heads, 
 void ui_entropy_accept();      // "I really rolled these" on the made-up warning
 void ui_entropy_restart();     // "Start over" there
 bool ui_enter_word(const char *word);           // tap the suggestion for this word
+bool ui_words_accept();                         // "Accept" on the checked words list: loads the seed
 void ui_word_key(const char *key);              // a key there by its label: a letter, a digit or "Del"
 void ui_words_numbers(bool on);                 // Type by abc | 123 in that menu
 void ui_words_menu();                           // the three dots on New seed, Enter words and Passphrase: the menu
