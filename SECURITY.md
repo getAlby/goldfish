@@ -45,6 +45,10 @@ Only the latest release is fixed.
 - Forget clears the seed, the passphrase-derived key and the descriptor, and
   zeroes the memory the screens and the camera used. The last transaction and
   your xpub can stay in RAM until you unplug.
+- The main core's stack has a hardware limit (the RP2350's MSPLIM, set at
+  start-up): overflowing it faults and stops the device instead of
+  overwriting memory. A scanned QR code's bytes are decoded outside the
+  stack.
 - The toolchain, the libraries and the CI actions are pinned by commit or
   hash.
 - The browser simulator (the website's hero, [`firmware/web/sim.js`](firmware/web/sim.js)) is a demo. Don't type a real seed into

@@ -403,12 +403,25 @@ struct datastream {
 	int		data_bits;
 	int		ptr;
 
-	/* Goldfish: the codewords of one QR, at most version 40's 3706
-	 * (codestream_ecc writes no further than ver->data_bytes), not
-	 * QUIRC_MAX_PAYLOAD's 8896: an 8.9 KB frame overran the board's
-	 * 8 KB stack. */
-	uint8_t         data[3706];
+	/* Goldfish: the codewords of one QR, at most version 40's
+	 * DS_DATA_BYTES (codestream_ecc writes no further than
+	 * ver->data_bytes). Not on the stack: an 8.9 KB copy once overran
+	 * the board's 8 KB stack, and even 3.7 KB of camera-supplied bytes
+	 * is half of it. It points into the tail of data->payload instead
+	 * (see DS_PAYLOAD_MAX), so it costs no RAM of its own. */
+	uint8_t         *data;
 };
+
+/* Goldfish: data->payload (QUIRC_MAX_PAYLOAD bytes) is split in two.
+ * The front holds the raw codewords while they're read (upstream's trick,
+ * at most DS_DATA_BYTES), then the decoded output, capped at
+ * DS_PAYLOAD_MAX bytes with its nul. The tail holds ds->data. Raw codewords
+ * and output both stay in the front, so neither ever touches the tail they
+ * are copied from or read from. The cap costs nothing: qrscan takes at most
+ * 3 KB (QrPayload). */
+#define DS_DATA_BYTES	3706
+#define DS_PAYLOAD_MAX	(QUIRC_MAX_PAYLOAD - DS_DATA_BYTES)
+_Static_assert(DS_DATA_BYTES <= DS_PAYLOAD_MAX, "raw codewords stay out of ds->data");
 
 static inline int grid_bit(const struct quirc_code *code, int x, int y)
 {
@@ -586,7 +599,7 @@ static quirc_decode_error_t codestream_ecc(struct quirc_data *data,
 	int dst_offset = 0;
 	int i;
 
-	if (ver->data_bytes > (int)sizeof(ds->data))
+	if (ver->data_bytes > DS_DATA_BYTES)
 		return QUIRC_ERROR_DATA_OVERFLOW;
 
 	memcpy(&lb_ecc, sb_ecc, sizeof(lb_ecc));
@@ -675,7 +688,7 @@ static quirc_decode_error_t decode_numeric(struct quirc_data *data,
 		bits = 12;
 
 	count = take_bits(ds, bits);
-	if (data->payload_len + count + 1 > QUIRC_MAX_PAYLOAD)
+	if (data->payload_len + count + 1 > DS_PAYLOAD_MAX)
 		return QUIRC_ERROR_DATA_OVERFLOW;
 
 	while (count >= 3) {
@@ -736,7 +749,7 @@ static quirc_decode_error_t decode_alpha(struct quirc_data *data,
 		bits = 11;
 
 	count = take_bits(ds, bits);
-	if (data->payload_len + count + 1 > QUIRC_MAX_PAYLOAD)
+	if (data->payload_len + count + 1 > DS_PAYLOAD_MAX)
 		return QUIRC_ERROR_DATA_OVERFLOW;
 
 	while (count >= 2) {
@@ -765,7 +778,7 @@ static quirc_decode_error_t decode_byte(struct quirc_data *data,
 		bits = 8;
 
 	count = take_bits(ds, bits);
-	if (data->payload_len + count + 1 > QUIRC_MAX_PAYLOAD)
+	if (data->payload_len + count + 1 > DS_PAYLOAD_MAX)
 		return QUIRC_ERROR_DATA_OVERFLOW;
 	if (bits_remaining(ds) < count * 8)
 		return QUIRC_ERROR_DATA_UNDERFLOW;
@@ -789,7 +802,7 @@ static quirc_decode_error_t decode_kanji(struct quirc_data *data,
 		bits = 10;
 
 	count = take_bits(ds, bits);
-	if (data->payload_len + count * 2 + 1 > QUIRC_MAX_PAYLOAD)
+	if (data->payload_len + count * 2 + 1 > DS_PAYLOAD_MAX)
 		return QUIRC_ERROR_DATA_OVERFLOW;
 	if (bits_remaining(ds) < count * 13)
 		return QUIRC_ERROR_DATA_UNDERFLOW;
@@ -880,7 +893,7 @@ static quirc_decode_error_t decode_payload(struct quirc_data *data,
 done:
 
 	/* Add nul terminator to all payloads */
-	if (data->payload_len >= (int) sizeof(data->payload))
+	if (data->payload_len >= DS_PAYLOAD_MAX)
 		data->payload_len--;
 	data->payload[data->payload_len] = 0;
 
@@ -901,6 +914,7 @@ static quirc_decode_error_t decode_with(const struct quirc_code *code,
 
 	memset(data, 0, sizeof(*data));
 	memset(ds, 0, sizeof(*ds));
+	ds->data = data->payload + DS_PAYLOAD_MAX;
 
 	data->version = (code->size - 17) / 4;
 
@@ -920,7 +934,8 @@ static quirc_decode_error_t decode_with(const struct quirc_code *code,
 	 * It's only used during read_data + coddestream_ecc below.
 	 *
 	 * This trick saves the size of struct datastream, which we allocate
-	 * on the stack.
+	 * on the stack. (Goldfish: ds->data lives in data->payload's tail,
+	 * past DS_PAYLOAD_MAX, which raw never reaches.)
 	 */
 
 	ds->raw = data->payload;
@@ -939,16 +954,20 @@ static quirc_decode_error_t decode_with(const struct quirc_code *code,
 	return QUIRC_SUCCESS;
 }
 
-/* Goldfish: ds ends up holding the QR's data (a seed, for a SeedQR), so it is
- * wiped on every way out, with volatile stores the compiler can't drop. */
+/* Goldfish: ds->data ends up holding the QR's data (a seed, for a SeedQR), so
+ * it is wiped on every way out, with volatile stores the compiler can't drop.
+ * The output in front of it is the caller's to wipe. */
 quirc_decode_error_t quirc_decode(const struct quirc_code *code,
 				  struct quirc_data *data)
 {
 	struct datastream ds;
 	quirc_decode_error_t err = decode_with(code, data, &ds);
-	volatile uint8_t *v = (volatile uint8_t *)&ds;
+	volatile uint8_t *v = data->payload + DS_PAYLOAD_MAX;
 	size_t i;
 
+	for (i = 0; i < DS_DATA_BYTES; i++)
+		v[i] = 0;
+	v = (volatile uint8_t *)&ds;
 	for (i = 0; i < sizeof(ds); i++)
 		v[i] = 0;
 	return err;

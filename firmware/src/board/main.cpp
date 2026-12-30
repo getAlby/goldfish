@@ -1,6 +1,7 @@
 // Board entry point: brings up the display and touch, then runs the shared UI.
 #include <Arduino.h>
 #include <lvgl.h>
+#include <pico/runtime_init.h>
 #include "display.h"
 #include "touch.h"
 #include "../app/ui.h"
@@ -37,7 +38,14 @@ void loop1() {
     __sev();
 }
 
+// Core 0's stack is the 8 KB of SCRATCH_X/Y (core 1 has its own, above), right
+// above the heap's end at 0x20080000. Its limit register (MSPLIM, the SDK's
+// stack guard, which arduino-pico leaves off) makes a push below that a fault
+// instead of a write over the top of the heap.
+extern "C" uint8_t __scratch_x_end__[];
+
 void setup() {
+    runtime_init_per_core_install_stack_guard(__scratch_x_end__);
     lv_init();
     lv_tick_set_cb([]() -> uint32_t { return millis(); });
     display_init();
