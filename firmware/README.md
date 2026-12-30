@@ -46,7 +46,8 @@ The seed lives in RAM only: Forget seed or unplugging removes it.
    the camera sees, where it is in the picture: amber while it can't read
    it, green once it has. A code seen for 1.5 s without a read gets "Can't
    read this QR yet. Move closer and hold steady" under the picture, until it
-   is read or leaves the view
+   is read or leaves the view; on Scan QR, after 6 s the second line becomes
+   "Try a lower QR density", for a code too dense at any distance
 4. Connect wallet (titled Your public key): shows the native segwit xpub as
    `[fingerprint/84h/0h/0h]xpub…`, readable by Sparrow (always spelled `xpub`,
    not `zpub`: the path says it is native segwit, and Nunchuk reads no `zpub`), with the start and end of the key under the QR and the

@@ -233,6 +233,9 @@ def test_scan_qr_says_when_it_sees_a_code_it_cannot_read(dev):
     dev.wait(1500)
     assert dev.screen == "SCAN"
     assert "Can't read this QR yet" in dev.texts() and "Move closer and hold steady" in dev.texts()
+    dev.wait(4500)   # still not read: it may be too dense for the camera at any distance
+    assert "Can't read this QR yet" in dev.texts() and "Try a lower QR density" in dev.texts()
+    assert "Move closer and hold steady" not in dev.texts()
     dev.show(Image.new("L", code.size, 128))   # an empty view (look_away gives the scanner no picture at all)
     dev.wait(1000)
     assert "Can't read this QR yet" not in dev.texts() and hint in dev.texts()
@@ -275,6 +278,8 @@ def test_scan_seed_says_when_it_sees_a_code_it_cannot_read(dev):
     dev.show(covered)
     dev.wait(2100)
     assert "Can't read this QR yet" in dev.texts() and "{CAMERA}" not in dev.texts()
+    dev.wait(6000)   # a SeedQR has no density to lower
+    assert "Move closer and hold steady" in dev.texts() and "Try a lower QR density" not in dev.texts()
     dev.show(Image.new("L", code.size, 128))
     dev.wait(1000)
     assert "Can't read this QR yet" not in dev.texts() and "{CAMERA}" in dev.texts()
