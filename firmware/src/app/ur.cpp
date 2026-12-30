@@ -225,6 +225,8 @@ static void reduce_mixed(UrDecoder *d) {
                 else mx.idx[keep++] = idx;
             }
             mx.n = keep;
+            // every fragment it mixes is known now: what's left must be zero
+            if (mx.n == 0) for (size_t i = 0; i < d->fragment_len; i++) d->conflict |= d->mixed_data[mx.slot][i] != 0;
             if (mx.n == 1) {
                 add_pure(d, mx.idx[0], d->mixed_data[mx.slot]);
                 mx.n = 0;
@@ -239,8 +241,13 @@ static void reduce_mixed(UrDecoder *d) {
     }
 }
 
+// A fragment we know already must come again with the same bytes: another QR
+// that copies the stream's header could otherwise slip in its own.
 static void add_pure(UrDecoder *d, int idx, const uint8_t *data) {
-    if (d->received[idx]) return;
+    if (d->received[idx]) {
+        if (memcmp(&d->message[size_t(idx) * d->fragment_len], data, d->fragment_len) != 0) d->conflict = true;
+        return;
+    }
     memcpy(&d->message[size_t(idx) * d->fragment_len], data, d->fragment_len);
     d->received[idx] = 1;
     d->found++;
@@ -249,7 +256,8 @@ static void add_pure(UrDecoder *d, int idx, const uint8_t *data) {
 // Store a mixed part, minus the fragments we already know: one that comes
 // down to a single fragment is new data even when the store is full (dropping
 // those stalled the scan for good once the store filled up). A camera reads
-// the same frame many times, so a part already stored is skipped.
+// the same frame many times, so a part already stored is skipped (it must
+// match the stored one, as a mix of known fragments must come to zero).
 static void add_mixed(UrDecoder *d, uint32_t seq, uint8_t *idx, size_t deg, const uint8_t *data) {
     static uint8_t part[256];
     memcpy(part, data, d->fragment_len);
@@ -258,10 +266,18 @@ static void add_mixed(UrDecoder *d, uint32_t seq, uint8_t *idx, size_t deg, cons
         if (d->received[idx[k]]) xor_into(part, &d->message[idx[k] * d->fragment_len], d->fragment_len);
         else idx[n++] = idx[k];
     }
+    if (n == 0)
+        for (size_t i = 0; i < d->fragment_len; i++) d->conflict |= part[i] != 0;
     if (n == 1) add_pure(d, idx[0], part);
-    if (n < 2 || d->mixed_n == 64) return;
+    if (n < 2) return;
+    // stored parts are kept reduced by the same known fragments, so a copy of
+    // one reduces to the same fragments and bytes
     for (size_t m = 0; m < d->mixed_n; m++)
-        if (d->mixed[m].seq == seq) return;
+        if (d->mixed[m].seq == seq) {
+            if (memcmp(d->mixed_data[d->mixed[m].slot], part, d->fragment_len) != 0) d->conflict = true;
+            return;
+        }
+    if (d->mixed_n == 64) return;
     bool used[64] = {false};
     for (size_t m = 0; m < d->mixed_n; m++) used[d->mixed[m].slot] = true;
     uint16_t slot = 0;
@@ -361,6 +377,11 @@ UrResult ur_decoder_add(UrDecoder *d, const char *text, size_t len, const uint8_
     if (deg == 1) add_pure(d, idx[0], c.p);
     else add_mixed(d, uint32_t(seq), idx, deg, c.p);
     reduce_mixed(d);
+    // Which of two different copies is the wallet's can't be told: start over.
+    if (d->conflict) {
+        ur_decoder_reset(d);
+        return UR_CONFLICT;
+    }
 
     if (d->found == d->seq_len) return finish(d, payload, plen);
     return UR_PROGRESS;

@@ -171,6 +171,84 @@ void test_encode_fountain() {
     }
 }
 
+// Another QR in view that copies the stream's header (count, length and the
+// wallet's checksum) to slip its own fragments in: the encoder's checksum
+// overload makes such parts. A part that contradicts what is known restarts
+// the scan; the same part read again is fine.
+static uint8_t real_msg[300], fake_msg[300];
+static uint32_t real_sum;
+static void make_msgs() {
+    for (size_t i = 0; i < sizeof(real_msg); i++) real_msg[i] = uint8_t(i * 7 + 3);
+    memcpy(fake_msg, real_msg, sizeof(fake_msg));
+    fake_msg[40] ^= 0x55;   // in the second fragment of 30 bytes
+    real_sum = ur_checksum(real_msg, sizeof(real_msg));
+}
+static UrResult feed(UrDecoder *d, const uint8_t *msg, uint32_t seq) {
+    char part[1200];
+    size_t n = ur_encode_part(msg, sizeof(real_msg), 30, seq, real_sum, part, sizeof(part));
+    TEST_ASSERT_GREATER_THAN(0, n);
+    const uint8_t *p; size_t pl;
+    return ur_decoder_add(d, part, n, &p, &pl);
+}
+
+void test_conflicting_pure_part() {
+    make_msgs();
+    ur_decoder_reset(&dec);
+    TEST_ASSERT_EQUAL(UR_PROGRESS, feed(&dec, real_msg, 2));
+    TEST_ASSERT_EQUAL(UR_PROGRESS, feed(&dec, real_msg, 2));   // read twice: fine
+    TEST_ASSERT_EQUAL(UR_PROGRESS, feed(&dec, fake_msg, 1));   // same bytes as the wallet's
+    TEST_ASSERT_EQUAL(UR_CONFLICT, feed(&dec, fake_msg, 2));
+    TEST_ASSERT_EQUAL(0, (int)dec.found);
+    TEST_ASSERT_EQUAL(0, (int)dec.seq_len);
+    // the other order: the fake one first, then the wallet's
+    TEST_ASSERT_EQUAL(UR_PROGRESS, feed(&dec, fake_msg, 2));
+    TEST_ASSERT_EQUAL(UR_CONFLICT, feed(&dec, real_msg, 2));
+}
+
+void test_conflicting_mixed_part() {
+    make_msgs();
+    uint32_t count = uint32_t(ur_part_count(sizeof(real_msg), 30));
+    TEST_ASSERT_GREATER_THAN(3, count);
+    static UrDecoder base, d;
+    // Every fragment but the last known: a fake mix of known fragments that
+    // takes in the second one doesn't come to zero.
+    ur_decoder_reset(&base);
+    for (uint32_t seq = 1; seq < count; seq++) TEST_ASSERT_EQUAL(UR_PROGRESS, feed(&base, real_msg, seq));
+    int conflicts = 0;
+    for (uint32_t seq = count + 1; seq < count + 60; seq++) {
+        d = base;
+        UrResult r = feed(&d, real_msg, seq);
+        TEST_ASSERT_TRUE(r == UR_PROGRESS || r == UR_COMPLETE);   // the wallet's own never conflict
+        d = base;
+        if (feed(&d, fake_msg, seq) == UR_CONFLICT) {
+            conflicts++;
+            TEST_ASSERT_EQUAL(0, (int)d.found);
+        }
+    }
+    TEST_ASSERT_GREATER_THAN(0, conflicts);
+
+    // Nothing known: a stored mix read again with other bytes.
+    conflicts = 0;
+    for (uint32_t seq = count + 1; seq < count + 60; seq++) {
+        ur_decoder_reset(&d);
+        TEST_ASSERT_EQUAL(UR_PROGRESS, feed(&d, real_msg, seq));
+        if (d.mixed_n != 1) continue;   // a pure one: covered above
+        TEST_ASSERT_EQUAL(UR_PROGRESS, feed(&d, real_msg, seq));   // read twice: fine
+        if (feed(&d, fake_msg, seq) == UR_CONFLICT) conflicts++;
+    }
+    TEST_ASSERT_GREATER_THAN(0, conflicts);
+
+    // The wallet's own stream, every part read twice, fountain parts only:
+    // completes without a conflict.
+    ur_decoder_reset(&d);
+    UrResult r = UR_PROGRESS;
+    for (uint32_t seq = count + 1; seq < 20 * count && r == UR_PROGRESS; seq++) {
+        r = feed(&d, real_msg, seq);
+        if (r == UR_PROGRESS) r = feed(&d, real_msg, seq);
+    }
+    TEST_ASSERT_EQUAL(UR_COMPLETE, r);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_decode_multipart);
@@ -182,5 +260,7 @@ int main() {
     RUN_TEST(test_out_of_range_parts_rejected);
     RUN_TEST(test_too_big_message);
     RUN_TEST(test_top_draw_stays_in_range);
+    RUN_TEST(test_conflicting_pure_part);
+    RUN_TEST(test_conflicting_mixed_part);
     return UNITY_END();
 }
