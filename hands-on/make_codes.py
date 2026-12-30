@@ -5,6 +5,10 @@
                                  as an animated UR, in the parts and at the pace Dove plays
                                  (UR_FRAGMENT_LEN in companion/src-tauri/src/lib.rs, 250 ms)
 
+It also checks that check.js, which on the page reads the key off Connect wallet and verifies
+Goldfish's signature of that transaction, holds the demo seed's keys as Connect wallet shows
+them, that transaction, its key and the digest the key signs.
+
 Run from the repo's root:
     uv run --with-requirements firmware/e2e/requirements.txt python hands-on/make_codes.py
 """
@@ -47,3 +51,17 @@ frames = [qr(p, 8) for p in itertools.islice(psbt_parts(PSBT.from_string(sample)
 assert len({f.size for f in frames}) == 1
 frames[0].save(IMG / "demo_transaction_animated.gif", save_all=True, append_images=frames[1:], duration=FRAME_MS, loop=0)
 print(address, "|", count, "parts,", len(frames), "frames of", frames[0].size)
+
+# check.js knows the demo seed's keys and verifies Goldfish's signature of that transaction:
+# what it holds must be this
+unsigned = PSBT.from_string(sample)
+(pub,) = unsigned.inputs[0].bip32_derivations
+check = (ROOT / "hands-on/check.js").read_text()
+root = bip32.HDKey.from_seed(bip39.mnemonic_to_seed(SEED))
+for coin, net in (0, "main"), (1, "test"):
+    account = root.derive("m/84h/%dh/0h" % coin).to_public().to_base58(NETWORKS[net]["xpub"])
+    shown = "[%s/84h/%dh/0h]%s" % (root.my_fingerprint.hex(), coin, account)
+    assert "'%s'" % shown in check, "check.js lacks " + shown
+for name, value in ("TX", unsigned.tx.serialize()), ("PUBKEY", pub.sec()), ("SIGHASH", unsigned.sighash(0)):
+    assert "var %s = '%s';" % (name, value.hex()) in check, "check.js has another %s than %s" % (name, value.hex())
+
