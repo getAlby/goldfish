@@ -104,3 +104,7 @@ Rules that follow from this:
 - `firmware/docs/screens/*.png` come from the `SIM_SHOTS` run (it writes PPM; convert to PNG) and feed both READMEs and the marketing renders.
 - Inside a sentence, write "bitcoin" in lower case ("a bitcoin signer"), like "the internet": it is a common word. A capital only where any word gets one (the start of a sentence, a title) or in a proper name ("Bitcoin Core").
 - Copy must match what the hardware and firmware really do (`marketing/README.md`): "no Wi-Fi or Bluetooth hardware" and "nothing is saved" are true; don't say "air-gapped" unqualified while it's USB-powered, and don't claim audits, secure boot, or wallet compatibility that hasn't been tested.
+
+## Contributing
+
+PRs and issues should follow [CONTRIBUTING.md](CONTRIBUTING.md).
