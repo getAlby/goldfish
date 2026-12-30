@@ -18,7 +18,12 @@
 //      are dropped, pieces of one word in a column's row joined, and two
 //      words run together across a column's start cut apart
 //   6. not words: a short piece on the dark table's edge (a card's corner),
-//      and a heading over a column (a card's printed "FINGERPRINT", a title)
+//      and a heading over a column (a card's printed "FINGERPRINT", a title,
+//      a fingerprint written in boxes: off the rows' spacing, over a longer
+//      column). One word per row: a word broken into a top and a bottom
+//      piece is joined, a box over two rows cut in two, while the page has
+//      more (fewer) pieces than a seed's 12 or 24 words; a box reaching into
+//      a second row of another column is cut to the row beside it
 //   7. gaps: where a column skips a row (a word too faint to find), a guessed
 //      word in its place, so the words after it keep their numbers
 // Each word is cut along the tilt into a WR_H x WR_W strip, its row filling

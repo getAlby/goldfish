@@ -42,6 +42,8 @@ int main(int argc, char **argv) {
     static Cand cands[PAGE_MAX_WORDS];
     static WordResult res[PAGE_MAX_WORDS];
     static bool ok[PAGE_MAX_WORDS], listed[PAGE_MAX_WORDS];
+    static int topn[PAGE_MAX_WORDS], topw[PAGE_MAX_WORDS][8];
+    static float tops[PAGE_MAX_WORDS][8];
     for (int a = 1; a + 4 < argc; a += 5) {
         int w, h, n;
         uint8_t *img = stbi_load(argv[a], &w, &h, &n, 1);
@@ -67,10 +69,16 @@ int main(int argc, char **argv) {
         bool found = page_find(still, SW, SH, &page);
         for (int i = 0; found && i < page.n; i++) sure += !page.words[i].guessed && !page.words[i].unsure;
         int want = sure > 16 ? 24 : 12;
+        if (getenv("PAGE_DEBUG"))
+            for (int i = 0; found && i < page.n; i++)
+                fprintf(stderr, "piece %d col %d v %.1f-%.1f u %.1f-%.1f guessed %d unsure %d apart %d\n", i, page.words[i].column,
+                        page.words[i].v0, page.words[i].v1, page.words[i].u0, page.words[i].u1, page.words[i].guessed,
+                        page.words[i].unsure, page.words[i].apart);
         for (int i = 0; found && i < page.n; i++) {
             ok[i] = listed[i] = false;
             res[i].word = -1;
             res[i].margin = 0;
+            topn[i] = 0;
             if (page.words[i].guessed && sure >= want) continue;
             listed[i] = true;
             Cand &c = cands[nc++];
@@ -114,6 +122,14 @@ int main(int argc, char **argv) {
                 if (store_used + (size_t)WR_H * sw > 2 * SW * SH) memset(strip, 230, sizeof(strip));   // page_store full
                 else store_used += (size_t)WR_H * sw;
                 ok[c.piece] = word_reader_read(strip, nullptr, &res[c.piece]);
+                if (const char *dump = getenv("PAGE_DUMP")) {
+                    char path[512];
+                    const char *base = strrchr(argv[a], '/');
+                    snprintf(path, sizeof(path), "%s/%s_%02d.pgm", dump, base ? base + 1 : argv[a], c.piece);
+                    FILE *fp = fopen(path, "wb");
+                    if (fp) { fprintf(fp, "P5\n%d %d\n255\n", WR_W, WR_H); fwrite(strip, 1, (size_t)WR_W * WR_H, fp); fclose(fp); }
+                }
+                topn[c.piece] = word_reader_top(strip, nullptr, 8, topw[c.piece], tops[c.piece]);
                 c.cut = true;
             }
         }
@@ -138,9 +154,12 @@ int main(int argc, char **argv) {
             first = false;
             for (int k = 0; k < 8; k++)
                 printf("%s%.1f", k ? ", " : "", k % 2 ? (xy[k] * CAM_ZOOM - oy) / s + y0 : (xy[k] * CAM_ZOOM - ox) / s + x0);
-            printf("], \"column\": %d, \"guessed\": %s, \"word\": \"%s\", \"margin\": %.2f, \"ok\": %s}",
-                   page.words[i].column, page.words[i].guessed ? "true" : "false",
+            printf("], \"piece\": %d, \"column\": %d, \"guessed\": %s, \"word\": \"%s\", \"margin\": %.2f, \"ok\": %s",
+                   i, page.words[i].column, page.words[i].guessed ? "true" : "false",
                    res[i].word >= 0 ? seed_word(res[i].word) : "", res[i].margin, ok[i] ? "true" : "false");
+            printf(", \"top\": [");
+            for (int k = 0; k < topn[i]; k++) printf("%s[\"%s\", %.2f]", k ? ", " : "", seed_word(topw[i][k]), tops[i][k]);
+            printf("]}");
         }
         printf("]}\n");
         fflush(stdout);
